@@ -37,6 +37,6 @@ description: End-to-end tests and browser QA with evidence — Playwright journe
   of a shell).
 - A path with no screen of its own (an API route, a CLI, a job) is filmed through the screen that reaches it: the
   page that calls the route, the one that shows the job's result.
-- No screen reaches it: no video. `qa.md` says so (`No interface: <journey> — <why>`); the proof is `tests.log` and
-  the tests that cover the path (a fix: its red→green test; a refactor: its characterization tests; a feature: its
-  acceptance test).
+- No screen reaches it: no video. `qa.md` says so (`No interface: <journey> — <why>; proof: <tests>`); the proof is
+  `tests.log` and the tests that cover the path (a fix: its red→green test; a refactor: its characterization tests; a
+  feature: its acceptance test).

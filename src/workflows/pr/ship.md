@@ -72,17 +72,17 @@ command.
        not show stays missing;
      - other workflows: none required;
    - **before anything goes out**, `agent:adorno` checks each `No interface:` line of `qa.md` against the diff and
-     the request: a visible change (the criterion above) or a screen that calls the changed route or shows the
-     job's result → the claim is refused and counts as `Proof missing: video <before|after|feature> <journey>`. It
-     also looks at every screenshot, the key frames of every video and the
-     lines of `tests.log` quoted in the description: a token, a key, a password, an email or a name of a real person,
-     production data → that file is deleted from `qa/` and never attached (redo it on clean data, or count it
-     missing). A video it cannot inspect (no frames extracted, e.g. `ffmpeg -i x.webm -vf fps=1 qa/frames/%03d.png`)
-     counts as missing too;
-   - still missing (no `tests.log`, a visible change without clean media, or a recording of the visual
-     justification, a journey marked `No interface` aside: `Proof missing: video <before|after|feature> <journey>`) → the PR goes out or stays **draft**,
-     `Proof missing: <what>` first in its description and in `status.md`. A proof is never invented, nor taken
-     from another commit than the one it stands for (the last commit; a `before-`: the code before the change);
+     the request: a visible change, or a screen that reaches the path (`agent:test:e2e` § No interface) → the claim
+     is refused and counts as `Proof missing: video <before|after|feature> <journey>`. It also looks at every
+     screenshot, the key frames of every video and the lines of `tests.log` quoted in the description: a token, a key,
+     a password, an email or a name of a real person, production data → that file is deleted from `qa/` and never
+     attached (redo it on clean data, or count it missing). A video it cannot inspect (no frames extracted, e.g.
+     `ffmpeg -i x.webm -vf fps=1 qa/frames/%03d.png`) counts as missing too;
+   - still missing (no `tests.log`, a visible change without clean media, or a recording of the visual justification,
+     a journey marked `No interface` aside: `Proof missing: video <before|after|feature> <journey>`) → the PR goes out
+     or stays **draft**, `Proof missing: <what>` first in its description and in `status.md`. A proof is never
+     invented, nor taken from another commit than the one it stands for (the last commit; a `before-`: the code before
+     the change);
    - a run with `qa/refactor-gate.json` (`workflow:feature:refactor`): after the last fix round, the tests again in
      the baseline's format and `refactor-gate --dir <worktree>` with the `base` of that JSON and the run's `baseline/` report, its
      answer rewritten there; a refusal or an exit 2 (nothing proven) is a proof missing (draft, `Proof missing:
