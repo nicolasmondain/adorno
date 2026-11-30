@@ -1,12 +1,14 @@
 ---
-description: End-to-end tests and browser QA with evidence — Playwright journeys, screenshots, video and trace attached to the report or the PR, terminal recordings for a path with no interface. Use to verify a front feature end to end, reproduce a UI bug, or record the before/after or final videos that justify a fix, a refactor or a feature.
+description: End-to-end tests and browser QA with evidence — Playwright journeys, screenshots, video of the interface and trace attached to the report or the PR. Use to verify a front feature end to end, reproduce a UI bug, or record the before/after or final videos that justify a fix, a refactor or a feature.
 ---
 
 ## Specialty: e2e
 
 - Tool, in order: the `playwright-cli` skill (screenshots, WebM video, traces, test generation; `@playwright/cli`
-  CLI), otherwise `webapp-testing` (Python Playwright, screenshots and console logs, no video). Neither installed:
-  say so, do not install it without approval.
+  CLI: the video with `video-start qa/<file>.webm`, `video-chapter`, `video-stop`, or a `run-code` script with
+  `page.screencast` for a paced journey, its `references/video-recording.md`), otherwise `webapp-testing` (Python
+  Playwright, screenshots and console logs; the video with `record_video_dir` on the browser context). Neither
+  installed: say so, do not install it without approval.
 - Browser drivers (`playwright-cli`, a repo's `cdp.mjs`…): one literal call per step (`node <abs path> <port> <cmd> …`),
   the port and target ids copied from the previous output, never stored in a shell variable used as program.
 - A local app starts on an explicit free port, never on a port already taken; stop it when you leave.
@@ -32,9 +34,9 @@ description: End-to-end tests and browser QA with evidence — Playwright journe
 
 ### No interface
 
-- A path with no screen (an API route, a CLI, a job) is recorded in a terminal: the call a user or a client makes and
-  its answer, a short pause after each. Tool, in order: `vhs` (the tape in `qa/<journey>.tape`, output `.webm`), then
-  `asciinema rec` + `agg` (`.gif`). Neither installed: say so, do not install it without approval; the recording is
-  missing.
-- The terminal shows the command and its output only: no environment dump, credentials in variables set off camera,
-  an `Authorization` or cookie header never printed.
+- A video is the app's interface in a browser driven by Playwright, never a terminal (no `vhs`, `asciinema` or GIF
+  of a shell).
+- A path with no screen of its own (an API route, a CLI, a job) is filmed through the screen that reaches it: the
+  page that calls the route, the one that shows the job's result.
+- No screen reaches it: no video. `qa.md` says so (`No interface: <journey> — <why>`); the proof is `tests.log` and
+  the test that goes from red to green.

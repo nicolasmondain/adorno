@@ -53,8 +53,9 @@ command.
    - **the visual justification**, on top of the proof, by the run's workflow (as given to `run-begin`). Each journey
      is written once in `qa/journeys.md` (`agent:test:e2e` § Journeys: id, the user path step by step, its seeded
      data, what is expected), so that every recording of it replays the same path; it is recorded by the `qa` agent
-     of its area (`agent:test:e2e` by default), a path with no interface in a terminal (`agent:test:e2e` § No
-     interface):
+     of its area (`agent:test:e2e` by default) in the interface, with Playwright, never in a terminal; a path no
+     screen reaches has no video (`agent:test:e2e` § No interface: `No interface` in `qa.md`) and is not a proof
+     missing:
      - `workflow:issue:fix`: `qa/before-<journey>.<ext>`, the bug on the base, recorded before the fix
        (`workflow:issue:fix` step 4), then `qa/after-<journey>.<ext>`, the same journey on the last commit, without
        the error;
@@ -73,7 +74,7 @@ command.
      missing). A video it cannot inspect (no frames extracted, e.g. `ffmpeg -i x.webm -vf fps=1 qa/frames/%03d.png`)
      counts as missing too;
    - still missing (no `tests.log`, a visible change without clean media, or a recording of the visual
-     justification: `Proof missing: video <before|after|feature> <journey>`) → the PR goes out or stays **draft**,
+     justification, a journey marked `No interface` aside: `Proof missing: video <before|after|feature> <journey>`) → the PR goes out or stays **draft**,
      `Proof missing: <what>` first in its description and in `status.md`. A proof is never invented, nor taken
      from another commit than the one it stands for (the last commit; a `before-`: the code before the change);
    - a run with `qa/refactor-gate.json` (`workflow:feature:refactor`): after the last fix round, the tests again in

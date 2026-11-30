@@ -6,11 +6,12 @@
 flowchart TD
   IN["Front feature to verify, UI bug to reproduce, or visual proof of a fix"] --> TL{"Tool available?"}
   TL -->|"playwright-cli"| T1["playwright-cli: screenshots, WebM video, traces"]
-  TL -->|"else webapp-testing"| T2["Python Playwright: screenshots, console logs, no video"]
+  TL -->|"else webapp-testing"| T2["Python Playwright: screenshots, console logs, video via record_video_dir"]
   TL -->|"neither"| SAY["Say so, do not install without approval"]
   T1 --> APP["Start local app on explicit free port"]
   T2 --> APP
   APP --> RUN["Run journey: role or accessible-text selectors, no fixed wait"]
+  APP -.->|"no screen reaches the path"| NV["No video: No interface in qa.md, proof is tests.log"]
   RUN --> EV["Evidence in .agent-run/id/qa/: screenshot per key step, full video, trace on failure"]
   EV --> QA["qa.md: journey, expected, observed, verdict"]
   QA --> STOP["Stop the app"]
