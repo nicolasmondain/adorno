@@ -33,6 +33,12 @@
     "acme/readonly": {
       "max_level": "L0"
     },
+    "acme/free": {
+      "max_usd": false
+    },
+    "acme/half": {
+      "max_usd": {"workflow:pr:review": false}
+    },
     "acme/strict": {
       "resolve_threads": "reviewer",
       "ponytail": "ultra",

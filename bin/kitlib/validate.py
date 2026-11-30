@@ -548,16 +548,20 @@ def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: se
                 errors.append(f"{where}: {scope}.{key} must be a skill or command name (like adorno-commit or /acme-pr)")
         errors += validate_notion_spec(conf.get("notion_spec"), f"{where}: {scope}.notion_spec")
         errors += validate_after_pr(conf.get("after_pr"), f"{where}: {scope}.after_pr", workflow_ids)
+        # `off` (YAML reads it as False): no cap from this scope, or for that workflow
         caps = conf.get("max_usd")
-        if caps is not None:
+        if caps is not None and caps is not False:
             if not isinstance(caps, dict):
-                errors.append(f"{where}: {scope}.max_usd must be a mapping of workflow ids to USD")
+                errors.append(f"{where}: {scope}.max_usd must be off or a mapping of workflow ids to USD")
             else:
                 for w, usd in caps.items():
-                    if w not in workflow_ids:
+                    if isinstance(w, bool):
+                        errors.append(f"{where}: {scope}.max_usd: `off` is a value, not a key: write max_usd: off")
+                    elif w not in workflow_ids:
                         errors.append(f"{where}: {scope}.max_usd: unknown workflow '{w}'")
-                    elif isinstance(usd, bool) or not isinstance(usd, (int, float)) or not usd > 0:
-                        errors.append(f"{where}: {scope}.max_usd.{w} must be a number > 0")
+                    elif usd is not False and (isinstance(usd, bool) or not isinstance(usd, (int, float))
+                                               or not usd > 0):
+                        errors.append(f"{where}: {scope}.max_usd.{w} must be a number > 0 or off")
         if conf.get("voice") is not None and not isinstance(conf["voice"], dict):
             errors.append(f"{where}: {scope}.voice must be a mapping")
         perms = conf.get("permissions")

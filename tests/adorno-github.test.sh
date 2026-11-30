@@ -199,6 +199,15 @@ expect_jq "... the undeclared one brings no cap" '.max_usd == 10'
 expect_exit 0 "a workflow with no cap" -- env CLAUDE_CODE_SESSION_ID=sess-usage "$S/run-begin" --workflow workflow:pr:status --mode report --level L0 --repo acme/strict
 expect_jq "... no cap" '.max_usd == null'
 "$S/run-end" "$(jq -r .id <<<"$out")" >/dev/null
+expect_exit 0 "a run over a repo whose cap is off" -- B --repo acme/free
+expect_jq "... no cap, not even the default" '.max_usd == null'
+"$S/run-end" "$(jq -r .id <<<"$out")" >/dev/null
+expect_exit 0 "a run over a repo whose cap is off for this workflow" -- B --repo acme/half
+expect_jq "... no cap" '.max_usd == null'
+"$S/run-end" "$(jq -r .id <<<"$out")" >/dev/null
+expect_exit 0 "a run over a repo whose cap is off and a capped one" -- B --repo acme/free --repo acme/strict
+expect_jq "... the capped one still caps" '.max_usd == 2'
+"$S/run-end" "$(jq -r .id <<<"$out")" >/dev/null
 expect_exit 0 "--max-usd replaces the cap" -- B --repo acme/docs --repo acme/strict --max-usd 99
 expect_jq "... even above the repos' caps (the resume command)" '.max_usd == 99'
 "$S/run-end" "$(jq -r .id <<<"$out")" >/dev/null

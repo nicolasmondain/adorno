@@ -246,10 +246,12 @@ runs are read there, and only there. The real cap remains the repo's `max_level`
 mode and level of its run, `max_level` and `permissions.deny` bound them.
 
 **A cost cap.** `max_usd` maps a workflow id to USD, in any scope (`repos.yaml` › `defaults` sets the workflows that
-launch many agents; `local/adorno.yaml` overrides it). `run-begin` fixes it once, like the level: the smallest cap of
-the workflow over the run's repos, replaced by `--max-usd N` or removed by `--max-usd off` (for a tool whose cost
-cannot be measured: Codex, Gemini), passed in the workflow's input by you or the scheduler, never by the session. A
-`--watch` run has none. Before each delegation, loop round and batch of parallel agents, the session runs `run-budget
+launch many agents; `local/adorno.yaml` overrides it). `off` turns it off for a scope (`max_usd: off`) or for one
+workflow (`max_usd: {workflow:pr:review: off}`). `run-begin` fixes it once, like the level: the smallest cap of
+the workflow over the run's repos (a repo with no cap brings none, it does not lift the others'), replaced by
+`--max-usd N` or removed by `--max-usd off` (for a tool whose cost cannot be measured: Codex, Gemini), passed in the
+workflow's input by you or the scheduler, never by the session. A `--watch` run has none.
+Before each delegation, loop round and batch of parallel agents, the session runs `run-budget
 <id>`; any non-zero exit (7: cap reached, a model with no price, cost not measurable; 2: the run ended or expired; else
 the check failed) stops the run: `status.md` opens with `Stopped: budget` and how to resume (rerun the workflow with
 `--max-usd N`, the budget for the rest counted from the resume, or `off`), nothing is shipped. The check runs between

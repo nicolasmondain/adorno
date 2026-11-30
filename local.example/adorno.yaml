@@ -102,7 +102,7 @@ repos:                                 # a specific repo, or a glob (`acme/docs-
       external: false                  # nothing goes to an external model for this repo (routes ignored)
       agents: {agent:review:security: frontier}
     voice: {formality: formal}         # public documentation: more formal register
-    max_usd: {workflow:pr:review: 5}   # a run's cost cap (USD), over repos.yaml's; run-begin --max-usd N|off overrides
+    max_usd: {workflow:pr:review: 5}   # a run's cost cap (USD), over repos.yaml's (`off`: none); run-begin --max-usd N|off overrides
     context:
       - "Public documentation: examples use obvious placeholders only, never real data."
     areas:                             # roles per code area, added to repos.yaml › areas (`-x` removes x;

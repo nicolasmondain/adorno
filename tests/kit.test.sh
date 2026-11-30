@@ -93,13 +93,22 @@ bad "a commit_skill with a trailing newline" $'  ghost/repo:\n    commit_skill: 
 bad "an empty setup_skill" $'  ghost/repo:\n    setup_skill: ""' "setup_skill must be a skill or command name"
 bad "a pr_skill with a path" $'  ghost/repo:\n    pr_skill: "../x"' "pr_skill must be a skill or command name"
 bad "unknown denied action" $'  ghost/repo:\n    permissions: {deny: [merge]}' "unknown action 'merge'"
-bad "max_usd that is not a mapping" $'  ghost/repo:\n    max_usd: 10' "max_usd must be a mapping"
+bad "max_usd that is not a mapping" $'  ghost/repo:\n    max_usd: 10' "max_usd must be off or a mapping"
 bad "max_usd for an unknown workflow" $'  ghost/repo:\n    max_usd: {workflow:pr:nope: 5}' "max_usd: unknown workflow 'workflow:pr:nope'"
-bad "a negative max_usd" $'  ghost/repo:\n    max_usd: {workflow:pr:review: -1}' "max_usd.workflow:pr:review must be a number > 0"
-bad "a boolean max_usd" $'  ghost/repo:\n    max_usd: {workflow:pr:review: true}' "max_usd.workflow:pr:review must be a number > 0"
-bad "a string max_usd" $'  ghost/repo:\n    max_usd: {workflow:pr:review: "10"}' "max_usd.workflow:pr:review must be a number > 0"
+bad "a negative max_usd" $'  ghost/repo:\n    max_usd: {workflow:pr:review: -1}' "max_usd.workflow:pr:review must be a number > 0 or off"
+bad "a boolean max_usd" $'  ghost/repo:\n    max_usd: {workflow:pr:review: true}' "max_usd.workflow:pr:review must be a number > 0 or off"
+bad "a string max_usd" $'  ghost/repo:\n    max_usd: {workflow:pr:review: "10"}' "max_usd.workflow:pr:review must be a number > 0 or off"
+bad "max_usd: on" $'  ghost/repo:\n    max_usd: on' "max_usd must be off or a mapping"
+bad "off written as a key" $'  ghost/repo:\n    max_usd: {off: true}' "max_usd: \`off\` is a value, not a key"
 printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    max_usd: {workflow:pr:review: 2.5}\n' >"$OKP/adorno.yaml"
 expect_exit 0 "max_usd: a decimal cap is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    max_usd: off\n  ghost/half:\n    max_usd: {workflow:pr:review: off}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "max_usd: off, for a repo or for one workflow, is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+expect_exit 0 "conf of a repo whose cap is off" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/repo
+expect_jq "... no cap left, repos.yaml's defaults included" '.max_usd == false'
+expect_exit 0 "conf of a repo with one workflow off" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/half
+expect_jq "... that workflow off, the other defaults kept" \
+  '.max_usd["workflow:pr:review"] == false and .max_usd["workflow:review:requested"] == 30'
 expect_exit 0 "conf of a repo, with the public cost caps" -- "${KIT[@]}" conf acme/app
 expect_jq "... max_usd merged from repos.yaml's defaults" \
   '.max_usd["workflow:review:requested"] == 30 and .max_usd["workflow:pr:review"] == 10'
