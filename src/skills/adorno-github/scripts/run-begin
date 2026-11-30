@@ -8,7 +8,8 @@
 # there is refused; it counts only in the session that opened it (CLAUDE_CODE_SESSION_ID, set by Claude Code);
 # several runs of one session for a repo → the strictest wins. Prints {id, dir, level, deny, dry_run, repos, max_usd,
 # expires_at}. max_usd: the run's cost cap, set once here (the smallest `max_usd` of this workflow over its repos; a repo
-# declared nowhere brings none), replaced by --max-usd N or removed by --max-usd off; null = no cap.
+# declared nowhere, or whose cap is off, brings none), replaced by --max-usd N or removed by --max-usd off; null = no
+# cap.
 # End with run-end. Also opens the run's journal (skill adorno-journal: `journal` in the output), private and always
 # under ~/.adorno/runs whatever PATH is, and prunes the old ones.
 # Modes have fixed floors: report → L0 and dry run; draft → the code goes out (commit, push, PR: workflow:pr:ship),
@@ -62,7 +63,7 @@ case "$max_usd" in
       [ "$rc" = 0 ] || [ "$rc" = "$E_UNREGISTERED" ] || die "cost cap of $r: $(head -c 300 "$(work_dir)/run-begin-err")"
       [ "$rc" = 0 ] || continue
       cap="$(jq --argjson cap "$cap" --arg w "$workflow" \
-        '.max_usd[$w] as $c | if ($c | type) != "number" then $cap else [$cap, $c] | map(select(. != null)) | min end' \
+        '(.max_usd | if type == "object" then .[$w] else null end) as $c | if ($c | type) != "number" then $cap else [$cap, $c] | map(select(. != null)) | min end' \
         <<<"$conf")"
     done ;;
   *)

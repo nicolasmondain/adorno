@@ -40,7 +40,8 @@
 #                    deployment, minimum delay before analysing, sources to query (connectors and hints:
 #                    dashboards, services, projects, alert channels), whether to post as a comment
 #   max_usd          cost cap of a run, per workflow id (USD): run-begin keeps the smallest over the run's repos
-#                    (`--max-usd N` replaces it, `--max-usd off` removes it); merged key by key like `models`
+#                    (`--max-usd N` replaces it, `--max-usd off` removes it); merged key by key like `models`;
+#                    `max_usd: off` (a scope with no cap) or `{workflow:x: off}` (no cap for that workflow)
 
 defaults:
   base: null
