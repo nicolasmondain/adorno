@@ -31,7 +31,7 @@ Input: {{args}}
    repo's rules and `spec.md`, and every 🔴 or 🟠 is fixed in the flow (two rounds); then its `pr_skill` (default
    `workflow:pr:open`) opens the PR **ready for review**, its description in your voice, with the final video of the
    feature (`qa/feature-<journey>.<ext>`, a journey per acceptance criterion, recorded on the last commit:
-   `workflow:pr:ship` step 5; none → draft). Still a 🔴 or 🟠 at the
+   `workflow:pr:ship` step 5; none → draft, unless no screen reaches the journey: `agent:test:e2e` § No interface). Still a 🔴 or 🟠 at the
    cap: the PR goes out as draft, those points first, and `status.md` says what waits for you.
 6. **Follow** — `workflow:pr:watch` until the PR is ready (checkpoint 2: the merge, by the user).
 

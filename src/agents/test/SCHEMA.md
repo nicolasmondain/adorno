@@ -11,7 +11,7 @@ flowchart TD
   T1 --> APP["Start local app on explicit free port"]
   T2 --> APP
   APP --> RUN["Run journey: role or accessible-text selectors, no fixed wait"]
-  APP -.->|"no screen reaches the path"| NV["No video: No interface in qa.md, proof is tests.log"]
+  IN -.->|"no screen reaches the path"| NV["No video: No interface in qa.md, proof is tests.log"]
   RUN --> EV["Evidence in .agent-run/id/qa/: screenshot per key step, full video, trace on failure"]
   EV --> QA["qa.md: journey, expected, observed, verdict"]
   QA --> STOP["Stop the app"]

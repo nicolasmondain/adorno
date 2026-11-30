@@ -53,9 +53,7 @@ command.
    - **the visual justification**, on top of the proof, by the run's workflow (as given to `run-begin`). Each journey
      is written once in `qa/journeys.md` (`agent:test:e2e` § Journeys: id, the user path step by step, its seeded
      data, what is expected), so that every recording of it replays the same path; it is recorded by the `qa` agent
-     of its area (`agent:test:e2e` by default) in the interface, with Playwright, never in a terminal; a path no
-     screen reaches has no video (`agent:test:e2e` § No interface: `No interface` in `qa.md`) and is not a proof
-     missing:
+     of its area (`agent:test:e2e` by default) in the interface (`agent:test:e2e` § No interface):
      - `workflow:issue:fix`: `qa/before-<journey>.<ext>`, the bug on the base, recorded before the fix
        (`workflow:issue:fix` step 4), then `qa/after-<journey>.<ext>`, the same journey on the last commit, without
        the error;
@@ -68,7 +66,10 @@ command.
        `origin/<base>` for a fix, `baseline/sha` for a refactor), never on the branch, and a bug that recording does
        not show stays missing;
      - other workflows: none required;
-   - **before anything goes out**, `agent:adorno` looks at every screenshot, the key frames of every video and the
+   - **before anything goes out**, `agent:adorno` checks each `No interface:` line of `qa.md` against the diff and
+     the request: a visible change (the criterion above) or a screen that calls the changed route or shows the
+     job's result → the claim is refused and counts as `Proof missing: video <before|after|feature> <journey>`. It
+     also looks at every screenshot, the key frames of every video and the
      lines of `tests.log` quoted in the description: a token, a key, a password, an email or a name of a real person,
      production data → that file is deleted from `qa/` and never attached (redo it on clean data, or count it
      missing). A video it cannot inspect (no frames extracted, e.g. `ffmpeg -i x.webm -vf fps=1 qa/frames/%03d.png`)

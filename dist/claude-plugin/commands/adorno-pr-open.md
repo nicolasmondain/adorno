@@ -52,7 +52,8 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
      cannot match is still uploaded, appended at the end). The recordings of the visual justification
      (`workflow:pr:ship` step 5) come first, per journey of `qa/journeys.md` in its order: its name and expected
      result, then `Before` (`qa/before-<journey>.*`) and `After` (`qa/after-<journey>.*`) for a fix or a refactor,
-     `Feature` (`qa/feature-<journey>.*`) for a feature.
+     `Feature` (`qa/feature-<journey>.*`) for a feature. A journey marked `No interface` in `qa.md`: its name, then
+     `No interface: <why>`, its proof the tests named there and `qa/tests.log`, in place of its media.
 4. `adorno-github/scripts/git-push owner/repo <branch>` (never a direct `git push`), then `pr-open owner/repo <branch>
    "<title>" <file> [--draft] [--refs <run>/refs.json [--withhold <url>]…] --attach <run>/qa/<media>…` (`--draft`
    only when the verdict is not clean or a proof is missing; `--refs` whenever the run has a `refs.json`: a missing

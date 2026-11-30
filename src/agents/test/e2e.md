@@ -4,11 +4,10 @@ description: End-to-end tests and browser QA with evidence — Playwright journe
 
 ## Specialty: e2e
 
-- Tool, in order: the `playwright-cli` skill (screenshots, WebM video, traces, test generation; `@playwright/cli`
-  CLI: the video with `video-start qa/<file>.webm`, `video-chapter`, `video-stop`, or a `run-code` script with
-  `page.screencast` for a paced journey, its `references/video-recording.md`), otherwise `webapp-testing` (Python
-  Playwright, screenshots and console logs; the video with `record_video_dir` on the browser context). Neither
-  installed: say so, do not install it without approval.
+- Tool, in order: the `playwright-cli` skill (screenshots, WebM video, traces, test generation; the video: its
+  `references/video-recording.md`), otherwise `webapp-testing` (Python Playwright, screenshots and console logs; the
+  video with `record_video_dir` on the browser context). Neither installed: say so, do not install it without
+  approval.
 - Browser drivers (`playwright-cli`, a repo's `cdp.mjs`…): one literal call per step (`node <abs path> <port> <cmd> …`),
   the port and target ids copied from the previous output, never stored in a shell variable used as program.
 - A local app starts on an explicit free port, never on a port already taken; stop it when you leave.
@@ -39,4 +38,5 @@ description: End-to-end tests and browser QA with evidence — Playwright journe
 - A path with no screen of its own (an API route, a CLI, a job) is filmed through the screen that reaches it: the
   page that calls the route, the one that shows the job's result.
 - No screen reaches it: no video. `qa.md` says so (`No interface: <journey> — <why>`); the proof is `tests.log` and
-  the test that goes from red to green.
+  the tests that cover the path (a fix: its red→green test; a refactor: its characterization tests; a feature: its
+  acceptance test).
