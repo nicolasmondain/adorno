@@ -1,5 +1,5 @@
 ---
-description: Fix a bug from a GitHub issue, a Slack thread, a Notion page, a prompt or a validated spec — investigation, a video of the bug, red test, minimal fix, the same user path on video without the error, review and fix until clean, PR ready for review ("Fixes
+description: Fix a bug from a GitHub issue, a Slack thread, a Notion page, a prompt or a validated spec — investigation, a video of the bug in the interface, red test, minimal fix, the same user path on video without the error, review and fix until clean, PR ready for review ("Fixes
 argument-hint: <owner/repo#N | Slack / Notion links | bug description with owner/repo | .agent-run folder>
 model: sonnet
 ---
@@ -22,9 +22,11 @@ Input: $ARGUMENTS
    `notion_spec.start` properties; nothing to do without a Notion page or without that setting).
 4. Branch `fix/<n>-<slug>` (no issue: `fix/<slug>`) from the base. **Before any change**, the bug on video: the
    `qa` agent of the diagnosis's area (`pr-areas` `by_area.<a>.qa`, null: `agent:test:e2e`) writes the user path of
-   the repro of `diagnosis.md` in `<.agent-run folder>/qa/journeys.md` and records it on the branch as it is →
-   `qa/before-<journey>.<ext>`, the error visible in it. A bug that recording does not show: `status.md` says why, and
-   the PR will go out as draft (`workflow:pr:ship` step 5). Then the agent of the diagnosis's area (`pr-areas`
+   the repro of `diagnosis.md` in `<.agent-run folder>/qa/journeys.md` and records it on the branch as it is, in the
+   screen that shows the bug → `qa/before-<journey>.<ext>`, the error visible in it. A bug no screen reaches: no
+   video (`agent:test:e2e` § No interface), the red test is its proof. A bug that recording does not show:
+   `status.md` says why, and the PR will go out as draft (`workflow:pr:ship` step 5). Then the agent of the diagnosis's
+   area (`pr-areas`
    `by_area.<a>.fix` for a `bug`, `.perf` for a `perf`, null: `fallbacks.perf` with its `skills`), with the `skills` of that area: red test, fix, green suite; the session copies its `Self-review` into `status.md` and runs `run-mark self-review <agent> <N>` (`<N>` from its `Fixed (N):`).
 5. `workflow:pr:ship owner/repo <branch> <worktree> <.agent-run folder>`, without asking: `commit_skill`, the review
    loop (area reviewers and `agent:adorno` against the diagnosis and the report: every 🔴 or 🟠 back to the `fix` or `perf`

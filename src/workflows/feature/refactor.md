@@ -29,10 +29,11 @@ Input: {{args}}
       visible journey, else `fallbacks.test` (`agent:test:unit`) writes characterization tests, green on the
       unchanged code, in `test:` commits (test loop, three rounds);
    4. sub-step 1 again on HEAD: that commit is the baseline, its SHA → `<run>/baseline/sha`;
-   5. the videos before: each user path the perimeter serves (a screen, a route, a command, a job a user or a client
-      reaches) → `<run>/qa/journeys.md`, recorded on the baseline by the `qa` agent of its area (`by_area.<a>.qa`,
-      null: `agent:test:e2e`) → `<run>/qa/before-<journey>.<ext>`. A path that cannot be recorded: `status.md` says
-      why, and the PR will go out as draft (`workflow:pr:ship` step 5).
+   5. the videos before: each screen of the perimeter, or that reaches it (the page that calls its route, the one
+      that shows its job's result) → `<run>/qa/journeys.md`, recorded on the baseline by the `qa` agent of its area
+      (`by_area.<a>.qa`, null: `agent:test:e2e`) → `<run>/qa/before-<journey>.<ext>`. A path no screen reaches: no
+      video (`agent:test:e2e` § No interface), its characterization tests stand for it. A screen that cannot be
+      recorded: `status.md` says why, and the PR will go out as draft (`workflow:pr:ship` step 5).
 3. **Plan** — `agent:core:planner` (§ Refactor) writes `plan.md`; no router. You write `run-plan.yaml` yourself:
 
    ```yaml

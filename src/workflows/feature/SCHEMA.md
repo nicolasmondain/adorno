@@ -48,7 +48,7 @@ flowchart TD
   BL["Baseline on refactor/slug: JUnit report, measures before"]
   CT["Characterization tests in test: commits - pr-areas qa or fallbacks.test, 3 rounds"]
   BS["Baseline again on HEAD - baseline/sha"]
-  BV["Videos before: user paths of the perimeter on the baseline - qa/journeys.md, qa/before-journey"]
+  BV["Videos before: screens that reach the perimeter, on the baseline - qa/journeys.md, qa/before-journey"]
   PL["agent:core:planner writes plan.md - the session writes run-plan.yaml"]
   subgraph SLICES["Run plan, per slice (adorno-run-plan)"]
     SL["refactor:simplify or refactor:structure - one transformation per commit"]
