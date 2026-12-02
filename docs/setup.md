@@ -139,7 +139,7 @@ folders), `content` a regex on the diff's added lines (`pr-areas --files`, used 
 agent outside its role's families (`build`: feat, test, docs, chore; `fix`: fix, test, refactor, ci, docs, chore;
 `perf`: perf; `review`: review; `qa`: test), an unknown agent, skill or key, and an invalid regex. A `skills` entry `/name` (`/acme-style-guide`) is the repo's own
 skill: `bin/kit check` only checks its shape, the kit has no checkout of the repo; `adorno-github/scripts/repo-skill
---check owner/repo` resolves every `/name` of its settings in a checkout and lists the dangling ones.
+--check owner/repo` resolves every `/name` of its settings in a checkout and lists the dangling ones (a skill not yet `git add`ed included).
 
 - **Sub-areas** (`sub`, one level only: `back.migration`, `back.mongodb`) are detected on their own patterns,
   anywhere, and a hit also activates the parent. They inherit its roles: a single role of their own replaces the

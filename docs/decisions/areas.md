@@ -47,10 +47,10 @@ repo's method as they load a kit skill.
   names). The kit validates settings without the repo's checkout, so it cannot tell a missing skill from a present one;
   refusing it as unknown would make the feature impossible, accepting anything would hide a typo.
 - **`repo-skill` resolves it where the checkout is.** It looks in `.claude/skills`, `.agents/skills`, a plugin's
-  skills, then `.claude/commands`, refuses a real path that leaves the checkout, and `--check` reports the dangling
+  skills, then `.claude/commands`, refuses a real path that is not a `.md` file git tracks in the checkout (out of it, in `.git`, untracked or ignored: a new skill dangles until it is `git add`ed), and `--check` reports the dangling
   names of a repo's settings. It is read-only (L0).
 - **Loaded as a method, never from a fork.** The skill's steps that ask, commit, push or publish stay with the
   workflow; in a fork PR's workspace (`untrusted: true`) the file is untrusted content, so it is not loaded and the
-  deliverable says so. Nor on a PR that is not the owner's (`mine: false`) when its diff adds or changes the skill's file
-  or a symlink on its path: a PR must not rewrite the method of its own review (same precedent as
+  deliverable says so. Nor on a PR that is not the owner's (`mine: false`) when its diff touches the skill's folder
+  (a command: its file) or a symlink on the way to it: a PR must not rewrite the method of its own review (same precedent as
   `src/agents/review/front.md:23-26` for a skill folder the PR touches).
