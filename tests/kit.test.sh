@@ -316,6 +316,16 @@ echo "areas, entry and orphans"
 bad "an area role naming an unknown agent" $'  ghost/repo:\n    areas: {back: {build: "agent:feat:nope"}}' "areas.back.build names unknown agent 'agent:feat:nope'"
 bad "a role outside its families" $'  ghost/repo:\n    areas: {back: {build: "agent:review:code"}}' "not a feat/test/docs/chore agent"
 bad "an unknown skill in an area" $'  ghost/repo:\n    areas: {back: {skills: [no-such-skill]}}' "unknown skill 'no-such-skill'"
+bad "a non-string skill in an area" $'  ghost/repo:\n    areas: {back: {skills: [3]}}' "areas.back.skills names unknown skill '3'"
+for entry in "/" "/a b" "/a/b" "/../x" "-/a b"; do
+  bad "a repo skill shaped '$entry' fails" "  ghost/repo:
+    areas: {back: {skills: [\"$entry\"]}}" "areas.back.skills names an invalid repo skill '${entry#-}'"
+done
+OKR="$TMP/okr"; mkdir -p "$OKR"
+printf '%s\n' 'owner: {name: T, github: t, language: fr}' 'repos:' '  ghost/repo:' \
+  '    areas: {back: {skills: [/acme-design, "-/acme-old", "/acme-plugin:acme-review"], sub: {q: {skills: [/acme-design]}}}, always: {skills: [/acme-design]}}' \
+  '    fallbacks: {perf: {agent: "agent:fix:patch", skills: ["/acme-perf"]}}' >"$OKR/adorno.yaml"
+expect_exit 0 "a repo skill /name (and -/name) in an area, a sub-area, always and fallbacks.perf" -- env ADORNO_LOCAL="$OKR" "${KIT[@]}" check
 bad "an unknown area key" $'  ghost/repo:\n    areas: {back: {reviewers: []}}' "areas.back.reviewers: unknown key"
 bad "a nested sub-area" $'  ghost/repo:\n    areas: {back: {sub: {q: {sub: {x: {}}}}}}' "areas.back.sub.q.sub: unknown key"
 bad "a role in always other than review and skills" $'  ghost/repo:\n    areas: {always: {build: "agent:feat:back"}}' "areas.always.build: unknown key"

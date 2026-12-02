@@ -827,6 +827,24 @@ if [ -f "$REAL" ]; then
   expect_exit 0 "an override of a parent role" -- "$S/repo-conf" ovr/sub
   expect_jq "reaches the sub-areas, whose own roles still win" \
     '.areas.back.sub.migration.fix == "agent:fix:custom" and (.areas.back.sub | has("mongodb") | not)'
+
+  echo "pr-areas: a repo skill by reference (/name)"
+  jq '.workspaces = {"rs-ws": {"repos": ["rs/*"], "areas": {"front": {"skills": ["/acme-design"]}}}}
+    | .repos = {"rs/drop": {"areas": {"front": {"skills": ["-/acme-design"]}}},
+                "rs/keep": {"areas": {"typescript": {"skills": ["/acme-design"]}}, "fallbacks": {"perf": {"skills": ["/acme-perf"]}}}}' \
+    "$REAL" >"$TMP/rs-repos.json"
+  reg "$TMP/rs-repos.json"
+  expect_exit 0 "a /name added by a workspace, removed by the repo" -- "$S/repo-conf" rs/drop
+  expect_jq "-/name removes it, no marker left" \
+    '(.areas.front.skills | index("/acme-design") | not) and ([.areas, .fallbacks | .. | strings | select(startswith("-"))] == [])'
+  expect_exit 0 "a /name added by a workspace only" -- "$S/repo-conf" rs/keep
+  expect_jq "the /name comes after the public entries" '.areas.front.skills == ["frontend-ui-engineering", "impeccable", "/acme-design"]'
+  expect_exit 0 "two touched areas naming the same /name" -- "$S/pr-areas" rs/keep --files client/a.tsx
+  expect_jq "pr-areas keeps the /name unchanged, once in the union" \
+    '(.by_area.front.skills | index("/acme-design")) and (.by_area.typescript.skills | index("/acme-design")) and ([.skills[] | select(. == "/acme-design")] | length) == 1'
+  expect_exit 0 "the perf fallback with a /name" -- "$S/pr-areas" rs/keep --files docs/guide.md
+  expect_jq "the /name is in fallbacks.perf.skills and in the union" \
+    '.perf == "agent:fix:patch" and .fallbacks.perf.skills == ["performance-optimization", "/acme-perf"] and (.skills | index("/acme-perf"))'
   reg "$TMP/areas-repos.json"
 
   echo "pr-areas: stack presets (a sample diff per stack)"

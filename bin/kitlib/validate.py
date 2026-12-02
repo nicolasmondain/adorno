@@ -88,6 +88,8 @@ def validate(cfg: Config, items: dict[str, dict[str, Item]]) -> list[str]:
 ROLE_FAMILIES = {"build": ("feat", "test", "docs", "chore"), "fix": ("fix", "test", "refactor", "ci", "docs", "chore"),
                  "perf": ("perf",), "review": ("review",), "qa": ("test",)}
 AREA_KEYS = {"paths", "content", *ROLE_FAMILIES, "skills", "sub"}
+# a repo's own skill in an area list: checked on shape only, the kit has no checkout of the repo
+REPO_SKILL_RE = re.compile(r"/[A-Za-z0-9:_-]+")
 # the families a fallback may come from: a nit is a fix, a missing test a test, a perf point a perf agent, or a fixer
 # with the perf skill (the neutral default: perf agents are stack-specific)
 FALLBACK_FAMILIES = {"nit": ROLE_FAMILIES["fix"], "test": ("test",), "perf": ROLE_FAMILIES["perf"] + ("fix",)}
@@ -229,7 +231,11 @@ def validate_areas(conf: dict, where: str, scope: str, agent_ids: set, skill_nam
             return
         for sk in value:
             name = sk[1:] if isinstance(sk, str) and sk.startswith("-") else sk
-            if name not in skill_names:
+            if isinstance(name, str) and name.startswith("/"):
+                if not REPO_SKILL_RE.fullmatch(name):
+                    errors.append(f"{where}: {path} names an invalid repo skill '{name}' "
+                                  "(a / then letters, digits, ':', '_', '-', like /acme-design)")
+            elif name not in skill_names:
                 errors.append(f"{where}: {path} names unknown skill '{name}'")
 
     def role(path: str, a: dict, role: str) -> None:
