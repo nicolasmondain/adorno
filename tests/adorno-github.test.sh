@@ -1076,6 +1076,15 @@ if [ -f "$REAL" ]; then
   git -C "$IC" checkout -qb feat/implicit-x; git -C "$IC" commit -q --allow-empty -m "feat: x"
   expect_exit 4 "... a push is refused" -- "$S/git-push" acme/unknown feat/implicit-x --dir "$IC"
   "$S/run-end" "$IMPL" >/dev/null
+  expect_exit 4 "an auto run on it is refused" -- \
+    "$S/run-begin" --workflow workflow:pr:review --mode auto --level L3 --repo acme/unknown
+  grep -q "acme/unknown.*auto.*adorno-setup" "$TMP/err" && ok "... naming the repo, the mode and adorno-setup" || ko "... naming the repo, the mode and adorno-setup" "$(cat "$TMP/err")"
+  expect_exit 4 "a pending run of a workflow outside implicit.pending is refused" -- \
+    "$S/run-begin" --workflow workflow:review:received --mode pending --level L3 --repo acme/unknown
+  for w in workflow:pr:review workflow:review:received; do
+    expect_exit 0 "a report run of $w on it" -- "$S/run-begin" --workflow "$w" --mode report --level L3 --repo acme/unknown
+    "$S/run-end" "$(jq -r .id <<<"$out")" >/dev/null
+  done
   reg "$ROOT/tests/fixtures/repos.json"
 fi
 
