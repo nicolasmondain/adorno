@@ -4,7 +4,8 @@
 # PATH (its git toplevel; default: the current directory's). First match of: .claude/skills/NAME/SKILL.md,
 # .agents/skills/NAME/SKILL.md, PLUGIN:SKILL → .agents/plugins/PLUGIN/skills/SKILL/SKILL.md, .claude/commands/NAME.md.
 # Prints {"skill": "/NAME", "path": real absolute path, "kind": "skill" | "plugin" | "command"}.
-# Exit 1: unresolved, or the match's real path leaves the checkout (a symlink pointing out); the paths tried on stderr.
+# Exit 1: unresolved, or the match's real path is not a .md file git tracks in the checkout (a symlink pointing out,
+# into .git, or to an untracked or ignored file): skipped for the next location; the paths tried on stderr.
 # Exit 2: NAME outside [A-Za-z0-9_-]+ with at most one `:`, refused before any file system access.
 #
 # Usage: repo-skill --check owner/repo [--dir PATH]
@@ -28,7 +29,7 @@ real_path() {
   printf '%s/%s' "$(cd -P "$(dirname "$f")" && pwd -P)" "$(basename "$f")"
 }
 
-# resolve NAME ROOT -> the JSON of the first match inside ROOT (a real path); 1 when none
+# resolve NAME ROOT -> the JSON of the first match tracked in ROOT (a real path); 1 when none
 resolve() {
   local n="${1#/}" root="$2" kind rel real tried=""
   local candidates="skill .claude/skills/$n/SKILL.md
@@ -42,7 +43,12 @@ command .claude/commands/$n.md"
     [ -f "$root/$rel" ] || continue
     real="$(real_path "$root/$rel")"
     case "$real" in
-      "$root"/*) jq -n --arg s "/$n" --arg p "$real" --arg k "$kind" '{skill: $s, path: $p, kind: $k}'; return 0 ;;
+      "$root"/*)
+        if [[ "$real" == *.md ]] \
+          && git -C "$root" --literal-pathspecs ls-files --error-unmatch -- "${real#"$root"/}" >/dev/null 2>&1; then
+          jq -n --arg s "/$n" --arg p "$real" --arg k "$kind" '{skill: $s, path: $p, kind: $k}'; return 0
+        fi
+        log "$rel resolves to $real, not a tracked .md file of the checkout"; tried="$tried (untracked)" ;;
       *) log "$rel leaves the checkout ($real)"; tried="$tried (outside)" ;;
     esac
   done <<<"$candidates"

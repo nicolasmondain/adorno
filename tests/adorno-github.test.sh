@@ -966,6 +966,14 @@ printf '# outside\n' >"$TMP/rk-out/acme-evil/SKILL.md"
 ln -s "$TMP/rk-out/acme-evil" "$RK/.claude/skills/acme-evil"  # a sibling folder sharing the checkout's name as prefix
 ln -s "$TMP/rk-out/acme-evil/SKILL.md" "$RK/.agents/skills/acme-file/SKILL.md"
 ln -s ../../../rk-out/acme-evil/SKILL.md "$RK/.claude/commands/acme-rel.md"
+mkdir -p "$RK/.agents/skills/acme-skip" "$RK/.claude/skills/acme-ignored" "$RK/.claude/skills/acme-git"
+printf '# x\n' >"$RK/.agents/skills/acme-skip/SKILL.md"
+ln -s "$TMP/rk-out/acme-evil" "$RK/.claude/skills/acme-skip"  # first location out, the second one inside
+printf '# secret\n' >"$RK/notes.md"; printf 'notes.md\n' >>"$RK/.git/info/exclude"  # in the checkout, never committed
+ln -s ../../../notes.md "$RK/.claude/skills/acme-ignored/SKILL.md"
+ln -s ../../../.git/config "$RK/.claude/skills/acme-git/SKILL.md"
+mkdir -p "$RK/.claude/skills/acme-txt"; printf 'x\n' >"$RK/settings.txt"  # committed, not a .md
+ln -s ../../../settings.txt "$RK/.claude/skills/acme-txt/SKILL.md"
 git -C "$RK" add -A; git -C "$RK" commit -qm init
 RSK() { env CLAUDE_CODE_SESSION_ID=sess-repo-skill "$S/repo-skill" "$@"; }  # no run of this session: works at L0
 expect_exit 0 "a skill of .claude/skills" -- RSK /acme-a --dir "$RK"
@@ -994,9 +1002,18 @@ expect_exit 1 "a skill folder symlinked outside the checkout" -- RSK /acme-evil 
 [ -z "$out" ] && grep -q "leaves the checkout" "$TMP/err" && ok "... unresolved, said on stderr" || ko "... symlink out" "$(cat "$TMP/err")"
 expect_exit 1 "a SKILL.md symlinked outside the checkout" -- RSK /acme-file --dir "$RK"
 expect_exit 1 "a command symlinked outside by a relative link" -- RSK /acme-rel --dir "$RK"
+expect_exit 0 "a first match out of the checkout, a later one inside" -- RSK /acme-skip --dir "$RK"
+expect_jq "... the inside one" ".path == \"$RKP/.agents/skills/acme-skip/SKILL.md\" and .kind == \"skill\""
+grep -q "leaves the checkout" "$TMP/err" && ok "... the skipped one said on stderr" || ko "... the skipped one" "$(cat "$TMP/err")"
+expect_exit 1 "a SKILL.md symlinked to a file of the checkout git does not track" -- RSK /acme-ignored --dir "$RK"
+grep -q "not a tracked .md file" "$TMP/err" && ok "... said on stderr" || ko "... untracked target" "$(cat "$TMP/err")"
+expect_exit 1 "a SKILL.md symlinked into .git" -- RSK /acme-git --dir "$RK"
+grep -q "not a tracked .md file" "$TMP/err" && ok "... said on stderr" || ko "... .git target" "$(cat "$TMP/err")"
+expect_exit 1 "a SKILL.md symlinked to a tracked file that is not a .md" -- RSK /acme-txt --dir "$RK"
 RL="$TMP/rl"; git init -q "$RL"; RLP="$(cd -P "$RL" && pwd -P)"
 mkdir -p "$RL/.agents/skills/acme-l" "$RL/.claude"; printf '# x\n' >"$RL/.agents/skills/acme-l/SKILL.md"
 ln -s ../.agents/skills "$RL/.claude/skills"
+git -C "$RL" add -A; git -C "$RL" commit -qm init
 expect_exit 0 "a symlink inside the checkout (.claude/skills -> .agents/skills)" -- RSK /acme-l --dir "$RL"
 expect_jq "... resolves, to the real path, as the first location" \
   ".path == \"$RLP/.agents/skills/acme-l/SKILL.md\" and .kind == \"skill\""
