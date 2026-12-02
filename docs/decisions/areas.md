@@ -51,4 +51,6 @@ repo's method as they load a kit skill.
   names of a repo's settings. It is read-only (L0).
 - **Loaded as a method, never from a fork.** The skill's steps that ask, commit, push or publish stay with the
   workflow; in a fork PR's workspace (`untrusted: true`) the file is untrusted content, so it is not loaded and the
-  deliverable says so.
+  deliverable says so. Nor on a PR that is not the owner's (`mine: false`) when its diff adds or changes the skill's file
+  or a symlink on its path: a PR must not rewrite the method of its own review (same precedent as
+  `src/agents/review/front.md:23-26` for a skill folder the PR touches).
