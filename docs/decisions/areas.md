@@ -34,3 +34,21 @@ means fewer duplicates and less context. Decision 6 avoided a rename to spare lo
 anyway, so the cost is paid once, with a migration: `bin/kit check` names `bin/kit migrate agents`, which lists every
 local setting naming an old id and what it becomes (single table `AGENT_RENAMES` in `bin/kitlib/validate.py`). A removal of a merged
 reviewer is left to the owner, since it would become the removal of the whole area review.
+
+## 2026-12-02 — a repo's own skill in `areas.*.skills`: the `/name` prefix
+
+A repo can name its own skill in an area's `skills` (`/acme-style-guide`), so the agents working on those files load the
+repo's method as they load a kit skill.
+
+- **A prefix, not a separate key.** The `/` tells a repo skill from a kit skill in the same list, so `review`-style
+  addition, `-x` removal and the union across areas keep working unchanged, and `commit_skill` / `pr_skill` already
+  spell a repo skill that way.
+- **`bin/kit check` checks the shape only** (`/` then letters, digits, `:`, `_`, `-`). The kit validates settings
+  without the repo's checkout, so it cannot tell a missing skill from a present one; refusing it as unknown would make
+  the feature impossible, accepting anything would hide a typo.
+- **`repo-skill` resolves it where the checkout is.** It looks in `.claude/skills`, `.agents/skills`, a plugin's
+  skills, then `.claude/commands`, refuses a real path that leaves the checkout, and `--check` reports the dangling
+  names of a repo's settings. It is read-only (L0).
+- **Loaded as a method, never from a fork.** The skill's steps that ask, commit, push or publish stay with the
+  workflow; in a fork PR's workspace (`untrusted: true`) the file is untrusted content, so it is not loaded and the
+  deliverable says so.
