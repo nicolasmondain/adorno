@@ -1024,7 +1024,15 @@ out="$(cd "$RK" && RSK --check rk/clean 2>"$TMP/err")"; got=$?
   && ok "--check: all resolvable (setup_skill, an area), without --dir: exit 0" || ko "--check: all resolvable" "exit $got: $out $(cat "$TMP/err")"
 expect_exit 3 "--check: an unregistered repo" -- RSK --check nobody/repo --dir "$RK"
 expect_exit 2 "--check needs owner/repo" -- RSK --check --dir "$RK"
+jq '.repos["rk/bad"] = {"areas": {"front": {"skills": ["/acme-x:y:z"]}}}' "$TMP/rk-repos.json" >"$TMP/rk-bad.json"
+reg "$TMP/rk-bad.json"
+expect_exit 1 "--check: a /name of the settings outside the shape" -- RSK --check rk/bad --dir "$RK"
+expect_jq "... dangling, never looked up" '.dangling == ["/acme-x:y:z"] and .checked[0].path == null'
+grep -q "invalid skill name" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
 reg "$ROOT/tests/fixtures/repos.json"
+expect_exit 2 "--dir without a path" -- RSK /acme-a --dir
+expect_exit 2 "an unknown option" -- RSK /acme-a --force
+expect_exit 2 "two names" -- RSK /acme-a /acme-b --dir "$RK"
 [ -z "$(git -C "$RK" status --porcelain)" ] && ok "repo-skill writes nothing in the checkout" || ko "repo-skill wrote in the checkout"
 
 echo "refactor-gate"
