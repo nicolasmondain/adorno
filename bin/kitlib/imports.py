@@ -16,7 +16,7 @@ from pathlib import Path
 import yaml
 
 from kitlib.paths import FM_RE, KINDS, LOCK, NAME_RE, ROOT, SRC, VENDOR
-from kitlib.util import as_list, die, dump_md, git, load_yaml, parse_md, rel, warn
+from kitlib.util import as_list, die, dump_md, git, license_files, load_yaml, parse_md, rel, warn
 from kitlib.model import Config, Item, scan
 from kitlib.validate import cites, citing_texts
 from kitlib.render import FileMap
@@ -112,7 +112,7 @@ def cmd_import(args) -> None:
                     else:
                         write_tree(out / KINDS[kind], {f"{item_name}.md": payload})
             out.mkdir(parents=True, exist_ok=True)
-            for lic in sorted(repo.glob("LICEN[CS]E*")) + sorted(repo.glob("COPYING*")) + sorted(repo.glob("NOTICE*")):
+            for lic in license_files(repo):
                 shutil.copy2(lic, out / lic.name)
         same = commit != "local" and commit == locked.get("commit") and "fetched" in locked
         lock[name] = {

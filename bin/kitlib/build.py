@@ -8,8 +8,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from kitlib.paths import ROOT, SRC
-from kitlib.util import die, sha
+from kitlib.paths import LOCK, ROOT, SRC, VENDOR
+from kitlib.util import die, license_files, load_yaml, sha
 from kitlib.registry import local_on
 from kitlib.model import Config
 from kitlib.render import build_target, FileMap, render_instructions
@@ -32,7 +32,47 @@ def claude_plugin(cfg: Config, files: FileMap) -> FileMap:
                 "description": m.get("description", "")}
     if m.get("author"):
         manifest["author"] = m["author"]
+    if m.get("license"):
+        manifest["license"] = m["license"]
+    out.update(license_tree(cfg))
     out[".claude-plugin/plugin.json"] = (json.dumps(manifest, indent=2, ensure_ascii=False).encode() + b"\n", False)
+    return out
+
+
+def license_tree(cfg: Config) -> FileMap:
+    """What the plugin owes: our LICENSE, each import's license and notice files, and THIRD_PARTY_NOTICES.md (source,
+    pinned commit, license and items per import, then what the kit changes in the files it imports)."""
+    out: FileMap = {"LICENSE": ((ROOT / "LICENSE").read_bytes(), False)}
+    lock = load_yaml(LOCK)
+    lines = ["# Third-party notices", "",
+             "adorno is released under the terms of `LICENSE`. It ships items "
+             "imported from the projects below, each under its own license: the full texts, with their copyright "
+             "notices, are in the files listed for each one.", ""]
+    for imp in cfg.manifest.get("imports") or []:
+        name, locked = imp["name"], lock.get(imp["name"])
+        if not locked:
+            die(f"import {name} is not in kit.lock: run `bin/kit import {name}`")
+        texts = []
+        for f in license_files(VENDOR / name):
+            out[f"licenses/{name}/{f.name}"] = (f.read_bytes(), False)
+            texts.append(f"licenses/{name}/{f.name}")
+        if not texts:   # no file at the root of the upstream repo: the one inside each skill, shipped with it
+            texts = [f"skills/{d.name}/{f.name}" for d in sorted((VENDOR / name / "skills").glob("*"))
+                     for f in license_files(d)]
+        if not texts:
+            die(f"vendor/{name}: no LICENSE, COPYING or NOTICE file, at its root or in its skills")
+        lines += [f"## {name}", "",
+                  f"- Source: {imp['source'].replace('github:', 'https://github.com/', 1)} at commit `{locked['commit']}`",
+                  f"- License: {imp['license']}, in " + ", ".join(f"`{t}`" for t in texts),
+                  "- Items: " + ", ".join(f"`{i}`" for i in locked["items"]), ""]
+    lines += ["## Changes made to the imported files", "",
+              # true while no import sets `prefix`, imports agents or workflows, or is the target of an `extends:`
+              "`kit import` re-serializes the YAML front matter of each imported `SKILL.md` (setting its `name`) and "
+              "trims the whitespace around its body. At build, `kit build` adds "
+              "`disable-model-invocation: true` to the imported skills no "
+              "workflow or instruction of adorno names, so they stay out of the model's list. The text of each "
+              "`SKILL.md` body and every other imported file are shipped unchanged.", ""]
+    out["THIRD_PARTY_NOTICES.md"] = ("\n".join(lines).encode(), False)
     return out
 
 
@@ -42,7 +82,8 @@ def marketplace_json(cfg: Config) -> bytes:
         "name": m["name"],
         "owner": m.get("author") or {"name": m["name"]},
         "plugins": [{"name": m["name"], "source": "./dist/claude-plugin",
-                     "description": m.get("description", ""), "version": m.get("version", "0.0.0")}],
+                     "description": m.get("description", ""), "version": m.get("version", "0.0.0"),
+                     **({"license": m["license"]} if m.get("license") else {})}],
     }
     return json.dumps(data, indent=2, ensure_ascii=False).encode() + b"\n"
 

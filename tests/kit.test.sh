@@ -345,7 +345,7 @@ if [ "$got" != 0 ] && grep -q "presets.sql reuses the name of a public preset" <
 
 # a throwaway copy of the kit to break the public sources
 SB="$TMP/sandbox"; mkdir -p "$SB"
-cp -r "$ROOT/bin" "$ROOT/src" "$ROOT/adapters" "$ROOT/vendor" "$ROOT/kit.yaml" "$ROOT/kit.lock" "$ROOT/repos.yaml" "$SB/"
+cp -r "$ROOT/bin" "$ROOT/src" "$ROOT/adapters" "$ROOT/vendor" "$ROOT/kit.yaml" "$ROOT/kit.lock" "$ROOT/repos.yaml" "$ROOT/LICENSE" "$SB/"
 SBKIT=("${KIT[@]}"); SBKIT[${#SBKIT[@]}-1]="$SB/bin/kit"
 printf -- '---\ndescription: A lonely agent no role names.\ntools: [read]\nmodel: fast\n---\n\nNothing.\n' >"$SB/src/agents/feat/lonely.md"
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
@@ -376,6 +376,12 @@ mkdir -p "$SB/vendor/fixture/skills/lonely"
 printf -- '---\nname: lonely\ndescription: An imported skill no item cites.\n---\n\nNothing.\n' >"$SB/vendor/fixture/skills/lonely/SKILL.md"
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "orphan skill 'lonely' (import fixture): no item cites it" <<<"$out"; then ok "an imported skill no item cites fails the public check"; else ko "an imported skill no item cites fails the public check" "exit $got: $(tail -c 300 <<<"$out")"; fi
+if grep -q 'import fixture: missing `license`' <<<"$out"; then ok "an import without a license key fails the check"; else ko "an import without a license key fails the check" "$(tail -c 300 <<<"$out")"; fi
+if grep -q "vendor/fixture: no LICENSE, COPYING or NOTICE file" <<<"$out"; then ok "an import without a license file fails the check"; else ko "an import without a license file fails the check" "$(tail -c 300 <<<"$out")"; fi
+printf '    license: MIT\n' >>"$SB/kit.yaml"
+echo "MIT License" >"$SB/vendor/fixture/skills/lonely/LICENSE.txt"
+out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
+check "a license key and a license file inside a skill clear both" '[ "$got" != 0 ] && grep -q "orphan skill .lonely." <<<"$out" && ! grep -q -e "missing \`license\`" -e "vendor/fixture: no LICENSE" <<<"$out"'
 printf 'Use `lonely-helper` for this.\n' >"$SB/src/instructions/99-probe.md"
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "orphan skill 'lonely' (import fixture)" <<<"$out"; then ok "a longer name containing the skill's is not a citation"; else ko "a longer name containing the skill's is not a citation" "exit $got: $(tail -c 300 <<<"$out")"; fi
@@ -402,6 +408,15 @@ check "entry never reaches a rendered agent, on any target" '! grep -rq "^entry:
 check "the public build has no template identity, the layer present" '! grep -rq "janedoe" "$SB/dist"'
 check "hidden is a Claude setting: no other target gets it" \
   '[ -d "$SB/dist/codex" ] && [ -f "$SB/dist/gemini/.gemini/commands/adorno-agent-review-code.toml" ] && ! grep -rq "disable-model-invocation" "$SB/dist/codex" "$SB/dist/gemini"'
+PL="$SB/dist/claude-plugin"
+check "the plugin ships our LICENSE and each import's license and notice files" \
+  'cmp -s "$PL/LICENSE" "$ROOT/LICENSE" && cmp -s "$PL/licenses/addy/LICENSE" "$ROOT/vendor/addy/LICENSE" && [ -f "$PL/licenses/impeccable/NOTICE.md" ]'
+check "the notices have one section per import, with its pinned commit and license" \
+  '[ "$(grep -c "^## " "$PL/THIRD_PARTY_NOTICES.md")" = "$(( $(grep -c "^  - name: " "$ROOT/kit.yaml") + 1 ))" ] && grep -q "$(awk "/^addy:/{f=1} f&&/commit:/{print \$2; exit}" "$ROOT/kit.lock")" "$PL/THIRD_PARTY_NOTICES.md" && grep -q "^- License: Apache-2.0, in \`licenses/playwright/LICENSE\`" "$PL/THIRD_PARTY_NOTICES.md"'
+check "an import without a root license points to the one in its skill" \
+  'grep -q "^- License: Apache-2.0, in \`skills/webapp-testing/LICENSE.txt\`" "$PL/THIRD_PARTY_NOTICES.md" && [ -f "$PL/skills/webapp-testing/LICENSE.txt" ]'
+check "plugin.json and the marketplace entry carry the license" \
+  '[ "$(jq -r .license "$PL/.claude-plugin/plugin.json")" = MIT ] && [ "$(jq -r ".plugins[0].license" "$SB/.claude-plugin/marketplace.json")" = MIT ]'
 
 echo "check --dist on a fresh clone"
 # a fresh clone: only what .gitignore lets be committed
@@ -422,6 +437,10 @@ rm -rf "$SB/dist/claude"
 mv "$SB/dist/AGENTS.md" "$TMP/agents.bak"
 expect_exit 1 "a missing dist/AGENTS.md fails check --dist" -- env ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check --dist
 mv "$TMP/agents.bak" "$SB/dist/AGENTS.md"
+cp "$PL/THIRD_PARTY_NOTICES.md" "$TMP/notices.bak"
+echo stale >>"$PL/THIRD_PARTY_NOTICES.md"
+expect_exit 1 "stale third-party notices fail check --dist" -- env ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check --dist
+cp "$TMP/notices.bak" "$PL/THIRD_PARTY_NOTICES.md"
 
 expect_exit 0 "the real registry passes with every dispatcher's roles covered" -- env ADORNO_LOCAL="$TMP/none" "${KIT[@]}" check
 check "no area_reviewers reader is left in src/" '[ -d "$ROOT/src" ] && [ -f "$ROOT/bin/kit" ] && [ -f "$ROOT/bin/kitlib/validate.py" ] && [ -f "$ROOT/bin/kitlib/commands.py" ] && ! grep -rn --exclude-dir=__pycache__ "area_reviewers" "$ROOT/src" "$ROOT/bin/kit" "$ROOT/bin/kitlib" | grep -v -e "src/skills/adorno-setup/" -e "bin/kitlib/validate.py:.*area_reviewers\|bin/kitlib/commands.py:.*area_reviewers" -e SCHEMA.md | grep .'
