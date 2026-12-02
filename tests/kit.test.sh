@@ -317,7 +317,7 @@ bad "an area role naming an unknown agent" $'  ghost/repo:\n    areas: {back: {b
 bad "a role outside its families" $'  ghost/repo:\n    areas: {back: {build: "agent:review:code"}}' "not a feat/test/docs/chore agent"
 bad "an unknown skill in an area" $'  ghost/repo:\n    areas: {back: {skills: [no-such-skill]}}' "unknown skill 'no-such-skill'"
 bad "a non-string skill in an area" $'  ghost/repo:\n    areas: {back: {skills: [3]}}' "areas.back.skills names unknown skill '3'"
-for entry in "/" "/a b" "/a/b" "/../x" "-/a b"; do
+for entry in "/" "/a b" "/a/b" "/../x" "-/a b" "/a:b:c" "/:a" "/a:" "/:"; do
   bad "a repo skill shaped '$entry' fails" "  ghost/repo:
     areas: {back: {skills: [\"$entry\"]}}" "areas.back.skills names an invalid repo skill '${entry#-}'"
 done
