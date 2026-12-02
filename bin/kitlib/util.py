@@ -21,6 +21,11 @@ def warn(msg: str) -> None:
     print(f"warning: {msg}", file=sys.stderr)
 
 
+def license_files(folder: Path) -> list[Path]:
+    """The license and notice files at the top of a folder: what an import must carry with its content."""
+    return [p for g in ("LICEN[CS]E*", "COPYING*", "NOTICE*") for p in sorted(folder.glob(g)) if p.is_file()]
+
+
 def load_yaml(path: Path) -> dict:
     if not path.exists():
         return {}

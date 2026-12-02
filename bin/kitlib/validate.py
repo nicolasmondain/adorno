@@ -10,8 +10,8 @@ import subprocess
 
 from kitlib import ctx
 from kitlib.paths import (ACTIONS, CLAUDE_RULES, EFFORTS, LEGACY_LOCAL, LEVELS, NAME_RE, PONYTAIL_LEVELS,
-                          PRICE_KEYS, ROOT, SECRET_ENV_RE, SRC, TIERS)
-from kitlib.util import as_list, load_yaml, rel, warn
+                          PRICE_KEYS, ROOT, SECRET_ENV_RE, SRC, TIERS, VENDOR)
+from kitlib.util import as_list, license_files, load_yaml, rel, warn
 from kitlib.registry import local_conf, local_on, registry
 from kitlib.model import Config, Item
 
@@ -77,6 +77,7 @@ def validate(cfg: Config, items: dict[str, dict[str, Item]]) -> list[str]:
                                 {i.name for i in items["skill"].values()} | set(items["skill"]),
                                 {w.id for w in items["workflow"].values()})
     errors += validate_roles(reg, items, agent_ids)
+    errors += import_licenses(cfg)
     if not local_on():   # the public registry must leave no agent unreachable
         for orphan in orphan_agents(reg, items):
             errors.append(f"orphan agent '{orphan}': no area role, fallback or entry names it")
@@ -179,6 +180,21 @@ def citing_texts(local: list[Item]) -> list[tuple[str, str]]:
     if (ROOT / "repos.yaml").exists():
         texts.append(("repos.yaml", (ROOT / "repos.yaml").read_text(encoding="utf-8")))
     return texts
+
+
+def import_licenses(cfg: Config) -> list[str]:
+    """The plugin redistributes every import: each must declare its license and carry its text, at the root of
+    vendor/<import>/ or inside its skills (the build ships both, see build.license_tree)."""
+    errors: list[str] = []
+    for imp in cfg.manifest.get("imports") or []:
+        name = imp.get("name")
+        if not imp.get("license"):
+            errors.append(f"kit.yaml: import {name}: missing `license` (its SPDX id, e.g. MIT or Apache-2.0)")
+        folder = VENDOR / str(name)
+        if not license_files(folder) and not any(
+                license_files(d) for d in (folder / "skills").glob("*")):
+            errors.append(f"vendor/{name}: no LICENSE, COPYING or NOTICE file, at its root or in its skills")
+    return errors
 
 
 def orphan_skills(cfg: Config, items: dict) -> list[str]:

@@ -6,6 +6,7 @@
 # Claude Code plugin name: commands are called /adorno:<name>.
 name: adorno
 version: 0.2.0
+license: MIT
 description: "Adorno, an agent that works like you: it reviews the PRs you are asked to review, answers the reviews you receive and opens your PRs, with your standards and your voice. Portable agent setup (Claude Code, Codex, Gemini CLI) built on addy/agent-skills and ponytail."
 
 # Targets built by `kit build` and installed by default by `kit install`.
@@ -34,19 +35,22 @@ skill_data:
 #   include  glob patterns relative to the repo (default: every folder containing a SKILL.md)
 #   type     type of the .md files found outside skills: agent (default) or workflow
 #   prefix   prefix added to names to avoid collisions
+#   license  its SPDX id (MIT, Apache-2.0…), required: THIRD_PARTY_NOTICES.md in the plugin lists it, `kit check`
+#            fails without it or without a license file in vendor/<name>/ (root or skills)
 #   uncited  imported skills no item cites, kept on purpose (called by hand, or pending a decision); `kit check`
 #            fails on any other
 #
 # A local item can extend an imported one without copying it:
 #   extends: addy/<agent>   (its body is appended to the original)
 imports:
-  # 23 skills by phase (Define → Ship). MIT. Its reviewer agents are left out: their Markdown reports, severities and
+  # 23 skills by phase (Define → Ship). Its reviewer agents are left out: their Markdown reports, severities and
   # /ship composition contradict our review format; the few checks we keep are written in review:code, :security, :tests.
   # Left out on purpose: using-agent-skills (routes like core:router, stops to ask) and git-workflow-and-versioning
   # (feature/ branches, tags, no squash): they compete with core:router and adorno-commit.
   - name: addy
     source: github:addyosmani/agent-skills
     ref: main
+    license: MIT
     include: [skills/api-and-interface-design, skills/browser-testing-with-devtools, skills/ci-cd-and-automation,
               skills/code-review-and-quality, skills/code-simplification, skills/constraint-driven-development,
               skills/context-engineering, skills/debugging-and-error-recovery, skills/deprecation-and-migration,
@@ -58,39 +62,44 @@ imports:
     # pending: shipping-and-launch until #21 cites it, doubt-driven-development until its bench decides
     uncited: [doubt-driven-development, shipping-and-launch]
 
-  # "The least code that works" discipline + review, audit, debt ledger. MIT.
+  # "The least code that works" discipline + review, audit, debt ledger.
   - name: ponytail
     source: github:DietrichGebert/ponytail
     ref: main
+    license: MIT
     include: [skills/ponytail, skills/ponytail-review, skills/ponytail-audit, skills/ponytail-debt]
     uncited: [ponytail-audit, ponytail-debt]   # /ponytail-audit, /ponytail-debt: called by hand
 
-  # Browser QA: screenshots, WebM video, traces, test generation (`@playwright/cli` CLI). Apache-2.0.
+  # Browser QA: screenshots, WebM video, traces, test generation (`@playwright/cli` CLI).
   - name: playwright
     source: github:microsoft/playwright-cli
     ref: main
+    license: Apache-2.0
     include: [skills/playwright-cli]
 
-  # Lightweight QA of a local app with Python Playwright: screenshots and console logs. Apache-2.0.
+  # Lightweight QA of a local app with Python Playwright: screenshots and console logs.
   - name: anthropic
     source: github:anthropics/skills
     ref: main
+    license: Apache-2.0
     include: [skills/webapp-testing]
 
-  # Advanced TypeScript: types, guardrails, strict tsconfig. MIT.
+  # Advanced TypeScript: types, guardrails, strict tsconfig.
   - name: jeffallan
     source: github:Jeffallan/claude-skills
     ref: main
-    include: [skills/typescript-pro]
+    license: MIT
+    include: [plugin/skills/typescript-pro]
 
   # Frontend design: PRODUCT.md / DESIGN.md context, craft floor, and a deterministic detector (`impeccable detect`,
   # no LLM) the front agents run on UI files. Its launcher runs an engine already installed (sibling, ~/.impeccable/bin,
   # PATH: probed, not hashed), else downloads a pinned one into ~/.impeccable/bin, checked against
-  # scripts/engine-checksums.txt. Apache-2.0. Claude build, shipped to every target (paths resolve from the skill
+  # scripts/engine-checksums.txt. Claude build, shipped to every target (paths resolve from the skill
   # folder).
   # shortcut: whole skill folder (~1.7 MB of live/Windows assets in vendor/ and dist/); add an exclude key to imports
   # when a second heavy import lands or the plugin size matters.
   - name: impeccable
     source: github:pbakaus/impeccable
     ref: main
+    license: Apache-2.0
     include: [.claude/skills/impeccable]
