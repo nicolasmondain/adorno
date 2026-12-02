@@ -1002,6 +1002,29 @@ expect_jq "... resolves, to the real path, as the first location" \
   ".path == \"$RLP/.agents/skills/acme-l/SKILL.md\" and .kind == \"skill\""
 expect_exit 2 "--dir outside any git checkout" -- RSK /acme-a --dir "$TMP/rk-out"
 expect_exit 2 "no name" -- RSK --dir "$RK"
+jq '.repos["rk/app"] = {"commit_skill": "/acme-a", "pr_skill": "acme-unprefixed",
+      "after_pr": [{"skill": "acme-changelog", "workflows": ["workflow:issue:fix"]}, {"skill": "/acme-gone", "workflows": ["workflow:issue:fix"]}],
+      "areas": {"front": {"skills": ["/acme-a", "typescript-pro"], "sub": {"forms": {"skills": ["/acme-p:acme-c"]}}},
+                "always": {"skills": ["/acme-gone"]}},
+      "fallbacks": {"perf": {"skills": ["/acme-d"]}}}
+    | .repos["rk/clean"] = {"setup_skill": "/acme-b", "areas": {"front": {"skills": ["/acme-d"]}}}' \
+  "$ROOT/tests/fixtures/repos.json" >"$TMP/rk-repos.json"
+reg "$TMP/rk-repos.json"
+expect_exit 1 "--check: a dangling /name" -- RSK --check rk/app --dir "$RK"
+expect_jq "... every origin of a name in from, its path or null, only the missing one dangling" \
+  ".repo == \"rk/app\" and .dangling == [\"/acme-gone\"] and .checked == [
+     {skill: \"/acme-a\", from: [\"areas.front.skills\", \"areas.front.sub.forms.skills\", \"commit_skill\"], path: \"$RKP/.claude/skills/acme-a/SKILL.md\"},
+     {skill: \"/acme-d\", from: [\"fallbacks.perf.skills\"], path: \"$RKP/.claude/commands/acme-d.md\"},
+     {skill: \"/acme-gone\", from: [\"after_pr[1].skill\", \"areas.always.skills\"], path: null},
+     {skill: \"/acme-p:acme-c\", from: [\"areas.front.sub.forms.skills\"], path: \"$RKP/.agents/plugins/acme-p/skills/acme-c/SKILL.md\"}]"
+expect_jq "... an entry without / is not tested" '[.checked[].skill | select(startswith("/") | not)] == []'
+grep -q "/acme-gone" "$TMP/err" && ok "... the dangling one said on stderr" || ko "... the dangling one said on stderr" "$(cat "$TMP/err")"
+out="$(cd "$RK" && RSK --check rk/clean 2>"$TMP/err")"; got=$?
+[ "$got" = 0 ] && jq -e '.dangling == [] and (.checked | map(.skill)) == ["/acme-b", "/acme-d"]' >/dev/null <<<"$out" \
+  && ok "--check: all resolvable (setup_skill, an area), without --dir: exit 0" || ko "--check: all resolvable" "exit $got: $out $(cat "$TMP/err")"
+expect_exit 3 "--check: an unregistered repo" -- RSK --check nobody/repo --dir "$RK"
+expect_exit 2 "--check needs owner/repo" -- RSK --check --dir "$RK"
+reg "$ROOT/tests/fixtures/repos.json"
 [ -z "$(git -C "$RK" status --porcelain)" ] && ok "repo-skill writes nothing in the checkout" || ko "repo-skill wrote in the checkout"
 
 echo "refactor-gate"
