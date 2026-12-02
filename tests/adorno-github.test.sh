@@ -953,6 +953,57 @@ expect_exit 0 "a diff without markers" -- "$S/pr-shortcuts" "$TMP/clean.diff"
 expect_jq "empty ledger" '. == {shortcuts: [], count: 0}'
 expect_exit 2 "a missing diff file is a usage error" -- "$S/pr-shortcuts" "$TMP/none.diff"
 
+echo "repo-skill (a repo's own skill, inside its checkout)"
+RK="$TMP/rk"; git init -q "$RK"; RKP="$(cd -P "$RK" && pwd -P)"
+mkdir -p "$RK/.claude/skills/acme-a" "$RK/.agents/skills/acme-b" "$RK/.agents/plugins/acme-p/skills/acme-c" \
+  "$RK/.claude/commands" "$RK/.claude/skills/acme-both" "$RK/.agents/skills/acme-both" "$RK/.agents/skills/acme-file" \
+  "$TMP/rk-out/acme-evil"
+for f in .claude/skills/acme-a/SKILL.md .agents/skills/acme-b/SKILL.md .agents/plugins/acme-p/skills/acme-c/SKILL.md \
+  .claude/commands/acme-d.md .claude/skills/acme-both/SKILL.md .agents/skills/acme-both/SKILL.md; do
+  printf '# x\n' >"$RK/$f"
+done
+printf '# outside\n' >"$TMP/rk-out/acme-evil/SKILL.md"
+ln -s "$TMP/rk-out/acme-evil" "$RK/.claude/skills/acme-evil"  # a sibling folder sharing the checkout's name as prefix
+ln -s "$TMP/rk-out/acme-evil/SKILL.md" "$RK/.agents/skills/acme-file/SKILL.md"
+ln -s ../../../rk-out/acme-evil/SKILL.md "$RK/.claude/commands/acme-rel.md"
+git -C "$RK" add -A; git -C "$RK" commit -qm init
+RSK() { env CLAUDE_CODE_SESSION_ID=sess-repo-skill "$S/repo-skill" "$@"; }  # no run of this session: works at L0
+expect_exit 0 "a skill of .claude/skills" -- RSK /acme-a --dir "$RK"
+expect_jq "... its JSON: the /name, the absolute path, kind skill" \
+  ".skill == \"/acme-a\" and .path == \"$RKP/.claude/skills/acme-a/SKILL.md\" and .kind == \"skill\""
+expect_exit 0 "a name without the leading /" -- RSK acme-b --dir "$RK"
+expect_jq "... a skill of .agents/skills, named with its /" \
+  ".skill == \"/acme-b\" and .path == \"$RKP/.agents/skills/acme-b/SKILL.md\" and .kind == \"skill\""
+expect_exit 0 "plugin:name" -- RSK /acme-p:acme-c --dir "$RK"
+expect_jq "... a plugin skill" ".path == \"$RKP/.agents/plugins/acme-p/skills/acme-c/SKILL.md\" and .kind == \"plugin\""
+expect_exit 0 "a command" -- RSK /acme-d --dir "$RK"
+expect_jq "... of .claude/commands" ".path == \"$RKP/.claude/commands/acme-d.md\" and .kind == \"command\""
+expect_exit 0 "a name in two places" -- RSK /acme-both --dir "$RK"
+expect_jq "... the first match wins" ".path == \"$RKP/.claude/skills/acme-both/SKILL.md\""
+out="$(cd "$RK/.claude/commands" && RSK /acme-a 2>"$TMP/err")"; got=$?
+[ "$got" = 0 ] && jq -e ".path == \"$RKP/.claude/skills/acme-a/SKILL.md\"" >/dev/null <<<"$out" \
+  && ok "without --dir: the git toplevel of the current directory" || ko "without --dir" "exit $got: $out $(cat "$TMP/err")"
+expect_exit 1 "an unknown name" -- RSK /acme-none --dir "$RK"
+[ -z "$out" ] && grep -q "/acme-none" "$TMP/err" && grep -q ".claude/commands/acme-none.md" "$TMP/err" \
+  && ok "... nothing on stdout, the name and the paths tried on stderr" || ko "... unresolved output" "$out / $(cat "$TMP/err")"
+for bad in ../x a/b /a/b "a b" a:b:c / "" .. /etc/passwd a.b; do
+  expect_exit 2 "a name outside the shape: '$bad'" -- RSK "$bad" --dir "$TMP/nowhere"
+  grep -q "invalid skill name" "$TMP/err" || ko "... '$bad' refused before any file system access" "$(cat "$TMP/err")"
+done
+expect_exit 1 "a skill folder symlinked outside the checkout" -- RSK /acme-evil --dir "$RK"
+[ -z "$out" ] && grep -q "leaves the checkout" "$TMP/err" && ok "... unresolved, said on stderr" || ko "... symlink out" "$(cat "$TMP/err")"
+expect_exit 1 "a SKILL.md symlinked outside the checkout" -- RSK /acme-file --dir "$RK"
+expect_exit 1 "a command symlinked outside by a relative link" -- RSK /acme-rel --dir "$RK"
+RL="$TMP/rl"; git init -q "$RL"; RLP="$(cd -P "$RL" && pwd -P)"
+mkdir -p "$RL/.agents/skills/acme-l" "$RL/.claude"; printf '# x\n' >"$RL/.agents/skills/acme-l/SKILL.md"
+ln -s ../.agents/skills "$RL/.claude/skills"
+expect_exit 0 "a symlink inside the checkout (.claude/skills -> .agents/skills)" -- RSK /acme-l --dir "$RL"
+expect_jq "... resolves, to the real path, as the first location" \
+  ".path == \"$RLP/.agents/skills/acme-l/SKILL.md\" and .kind == \"skill\""
+expect_exit 2 "--dir outside any git checkout" -- RSK /acme-a --dir "$TMP/rk-out"
+expect_exit 2 "no name" -- RSK --dir "$RK"
+[ -z "$(git -C "$RK" status --porcelain)" ] && ok "repo-skill writes nothing in the checkout" || ko "repo-skill wrote in the checkout"
+
 echo "refactor-gate"
 if [ -f "$REAL" ]; then
   # the public areas (tests: *.test.*, built by agent:test:unit): the gate reads its test files from them
@@ -1595,6 +1646,7 @@ guard_at deny "$C" "" "gh pr merge 42"
 guard_at deny "$C" "sess-other" "gh pr create --title t --body b"
 guard_at deny "$C" "" "gh pr create -R acme/readonly --title t --body b"
 guard_at allow "$C" "" "$S/repo-conf acme/docs"
+guard_at allow "$C" "" "$S/repo-skill /acme-design --dir ."
 guard_at allow "$C" "" "$S/run-usage collect --session s --since 2026-11-10T10:00:00Z --until 2026-11-10T11:00:00Z"
 guard_at allow "$C" "" "$S/pr-shortcuts .agent-run/x/branch.diff"
 guard_at allow "$C" "" "$S/run-budget 20261120T000000-1-1"

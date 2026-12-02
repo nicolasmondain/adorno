@@ -14,6 +14,7 @@ JSON on stdout; messages go to stderr. Prerequisites: authenticated `gh` and `jq
 | Script | Does | Level |
 | --- | --- | --- |
 | `repo-conf owner/repo` | the repo's merged settings (base, commands, thread policy…) | L0 |
+| `repo-skill NAME [--dir PATH]` | a repo's own skill (`/NAME` in the settings) in the checkout of PATH: `{skill, path, kind}`, first of `.claude/skills`, `.agents/skills`, `PLUGIN:SKILL` in `.agents/plugins`, `.claude/commands`; exit 1 unresolved or real path outside the checkout, 2 a name outside `[A-Za-z0-9_-]+` with at most one `:` | L0 |
 | `pr-status [--ready] [owner/repo]` | all your open PRs: branch, review, CI, threads, `blocker`; `--ready`: without drafts, most recent first | L0 |
 | `pr-review-requested [owner/repo]` | PRs where your review is requested (directly or via a team), `reviewedHead` | L0 |
 | `pr-feedback-fetch owner/repo#N` | threads, comments and review summaries to handle (`needsReply`, `bot`), CI; `pending`: their ids keyed by last activity, for `watch-seen` | L0 |

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Usage: repo-skill NAME [--dir PATH]
+# Resolves a repo's own skill, named `/NAME` in the settings (the leading `/` is optional here), in the checkout of
+# PATH (its git toplevel; default: the current directory's). First match of: .claude/skills/NAME/SKILL.md,
+# .agents/skills/NAME/SKILL.md, PLUGIN:SKILL → .agents/plugins/PLUGIN/skills/SKILL/SKILL.md, .claude/commands/NAME.md.
+# Prints {"skill": "/NAME", "path": real absolute path, "kind": "skill" | "plugin" | "command"}.
+# Exit 1: unresolved, or the match's real path leaves the checkout (a symlink pointing out); the paths tried on stderr.
+# Exit 2: NAME outside [A-Za-z0-9_-]+ with at most one `:`, refused before any file system access.
+# Read-only: writes nothing, needs no run (L0).
+. "$(dirname "$0")/_lib.sh"
+
+SKILL_NAME_RE='^[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)?$'
+
+# real_path FILE -> FILE with every symlink resolved (no `realpath` on stock macOS); FILE exists (`-f` followed it)
+real_path() {
+  local f="$1" t
+  while [ -L "$f" ]; do
+    t="$(readlink "$f")"
+    case "$t" in /*) f="$t" ;; *) f="$(dirname "$f")/$t" ;; esac
+  done
+  printf '%s/%s' "$(cd -P "$(dirname "$f")" && pwd -P)" "$(basename "$f")"
+}
+
+# resolve NAME ROOT -> the JSON of the first match inside ROOT (a real path); 1 when none
+resolve() {
+  local n="${1#/}" root="$2" kind rel real tried=""
+  local candidates="skill .claude/skills/$n/SKILL.md
+skill .agents/skills/$n/SKILL.md"
+  case "$n" in *:*) candidates="$candidates
+plugin .agents/plugins/${n%%:*}/skills/${n#*:}/SKILL.md" ;; esac
+  candidates="$candidates
+command .claude/commands/$n.md"
+  while read -r kind rel; do
+    tried="$tried $rel"
+    [ -f "$root/$rel" ] || continue
+    real="$(real_path "$root/$rel")"
+    case "$real" in
+      "$root"/*) jq -n --arg s "/$n" --arg p "$real" --arg k "$kind" '{skill: $s, path: $p, kind: $k}'; return 0 ;;
+      *) log "$rel leaves the checkout ($real)"; tried="$tried (outside)" ;;
+    esac
+  done <<<"$candidates"
+  log "/$n not found in $root; tried:$tried"
+  return 1
+}
+
+name="" dir="." named=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) [ $# -ge 2 ] || die "--dir needs a path" "$E_USAGE"; dir="$2"; shift 2 ;;
+    -*) die "unknown option $1" "$E_USAGE" ;;
+    *) ! $named || die "one NAME only" "$E_USAGE"; name="$1"; named=true; shift ;;
+  esac
+done
+$named || die "usage: repo-skill NAME [--dir PATH]" "$E_USAGE"
+[[ "${name#/}" =~ $SKILL_NAME_RE ]] || die "invalid skill name '$name': /[A-Za-z0-9_-]+, at most one ':'" "$E_USAGE"
+top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || die "$dir is not in a git checkout" "$E_USAGE"
+root="$(cd -P "$top" && pwd -P)"
+resolve "$name" "$root"
