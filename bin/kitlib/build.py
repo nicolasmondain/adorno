@@ -39,16 +39,10 @@ def claude_plugin(cfg: Config, files: FileMap) -> FileMap:
     return out
 
 
-def source_url(source: str) -> str:
-    return f"https://github.com/{source[len('github:'):]}" if source.startswith("github:") else source
-
-
 def license_tree(cfg: Config) -> FileMap:
     """What the plugin owes: our LICENSE, each import's license and notice files, and THIRD_PARTY_NOTICES.md (source,
     pinned commit, license and items per import, then what the kit changes in the files it imports)."""
-    out: FileMap = {}
-    if (ROOT / "LICENSE").exists():
-        out["LICENSE"] = ((ROOT / "LICENSE").read_bytes(), False)
+    out: FileMap = {"LICENSE": ((ROOT / "LICENSE").read_bytes(), False)}
     lock = load_yaml(LOCK)
     lines = ["# Third-party notices", "",
              "adorno is released under the terms of `LICENSE`. It ships items "
@@ -65,15 +59,19 @@ def license_tree(cfg: Config) -> FileMap:
         if not texts:   # no file at the root of the upstream repo: the one inside each skill, shipped with it
             texts = [f"skills/{d.name}/{f.name}" for d in sorted((VENDOR / name / "skills").glob("*"))
                      for f in license_files(d)]
+        if not texts:
+            die(f"vendor/{name}: no LICENSE, COPYING or NOTICE file, at its root or in its skills")
         lines += [f"## {name}", "",
-                  f"- Source: {source_url(imp['source'])} at commit `{locked['commit']}`",
+                  f"- Source: {imp['source'].replace('github:', 'https://github.com/', 1)} at commit `{locked['commit']}`",
                   f"- License: {imp['license']}, in " + ", ".join(f"`{t}`" for t in texts),
                   "- Items: " + ", ".join(f"`{i}`" for i in locked["items"]), ""]
     lines += ["## Changes made to the imported files", "",
-              "`kit import` re-serializes the YAML front matter of each imported `SKILL.md`. At build, `kit build` adds "
+              # true while no import sets `prefix`, imports agents or workflows, or is the target of an `extends:`
+              "`kit import` re-serializes the YAML front matter of each imported `SKILL.md` (setting its `name`) and "
+              "trims the whitespace around its body. At build, `kit build` adds "
               "`disable-model-invocation: true` to the imported skills no "
-              "workflow or instruction of adorno names, so they stay out of the model's list. The body of each "
-              "`SKILL.md` and every other imported file are shipped unchanged.", ""]
+              "workflow or instruction of adorno names, so they stay out of the model's list. The text of each "
+              "`SKILL.md` body and every other imported file are shipped unchanged.", ""]
     out["THIRD_PARTY_NOTICES.md"] = ("\n".join(lines).encode(), False)
     return out
 

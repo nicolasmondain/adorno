@@ -189,7 +189,7 @@ def import_licenses(cfg: Config) -> list[str]:
         if not imp.get("license"):
             errors.append(f"kit.yaml: import {name}: missing `license` (its SPDX id, e.g. MIT or Apache-2.0)")
         folder = VENDOR / str(name)
-        if folder.is_dir() and not license_files(folder) and not any(
+        if not license_files(folder) and not any(
                 license_files(d) for d in (folder / "skills").glob("*")):
             errors.append(f"vendor/{name}: no LICENSE, COPYING or NOTICE file, at its root or in its skills")
     return errors

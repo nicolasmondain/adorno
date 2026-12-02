@@ -380,8 +380,8 @@ if grep -q 'import fixture: missing `license`' <<<"$out"; then ok "an import wit
 if grep -q "vendor/fixture: no LICENSE, COPYING or NOTICE file" <<<"$out"; then ok "an import without a license file fails the check"; else ko "an import without a license file fails the check" "$(tail -c 300 <<<"$out")"; fi
 printf '    license: MIT\n' >>"$SB/kit.yaml"
 echo "MIT License" >"$SB/vendor/fixture/skills/lonely/LICENSE.txt"
-out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"
-check "a license key and a license file inside a skill clear both" '! grep -q -e "missing \`license\`" -e "vendor/fixture: no LICENSE" <<<"$out"'
+out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
+check "a license key and a license file inside a skill clear both" '[ "$got" != 0 ] && grep -q "orphan skill .lonely." <<<"$out" && ! grep -q -e "missing \`license\`" -e "vendor/fixture: no LICENSE" <<<"$out"'
 printf 'Use `lonely-helper` for this.\n' >"$SB/src/instructions/99-probe.md"
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "orphan skill 'lonely' (import fixture)" <<<"$out"; then ok "a longer name containing the skill's is not a citation"; else ko "a longer name containing the skill's is not a citation" "exit $got: $(tail -c 300 <<<"$out")"; fi

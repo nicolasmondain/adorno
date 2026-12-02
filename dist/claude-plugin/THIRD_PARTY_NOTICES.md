@@ -40,4 +40,4 @@ adorno is released under the terms of `LICENSE`. It ships items imported from th
 
 ## Changes made to the imported files
 
-`kit import` re-serializes the YAML front matter of each imported `SKILL.md`. At build, `kit build` adds `disable-model-invocation: true` to the imported skills no workflow or instruction of adorno names, so they stay out of the model's list. The body of each `SKILL.md` and every other imported file are shipped unchanged.
+`kit import` re-serializes the YAML front matter of each imported `SKILL.md` (setting its `name`) and trims the whitespace around its body. At build, `kit build` adds `disable-model-invocation: true` to the imported skills no workflow or instruction of adorno names, so they stay out of the model's list. The text of each `SKILL.md` body and every other imported file are shipped unchanged.
