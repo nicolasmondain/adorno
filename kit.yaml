@@ -81,7 +81,7 @@ imports:
   - name: jeffallan
     source: github:Jeffallan/claude-skills
     ref: main
-    include: [skills/typescript-pro]
+    include: [plugin/skills/typescript-pro]
 
   # Frontend design: PRODUCT.md / DESIGN.md context, craft floor, and a deterministic detector (`impeccable detect`,
   # no LLM) the front agents run on UI files. Its launcher runs an engine already installed (sibling, ~/.impeccable/bin,
