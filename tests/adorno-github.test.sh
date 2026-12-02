@@ -1007,6 +1007,10 @@ expect_jq "... the inside one" ".path == \"$RKP/.agents/skills/acme-skip/SKILL.m
 grep -q "leaves the checkout" "$TMP/err" && ok "... the skipped one said on stderr" || ko "... the skipped one" "$(cat "$TMP/err")"
 expect_exit 1 "a SKILL.md symlinked to a file of the checkout git does not track" -- RSK /acme-ignored --dir "$RK"
 grep -q "not a tracked .md file" "$TMP/err" && ok "... said on stderr" || ko "... untracked target" "$(cat "$TMP/err")"
+mkdir -p "$RK/.claude/skills/acme-new"; printf '# x\n' >"$RK/.claude/skills/acme-new/SKILL.md"  # after the commit: never added
+expect_exit 1 "a regular SKILL.md never added to git" -- RSK /acme-new --dir "$RK"
+grep -q "not a tracked .md file" "$TMP/err" && ok "... said on stderr" || ko "... never added" "$(cat "$TMP/err")"
+rm -r "$RK/.claude/skills/acme-new"
 expect_exit 1 "a SKILL.md symlinked into .git" -- RSK /acme-git --dir "$RK"
 grep -q "not a tracked .md file" "$TMP/err" && ok "... said on stderr" || ko "... .git target" "$(cat "$TMP/err")"
 expect_exit 1 "a SKILL.md symlinked to a tracked file that is not a .md" -- RSK /acme-txt --dir "$RK"
