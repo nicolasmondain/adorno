@@ -525,7 +525,23 @@ def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: se
         for name in sorted(public & set(local_conf().get("presets") or {})):
             errors.append(f"{where}: presets.{name} reuses the name of a public preset (repos.yaml): give yours "
                           f"another name and `use: [{name}]` in it, then add your keys")
-    scopes = [("defaults", reg.get("defaults") or {})]
+        if "implicit" in local_conf():
+            errors.append(f"{where}: implicit is a public setting (repos.yaml): declare your repos instead")
+    imp = reg.get("implicit")
+    if isinstance(imp, dict):  # fail closed: a level, and every write denied but the pending review
+        if imp.get("max_level") not in LEVELS:
+            errors.append(f"{where}: implicit.max_level must be one of {', '.join(LEVELS)}")
+        perms = imp.get("permissions")
+        deny = (perms.get("deny") or []) if isinstance(perms, dict) else []
+        missing = [a for a in ACTIONS if a != "review" and a not in deny]
+        if missing:
+            errors.append(f"{where}: implicit.permissions.deny must list every action but review: "
+                          f"missing {', '.join(missing)}")
+        if "review" in deny:
+            errors.append(f"{where}: implicit.permissions.deny must not list review (the pending review)")
+        errors += [f"{where}: implicit.pending: unknown workflow '{w}'"
+                   for w in imp.get("pending") or [] if w not in workflow_ids]
+    scopes = [("defaults", reg.get("defaults") or {})] + ([("implicit", imp)] if imp is not None else [])
     scopes += [(f"presets.{n}", c or {}) for n, c in presets.items()]
     scopes += [(f"workspaces.{n}", c or {}) for n, c in (reg.get("workspaces") or {}).items()]
     scopes += [(f"repos.{r}", c or {}) for r, c in (reg.get("repos") or {}).items()]
