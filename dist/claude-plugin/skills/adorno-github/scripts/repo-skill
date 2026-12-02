@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Usage: repo-skill NAME [--dir PATH]
+# Resolves a repo's own skill, named `/NAME` in the settings (the leading `/` is optional here), in the checkout of
+# PATH (its git toplevel; default: the current directory's). First match of: .claude/skills/NAME/SKILL.md,
+# .agents/skills/NAME/SKILL.md, PLUGIN:SKILL → .agents/plugins/PLUGIN/skills/SKILL/SKILL.md, .claude/commands/NAME.md.
+# Prints {"skill": "/NAME", "path": real absolute path, "kind": "skill" | "plugin" | "command"}.
+# Exit 1: unresolved, or the match's real path leaves the checkout (a symlink pointing out); the paths tried on stderr.
+# Exit 2: NAME outside [A-Za-z0-9_-]+ with at most one `:`, refused before any file system access.
+#
+# Usage: repo-skill --check owner/repo [--dir PATH]
+# Resolves every `/name` of the repo's settings (repo-conf): commit_skill, pr_skill, setup_skill, after_pr[].skill,
+# areas.*.skills (sub-areas and `always` included), fallbacks.perf.skills. Prints {"repo", "checked": [{"skill",
+# "from": [setting…], "path" | null}], "dangling": ["/name"…]}; exit 1 when one dangles, 3 if the repo is not
+# registered. An entry without `/` is not tested: it may be a kit skill, or a repo skill these keys accept unprefixed.
+#
+# Read-only: writes nothing, needs no run (L0).
+. "$(dirname "$0")/_lib.sh"
+
+SKILL_NAME_RE='^[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)?$'
+
+# real_path FILE -> FILE with every symlink resolved (no `realpath` on stock macOS); FILE exists (`-f` followed it)
+real_path() {
+  local f="$1" t
+  while [ -L "$f" ]; do
+    t="$(readlink "$f")"
+    case "$t" in /*) f="$t" ;; *) f="$(dirname "$f")/$t" ;; esac
+  done
+  printf '%s/%s' "$(cd -P "$(dirname "$f")" && pwd -P)" "$(basename "$f")"
+}
+
+# resolve NAME ROOT -> the JSON of the first match inside ROOT (a real path); 1 when none
+resolve() {
+  local n="${1#/}" root="$2" kind rel real tried=""
+  local candidates="skill .claude/skills/$n/SKILL.md
+skill .agents/skills/$n/SKILL.md"
+  case "$n" in *:*) candidates="$candidates
+plugin .agents/plugins/${n%%:*}/skills/${n#*:}/SKILL.md" ;; esac
+  candidates="$candidates
+command .claude/commands/$n.md"
+  while read -r kind rel; do
+    tried="$tried $rel"
+    [ -f "$root/$rel" ] || continue
+    real="$(real_path "$root/$rel")"
+    case "$real" in
+      "$root"/*) jq -n --arg s "/$n" --arg p "$real" --arg k "$kind" '{skill: $s, path: $p, kind: $k}'; return 0 ;;
+      *) log "$rel leaves the checkout ($real)"; tried="$tried (outside)" ;;
+    esac
+  done <<<"$candidates"
+  log "/$n not found in $root; tried:$tried"
+  return 1
+}
+
+name="" dir="." named=false check=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) [ $# -ge 2 ] || die "--dir needs a path" "$E_USAGE"; dir="$2"; shift 2 ;;
+    --check) check=true; shift ;;
+    -*) die "unknown option $1" "$E_USAGE" ;;
+    *) ! $named || die "one NAME only" "$E_USAGE"; name="$1"; named=true; shift ;;
+  esac
+done
+$named || die "usage: repo-skill NAME [--dir PATH] | --check owner/repo [--dir PATH]" "$E_USAGE"
+if $check; then
+  split_repo "$name"
+else
+  [[ "${name#/}" =~ $SKILL_NAME_RE ]] || die "invalid skill name '$name': /[A-Za-z0-9_-]+, at most one ':'" "$E_USAGE"
+fi
+top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || die "$dir is not in a git checkout" "$E_USAGE"
+root="$(cd -P "$top" && pwd -P)"
+$check || { resolve "$name" "$root"; exit; }
+
+# every /name of the settings, with the settings naming it
+entries="$(repo_conf "$REPO" | jq -c '
+  [ (("commit_skill", "pr_skill", "setup_skill") as $k | {skill: .[$k], from: $k}),
+    (.after_pr // [] | to_entries[] | {skill: .value.skill, from: "after_pr[\(.key)].skill"}),
+    (.areas // {} | to_entries[] | .key as $a | .value
+      | ({skill: (.skills // [])[], from: "areas.\($a).skills"}),
+        (.sub // {} | to_entries[] | {skill: (.value.skills // [])[], from: "areas.\($a).sub.\(.key).skills"})),
+    {skill: (.fallbacks.perf.skills // [])[], from: "fallbacks.perf.skills"} ]
+  | map(select(.skill | type == "string" and startswith("/")))
+  | group_by(.skill) | map({skill: .[0].skill, from: (map(.from) | unique)})')"
+checked="[]"
+i=0
+while [ "$i" -lt "$(jq length <<<"$entries")" ]; do
+  e="$(jq -c ".[$i]" <<<"$entries")"; skill="$(jq -r .skill <<<"$e")"; path=null
+  if [[ "${skill#/}" =~ $SKILL_NAME_RE ]]; then
+    found="$(resolve "$skill" "$root")" && path="$(jq .path <<<"$found")"
+  else
+    log "invalid skill name '$skill'"
+  fi
+  checked="$(jq --argjson e "$e" --argjson p "$path" '. + [$e + {path: $p}]' <<<"$checked")"
+  i=$((i + 1))
+done
+result="$(jq --arg r "$REPO" '{repo: $r, checked: ., dangling: [.[] | select(.path == null) | .skill]}' <<<"$checked")"
+printf '%s\n' "$result"
+[ "$(jq '.dangling | length' <<<"$result")" = 0 ]
