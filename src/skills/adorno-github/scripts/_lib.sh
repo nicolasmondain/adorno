@@ -260,6 +260,9 @@ require_level() {
   fi
   if [ -n "${3:-}" ]; then
     if jq -e --arg a "$3" '(.permissions.deny // []) | index([$a])' >/dev/null <<<"$conf"; then
+      if [ "$(jq -r '.implicit // false' <<<"$conf")" = true ]; then
+        die "$1 denies '$3': it is declared nowhere, so it has the implicit scope (reports and pending reviews only); run the adorno-setup skill to declare it" "$E_POLICY"
+      fi
       die "$1 denies '$3' (permissions.deny in your local config)" "$E_POLICY"
     fi
     if jq -e --arg a "$3" '.deny | index([$a])' >/dev/null <<<"$g"; then

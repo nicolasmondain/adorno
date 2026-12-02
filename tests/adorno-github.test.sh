@@ -938,7 +938,7 @@ expect_exit 2 "a missing diff file is a usage error" -- "$S/pr-shortcuts" "$TMP/
 echo "refactor-gate"
 if [ -f "$REAL" ]; then
   # the public areas (tests: *.test.*, built by agent:test:unit): the gate reads its test files from them
-  jq '.repos = {"acme/gate": {}}' "$REAL" >"$TMP/gate-repos.json"; reg "$TMP/gate-repos.json"
+  jq '.repos = {"acme/gate": {}} | del(.implicit)' "$REAL" >"$TMP/gate-repos.json"; reg "$TMP/gate-repos.json"
   G="$TMP/gate"
   gate_repo() {  # gate_repo NAME — a fresh repo with src/a.js and src/a.test.js; sets GB to its base sha
     mkdir -p "$G/$1/src"; git -C "$G/$1" init -q
@@ -1054,6 +1054,29 @@ if [ -f "$REAL" ]; then
   reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "refactor-gate tests need dist/ — run bin/kit build first"
+fi
+
+echo "implicit scope (the public registry, no personal layer)"
+if [ -f "$REAL" ]; then
+  reg "$REAL"
+  expect_exit 0 "an undeclared repo resolves to the implicit scope" -- "$S/repo-conf" acme/unknown
+  expect_jq "... restricted: L3, every write denied but a pending review, no pending key" \
+    '.implicit == true and .max_level == "L3" and (has("pending") | not) and (.permissions.deny | index("review") | not)
+     and (.permissions.deny | contains(["push", "reply", "comment", "resolve", "rerequest", "submit", "open_pr", "ci_rerun"]))'
+  expect_exit 0 "a pending run of workflow:pr:review on it" -- \
+    "$S/run-begin" --workflow workflow:pr:review --mode pending --level L3 --repo acme/unknown
+  IMPL="$(jq -r .id <<<"$out")"
+  printf '{"body":"ok","comments":[]}' >"$TMP/implicit-pending.json"
+  printf '{"event":"COMMENT","body":"ok","comments":[]}' >"$TMP/implicit-submit.json"
+  FAKE_PR_AUTHOR=alice expect_exit 0 "... a pending review passes" -- "$S/pr-review-submit" acme/unknown#10 "$TMP/implicit-pending.json"
+  FAKE_PR_AUTHOR=alice expect_exit 4 "... a submitted review is refused" -- "$S/pr-review-submit" acme/unknown#10 "$TMP/implicit-submit.json"
+  expect_exit 4 "... a reply is refused" -- "$S/pr-reply" acme/unknown#10 T1 "$TMP/pbody.md"
+  grep -q "implicit scope.*adorno-setup" "$TMP/err" && ok "... naming the implicit scope and adorno-setup" || ko "... naming the implicit scope and adorno-setup" "$(cat "$TMP/err")"
+  IC="$TMP/implicit-clone"; git init -q "$IC"; git -C "$IC" remote add origin git@github.com:acme/unknown.git
+  git -C "$IC" checkout -qb feat/implicit-x; git -C "$IC" commit -q --allow-empty -m "feat: x"
+  expect_exit 4 "... a push is refused" -- "$S/git-push" acme/unknown feat/implicit-x --dir "$IC"
+  "$S/run-end" "$IMPL" >/dev/null
+  reg "$ROOT/tests/fixtures/repos.json"
 fi
 
 echo "pr-review-submit"
