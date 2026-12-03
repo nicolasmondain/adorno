@@ -28,7 +28,8 @@
 #                    (single role: own else parent's; list: parent's + own). `always` (`review`, `skills`) applies to
 #                    every change. pr-areas turns a diff into the agents and skills to use.
 #                    Override per repo: `paths`, `content` and single roles replace; `review` and `skills` add to
-#                    the public list, and an entry `-x` removes `x` (e.g. `review: ["-agent:review:tests"]`)
+#                    the public list, and an entry `-x` removes `x` (e.g. `review: ["-agent:review:tests"]`).
+#                    A `skills` entry `/name` (here and in `fallbacks.perf`) is the repo's own skill, checked on shape only
 #   fallbacks        `nit`, `test`: agent for work outside any area; `perf`: {agent, skills} used when no touched
 #                    area has a `perf` agent
 #   notion_spec      properties of the Notion page used as a run's spec, per step (`start`, `pr_opened`): property →
