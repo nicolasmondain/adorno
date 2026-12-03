@@ -14,7 +14,7 @@ Input: {{args}}
 | Mode | Does | Level |
 | --- | --- | --- |
 | `report` | the reports in the run folder, nothing on GitHub | L0 |
-| `comment` (default) | + one comment per analyzed PR | L3 (action `comment`) |
+| `comment` (default; `report` on an implicit repo, orchestration › Implicit repo) | + one comment per analyzed PR | L3 (action `comment`) |
 
 Repo settings: `adorno-github/scripts/repo-conf owner/repo` › `impact` (`window`, `min_age`, `environment`, `post`,
 `sources`, `post_public`). `post: none` forces `report` mode; on a public repo, `pr-comment` refuses the report

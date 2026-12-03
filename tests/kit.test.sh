@@ -507,6 +507,10 @@ plugin_read_first() {  # the first body line of every command and agent: one lin
 }
 check "the plugin ships the instructions as a skill, the text of dist/AGENTS.md, in no other target" plugin_instructions_skill
 check "every plugin command and agent opens on the same line: read that skill first" plugin_read_first
+check "the implicit repo paragraph is in dist/AGENTS.md and in the plugin's instructions skill, once each" \
+  '[ "$(grep -c "^\*\*Implicit repo\.\*\*" "$SB/dist/AGENTS.md")" = 1 ] && [ "$(grep -c "^\*\*Implicit repo\.\*\*" "$PINS")" = 1 ]'
+check "no shipped text says an undeclared repo is never handled without its condition, the personal layer" \
+  '! grep -rh "never handled" "$SB/dist/AGENTS.md" "$PL" | grep -qv "personal layer"'
 check "no skill of the plugin names the plugin root: an agent reads SKILL.md unsubstituted" \
   '[ -d "$PL/skills" ] && ! grep -rq --include=SKILL.md CLAUDE_PLUGIN_ROOT "$PL/skills"'
 
