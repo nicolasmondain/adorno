@@ -65,6 +65,8 @@ description: 'adorno''s orchestration instructions: naming, permission levels, r
 - File and call name: everything starts with `adorno` — `workflow:pr:status` → `adorno-pr-status`,
   `agent:perf:mongodb` → `adorno-agent-perf-mongodb`, `agent:adorno` → `adorno`, skills `adorno-*`. A command is
   called by that name (`/adorno-pr-status`); through the plugin, it is also prefixed with `adorno:`.
+- A script named alone is in `adorno-github/scripts/`, except `watch-*` in `adorno-watch/scripts/` and `learn-*` in
+  `adorno-learn/scripts/` (each folder in the skills folder).
 - Delegating to an agent: a subagent of the same name when the tool has them; otherwise, apply the skill of the same
   name in a separate pass, giving it only its input.
 - **A single level of delegation**: only the session running the workflow starts agents; an agent never starts another
