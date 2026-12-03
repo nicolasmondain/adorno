@@ -166,6 +166,7 @@ check "without python3 the hook blocks (exit 2), it does not let commands throug
 # shellcheck disable=SC2034  # err is read by check's eval on the next line
 err="$(printf '%s' '{"tool_name":"AskUserQuestion","permission_mode":"default","tool_input":{}}' | PATH=/nonexistent /bin/sh -c "$HOOK" 2>&1 >/dev/null)"; got=$?
 check "without python3 the hook also blocks questions (exit 2), and says so" '[ "$got" = 2 ] && printf "%s" "$err" | grep -q "questions"'
+IMATCHER="$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("guard_bash.py"))) | .matcher' "$A/.claude/settings.local.json")"
 # shellcheck disable=SC2034  # JQ_J is read by check's eval on the next lines
 JQ_J='[.hooks | to_entries[] | .key as $e | .value[] | .hooks[] | select(.command | contains("adorno-journal/scripts/journal.py")) | {event: $e, async: (.async // false), timeout}]'
 check "the journal's hooks are next to the guard, one per event it records" 'jq -e "$JQ_J | map(.event) | sort == [\"PostCompact\", \"PostToolUse\", \"PostToolUseFailure\", \"SessionEnd\", \"SessionStart\", \"Stop\", \"SubagentStart\", \"SubagentStop\", \"UserPromptSubmit\"]" "$A/.claude/settings.local.json" >/dev/null'
@@ -436,6 +437,39 @@ check "an import without a root license points to the one in its skill" \
   'grep -q "^- License: Apache-2.0, in \`skills/webapp-testing/LICENSE.txt\`" "$PL/THIRD_PARTY_NOTICES.md" && [ -f "$PL/skills/webapp-testing/LICENSE.txt" ]'
 check "plugin.json and the marketplace entry carry the license" \
   '[ "$(jq -r .license "$PL/.claude-plugin/plugin.json")" = MIT ] && [ "$(jq -r ".plugins[0].license" "$SB/.claude-plugin/marketplace.json")" = MIT ]'
+PHOOKS="$PL/hooks/hooks.json"
+PHOOK="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$PHOOKS" 2>/dev/null)"
+plugin_hook_shape() {
+  jq -e 'has("hooks") and (.hooks | keys == ["PreToolUse"]) and (.hooks.PreToolUse | length == 1)
+    and (.hooks.PreToolUse[0].hooks | length == 1) and .hooks.PreToolUse[0].hooks[0].type == "command"' "$PHOOKS" >/dev/null
+}
+plugin_hook_target() {
+  # shellcheck disable=SC2016  # the plugin variable stays literal in the command
+  case "$PHOOK" in *'"${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/guard_bash.py" ask --format=claude'*) ;; *) return 1 ;; esac
+  jq -e '.hooks.PreToolUse[0].hooks[0].timeout == 10' "$PHOOKS" >/dev/null \
+    && [ -f "$PL/skills/adorno-github/scripts/guard_bash.py" ] && ! grep -qF -e "$SB" -e "$ROOT" -e "$HOME" "$PHOOKS"
+}
+plugin_hook_says() {  # plugin_hook_says DECISION COMMAND
+  [ "$(jq -n --arg c "$2" '{tool_name: "Bash", tool_input: {command: $c}}' | CLAUDE_PLUGIN_ROOT="$PL" sh -c "$PHOOK" \
+    | jq -r .hookSpecificOutput.permissionDecision)" = "$1" ]
+}
+plugin_hook_silent() {
+  local o
+  [ -n "$PHOOK" ] && o="$(printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | CLAUDE_PLUGIN_ROOT="$PL" sh -c "$PHOOK")" && [ -z "$o" ]
+}
+plugin_hook_no_python() {
+  local e rc
+  e="$(printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | CLAUDE_PLUGIN_ROOT="$PL" PATH=/nonexistent /bin/sh -c "$PHOOK" 2>&1 >/dev/null)"; rc=$?
+  [ "$rc" = 2 ] && grep -q "disable the adorno plugin" <<<"$e" && ! grep -q "bin/kit uninstall" <<<"$e" \
+    && grep -q "bin/kit uninstall" <<<"$HOOK"
+}
+check "the plugin ships its guard hook: hooks wrapper, one PreToolUse entry, one command" plugin_hook_shape
+check "... the guard under the plugin root, ask, timeout 10, shipped, no build-machine path" plugin_hook_target
+check "... with the matcher bin/kit install writes" '[ -n "$IMATCHER" ] && [ "$(jq -r ".hooks.PreToolUse[0].matcher" "$PHOOKS")" = "$IMATCHER" ]'
+check "the plugin's hook asks on gh pr comment" 'plugin_hook_says ask "gh pr comment 1 -b x"'
+check "the plugin's hook asks on git push" 'plugin_hook_says ask "git push"'
+check "the plugin's hook says nothing on ls" plugin_hook_silent
+check "without python3 the plugin's hook blocks and says to disable the plugin; the install's text is unchanged" plugin_hook_no_python
 
 echo "check --dist on a fresh clone"
 # a fresh clone: only what .gitignore lets be committed

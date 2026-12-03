@@ -17,13 +17,14 @@ from kitlib.render import build_target, FileMap, render_instructions
 GUARD_NAME = "adorno-github/scripts/guard_bash.py"
 CLAUDE_GUARD_MATCHER = "Bash|AskUserQuestion|mcp__.*__(slack_|notion-).*"
 CLAUDE_GUARD_TIMEOUT = 10
+PLUGIN_SKILLS = "${CLAUDE_PLUGIN_ROOT}/skills/"
 
 
-def guard_command(script: Path, mode: str, fmt: str) -> str:
+def guard_command(script: Path | str, mode: str, fmt: str, remedy: str = "bin/kit uninstall") -> str:
     """The hook command. Closed on failure: without python3, or without the guard file, every shell command (and, in
     Claude Code, every question and Slack or Notion call) is refused (exit 2) rather than let through."""
     return (f'command -v python3 >/dev/null 2>&1 || {{ echo "adorno: python3 is missing, the guard blocks shell commands '
-            f'and questions (install python3, or bin/kit uninstall)" >&2; exit 2; }}; '
+            f'and questions (install python3, or {remedy})" >&2; exit 2; }}; '
             f'python3 "{script}" {mode} --format={fmt} || exit 2')
 
 
@@ -40,6 +41,10 @@ def claude_plugin(cfg: Config, files: FileMap) -> FileMap:
         for f in sorted(extras.rglob("*")):
             if f.is_file() and f.name != ".DS_Store":
                 out[f.relative_to(extras).as_posix()] = (f.read_bytes(), os.access(f, os.X_OK))
+    guard = guard_command(PLUGIN_SKILLS + GUARD_NAME, "ask", "claude", remedy="disable the adorno plugin")
+    hooks = {"hooks": {"PreToolUse": [{"matcher": CLAUDE_GUARD_MATCHER, "hooks": [
+        {"type": "command", "command": guard, "timeout": CLAUDE_GUARD_TIMEOUT}]}]}}
+    out["hooks/hooks.json"] = (json.dumps(hooks, indent=2, ensure_ascii=False).encode() + b"\n", False)
     manifest = {"name": m["name"], "version": m.get("version", "0.0.0"),
                 "description": m.get("description", "")}
     if m.get("author"):
