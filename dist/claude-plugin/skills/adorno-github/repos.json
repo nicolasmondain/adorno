@@ -475,5 +475,24 @@
       "output": 0.5
     }
   },
+  "implicit": {
+    "max_level": "L3",
+    "permissions": {
+      "deny": [
+        "push",
+        "reply",
+        "comment",
+        "resolve",
+        "rerequest",
+        "submit",
+        "open_pr",
+        "ci_rerun"
+      ]
+    },
+    "pending": [
+      "workflow:pr:review",
+      "workflow:review:requested"
+    ]
+  },
   "repos": {}
 }

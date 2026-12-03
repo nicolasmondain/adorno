@@ -69,6 +69,8 @@ def _registry() -> dict:
     merged into the defaults, `presets` (added to the public ones), `workspaces` (local `paths` turned into the repos
     found there), `repos`."""
     data = load_yaml(ROOT / "repos.yaml")
+    if local_on():  # a personal layer: an undeclared repo stays unregistered
+        data.pop("implicit", None)
     loc = local_conf()
     if loc:
         defaults = dict(loc.get("defaults") or {})

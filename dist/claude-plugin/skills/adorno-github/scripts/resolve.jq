@@ -1,5 +1,6 @@
 # Resolves the settings of one repo from the registry (repos.json). Input: the registry. Args: --arg r owner/repo.
-# Output: the merged settings, or nothing when no scope declares the repo (callers treat that as "unregistered").
+# Output: the merged settings. When no scope declares the repo: the registry's `implicit` block (without `pending`) as
+# the only layer, flagged `implicit: true`; without that block, nothing (callers treat that as "unregistered").
 #
 # Layers, weakest first (each layer's `use: [preset…]` is expanded before its own keys):
 #   defaults  →  every workspace whose `repos` globs match (file order)  →  every `repos` key that is a glob and
@@ -105,10 +106,13 @@ def expand($presets):
   | sort_by(.weight) as $globs
 | [($reg.repos // {}) | to_entries[] | select((.key | contains("*") | not) and (.key | ascii_downcase) == $lr)
     | {scope: "repos:\(.key)", layer: .value}] as $exact
-| ($ws + $globs + $exact) as $layers
+| ($ws + $globs + $exact) as $declared
+| (($declared | length) == 0 and ($reg.implicit | type) == "object") as $implicit
+| (if $implicit then [{scope: "implicit", layer: ($reg.implicit | del(.pending))}] else $declared end) as $layers
 | select($layers | length > 0)
 | reduce $layers[] as $l (($reg.defaults // {}) | expand($presets); merge2(.; $l.layer | expand($presets)))
 | (if .areas then .areas |= (strip_markers | inherit_roles) else . end)
 | (if .fallbacks then .fallbacks |= strip_markers else . end)
 | .repo = $r
 | .scopes = ["defaults"] + [$layers[].scope]
+| if $implicit then .implicit = true else . end

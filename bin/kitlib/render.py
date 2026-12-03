@@ -60,6 +60,8 @@ def skill_data(cfg: Config, it: Item) -> FileMap:
             die(f"kit.yaml skill_data: {source} not found")
         # the public registry only: the personal one never lands in a project tree (see write_registry)
         data = load_yaml(ROOT / "repos.yaml") if source == "repos.yaml" else load_yaml(src)
+        if source == "repos.yaml" and local_on():  # the fallback when registry.json is gone: fail closed, like it
+            data.pop("implicit", None)
         out[dest] = (json.dumps(data, indent=2, ensure_ascii=False, default=str).encode() + b"\n", False)
     return out
 

@@ -147,7 +147,9 @@ check "Claude gets the instructions as a rule file" '[ -f "$A/.claude/rules/ador
 check "the registry lives in the kit home, read-only" '[ "$(ls -l "$ADORNO_HOME/registry.json" | cut -c1-10)" = "-r--------" ]'
 check "the registry carries the public prices" 'jq -e ".prices[\"claude-opus-5-5\"].input == 4" "$ADORNO_HOME/registry.json" >/dev/null'
 check "... with the layer's prices merged in alongside" 'jq -e ".prices[\"claude-sonnet-5\"].input == 2 and .prices[\"claude-opus-5-5\"].output == 20" "$ADORNO_HOME/registry.json" >/dev/null'
+check "a personal registry has no implicit scope" 'jq -e "has(\"implicit\") | not" "$ADORNO_HOME/registry.json" >/dev/null'
 check "no personal registry inside the repo" '! grep -rq "janedoe" "$A/.claude/skills/adorno-github/repos.json"'
+check "... nor an implicit scope in its fallback registry" 'jq -e "has(\"implicit\") | not" "$A/.claude/skills/adorno-github/repos.json" >/dev/null'
 check "SCHEMA.md is neither an item nor shipped" '[ -f "$ROOT/src/agents/review/SCHEMA.md" ] && [ -z "$(find "$A/.claude" "$A/.codex" -iname "schema.md" 2>/dev/null)" ]'
 check "your own rules and keys are kept" 'jq -e ".model == \"x\" and (.permissions.allow | index(\"Bash(make:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'
 check "the repo's and the default rules are added" 'jq -e "(.permissions.allow | index(\"Bash(npm test:*)\")) != null and (.permissions.deny | index(\"Bash(gh pr merge:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'
@@ -342,11 +344,18 @@ expect_jq "the public presets reach the repo through the local one" \
 printf 'owner: {name: T, github: t, language: fr}\npresets:\n  sql: {context: ["mine"]}\n' >"$OKL/adorno.yaml"
 out="$(ADORNO_LOCAL="$OKL" "${KIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "presets.sql reuses the name of a public preset" <<<"$out"; then ok "a local preset named like a public one fails"; else ko "a local preset named like a public one fails" "exit $got: $(tail -c 300 <<<"$out")"; fi
+printf 'owner: {name: T, github: t, language: fr}\nimplicit: {max_level: L4}\n' >"$OKL/adorno.yaml"
+out="$(ADORNO_LOCAL="$OKL" "${KIT[@]}" check 2>&1)"; got=$?
+if [ "$got" != 0 ] && grep -q "local/adorno.yaml: implicit" <<<"$out"; then ok "an implicit block in the personal layer fails"; else ko "an implicit block in the personal layer fails" "exit $got: $(tail -c 300 <<<"$out")"; fi
 
 # a throwaway copy of the kit to break the public sources
 SB="$TMP/sandbox"; mkdir -p "$SB"
 cp -r "$ROOT/bin" "$ROOT/src" "$ROOT/adapters" "$ROOT/vendor" "$ROOT/kit.yaml" "$ROOT/kit.lock" "$ROOT/repos.yaml" "$ROOT/LICENSE" "$SB/"
 SBKIT=("${KIT[@]}"); SBKIT[${#SBKIT[@]}-1]="$SB/bin/kit"
+sed -i.bak '/^implicit:/,/^$/s/, ci_rerun\]/]/' "$SB/repos.yaml"; rm -f "$SB/repos.yaml.bak"
+out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
+if [ "$got" != 0 ] && grep -q "implicit.permissions.deny must list every action but review: missing ci_rerun" <<<"$out"; then ok "an implicit scope that lets a known action through fails"; else ko "an implicit scope that lets a known action through fails" "exit $got: $(tail -c 300 <<<"$out")"; fi
+cp "$ROOT/repos.yaml" "$SB/repos.yaml"
 printf -- '---\ndescription: A lonely agent no role names.\ntools: [read]\nmodel: fast\n---\n\nNothing.\n' >"$SB/src/agents/feat/lonely.md"
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "orphan agent 'agent:feat:lonely': no area role, fallback or entry names it" <<<"$out"; then ok "an orphan agent fails the public check"; else ko "an orphan agent fails the public check" "exit $got: $(tail -c 300 <<<"$out")"; fi

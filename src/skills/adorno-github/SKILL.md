@@ -9,6 +9,13 @@ All GitHub access goes through the scripts in `scripts/` (path relative to this 
 registry (generated from the kit's `repos.yaml`), refuse an unregistered repo, enforce the permission levels and print
 JSON on stdout; messages go to stderr. Prerequisites: authenticated `gh` and `jq`.
 
+**Implicit scope (zero config).** Without a personal layer (no `local/` at `bin/kit install`), a repo declared nowhere
+is not refused: it gets the registry's `implicit` block (`repo-conf` prints `implicit: true`): L3, every action denied
+but a pending review (`permissions.deny`, exit 4 naming the `adorno-setup` skill). `run-begin` opens a run on it only
+in `report` mode (any workflow) or in `pending` mode for the workflows of `implicit.pending`; any other run is refused
+(exit 4) before it is recorded. The defaults' `max_usd` applies. With a personal layer, a repo declared nowhere is
+unregistered (exit 3).
+
 ## Scripts
 
 | Script | Does | Level |
@@ -31,7 +38,7 @@ JSON on stdout; messages go to stderr. Prerequisites: authenticated `gh` and `jq
 | `ci-rerun owner/repo RUN_ID` | re-runs the failed jobs, once per run | L2 |
 | `notion-step plan STEP RUN_DIR [owner/repo] [--pr-url URL] [--force]` · `done STEP RUN_DIR` | the properties your repo config sets for a workflow step (`notion_spec`) on the run's Notion spec page, or why there is nothing to do; `done` records it (skill `adorno-notion-sync`) | — |
 | `after-pr plan RUN_DIR [owner/repo] --pr-url URL --workflow ID [--force]` · `done SKILL RUN_DIR` | the repo skills your config says to run once the PR exists (`after_pr`), for `--workflow` (the workflow of an active run of this session on the repo, else exit 5), each with its `args` list, or why there is nothing to do; `done` records one (`workflow:pr:ship`) | — |
-| `run-begin --workflow ID --mode report\|draft\|pending\|comment\|auto --level Lx --repo owner/repo… [--deny a,b] [--ttl 2h] [--max-usd N\|off]` | opens a run for the named repos: what it may write, its folder, its cost cap (`max_usd`: the smallest of the workflow's over the repos, unless `--max-usd` replaces or removes it); `report` forces a dry run, `draft` refuses the conversation (code still goes out) | — |
+| `run-begin --workflow ID --mode report\|draft\|pending\|comment\|auto --level Lx --repo owner/repo… [--deny a,b] [--ttl 2h] [--max-usd N\|off]` | opens a run for the named repos: what it may write, its folder, its cost cap (`max_usd`: the smallest of the workflow's over the repos, unless `--max-usd` replaces or removes it); `report` forces a dry run, `draft` refuses the conversation (code still goes out); on a repo in the implicit scope, only `report`, or `pending` for a workflow of `implicit.pending` (else exit 4) | — |
 | `run-begin --workflow ID --watch [--ttl 24h]` | opens a watch run (`workflow:slack:*`, `workflow:notion:assigned`): report, L0, no repo, no cost cap; while it is open, the guard lets Slack and Notion read only and send to your own DM only | — |
 | `guard_bash.py deny\|ask [--format=claude\|codex\|gemini]` | hook (Claude Code, Codex, Gemini) installed by `bin/kit install`: refuses or asks to confirm a push, a GitHub publication, a write to the registry or to runs, whatever the shape of the command; blocks everything without `python3`. Inside a run (Claude Code): `allow` for `git add` / `git commit` with listed flags, `git push origin BRANCH\|HEAD`, `gh pr create` of the current branch and `gh pr edit\|ready N` on your own PR, and a closed list of scripts (never `run-begin`), at the run's level, so a repo's `commit_skill` / `pr_skill` run without a prompt. Slack and Notion connectors (Claude Code): in a watch run, reads only and a message or draft to `slack.user_id` only; outside one, a Slack message to someone else asks | — |
 | `repo-audit [owner/repo…]` | read-only: type and scope of the `gh` token, default branch protection (ruleset, branch protection), admin rights; advice | — |
@@ -87,8 +94,8 @@ JSON on stdout; messages go to stderr. Prerequisites: authenticated `gh` and `jq
 | 0 | success | — |
 | 1 | failure (or red CI for `ci-wait`) | read stderr |
 | 2 | wrong usage | fix the arguments |
-| 3 | repo declared nowhere (`local/adorno.yaml`: `repos`, `workspaces`) | stop and report it, never work around it |
-| 4 | refused by the repo's policy | stop and report it |
+| 3 | repo declared nowhere (`local/adorno.yaml`: `repos`, `workspaces`), under a personal layer; without one, it has the implicit scope | stop and report it, never work around it |
+| 4 | refused by the repo's policy (on a repo in the implicit scope: any write but a pending review, a `run-begin` mode other than `report` or `pending` of `implicit.pending`) | stop and report it; for the implicit scope, the way out is the `adorno-setup` skill (declare the repo) |
 | 5 | insufficient permission level | stop and ask the user to widen it |
 | 6 | timeout (`ci-wait`) | retry later or report |
 | 7 | the run's cost cap is reached, or cannot be guaranteed (`run-budget`: a model with no price, cost not measurable) | launch nothing more (any non-zero exit of `run-budget`, orchestration › Runs), `status.md` starts with `Stopped: budget`, then `run-end ID stopped`; resume: rerun the workflow with `--max-usd N` (the budget for the rest, counted from the resume) or `off` |
