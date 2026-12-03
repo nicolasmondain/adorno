@@ -6,11 +6,11 @@ model: sonnet
 
 Input: $ARGUMENTS
 
-**Run** — as soon as checkpoint 1 is passed (before it, everything is read-only): `adorno-github/scripts/run-begin --workflow workflow:issue:fix --mode auto --level <level validated at checkpoint 1> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+**Run** — as soon as checkpoint 1 is passed (before it, everything is read-only): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:issue:fix --mode auto --level <level validated at checkpoint 1> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
 
 1. **What is reported**, in a new `.agent-run/` folder:
-   - an issue (`owner/repo#N` or its link): `adorno-github/scripts/issue-fetch` → `issue.json`;
-   - links (Slack thread where the bug is reported, Notion page) or a file: `adorno-inputs/scripts/input-refs` saved
+   - an issue (`owner/repo#N` or its link): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/issue-fetch` → `issue.json`;
+   - links (Slack thread where the bug is reported, Notion page) or a file: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-inputs/scripts/input-refs` saved
      as `refs.json`, then `source.md` (skill `adorno-inputs`); an issue cited in the sources is read too;
    - an `.agent-run` folder with a validated `spec.md`: it stands in for the report;
    - only a description: it stands in for the report, and the repo must be named in it (or be the current clone).

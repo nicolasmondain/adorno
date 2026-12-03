@@ -20,7 +20,7 @@ Input: $ARGUMENTS
    files init's wrap-up says to commit go on `chore/agents-onboarding`, with the other files;
    `.impeccable/config.local.json` never. `--unattended`: skipped, the reason at the top of the report.
 5. **Ship**, without asking, once the repo is declared (before, no run can cover it):
-   `adorno-github/scripts/run-begin --workflow workflow:repo:onboard --mode auto --level L3 --repo owner/repo`, then
+   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:repo:onboard --mode auto --level L3 --repo owner/repo`, then
    `workflow:pr:ship owner/repo chore/agents-onboarding <clone>`: the repo's `commit_skill` commits the files
    (`chore(agents): …`), its `pr_skill` opens the PR. The repo's `max_level` below L3 or a denied `push` / `open_pr`:
    the files stay committed locally, and the report says so.

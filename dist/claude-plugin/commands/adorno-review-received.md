@@ -7,7 +7,7 @@ model: sonnet
 Input: $ARGUMENTS — with no argument: your open, ready PRs, and only those (`pr-status --ready`:
 `is:pr author:@me state:open archived:false draft:false sort:updated-desc`), in the registered repos.
 
-**Run** — before any write: `adorno-github/scripts/run-begin --workflow workflow:review:received --mode <mode> --level L3 --repo owner/repo [--repo …]` — once the PR list is known, one `--repo` per repo to process (a run only covers the repos it names); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
+**Run** — before any write: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:review:received --mode <mode> --level L3 --repo owner/repo [--repo …]` — once the PR list is known, one `--repo` per repo to process (a run only covers the repos it names); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
 
 **Who decides** — every item is ruled by `agent:adorno` from the specialists' evidence, whatever its severity or
 category: none is handed back to the owner, with or without `--unattended` (orchestration › Unattended runs). What
@@ -24,7 +24,7 @@ level, and what step 7 leaves open.
 A lower repo `max_level` always wins.
 
 1. **Target** — with no argument: `pr-status --ready` (no drafts, no archived; most recently updated first), then `pr-feedback-fetch` on each `registered` PR.
-   **Keep only what is new**: `pr-feedback-fetch owner/repo#N | jq .pending | adorno-watch/scripts/watch-seen filter
+   **Keep only what is new**: `pr-feedback-fetch owner/repo#N | jq .pending | ${CLAUDE_PLUGIN_ROOT}/skills/adorno-watch/scripts/watch-seen filter
    review-received -` — `pending` lists what needs a reply plus a red CI, each keyed by its last activity (a new reply
    in a thread, a new head commit bring it back); keep the PRs with at least one entry left, and hand triage only
    those items. An explicit `owner/repo#N` or `--all` skips this filter (that is how a draft gets published). PRs are independent: in batches of `max_parallel`, launch in the same

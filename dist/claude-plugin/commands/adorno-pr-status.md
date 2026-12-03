@@ -7,7 +7,7 @@ effort: low
 
 Input: $ARGUMENTS
 
-1. `adorno-github/scripts/pr-status $ARGUMENTS` (read-only: no run to open).
+1. `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-status $ARGUMENTS` (read-only: no run to open).
 2. Return a table sorted by urgency — `ci-red`, `changes-requested`, `unresolved-threads`, `conflicts`,
    `waiting-review`, `ci-running`, `draft`, `ready` — with: PR (link), title, blocker, who is waiting on whom
    (`waitingOn`), last update.

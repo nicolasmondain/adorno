@@ -6,7 +6,7 @@ model: sonnet
 
 Input: $ARGUMENTS
 
-**Run** — before anything else: `adorno-github/scripts/run-begin --workflow workflow:pr:review --mode <mode> --level L3 --repo owner/repo` (`--deny submit` in `pending` mode); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
+**Run** — before anything else: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:pr:review --mode <mode> --level L3 --repo owner/repo` (`--deny submit` in `pending` mode); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
 
 | Mode | What goes to GitHub | Level |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    A PR from a fork (`untrusted: true`): never executed, whatever the setting.
 6. **Specialists in parallel** — all the agents in `review` in the same turn, in review mode, each with the
    workspace, `diffBase`, `untrusted` and `mine` (from `pr-workspace`), the description, the files of its area (all of them for `review:code`) → `reviews/<agent>.json`.
-7. **Merge** — `adorno-github/scripts/review-merge reviews/ > review.json`: always the same merge (duplicates, highest
+7. **Merge** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/review-merge reviews/ > review.json`: always the same merge (duplicates, highest
    severity, most severe verdict); do not read each review yourself, only `review.json` (`invalid` lists a
    malformed review: rerun that specialist once).
 8. **Your pass** — `agent:adorno`, situation 2, with `review.json` and the workspace: loads the area (repo rules,

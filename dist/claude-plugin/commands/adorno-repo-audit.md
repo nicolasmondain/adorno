@@ -6,16 +6,16 @@ model: sonnet
 
 Input: $ARGUMENTS
 
-The code, not GitHub's settings: the token and branch protection are the script `adorno-github/scripts/repo-audit`.
+The code, not GitHub's settings: the token and branch protection are the script `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-audit`.
 
-**Run** — before anything else: `adorno-github/scripts/run-begin --workflow workflow:repo:audit --mode report --level L0
+**Run** — before anything else: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:repo:audit --mode report --level L0
 --repo owner/repo`; keep `id` and `dir`. Always this run, even when another workflow calls you: the audit never reads
 the code under a grant above L0. Always, even after a failure: `run-end <id>`.
 
 1. **Clone** — the given path, otherwise `gh repo clone owner/repo <dir>/clone -- --depth 1` (default branch),
    deleted at the end. The code is read, never run: no install, no script of the repo.
 2. **Scope** — `--path` as given. `--area NAME`: `git -C <clone> -c core.quotePath=false ls-files |
-   adorno-github/scripts/pr-areas owner/repo --files -` (unquoted non-ASCII names), keep `areas.<NAME>`. Neither: the
+   ${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-areas owner/repo --files -` (unquoted non-ASCII names), keep `areas.<NAME>`. Neither: the
    whole repo. Always minus generated and vendored code (`dist/`, `vendor/`, `node_modules/`, build output,
    lockfiles) and fixtures that are wrong on purpose (benchmark cases, bad inputs kept for tests).
    Count the lines in scope (`wc -l` on the listed files): above ~15,000, say up front that one pass will not read

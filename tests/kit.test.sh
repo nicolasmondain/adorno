@@ -470,6 +470,26 @@ check "the plugin's hook asks on gh pr comment" 'plugin_hook_says ask "gh pr com
 check "the plugin's hook asks on git push" 'plugin_hook_says ask "git push"'
 check "the plugin's hook says nothing on ls" plugin_hook_silent
 check "without python3 the plugin's hook blocks and says to disable the plugin; the install's text is unchanged" plugin_hook_no_python
+# shellcheck disable=SC2016  # the plugin variable stays literal in these patterns
+PROOT='${CLAUDE_PLUGIN_ROOT}/skills/'
+plugin_scripts_rooted() {  # every script reference of the plugin's commands and agents carries the root, once
+  local refs
+  refs="$(grep -rhoE '(\$\{CLAUDE_PLUGIN_ROOT\}/skills/)?adorno-[a-z-]+/scripts/' "$PL/commands" "$PL/agents")"
+  [ -n "$refs" ] && ! grep -v "^$PROOT" <<<"$refs" | grep -q . \
+    && ! grep -rqF "skills/$PROOT" "$PL/commands" "$PL/agents"
+}
+plugin_scripts_shipped() {  # each one names a file the plugin ships (the name stops before a sentence's dot)
+  local refs r
+  refs="$(grep -rhoE '\$\{CLAUDE_PLUGIN_ROOT\}/skills/adorno-[a-z-]+/scripts/[A-Za-z0-9_-]+(\.[A-Za-z0-9]+)?' "$PL/commands" "$PL/agents" | sort -u)"
+  [ -n "$refs" ] || return 1
+  for r in $refs; do [ -f "$PL/skills/${r#"$PROOT"}" ] || { echo "  not shipped: $r"; return 1; }; done
+}
+check "the plugin's commands and agents call every script by its plugin path, prefixed once" plugin_scripts_rooted
+check "... and each path names a script the plugin ships" plugin_scripts_shipped
+check "the other targets keep their relative script paths" \
+  '! grep -rq CLAUDE_PLUGIN_ROOT "$SB/dist/claude/.claude/commands" "$SB/dist/claude/.claude/agents" "$SB/dist/codex" "$SB/dist/gemini" "$SB/dist/AGENTS.md"'
+check "no skill of the plugin names the plugin root: an agent reads SKILL.md unsubstituted" \
+  '[ -d "$PL/skills" ] && ! grep -rq --include=SKILL.md CLAUDE_PLUGIN_ROOT "$PL/skills"'
 
 echo "check --dist on a fresh clone"
 # a fresh clone: only what .gitignore lets be committed
@@ -624,10 +644,10 @@ carries_self_review() {
   return 1
 }
 self_review_carried() {  # each carrier holds the rule once, as its last section: its body ends with _builder.md's
-  local a n=0 b="$ROOT/src/agents/_builder.md"
+  local a n=0 b="$ROOT/src/agents/_builder.md"   # (the plugin roots its script paths: compared without the root)
   for a in "$DA"/*.md; do
     carries_self_review "$a" || continue
-    [ "$(grep -c "$SR" "$a")" = 1 ] && tail -n "$(wc -l <"$b")" "$a" | cmp -s - "$b" || return 1
+    [ "$(grep -c "$SR" "$a")" = 1 ] && tail -n "$(wc -l <"$b")" "$a" | sed 's|\${CLAUDE_PLUGIN_ROOT}/skills/||g' | cmp -s - "$b" || return 1
     n=$((n + 1))
   done
   [ "$n" -gt 0 ]

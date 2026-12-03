@@ -29,7 +29,7 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
      when present: a safe revert goes unsaid; the signals to watch once deployed (what `workflow:pr:impact` will
      measure) whenever the change touches a runtime path (route, job, query, UI). Otherwise nothing written;
    - a `## Shortcuts` section, after `Impact / Risks`: the shortcuts this branch leaves in the code, from
-     `adorno-github/scripts/pr-shortcuts <run>/branch.diff` (only the lines the diff adds), one line per marker,
+     `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-shortcuts <run>/branch.diff` (only the lines the diff adds), one line per marker,
      `` - `file:line` — <the limit> · upgrade: <the trigger> ``, taken from the comment; a marker that names no
      trigger is tagged `no-trigger` (skill `ponytail-debt`). The match is textual: a hit that is not a comment in the
      code (inside a string, a test fixture, prose) is not a marker and is dropped. No marker: no section;
@@ -55,7 +55,7 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
      `Feature` (`qa/feature-<journey>.*`) for a feature. Then each `No interface:` line of `qa.md`, listed whether or
      not its journey is in `qa/journeys.md`: its journey, `No interface: <why>`, the tests it names and `qa/tests.log`,
      in place of media.
-4. `adorno-github/scripts/git-push owner/repo <branch>` (never a direct `git push`), then `pr-open owner/repo <branch>
+4. `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/git-push owner/repo <branch>` (never a direct `git push`), then `pr-open owner/repo <branch>
    "<title>" <file> [--draft] [--refs <run>/refs.json [--withhold <url>]…] --attach <run>/qa/<media>…` (`--draft`
    only when the verdict is not clean or a proof is missing; `--refs` whenever the run has a `refs.json`: a missing
    source (or one not written as `[title](url)`) is refused with exit 2, add it to the body, or withhold it under the

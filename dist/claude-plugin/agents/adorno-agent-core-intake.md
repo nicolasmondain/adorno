@@ -25,7 +25,7 @@ of the chain to run without them up to the PR.
 ## Method
 
 1. **Read before asking**: the repo (`AGENTS.md`, `CONSTRAINTS.md`, structure, relevant code), its entry in the repo
-   settings (`adorno-github/scripts/repo-conf`), `source.md`. Never ask a question whose answer can be read in the repo
+   settings (`${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-conf`), `source.md`. Never ask a question whose answer can be read in the repo
    or in the sources.
 
 2. **`discuss` mode** — the request has yet to be built:

@@ -23,13 +23,13 @@ slack:
       notify: dm                           # dm | draft | none
 ```
 
-Run: `adorno-github/scripts/run-begin --workflow workflow:slack:watch --watch` opens it and prints its folder
+Run: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:slack:watch --watch` opens it and prints its folder
 (`dir`); `run-end <id>` closes it at the end, failure included (the guard asks you to confirm it; where nobody
 answers, the run ends on its TTL, 24h). While it is open, the guard hook lets Slack read only,
 and sends or drafts only to `slack.user_id` (pass it as `channel_id`). Every connector call of the run, at any step:
 skill `adorno-watch` › Connector failure (no `touch`, report at the top with the replay command).
 
-1. **Settings** — `adorno-watch/scripts/watch-conf slack-watch <name>`; `--since`, `--max` override them for this
+1. **Settings** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-watch/scripts/watch-conf slack-watch <name>`; `--since`, `--max` override them for this
    run. Rule missing (exit code 3) → offer the skill `adorno-setup`.
 2. **Read** — for each channel, the history since `since` with the Slack connector (channel read, thread replies
    included if `threads: true`), up to `max_messages`. Normalize into `messages.json` (format of the skill

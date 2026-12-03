@@ -6,7 +6,7 @@ model: sonnet
 
 Input: $ARGUMENTS
 
-**Run** — before anything else: `adorno-github/scripts/run-begin --workflow workflow:feature:build --mode auto --level <spec level> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+**Run** — before anything else: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:feature:build --mode auto --level <spec level> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
 
 1. **Scope** — without a validated spec, `workflow:spec:new $ARGUMENTS` first (checkpoint 1): an idea is discussed, a
    clear prompt or links (Slack thread, Notion page, issue, plan file) are confirmed. A plan that is already written

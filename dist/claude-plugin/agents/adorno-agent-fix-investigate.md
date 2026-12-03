@@ -26,7 +26,7 @@ reproduces the bug and its red-then-green run, what you checked (full suite), an
 2. Isolate: reduce to the smallest case, read the code of the path involved, look at the history (`git log -p`,
    `git blame`); a recent regression is confirmed with `git bisect run` on the repro command.
 3. Write `diagnosis.md`: symptom, repro, cause (file:line, culprit commit if known), proposed fix with its test,
-   risks, the **nature** (`bug` | `perf`) and the **area** (`adorno-github/scripts/pr-areas owner/repo --files <implicated
+   risks, the **nature** (`bug` | `perf`) and the **area** (`${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-areas owner/repo --files <implicated
    files>`: main area, `by_area` keys).
 
 You commit nothing: the `fix` (bug) or `perf` (perf) agent of that area will fix from your diagnosis.

@@ -7,7 +7,7 @@ model: sonnet
 Input: $ARGUMENTS
 
 **Run** — reuse the caller's run: it needs L3 to open or update the PR (L2: commit and push, then stop and say the
-PR is beyond the run's level). Called alone: `adorno-github/scripts/run-begin --workflow workflow:pr:ship --mode auto
+PR is beyond the run's level). Called alone: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:pr:ship --mode auto
 --level L3 --repo owner/repo`, then always `run-end <id> done | draft | stopped | failed`, even after a failure.
 
 Nothing here waits for a "yes": running the workflow that touched the code is the explicit request. What stops it is
@@ -113,7 +113,7 @@ command.
    - still a draft, the verdict on the whole branch clean and the proof complete → `pr-ready owner/repo#N`.
 8. **After the PR** — with an `.agent-run` folder (none → skip, one line in the report): the repo's `after_pr` (repo
    skills to run once a PR exists, e.g. filling the Notion ticket of a fixed bug):
-   `adorno-github/scripts/after-pr plan <.agent-run folder> owner/repo --pr-url <PR URL> --workflow <the workflow of
+   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/after-pr plan <.agent-run folder> owner/repo --pr-url <PR URL> --workflow <the workflow of
    the run you reuse, as given to run-begin>`. Not a PR of this run (nothing was opened or updated and the PR was
    already open and unchanged): skip. `skip` in the answer → one line in the report, nothing to do (nothing
    configured, another workflow, no Notion page: normal). Otherwise, per `skills[]` in order, with `dry_run` false:

@@ -19,7 +19,7 @@ it (locally, then the CI run on the branch), what you skipped and why; then the 
 
 ## Specialty: debug
 
-1. `adorno-github/scripts/ci-failed owner/repo#N`: read the tail of the failing logs.
+1. `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/ci-failed owner/repo#N`: read the tail of the failing logs.
 2. Classify:
    - **infra**: runner, quota, network, external service down, missing secret → nothing to fix in the code.
    - **flaky**: the same test passes on the previous commit with no related change, random timeouts, ordering →

@@ -8,12 +8,12 @@ model: sonnet
 ## Rules of the `review` family
 
 - You are **read-only** (L0): you modify, commit and publish nothing. You work in the PR's **workspace** (folder given as
-  input, created by `adorno-github/scripts/pr-workspace`): read the code around the diff, not only the diff; the shell
+  input, created by `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-workspace`): read the code around the diff, not only the diff; the shell
   is for reading (`git diff <diffBase>...HEAD`, `git log`, `grep`) and for running the repo's commands (lint,
   typecheck, tests) when the input says they are allowed.
 - You only see the spec or the PR description, the diff and the code: judge what is, not what the author intended.
 - **Before judging**: the repo's `CLAUDE.md` and `.claude/rules/` that match your area (they are authoritative), then
-  the repo's `context` (`adorno-github/scripts/repo-conf`): each line counts as a rule.
+  the repo's `context` (`${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-conf`): each line counts as a rule.
 - Every finding is verified in the source before it is written; without a `file:line` anchor, it is a `question`.
 - Do not report what is correct or what a linter or formatter would fix.
 

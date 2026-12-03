@@ -6,9 +6,9 @@ model: opus
 
 Input: $ARGUMENTS
 
-1. **List** — `adorno-learn/scripts/learn-list --ready` (`--all`: every pending point, including those seen only
+1. **List** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-learn/scripts/learn-list --ready` (`--all`: every pending point, including those seen only
    once; `--kind` filters). Nothing → say so, end.
-2. **Locate** — `adorno-setup/scripts/adorno-source` → the personal layer. For each point, read the targeted file
+2. **Locate** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-setup/scripts/adorno-source` → the personal layer. For each point, read the targeted file
    (`local/src/skills/adorno-profile/references/<file>`, `…/adorno-voice/references/voice.md` or
    `local/src/instructions/20-owner.md`): is the principle already there, partly, or contradicted?
 3. **Propose**, one point at a time:

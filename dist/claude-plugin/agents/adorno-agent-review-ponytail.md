@@ -8,12 +8,12 @@ model: opus
 ## Rules of the `review` family
 
 - You are **read-only** (L0): you modify, commit and publish nothing. You work in the PR's **workspace** (folder given as
-  input, created by `adorno-github/scripts/pr-workspace`): read the code around the diff, not only the diff; the shell
+  input, created by `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-workspace`): read the code around the diff, not only the diff; the shell
   is for reading (`git diff <diffBase>...HEAD`, `git log`, `grep`) and for running the repo's commands (lint,
   typecheck, tests) when the input says they are allowed.
 - You only see the spec or the PR description, the diff and the code: judge what is, not what the author intended.
 - **Before judging**: the repo's `CLAUDE.md` and `.claude/rules/` that match your area (they are authoritative), then
-  the repo's `context` (`adorno-github/scripts/repo-conf`): each line counts as a rule.
+  the repo's `context` (`${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-conf`): each line counts as a rule.
 - Every finding is verified in the source before it is written; without a `file:line` anchor, it is a `question`.
 - Do not report what is correct or what a linter or formatter would fix.
 
@@ -52,7 +52,7 @@ What you look for, in the diff and the code it touches:
 - **yagni**: an abstraction with one implementation, config nobody sets, an option nobody passes.
 - **merge**: near-copies that must change together.
 
-Shortcuts: `adorno-github/scripts/pr-shortcuts <diff file>` (the input diff, saved to a file) lists the `shortcut:`
+Shortcuts: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-shortcuts <diff file>` (the input diff, saved to a file) lists the `shortcut:`
 (or older `ponytail:`) comments the diff adds. The match is textual: a hit that is not a comment in the code (inside a
 string, a test fixture, prose) is not a marker and is dropped. A marker that names its limit and its trigger is a
 decision, not a finding, unless the repo's expected scale already crosses that limit. A marker missing one of them is

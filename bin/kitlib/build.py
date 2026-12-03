@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -18,6 +19,7 @@ GUARD_NAME = "adorno-github/scripts/guard_bash.py"
 CLAUDE_GUARD_MATCHER = "Bash|AskUserQuestion|mcp__.*__(slack_|notion-).*"
 CLAUDE_GUARD_TIMEOUT = 10
 PLUGIN_SKILLS = "${CLAUDE_PLUGIN_ROOT}/skills/"
+SCRIPT_REF = re.compile(r"(?<![\w/-])adorno-[a-z-]+/scripts/")
 
 
 def guard_command(script: Path | str, mode: str, fmt: str, remedy: str = "bin/kit uninstall") -> str:
@@ -28,6 +30,16 @@ def guard_command(script: Path | str, mode: str, fmt: str, remedy: str = "bin/ki
             f'python3 "{script}" {mode} --format={fmt} || exit 2')
 
 
+def plugin_body(path: str, text: str) -> str:
+    """A command or agent of the plugin: its script references under the plugin root (body only, its front matter
+    untouched; an already rooted one is left as is)."""
+    end = text.find("\n---\n", 4) if text.startswith("---\n") else -1
+    if end < 0:
+        die(f"plugin {path}: no front matter")
+    end += len("\n---\n")
+    return text[:end] + SCRIPT_REF.sub(lambda m: PLUGIN_SKILLS + m[0], text[end:])
+
+
 def claude_plugin(cfg: Config, files: FileMap) -> FileMap:
     m = cfg.manifest
     out: FileMap = {}
@@ -36,6 +48,9 @@ def claude_plugin(cfg: Config, files: FileMap) -> FileMap:
                          (".claude/commands/", "commands/")):
             if path.startswith(src):
                 out[dst + path[len(src):]] = v
+    for path, (data, exe) in list(out.items()):
+        if path.startswith(("commands/", "agents/")):
+            out[path] = (plugin_body(path, data.decode()).encode(), exe)
     extras = SRC / "extras" / "claude-plugin"
     if extras.is_dir():
         for f in sorted(extras.rglob("*")):
