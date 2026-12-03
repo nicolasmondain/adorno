@@ -166,6 +166,7 @@ check "without python3 the hook blocks (exit 2), it does not let commands throug
 # shellcheck disable=SC2034  # err is read by check's eval on the next line
 err="$(printf '%s' '{"tool_name":"AskUserQuestion","permission_mode":"default","tool_input":{}}' | PATH=/nonexistent /bin/sh -c "$HOOK" 2>&1 >/dev/null)"; got=$?
 check "without python3 the hook also blocks questions (exit 2), and says so" '[ "$got" = 2 ] && printf "%s" "$err" | grep -q "questions"'
+# shellcheck disable=SC2034  # IMATCHER is read by check's eval in the plugin checks below
 IMATCHER="$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("guard_bash.py"))) | .matcher' "$A/.claude/settings.local.json")"
 # shellcheck disable=SC2034  # JQ_J is read by check's eval on the next lines
 JQ_J='[.hooks | to_entries[] | .key as $e | .value[] | .hooks[] | select(.command | contains("adorno-journal/scripts/journal.py")) | {event: $e, async: (.async // false), timeout}]'
