@@ -17,7 +17,7 @@ from kitlib.util import as_list, die, rel, sha, warn
 from kitlib.registry import github_repo, local_conf, local_on, registry, resolve_repo, workspace_dirs
 from kitlib.model import Config, Item
 from kitlib.render import build_target, global_path, managed_files, render_instructions
-from kitlib.build import build_all
+from kitlib.build import build_all, CLAUDE_GUARD_MATCHER, CLAUDE_GUARD_TIMEOUT, GUARD_NAME, guard_command
 from kitlib.commands import load_valid
 
 
@@ -508,7 +508,6 @@ SHELL_WRITES = [
     ["git", "push"], ["gh", "pr", ["create", "comment", "review", "merge", "close", "edit", "reopen"]],
     ["gh", "issue", ["create", "comment", "edit", "close"]], ["gh", "release"], ["gh", "api"],
 ]
-GUARD_NAME = "adorno-github/scripts/guard_bash.py"
 JOURNAL_NAME = "adorno-journal/scripts/journal.py"
 # The Claude Code hooks that record a run (adorno-journal), and whether each runs without being waited for. A tool
 # call is never slowed down; the others are rare and waited for, because a hook still running when a `claude -p`
@@ -544,14 +543,6 @@ def journal_hooks(dest: Path, global_: bool, targets: list[str], plan: dict, gst
         for event, is_async in JOURNAL_HOOKS.items()]}
 
 
-def guard_command(script: Path, mode: str, fmt: str) -> str:
-    """The hook command. Closed on failure: without python3, or without the guard file, every shell command (and, in
-    Claude Code, every question and Slack or Notion call) is refused (exit 2) rather than let through."""
-    return (f'command -v python3 >/dev/null 2>&1 || {{ echo "adorno: python3 is missing, the guard blocks shell commands '
-            f'and questions (install python3, or bin/kit uninstall)" >&2; exit 2; }}; '
-            f'python3 "{script}" {mode} --format={fmt} || exit 2')
-
-
 def guards(dest: Path, global_: bool, targets: list[str], plan: dict) -> dict[str, dict]:
     """The guard hook of each tool, as {settings file (relative to dest): {event, matcher, command, timeout}}.
     Claude: deny in a repo, ask in your user settings. Codex and Gemini refuse in a repo; their hooks cannot ask, so a
@@ -560,8 +551,8 @@ def guards(dest: Path, global_: bool, targets: list[str], plan: dict) -> dict[st
     if "claude" in targets and (g := guard_path(plan, "claude")):
         settings_rel = str(settings_path(dest, global_).relative_to(dest))
         # the Slack and Notion connectors too: a watch run writes to your own DM only (guard_bash.py › check_mcp)
-        out[settings_rel] = {"event": "PreToolUse", "matcher": "Bash|AskUserQuestion|mcp__.*__(slack_|notion-).*",
-                             "timeout": 10, "command": guard_command(dest / g, "ask" if global_ else "deny", "claude")}
+        out[settings_rel] = {"event": "PreToolUse", "matcher": CLAUDE_GUARD_MATCHER, "timeout": CLAUDE_GUARD_TIMEOUT,
+                             "command": guard_command(dest / g, "ask" if global_ else "deny", "claude")}
     if global_:
         return out
     if "codex" in targets and (g := guard_path(plan, "codex")):

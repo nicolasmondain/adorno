@@ -14,6 +14,18 @@ from kitlib.registry import local_on
 from kitlib.model import Config
 from kitlib.render import build_target, FileMap, render_instructions
 
+GUARD_NAME = "adorno-github/scripts/guard_bash.py"
+CLAUDE_GUARD_MATCHER = "Bash|AskUserQuestion|mcp__.*__(slack_|notion-).*"
+CLAUDE_GUARD_TIMEOUT = 10
+
+
+def guard_command(script: Path, mode: str, fmt: str) -> str:
+    """The hook command. Closed on failure: without python3, or without the guard file, every shell command (and, in
+    Claude Code, every question and Slack or Notion call) is refused (exit 2) rather than let through."""
+    return (f'command -v python3 >/dev/null 2>&1 || {{ echo "adorno: python3 is missing, the guard blocks shell commands '
+            f'and questions (install python3, or bin/kit uninstall)" >&2; exit 2; }}; '
+            f'python3 "{script}" {mode} --format={fmt} || exit 2')
+
 
 def claude_plugin(cfg: Config, files: FileMap) -> FileMap:
     m = cfg.manifest
