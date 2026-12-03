@@ -5,12 +5,14 @@
 # A record found inside a project is never trusted: a cloned repo could ship one pointing at its own bin/kit.
 set -euo pipefail
 command -v jq >/dev/null || { echo "adorno-source: missing dependency: jq" >&2; exit 1; }
+REPO_URL="https://github.com/nicolasmondain/adorno"
 
 src="${ADORNO_SOURCE:-}"
 record="$HOME/.adorno/installed.json"
 if [ -z "$src" ] && [ -f "$record" ]; then src="$(jq -r '.source // empty' "$record")"; fi
 if [ -z "$src" ] || [ ! -x "$src/bin/kit" ] || ! grep -q '^name: adorno$' "$src/kit.yaml" 2>/dev/null; then
-  echo "adorno-source: adorno repo not found; run bin/kit install --global from it, or set ADORNO_SOURCE" >&2
+  printf '%s\n' "adorno-source: adorno repo not found; install it, or set ADORNO_SOURCE to a checkout:" \
+    "  git clone $REPO_URL && cd adorno" "  cp -r local.example local" "  bin/kit install --global" >&2
   exit 3
 fi
 local_dir="${ADORNO_LOCAL:-$src/local}"
