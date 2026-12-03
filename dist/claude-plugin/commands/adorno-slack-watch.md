@@ -4,6 +4,8 @@ argument-hint: <rule name> [--since 24h] [--max 200] [--dry-run] [--all] [--unat
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS. Rules are declared in your personal layer (`local/adorno.yaml` › `slack.watches`):
 
 ```yaml

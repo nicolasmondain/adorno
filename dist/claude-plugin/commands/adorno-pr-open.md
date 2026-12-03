@@ -4,6 +4,8 @@ argument-hint: <owner/repo> <branch> [.agent-run folder]
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS
 
 **Run** — reuse the run of `workflow:pr:ship`. Called alone, not by it: run `workflow:pr:ship $ARGUMENTS` instead,

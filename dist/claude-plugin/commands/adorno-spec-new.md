@@ -4,6 +4,8 @@ argument-hint: <the request, and/or Slack, Notion, GitHub links, a plan file> [o
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Request: $ARGUMENTS
 
 Three ways to pass a request, which can be mixed:

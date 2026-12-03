@@ -4,6 +4,8 @@ argument-hint: <owner/repo> <branch> [worktree path] [.agent-run folder]
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS
 
 **Run** — reuse the caller's run: it needs L3 to open or update the PR (L2: commit and push, then stop and say the

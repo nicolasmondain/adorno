@@ -5,6 +5,8 @@ model: haiku
 effort: low
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS
 
 1. `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-status $ARGUMENTS` (read-only: no run to open).

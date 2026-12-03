@@ -488,6 +488,24 @@ check "the plugin's commands and agents call every script by its plugin path, pr
 check "... and each path names a script the plugin ships" plugin_scripts_shipped
 check "the other targets keep their relative script paths" \
   '! grep -rq CLAUDE_PLUGIN_ROOT "$SB/dist/claude/.claude/commands" "$SB/dist/claude/.claude/agents" "$SB/dist/codex" "$SB/dist/gemini" "$SB/dist/AGENTS.md"'
+PINS="$PL/skills/adorno-instructions/SKILL.md"
+plugin_instructions_skill() {  # its body (after the front matter and its blank line) is dist/AGENTS.md; plugin only
+  awk '/^---$/{n++; if (n == 2) exit; next} n == 1' "$PINS" | grep -qx 'name: adorno-instructions' \
+    && awk '/^---$/{n++; if (n == 2) exit; next} n == 1' "$PINS" | grep -q '^description: .' \
+    && awk '/^---$/ && n < 2 {n++; next} n == 2' "$PINS" | tail -n +2 | cmp -s - "$SB/dist/AGENTS.md" \
+    && [ -z "$(find "$SB/dist/claude" "$SB/dist/codex" "$SB/dist/gemini" -path '*adorno-instructions*')" ]
+}
+plugin_read_first() {  # the first body line of every command and agent: one line, the same everywhere
+  local f firsts
+  for f in "$PL"/commands/*.md "$PL"/agents/*.md; do
+    awk '/^---$/ && n < 2 {n++; next} n == 2 {if (s++) {print; exit} else if ($0 != "") exit 1}' "$f" || return 1
+  done >"$TMP/firsts"
+  firsts="$(sort -u "$TMP/firsts")"
+  [ "$(wc -l <"$TMP/firsts")" -gt 1 ] && [ "$(grep -c . <<<"$firsts")" = 1 ] \
+    && grep -qF "Read \`${PROOT}adorno-instructions/SKILL.md\` first" <<<"$firsts"
+}
+check "the plugin ships the instructions as a skill, the text of dist/AGENTS.md, in no other target" plugin_instructions_skill
+check "every plugin command and agent opens on the same line: read that skill first" plugin_read_first
 check "no skill of the plugin names the plugin root: an agent reads SKILL.md unsubstituted" \
   '[ -d "$PL/skills" ] && ! grep -rq --include=SKILL.md CLAUDE_PLUGIN_ROOT "$PL/skills"'
 

@@ -4,6 +4,8 @@ argument-hint: '[--since 24h] [--channels ''#a,#b''] [--dry-run] [--all]'
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS. Settings in your personal layer (`local/adorno.yaml` › `slack.mentions`):
 
 ```yaml

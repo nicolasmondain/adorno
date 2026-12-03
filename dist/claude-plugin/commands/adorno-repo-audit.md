@@ -4,6 +4,8 @@ argument-hint: <owner/repo> [path of the local clone] [--area NAME]… [--path D
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS
 
 The code, not GitHub's settings: the token and branch protection are the script `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-audit`.

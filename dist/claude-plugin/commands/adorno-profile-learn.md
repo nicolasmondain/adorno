@@ -4,6 +4,8 @@ argument-hint: '[--all] [--kind tech|product|code|process|voice|personality]'
 model: opus
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS
 
 1. **List** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-learn/scripts/learn-list --ready` (`--all`: every pending point, including those seen only

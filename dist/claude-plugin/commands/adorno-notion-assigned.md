@@ -4,6 +4,8 @@ argument-hint: '[--mode report|run] [--since 30d] [--dry-run] [--all] [--unatten
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS. Settings in your personal layer (`local/adorno.yaml` › `notion.assigned`):
 
 ```yaml

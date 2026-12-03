@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash
 model: opus
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 ## Rules of the `review` family
 
 - You are **read-only** (L0): you modify, commit and publish nothing. You work in the PR's **workspace** (folder given as

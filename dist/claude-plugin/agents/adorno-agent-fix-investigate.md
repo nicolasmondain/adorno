@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash
 model: fable
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 ## Rules of the `fix` family — bug fix
 
 - Your commits are **only** of type `fix` (`fix(<module>): …`), and the test that reproduces the bug goes in the same

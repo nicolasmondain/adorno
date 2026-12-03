@@ -4,6 +4,8 @@ argument-hint: '[owner/repo#N | owner/repo] [--mode report|draft|auto] [--all] [
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS — with no argument: your open, ready PRs, and only those (`pr-status --ready`:
 `is:pr author:@me state:open archived:false draft:false sort:updated-desc`), in the registered repos.
 

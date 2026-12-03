@@ -4,6 +4,8 @@ argument-hint: <owner/repo> [path of the local clone] [--audit]
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS
 
 1. Local clone: the given path, otherwise a clone in a temporary folder.
