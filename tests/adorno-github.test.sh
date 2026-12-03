@@ -1206,6 +1206,13 @@ if [ -f "$REAL" ]; then
     expect_exit 0 "a report run of $w on it" -- "$S/run-begin" --workflow "$w" --mode report --level L3 --repo acme/unknown
     "$S/run-end" "$(jq -r .id <<<"$out")" >/dev/null
   done
+  # the list scripts do not tell an implicit repo apart: a workflow learns it from repo-conf only
+  expect_exit 0 "pr-status with no personal layer" -- "$S/pr-status"
+  expect_jq "... an undeclared repo is registered, with no implicit field" \
+    '(.[] | select(.repo=="someone/else") | .registered) == true and all(.[]; has("implicit") | not)'
+  expect_exit 0 "pr-review-requested with no personal layer" -- "$S/pr-review-requested"
+  expect_jq "... an undeclared repo is registered, with no implicit field" \
+    '(.[] | select(.repo=="stranger/repo") | .registered) == true and all(.[]; has("implicit") | not)'
   reg "$ROOT/tests/fixtures/repos.json"
 fi
 
