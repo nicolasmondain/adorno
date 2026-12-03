@@ -1,6 +1,7 @@
 # Public default settings, valid for every repo. Your repos, presets and workspaces live in
 # local/adorno.yaml (git-ignored); `bin/kit install` writes the full registry to ~/.adorno/registry.json, outside
-# any repo, which the scripts read. A repo declared nowhere is reported, never processed.
+# any repo, which the scripts read. A repo declared nowhere gets the `implicit` scope below (reports and a pending
+# review) until a personal layer exists; with one, it is reported, never processed.
 #
 #   base             default branch (empty = read from GitHub)
 #   install/test/lint/typecheck  commands; empty = detected by workflow:repo:onboard
@@ -285,6 +286,13 @@ prices:
   claude-opus-5-5:   { input: 4,   cache_write_5m: 5,     cache_write_1h: 8,   cache_read: 0.20, output: 20 }
   claude-sonnet-5-5: { input: 2,   cache_write_5m: 2.5,   cache_write_1h: 4,   cache_read: 0.10, output: 10 }
   claude-haiku-5-5:  { input: 0.1, cache_write_5m: 0.125, cache_write_1h: 0.2, cache_read: 0.01, output: 0.5 }
+
+# A repo no scope declares, when the registry has no personal layer (zero config): merged over the defaults, every
+# write denied but a pending review. `pending`: the workflows run-begin lets open in mode pending on it.
+implicit:
+  max_level: L3
+  permissions: {deny: [push, reply, comment, resolve, rerequest, submit, open_pr, ci_rerun]}
+  pending: [workflow:pr:review, workflow:review:requested]
 
 # Your real repos (reviewers, team, context, permissions, voice, vision) live in local/adorno.yaml, git-ignored
 # and applied by `bin/kit install`. Template: local.example/adorno.yaml. Result for a repo: `bin/kit conf`.

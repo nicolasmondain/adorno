@@ -8,8 +8,10 @@
 # there is refused; it counts only in the session that opened it (CLAUDE_CODE_SESSION_ID, set by Claude Code);
 # several runs of one session for a repo → the strictest wins. Prints {id, dir, level, deny, dry_run, repos, max_usd,
 # expires_at}. max_usd: the run's cost cap, set once here (the smallest `max_usd` of this workflow over its repos; a repo
-# declared nowhere, or whose cap is off, brings none), replaced by --max-usd N or removed by --max-usd off; null = no
-# cap.
+# unregistered (exit 3) or whose cap is off brings none, one in the implicit scope brings the defaults'), replaced by
+# --max-usd N or removed by --max-usd off; null = no cap.
+# A repo in the implicit scope (declared nowhere, no personal layer) opens only a report run, or a pending run of a
+# workflow in the registry's implicit.pending; any other run is refused (4) before it is recorded.
 # End with run-end. Also opens the run's journal (skill adorno-journal: `journal` in the output), private and always
 # under ~/.adorno/runs whatever PATH is, and prunes the old ones.
 # Modes have fixed floors: report → L0 and dry run; draft → the code goes out (commit, push, PR: workflow:pr:ship),
@@ -56,7 +58,7 @@ if [ -z "$ttl" ]; then if $watch; then ttl="24h"; else ttl="2h"; fi; fi
 case "$max_usd" in
   off) cap="null" ;;
   "")
-    # the smallest cap of this workflow over the run's repos; an undeclared repo (exit 3) brings none
+    # the smallest cap of this workflow over the run's repos; an unregistered repo (exit 3) brings none
     cap="null"
     for r in ${repos[@]+"${repos[@]}"}; do
       rc=0; conf="$(repo_conf "$r" 2>"$(work_dir)/run-begin-err")" || rc=$?
@@ -71,6 +73,14 @@ case "$max_usd" in
       || die "--max-usd: a number of USD > 0, or off" "$E_USAGE"
     cap="$max_usd" ;;
 esac
+for r in ${repos[@]+"${repos[@]}"}; do
+  rc=0; conf="$(repo_conf "$r" 2>"$(work_dir)/run-begin-err")" || rc=$?
+  [ "$rc" = 0 ] || [ "$rc" = "$E_UNREGISTERED" ] || die "settings of $r: $(head -c 300 "$(work_dir)/run-begin-err")"
+  [ "$rc" = 0 ] && [ "$(jq -r '.implicit // false' <<<"$conf")" = true ] || continue
+  [ "$mode" = report ] || { [ "$mode" = pending ] && jq -e --arg w "$workflow" '.implicit.pending // [] | index($w)' "$REGISTRY" >/dev/null; } \
+    || die "$r is declared nowhere (implicit scope): a $mode run of $workflow is refused there (only report, or pending for the workflows of implicit.pending); run the adorno-setup skill to declare it and unlock replies, pushes and PRs" "$E_POLICY"
+  log "$r: implicit scope, zero config: reports and pending reviews only"
+done
 
 case "$mode" in
   report) level="L0"; dry=true ;;
