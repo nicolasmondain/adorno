@@ -4,18 +4,47 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 from kitlib.paths import LOCK, ROOT, SRC, VENDOR
-from kitlib.util import die, license_files, load_yaml, sha
+from kitlib.util import die, dump_md, license_files, load_yaml, sha
 from kitlib.registry import local_on
 from kitlib.model import Config
 from kitlib.render import build_target, FileMap, render_instructions
 
+GUARD_NAME = "adorno-github/scripts/guard_bash.py"
+CLAUDE_GUARD_MATCHER = "Bash|AskUserQuestion|mcp__.*__(slack_|notion-).*"
+CLAUDE_GUARD_TIMEOUT = 10
+PLUGIN_SKILLS = "${CLAUDE_PLUGIN_ROOT}/skills/"
+SCRIPT_REF = re.compile(r"(?<![\w/-])adorno-[a-z-]+/scripts/")
+READ_FIRST = (f"Read `{PLUGIN_SKILLS}adorno-instructions/SKILL.md` first. adorno's skills are in `{PLUGIN_SKILLS}`: "
+              "a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves "
+              "from there.")
 
-def claude_plugin(cfg: Config, files: FileMap) -> FileMap:
+
+def guard_command(script: Path | str, mode: str, fmt: str, remedy: str = "bin/kit uninstall") -> str:
+    """The hook command. Closed on failure: without python3, or without the guard file, every shell command (and, in
+    Claude Code, every question and Slack or Notion call) is refused (exit 2) rather than let through."""
+    return (f'command -v python3 >/dev/null 2>&1 || {{ echo "adorno: python3 is missing, the guard blocks shell commands '
+            f'and questions (install python3, or {remedy})" >&2; exit 2; }}; '
+            f'python3 "{script}" {mode} --format={fmt} || exit 2')
+
+
+def plugin_body(path: str, text: str) -> str:
+    """A command or agent of the plugin: the read-first line opens its body, and its script references go under the
+    plugin root (body only, its front matter untouched; an already rooted one is left as is)."""
+    end = text.find("\n---\n", 4) if text.startswith("---\n") else -1
+    if end < 0:
+        die(f"plugin {path}: no front matter")
+    end += len("\n---\n")
+    body = SCRIPT_REF.sub(lambda m: PLUGIN_SKILLS + m[0], text[end:].lstrip("\n"))
+    return f"{text[:end]}\n{READ_FIRST}\n\n{body}"
+
+
+def claude_plugin(cfg: Config, files: FileMap, instructions: str) -> FileMap:
     m = cfg.manifest
     out: FileMap = {}
     for path, v in files.items():
@@ -23,11 +52,23 @@ def claude_plugin(cfg: Config, files: FileMap) -> FileMap:
                          (".claude/commands/", "commands/")):
             if path.startswith(src):
                 out[dst + path[len(src):]] = v
+    for path, (data, exe) in list(out.items()):
+        if path.startswith(("commands/", "agents/")):
+            out[path] = (plugin_body(path, data.decode()).encode(), exe)
+    out["skills/adorno-instructions/SKILL.md"] = (dump_md({
+        "name": "adorno-instructions",
+        "description": "adorno's orchestration instructions: naming, permission levels, runs, review format and the "
+                       "list of workflows. Every adorno command and agent reads it first; use it in any session that "
+                       "works with adorno."}, instructions).encode(), False)
     extras = SRC / "extras" / "claude-plugin"
     if extras.is_dir():
         for f in sorted(extras.rglob("*")):
             if f.is_file() and f.name != ".DS_Store":
                 out[f.relative_to(extras).as_posix()] = (f.read_bytes(), os.access(f, os.X_OK))
+    guard = guard_command(PLUGIN_SKILLS + GUARD_NAME, "ask", "claude", remedy="disable the adorno plugin")
+    hooks = {"hooks": {"PreToolUse": [{"matcher": CLAUDE_GUARD_MATCHER, "hooks": [
+        {"type": "command", "command": guard, "timeout": CLAUDE_GUARD_TIMEOUT}]}]}}
+    out["hooks/hooks.json"] = (json.dumps(hooks, indent=2, ensure_ascii=False).encode() + b"\n", False)
     manifest = {"name": m["name"], "version": m.get("version", "0.0.0"),
                 "description": m.get("description", "")}
     if m.get("author"):
@@ -109,7 +150,7 @@ def build_all(cfg: Config, items, out_root: Path) -> None:
         files = build_target(cfg, target, items)
         write_tree(dist / target, files)
         if target == "claude":
-            write_tree(dist / "claude-plugin", claude_plugin(cfg, files))
+            write_tree(dist / "claude-plugin", claude_plugin(cfg, files, instructions))
     if "claude" in cfg.default_targets:
         write_tree(out_root, {".claude-plugin/marketplace.json": (marketplace_json(cfg), False)})
 

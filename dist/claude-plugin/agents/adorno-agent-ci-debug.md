@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash
 model: opus
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 ## Rules of the `ci` family — CI configuration and scripts
 
 - Your commits are **only** of type `ci` (`ci(<workflow>): …`) when you modify the CI itself.
@@ -19,7 +21,7 @@ it (locally, then the CI run on the branch), what you skipped and why; then the 
 
 ## Specialty: debug
 
-1. `adorno-github/scripts/ci-failed owner/repo#N`: read the tail of the failing logs.
+1. `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/ci-failed owner/repo#N`: read the tail of the failing logs.
 2. Classify:
    - **infra**: runner, quota, network, external service down, missing secret → nothing to fix in the code.
    - **flaky**: the same test passes on the previous commit with no related change, random timeouts, ordering →

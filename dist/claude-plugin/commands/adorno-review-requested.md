@@ -4,14 +4,16 @@ argument-hint: '[owner/repo] [--mode report|pending|auto] [--include-reviewed] [
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS
 
-**Run** — before any write: `adorno-github/scripts/run-begin --workflow workflow:review:requested --mode <mode> --level L3 --repo owner/repo [--repo …]` — once the PR list is known, one `--repo` per repo of the kept PRs (a run only covers the repos it names) (`--deny submit` in `pending` mode); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
+**Run** — before any write: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:review:requested --mode <mode> --level L3 --repo owner/repo [--repo …]` — once the PR list is known, one `--repo` per repo of the kept PRs (a run only covers the repos it names) (`--deny submit` in `pending` mode); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
 
 Modes of `workflow:pr:review`: `report` (nothing on GitHub), `pending` (default: a pending review, visible only to
 you), `auto` (submitted, never `APPROVE` if `allow_approve` is false).
 
-1. **List** — `adorno-github/scripts/pr-review-requested [owner/repo]`. Drop and cite in the report:
+1. **List** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-review-requested [owner/repo]`. Drop and cite in the report:
    - unregistered repos (`registered: false`);
    - drafts (`isDraft`);
    - PRs already reviewed at their current commit (`reviewedHead`), unless `--include-reviewed`;
@@ -33,7 +35,7 @@ you), `auto` (submitted, never `APPROVE` if `allow_approve` is false).
    started are *skipped* (`Stopped: budget`, orchestration › Runs).
 4. **Report** — a table sorted by urgency: PR (link), author, touched areas, reviewers called, verdict,
    number of points (🔴 / 🟠 / 🟡 / ❓), and the link to the pending review (or submitted in `auto`). In `report`, the command
-   to create the pending review: `adorno-github/scripts/pr-review-submit owner/repo#N <review-final.json>`. Below the table, the deferred
+   to create the pending review: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-review-submit owner/repo#N <review-final.json>`. Below the table, the deferred
    PRs (repo, PR, author) and how to take them, then the skipped ones (same columns) after a budget stop: in `pending` or `auto`, rerun the workflow (the PRs just reviewed
    drop out in step 1); in `report`, which leaves no trace on GitHub and would take the same PRs again, `--max N` or
    `owner/repo` to narrow.

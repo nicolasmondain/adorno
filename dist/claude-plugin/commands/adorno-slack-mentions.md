@@ -4,6 +4,8 @@ argument-hint: '[--since 24h] [--channels ''#a,#b''] [--dry-run] [--all]'
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS. Settings in your personal layer (`local/adorno.yaml` › `slack.mentions`):
 
 ```yaml
@@ -17,13 +19,13 @@ slack:
     notify: dm                            # dm | draft | none
 ```
 
-Run: `adorno-github/scripts/run-begin --workflow workflow:slack:mentions --watch` opens it and prints its folder
+Run: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:slack:mentions --watch` opens it and prints its folder
 (`dir`); `run-end <id>` closes it at the end, failure included (the guard asks you to confirm it; where nobody
 answers, the run ends on its TTL, 24h). While it is open, the guard hook lets Slack read only,
 and sends or drafts only to `slack.user_id` (pass it as `channel_id`). Every connector call of the run, at any step:
 skill `adorno-watch` › Connector failure (no `touch`, report at the top with the replay command).
 
-1. **Settings** — `adorno-watch/scripts/watch-conf slack-mentions` (exit code 3 → skill `adorno-setup`).
+1. **Settings** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-watch/scripts/watch-conf slack-mentions` (exit code 3 → skill `adorno-setup`).
    `user_id` missing: find it with the connector (your profile) and offer to add it.
 2. **Search** — with the Slack connector, the messages that contain `<@user_id>` (and each group in `groups`) since
    `since`, limited to `channels` if any, `max_messages` at most. Discard messages you wrote yourself and those where

@@ -1736,6 +1736,11 @@ guard_at allow "$C" "" "$S/pr-shortcuts .agent-run/x/branch.diff"
 guard_at allow "$C" "" "$S/run-budget 20261120T000000-1-1"
 guard_at allow "$C" "" "$S/refactor-gate acme/docs --base abc123 --baseline .agent-run/x/baseline.xml --after .agent-run/x/after.xml"
 guard_at pass "$C" "" "$TMP/fake/adorno-github/scripts/repo-conf"
+mkdir -p "$TMP/plugin"; cp -R "$ROOT/dist/claude-plugin/skills" "$TMP/plugin/skills"
+S_SRC="$S"; S="$TMP/plugin/skills/adorno-github/scripts"
+guard_at allow "$C" "" "$S/repo-conf acme/docs"
+guard_at pass "$C" "" "$S_SRC/repo-conf acme/docs"
+S="$S_SRC"
 guard_at deny "$C" "" "git push" codex
 guard_at pass "$C" "" "git add ." codex
 ADORNO_DRY_RUN=1 guard_at deny "$C" "" "git push origin HEAD"

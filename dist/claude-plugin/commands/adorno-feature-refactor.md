@@ -4,6 +4,8 @@ argument-hint: <the request, Slack / Notion / GitHub links, a plan file, or the 
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS
 
 **Run** — as in `workflow:feature:build`, with `--workflow workflow:feature:refactor`.
@@ -48,7 +50,7 @@ Input: $ARGUMENTS
 4. **Refactor and verify** — as `workflow:feature:build` step 4, on `refactor/<slug>`, with this evaluator after each
    round:
    1. the tests, in the baseline's format → `<run>/slices/<n>/tests.<xml|txt>`;
-   2. `adorno-github/scripts/refactor-gate owner/repo --dir <worktree> --base <baseline sha> --baseline
+   2. `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/refactor-gate owner/repo --dir <worktree> --base <baseline sha> --baseline
       <run>/baseline/tests.<xml|txt> --after <run>/slices/<n>/tests.<xml|txt>`, on the round's commits (it refuses a
       dirty working tree, and a `--base` that is not an ancestor of HEAD): exit 0 passes; exit 1 lists its
       `violations`; exit 2 proves nothing (dirty tree, `--base` not an ancestor, no test area, bad report);

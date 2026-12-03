@@ -5,9 +5,11 @@ model: haiku
 effort: low
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS
 
-1. `adorno-github/scripts/pr-status $ARGUMENTS` (read-only: no run to open).
+1. `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-status $ARGUMENTS` (read-only: no run to open).
 2. Return a table sorted by urgency — `ci-red`, `changes-requested`, `unresolved-threads`, `conflicts`,
    `waiting-review`, `ci-running`, `draft`, `ready` — with: PR (link), title, blocker, who is waiting on whom
    (`waitingOn`), last update.

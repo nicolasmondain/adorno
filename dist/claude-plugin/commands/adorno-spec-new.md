@@ -4,6 +4,8 @@ argument-hint: <the request, and/or Slack, Notion, GitHub links, a plan file> [o
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Request: $ARGUMENTS
 
 Three ways to pass a request, which can be mixed:
@@ -20,7 +22,7 @@ that are off; "let's discuss" switches back to `discuss`.
 1. **Repo and folder** — the target repo: given, read from the sources (issue, PR), or the current clone. It must be
    declared (`repo-conf` answers); otherwise, first offer `workflow:repo:onboard`. Create the run folder
    `.agent-run/<date>-<slug>/` in the repo (and add `.agent-run/` to `.git/info/exclude`).
-2. **Sources** — `adorno-inputs/scripts/input-refs "$ARGUMENTS" > <run folder>/refs.json`. Links or a file: read each with its connector and
+2. **Sources** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-inputs/scripts/input-refs "$ARGUMENTS" > <run folder>/refs.json`. Links or a file: read each with its connector and
    write `source.md` (skill `adorno-inputs`). A connector is missing or a page is unreadable: say which, and ask to
    connect it or paste the content; never guess what a link says.
 3. **Mode** — `--mode` if given. Otherwise `confirm` if `source.md` exists or if the request already says what to do

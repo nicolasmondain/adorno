@@ -4,6 +4,8 @@ argument-hint: '[--mode report|run] [--since 30d] [--dry-run] [--all] [--unatten
 model: sonnet
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 Input: $ARGUMENTS. Settings in your personal layer (`local/adorno.yaml` › `notion.assigned`):
 
 ```yaml
@@ -25,13 +27,13 @@ notion:
     notify: dm
 ```
 
-Run: `adorno-github/scripts/run-begin --workflow workflow:notion:assigned --watch` opens it and prints its folder
+Run: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:notion:assigned --watch` opens it and prints its folder
 (`dir`); `run-end <id>` closes it at the end, failure included (the guard asks you to confirm it; where nobody
 answers, the run ends on its TTL, 24h). While it is open, the guard hook lets Notion and Slack
 read only, and sends or drafts only to `slack.user_id` (pass it as `channel_id`). Every connector call of the run, at
 any step: skill `adorno-watch` › Connector failure (no `touch`, report at the top with the replay command).
 
-1. **Settings** — `adorno-watch/scripts/watch-conf notion-assigned` (exit code 3 → skill `adorno-setup`); `--mode` and
+1. **Settings** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-watch/scripts/watch-conf notion-assigned` (exit code 3 → skill `adorno-setup`); `--mode` and
    `--since` override them. You in Notion: the connector (your user).
 2. **Find** — with the Notion connector: in each database of `databases`, the pages where a property from
    `properties` contains you, status outside `exclude_status`, modified since `since`; without a database, a search

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|AskUserQuestion|mcp__.*__(slack_|notion-).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 || { echo \"adorno: python3 is missing, the guard blocks shell commands and questions (install python3, or disable the adorno plugin)\" >&2; exit 2; }; python3 \"${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/guard_bash.py\" ask --format=claude || exit 2",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -5,6 +5,8 @@ tools: Read, Write, Edit, Grep, Glob, Bash
 model: opus
 ---
 
+Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's skills are in `${CLAUDE_PLUGIN_ROOT}/skills/`: a skill named in this text is `<name>/SKILL.md` there, and a relative script path in a skill resolves from there.
+
 ## Rules of the `feat` family — new feature
 
 - Your commits are **only** of type `feat`: `feat(back): …` or `feat(<module>): …`. A change that adds no
@@ -42,7 +44,7 @@ Five checks, in this order:
 1. **spec**: each acceptance criterion of the slice (or the diagnosis, for a fix) is met, named with the test that
    proves it.
 2. **repo rules**: the repo's `CLAUDE.md`, the `.claude/rules/` that match the touched files, the `context` lines of
-   `adorno-github/scripts/repo-conf`.
+   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-conf`.
 3. **lean**: skill `ponytail-review`, item 6 "Lean" of its section 2 only, on your diff: code that need not exist, a
    helper the repo already has, a dependency for a few lines, an unrequested abstraction.
 4. **hygiene**: no debug output, commented-out code or secret; every limit left in has its

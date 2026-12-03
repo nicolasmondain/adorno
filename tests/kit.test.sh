@@ -166,6 +166,8 @@ check "without python3 the hook blocks (exit 2), it does not let commands throug
 # shellcheck disable=SC2034  # err is read by check's eval on the next line
 err="$(printf '%s' '{"tool_name":"AskUserQuestion","permission_mode":"default","tool_input":{}}' | PATH=/nonexistent /bin/sh -c "$HOOK" 2>&1 >/dev/null)"; got=$?
 check "without python3 the hook also blocks questions (exit 2), and says so" '[ "$got" = 2 ] && printf "%s" "$err" | grep -q "questions"'
+# shellcheck disable=SC2034  # IMATCHER is read by check's eval in the plugin checks below
+IMATCHER="$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("guard_bash.py"))) | .matcher' "$A/.claude/settings.local.json")"
 # shellcheck disable=SC2034  # JQ_J is read by check's eval on the next lines
 JQ_J='[.hooks | to_entries[] | .key as $e | .value[] | .hooks[] | select(.command | contains("adorno-journal/scripts/journal.py")) | {event: $e, async: (.async // false), timeout}]'
 check "the journal's hooks are next to the guard, one per event it records" 'jq -e "$JQ_J | map(.event) | sort == [\"PostCompact\", \"PostToolUse\", \"PostToolUseFailure\", \"SessionEnd\", \"SessionStart\", \"Stop\", \"SubagentStart\", \"SubagentStop\", \"UserPromptSubmit\"]" "$A/.claude/settings.local.json" >/dev/null'
@@ -436,6 +438,77 @@ check "an import without a root license points to the one in its skill" \
   'grep -q "^- License: Apache-2.0, in \`skills/webapp-testing/LICENSE.txt\`" "$PL/THIRD_PARTY_NOTICES.md" && [ -f "$PL/skills/webapp-testing/LICENSE.txt" ]'
 check "plugin.json and the marketplace entry carry the license" \
   '[ "$(jq -r .license "$PL/.claude-plugin/plugin.json")" = MIT ] && [ "$(jq -r ".plugins[0].license" "$SB/.claude-plugin/marketplace.json")" = MIT ]'
+PHOOKS="$PL/hooks/hooks.json"
+PHOOK="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$PHOOKS" 2>/dev/null)"
+plugin_hook_shape() {
+  jq -e 'has("hooks") and (.hooks | keys == ["PreToolUse"]) and (.hooks.PreToolUse | length == 1)
+    and (.hooks.PreToolUse[0].hooks | length == 1) and .hooks.PreToolUse[0].hooks[0].type == "command"' "$PHOOKS" >/dev/null
+}
+plugin_hook_target() {
+  # shellcheck disable=SC2016  # the plugin variable stays literal in the command
+  case "$PHOOK" in *'"${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/guard_bash.py" ask --format=claude'*) ;; *) return 1 ;; esac
+  jq -e '.hooks.PreToolUse[0].hooks[0].timeout == 10' "$PHOOKS" >/dev/null \
+    && [ -f "$PL/skills/adorno-github/scripts/guard_bash.py" ] && ! grep -qF -e "$SB" -e "$ROOT" -e "$HOME" "$PHOOKS"
+}
+plugin_hook_says() {  # plugin_hook_says DECISION COMMAND
+  [ "$(jq -n --arg c "$2" '{tool_name: "Bash", tool_input: {command: $c}}' | CLAUDE_PLUGIN_ROOT="$PL" sh -c "$PHOOK" \
+    | jq -r .hookSpecificOutput.permissionDecision)" = "$1" ]
+}
+plugin_hook_silent() {
+  local o
+  [ -n "$PHOOK" ] && o="$(printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | CLAUDE_PLUGIN_ROOT="$PL" sh -c "$PHOOK")" && [ -z "$o" ]
+}
+plugin_hook_no_python() {
+  local e rc
+  e="$(printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | CLAUDE_PLUGIN_ROOT="$PL" PATH=/nonexistent /bin/sh -c "$PHOOK" 2>&1 >/dev/null)"; rc=$?
+  [ "$rc" = 2 ] && grep -q "disable the adorno plugin" <<<"$e" && ! grep -q "bin/kit uninstall" <<<"$e" \
+    && grep -q "bin/kit uninstall" <<<"$HOOK"
+}
+check "the plugin ships its guard hook: hooks wrapper, one PreToolUse entry, one command" plugin_hook_shape
+check "... the guard under the plugin root, ask, timeout 10, shipped, no build-machine path" plugin_hook_target
+check "... with the matcher bin/kit install writes" '[ -n "$IMATCHER" ] && [ "$(jq -r ".hooks.PreToolUse[0].matcher" "$PHOOKS")" = "$IMATCHER" ]'
+check "the plugin's hook asks on gh pr comment" 'plugin_hook_says ask "gh pr comment 1 -b x"'
+check "the plugin's hook asks on git push" 'plugin_hook_says ask "git push"'
+check "the plugin's hook says nothing on ls" plugin_hook_silent
+check "without python3 the plugin's hook blocks and says to disable the plugin; the install's text is unchanged" plugin_hook_no_python
+# shellcheck disable=SC2016  # the plugin variable stays literal in these patterns
+PROOT='${CLAUDE_PLUGIN_ROOT}/skills/'
+plugin_scripts_rooted() {  # every script reference of the plugin's commands and agents carries the root, once
+  local refs
+  refs="$(grep -rhoE '(\$\{CLAUDE_PLUGIN_ROOT\}/skills/)?adorno-[a-z-]+/scripts/' "$PL/commands" "$PL/agents")"
+  [ -n "$refs" ] && ! grep -v "^$PROOT" <<<"$refs" | grep -q . \
+    && ! grep -rqF "skills/$PROOT" "$PL/commands" "$PL/agents"
+}
+plugin_scripts_shipped() {  # each one names a file the plugin ships (the name stops before a sentence's dot)
+  local refs r
+  refs="$(grep -rhoE '\$\{CLAUDE_PLUGIN_ROOT\}/skills/adorno-[a-z-]+/scripts/[A-Za-z0-9_-]+(\.[A-Za-z0-9]+)?' "$PL/commands" "$PL/agents" | sort -u)"
+  [ -n "$refs" ] || return 1
+  for r in $refs; do [ -f "$PL/skills/${r#"$PROOT"}" ] || { echo "  not shipped: $r"; return 1; }; done
+}
+check "the plugin's commands and agents call every script by its plugin path, prefixed once" plugin_scripts_rooted
+check "... and each path names a script the plugin ships" plugin_scripts_shipped
+check "the other targets keep their relative script paths" \
+  '! grep -rq CLAUDE_PLUGIN_ROOT "$SB/dist/claude/.claude/commands" "$SB/dist/claude/.claude/agents" "$SB/dist/codex" "$SB/dist/gemini" "$SB/dist/AGENTS.md"'
+PINS="$PL/skills/adorno-instructions/SKILL.md"
+plugin_instructions_skill() {  # its body (after the front matter and its blank line) is dist/AGENTS.md; plugin only
+  awk '/^---$/{n++; if (n == 2) exit; next} n == 1' "$PINS" | grep -qx 'name: adorno-instructions' \
+    && awk '/^---$/{n++; if (n == 2) exit; next} n == 1' "$PINS" | grep -q '^description: .' \
+    && awk '/^---$/ && n < 2 {n++; next} n == 2' "$PINS" | tail -n +2 | cmp -s - "$SB/dist/AGENTS.md" \
+    && [ -z "$(find "$SB/dist/claude" "$SB/dist/codex" "$SB/dist/gemini" -path '*adorno-instructions*')" ]
+}
+plugin_read_first() {  # the first body line of every command and agent: one line, the same everywhere
+  local f firsts
+  for f in "$PL"/commands/*.md "$PL"/agents/*.md; do
+    awk '/^---$/ && n < 2 {n++; next} n == 2 {if (s++) {print; exit} else if ($0 != "") exit 1}' "$f" || return 1
+  done >"$TMP/firsts"
+  firsts="$(sort -u "$TMP/firsts")"
+  [ "$(wc -l <"$TMP/firsts")" -gt 1 ] && [ "$(grep -c . <<<"$firsts")" = 1 ] \
+    && grep -qF "Read \`${PROOT}adorno-instructions/SKILL.md\` first" <<<"$firsts"
+}
+check "the plugin ships the instructions as a skill, the text of dist/AGENTS.md, in no other target" plugin_instructions_skill
+check "every plugin command and agent opens on the same line: read that skill first" plugin_read_first
+check "no skill of the plugin names the plugin root: an agent reads SKILL.md unsubstituted" \
+  '[ -d "$PL/skills" ] && ! grep -rq --include=SKILL.md CLAUDE_PLUGIN_ROOT "$PL/skills"'
 
 echo "check --dist on a fresh clone"
 # a fresh clone: only what .gitignore lets be committed
@@ -590,10 +663,10 @@ carries_self_review() {
   return 1
 }
 self_review_carried() {  # each carrier holds the rule once, as its last section: its body ends with _builder.md's
-  local a n=0 b="$ROOT/src/agents/_builder.md"
+  local a n=0 b="$ROOT/src/agents/_builder.md"   # (the plugin roots its script paths: compared without the root)
   for a in "$DA"/*.md; do
     carries_self_review "$a" || continue
-    [ "$(grep -c "$SR" "$a")" = 1 ] && tail -n "$(wc -l <"$b")" "$a" | cmp -s - "$b" || return 1
+    [ "$(grep -c "$SR" "$a")" = 1 ] && tail -n "$(wc -l <"$b")" "$a" | sed 's|\${CLAUDE_PLUGIN_ROOT}/skills/||g' | cmp -s - "$b" || return 1
     n=$((n + 1))
   done
   [ "$n" -gt 0 ]
