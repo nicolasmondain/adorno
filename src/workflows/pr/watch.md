@@ -11,7 +11,8 @@ Input: {{args}}
 
 **Run** — before anything else: `adorno-github/scripts/run-begin --workflow workflow:pr:watch --mode <mode> --level L3 --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
 
-Default mode: `auto` if the spec validated it, otherwise `draft`. Default cap: 5 rounds.
+Default mode: `auto` if the spec validated it, otherwise `draft`. Default cap: 5 rounds. On an implicit repo neither
+mode opens: stop before `run-begin` (orchestration › Implicit repo).
 
 On each round:
 

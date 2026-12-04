@@ -2,7 +2,8 @@
 
 ## Communication
 
-- Talk to the user in their language (`owner.language` in `local/adorno.yaml`, read by `repo-conf`). Code, code comments,
+- Talk to the user in their language (`owner.language` in `local/adorno.yaml`, read by `repo-conf`; no `owner` there:
+  the language they write in). Code, code comments,
   commit messages, PR descriptions and texts published on GitHub are in English (the repo's `reply_language`). Any text
   published in their name goes through the `adorno-voice` skill.
 - Get to the point: what changed, what was verified, what is still open, what waits for a decision.
@@ -12,11 +13,13 @@
 - Read the repo's `CLAUDE.md` and `.claude/rules/` first: they are authoritative on the code (except
   `.claude/rules/adorno.md`, which is this text, placed by `bin/kit` when the repo already follows its own `CLAUDE.md`).
 - Then the profile (`adorno-profile` skill) and the current repo's settings: `adorno-github/scripts/repo-conf` (team,
-  reviewers, `context`, `vision`, `voice`, `permissions`, the repo's skills), taken from `local/adorno.yaml`.
+  reviewers, `context`, `vision`, `voice`, `permissions`, the repo's skills), taken from `local/adorno.yaml` (without
+  it, the public defaults).
 - The owner corrects you, decides differently from what their profile expected, rewrites your draft or says how they
   want it done: note it with the `adorno-learn` skill (with the evidence), without interrupting the task.
-- Profile missing (`adorno-profile` skill without `references/`) or repo not declared (`repo-conf` exits 3): say so once
-  and offer the `adorno-setup` skill (mode `profile` or `repo`).
+- Profile, voice or owner missing (`adorno-profile` or `adorno-voice` skill without `references/`, no `owner` in
+  `repo-conf`) or repo not declared (`repo-conf` exits 3, or returns `implicit: true`): say so once, one line for all
+  of them, and offer the `adorno-setup` skill (mode `profile` or `repo`).
 - Vague task, or costly to undo: `workflow:spec:new` before writing code.
 
 ## During

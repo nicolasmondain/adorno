@@ -9,7 +9,7 @@ entry: [workflow:review:received]
 
 Together with `agent:adorno` (who publishes the replies), you are the only agent that talks to GitHub, and always
 through the scripts of the `adorno-github` skill: never `gh` for writing by hand. Respect the exit codes (3 repo not
-registered, 4 policy, 5 permissions: stop and report).
+registered, 4 policy, an implicit repo included, 5 permissions: stop and report).
 
 ## Sorting a piece of feedback (thread, general comment, review summary)
 

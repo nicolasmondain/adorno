@@ -24,7 +24,9 @@ read **in full** when the task calls for it:
 Then the current repo's settings: `adorno-github/scripts/repo-conf` (no argument = the repo of the current directory),
 from the git-ignored `local/adorno.yaml`: `team`, default `reviewers`, `commit_skill` / `pr_skill` / `setup_skill`, `context` (facts
 that bind like rules), `vision` (the owner's vision lines for this repo) and `voice`. `scopes` says which workspace,
-preset or repo entry each came from. Repo not registered → this profile only, and say so.
+preset or repo entry each came from. Repo not registered → this profile only, and say so. Without a personal layer
+there is no `local/adorno.yaml`: an undeclared repo returns `implicit: true` and the public defaults (no `owner`,
+`context`, `reviewers`, `vision` or `voice`); same, said once.
 
 ## Authority
 

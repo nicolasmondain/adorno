@@ -507,8 +507,35 @@ plugin_read_first() {  # the first body line of every command and agent: one lin
 }
 check "the plugin ships the instructions as a skill, the text of dist/AGENTS.md, in no other target" plugin_instructions_skill
 check "every plugin command and agent opens on the same line: read that skill first" plugin_read_first
+check "the implicit repo paragraph is in dist/AGENTS.md and in the plugin's instructions skill, once each" \
+  '[ "$(grep -c "^\*\*Implicit repo\.\*\*" "$SB/dist/AGENTS.md")" = 1 ] && [ "$(grep -c "^\*\*Implicit repo\.\*\*" "$PINS")" = 1 ]'
+check "no shipped text says an undeclared repo is never handled without its condition, the personal layer" \
+  '! grep -rh "never handled" "$SB/dist/AGENTS.md" "$PL" | grep -qv "personal layer"'
 check "no skill of the plugin names the plugin root: an agent reads SKILL.md unsubstituted" \
   '[ -d "$PL/skills" ] && ! grep -rq --include=SKILL.md CLAUDE_PLUGIN_ROOT "$PL/skills"'
+# shellcheck disable=SC2034  # SCRIPT_RULE is read by check's eval on the next line
+SCRIPT_RULE='A script named alone is in `adorno-github/scripts/`, except `watch-*` in `adorno-watch/scripts/` and `learn-*` in `adorno-learn/scripts/`'
+check "the rule for a script named alone is in dist/AGENTS.md and in the plugin's instructions skill, once each" \
+  '[ "$(tr -s "\n " "  " <"$SB/dist/AGENTS.md" | grep -oF "$SCRIPT_RULE" | wc -l)" -eq 1 ] && [ "$(tr -s "\n " "  " <"$PINS" | grep -oF "$SCRIPT_RULE" | wc -l)" -eq 1 ]'
+bare_scripts_resolve() {  # every script the plugin's commands, agents and instructions cite alone is where the rule says
+  local f n d seen=0
+  for f in "$PL"/skills/*/scripts/*; do
+    n="${f##*/}"
+    case "$n" in _*) continue ;; esac  # _lib.sh, __pycache__
+    [ -d "$PL/skills/$n" ] && continue  # `impeccable` names its skill, not the script of the same name
+    grep -rqE "\`${n//./\\.}[\` ]" "$PL/commands" "$PL/agents" "$PINS" || continue
+    case "$n" in watch-*) d=adorno-watch ;; learn-*) d=adorno-learn ;; *) d=adorno-github ;; esac
+    [ -f "$PL/skills/$d/scripts/$n" ] || { echo "  cited alone: $n, not in $d/scripts/"; return 1; }
+    seen=$((seen + 1))
+  done
+  [ "$seen" -gt 0 ]
+}
+check "every script cited alone in the plugin is a file in the folder the rule gives" bare_scripts_resolve
+new_instruction_text() {  # the implicit repo paragraph and the script rule, as dist/AGENTS.md ships them
+  awk '/^\*\*Implicit repo\.\*\*/ || /^- A script named alone/ {on = 1; print; next} /^$/ || /^- / || /^#/ {on = 0} on' "$SB/dist/AGENTS.md"
+}
+check "the instruction text this PR adds names no plugin root, the text the non-plugin targets receive" \
+  '[ "$(new_instruction_text | grep -c -e "^\*\*Implicit repo" -e "^- A script named alone")" = 2 ] && ! new_instruction_text | grep -q CLAUDE_PLUGIN_ROOT'
 
 echo "check --dist on a fresh clone"
 # a fresh clone: only what .gitignore lets be committed
