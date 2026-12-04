@@ -20,8 +20,8 @@ and submit yourself.
 
 ## What zero config allows
 
-With no personal layer, any repo your `gh` token can read has the implicit scope: every workflow can run in `report`
-(nothing goes out), and `workflow:pr:review` and `workflow:review:requested` can open a **pending** review. Every
+With no personal layer, any repo your `gh` token can read has the implicit scope: every workflow that has a `report` mode can run in it
+(nothing goes out; the others stop and say so), and `workflow:pr:review` and `workflow:review:requested` can open a **pending** review. Every
 other write (reply, comment, push, PR, merge) is refused. The review is written with the public defaults, not in your
 voice.
 

@@ -92,7 +92,7 @@ Nothing to clone, no `local/`. The commands carry the `adorno:` prefix through t
 | | Zero config (the plugin alone) | With a profile (`bin/kit install` with your `local/`) |
 | --- | --- | --- |
 | Repos | any repo your `gh` token can read | the repos you declare; an undeclared repo is refused (code 3) |
-| What goes to GitHub | `report` runs of any workflow (nothing goes out) and a **pending** review from `workflow:pr:review` and `workflow:review:requested`; every other write is refused (code 4) | what each repo's `max_level` and `permissions.deny` allow, never L4 (merge, tag) |
+| What goes to GitHub | `report` runs of any workflow that has a `report` mode (nothing goes out; the others stop and say so) and a **pending** review from `workflow:pr:review` and `workflow:review:requested`; every other write is refused (code 4) | what each repo's `max_level` and `permissions.deny` allow, never L4 (merge, tag) |
 | Who writes | the public defaults: no `owner`, no `context`, no `reviewers` | you: your profile, voice, vision, reviewers and context |
 
 The zero-config scope disappears as soon as a personal layer is installed: from then on, every repo you have not

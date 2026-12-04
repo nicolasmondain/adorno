@@ -23,8 +23,8 @@ then, for example, `/adorno:adorno-review-requested`. The plugin ships the comma
 instructions (as the `adorno-instructions` skill) and the guard hook (step 4). It has no personal layer, so a repo that
 nothing declares gets the **implicit scope**, the `implicit` block of `repos.yaml`: the public defaults (no `owner`,
 `context` or `reviewers`), `max_level: L3`, every GitHub write denied but a **pending** review, which only
-`workflow:pr:review` and `workflow:review:requested` may open. Any workflow can still run in `report` (nothing goes
-out); every other write is refused with code 4 (see Troubleshooting).
+`workflow:pr:review` and `workflow:review:requested` may open. Any workflow that has a `report` mode can still run in it (nothing goes
+out; the others stop and say so); every other write is refused with code 4 (see Troubleshooting).
 
 The scope is data, not code, and it is not yours to edit: `implicit` is a public setting, and `bin/kit check` refuses
 it in `local/adorno.yaml`. It exists only while there is no personal layer: as soon as you install one (steps 1 to 3,
@@ -576,7 +576,7 @@ Clone the repo, copy `local/` over (or point `ADORNO_LOCAL` to a synced folder),
 | Symptom | Cause | Remedy |
 | --- | --- | --- |
 | "not declared in your local config" (code 3) | you have a personal layer and the repo is in no `repos` or `workspaces` | `adorno-setup` repo mode, then `bin/kit install` |
-| "is declared nowhere (implicit scope)" (`run-begin`) or "it is declared nowhere" (any write script), code 4 | zero config: no personal layer, so the repo has the implicit scope (reports and pending reviews only) and the run's mode or the action is not one of them | to go further, clone the repo, `bin/kit install` with your `local/`, then `adorno-setup` repo mode and `bin/kit install` again; otherwise use `report`, or a pending review where the workflow has it |
+| "is declared nowhere (implicit scope)" (`run-begin`) or "it is declared nowhere" (any write script), code 4 | zero config: no personal layer, so the repo has the implicit scope (reports and pending reviews only) and the run's mode or the action is not one of them | to go further, clone the repo (`git clone https://github.com/nicolasmondain/adorno && cd adorno`), `cp -r local.example local`, `bin/kit install --global`, then `adorno-setup` repo mode and `bin/kit install --global` again; otherwise use `report`, or a pending review where the workflow has it |
 | "allows up to L2" (code 5) | the repo's `max_level`, or the workflow's mode is too low | raise `max_level` or change mode |
 | "denies 'submit'" (code 4) | the repo's `permissions.deny` | remove the action from the list if intended |
 | "must stop" (code 7, `run-budget`) | the run reached its `max_usd`, a model has no price (`unpriced`), or the cost cannot be measured (no Claude Code session) | rerun the workflow with `--max-usd N` (the budget for the rest, counted from the resume), add the price in `local/adorno.yaml` › `prices` then `bin/kit install`, or run uncapped explicitly with `--max-usd off` |
