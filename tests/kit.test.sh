@@ -443,17 +443,19 @@ check "the plugin has its own README at its root, the copy of src/extras/claude-
 check "no <owner> placeholder is left in the README or the setup guide" \
   '! grep -n "<owner>" "$ROOT/README.md" "$ROOT/docs/setup.md"'
 dead_links() {  # every relative link of the README and the docs is a tracked file or folder (anchor stripped)
-  local f link p bad=0
-  for f in README.md docs/*.md docs/decisions/*.md; do
+  local f link p seen=0 bad=0
+  for f in "$ROOT"/README.md "$ROOT"/docs/*.md "$ROOT"/docs/decisions/*.md; do
+    [ -f "$f" ] || { echo "  missing: ${f#"$ROOT"/}"; return 1; }
     while IFS= read -r link; do
       case "$link" in http://*|https://*|mailto:*|\#*) continue ;; esac
       p="${link%%#*}"
-      p="$(cd "$ROOT/$(dirname "$f")" && cd "$(dirname "$p")" 2>/dev/null && pwd -P)/$(basename "$p")"
+      p="$(cd "$(dirname "$f")" && cd "$(dirname "$p")" 2>/dev/null && pwd -P)/$(basename "$p")"
       p="${p#"$ROOT"/}"
-      [ -n "$(git -C "$ROOT" ls-files -- "$p")" ] || { echo "  dead link in $f: $link"; bad=1; }
-    done < <(grep -o '\]([^) ]*)' "$ROOT/$f" | sed 's/^](//; s/)$//')
+      seen=$((seen + 1))
+      [ -n "$(git -C "$ROOT" ls-files -- "$p")" ] || { echo "  dead link in ${f#"$ROOT"/}: $link"; bad=1; }
+    done < <(grep -o '\]([^) ]*)' "$f" | sed 's/^](//; s/)$//')
   done
-  [ "$bad" = 0 ]
+  [ "$bad" = 0 ] && [ "$seen" -gt 0 ]
 }
 check "every relative link of the README and the docs points to a tracked file" dead_links
 check "plugin.json has an author with a name, and the marketplace owner is that author" \
@@ -537,15 +539,20 @@ check "no skill of the plugin names the plugin root: an agent reads SKILL.md uns
 SCRIPT_RULE='A script named alone is in `adorno-github/scripts/`, except `watch-*` in `adorno-watch/scripts/` and `learn-*` in `adorno-learn/scripts/`'
 check "the rule for a script named alone is in dist/AGENTS.md and in the plugin's instructions skill, once each" \
   '[ "$(tr -s "\n " "  " <"$SB/dist/AGENTS.md" | grep -oF "$SCRIPT_RULE" | wc -l)" -eq 1 ] && [ "$(tr -s "\n " "  " <"$PINS" | grep -oF "$SCRIPT_RULE" | wc -l)" -eq 1 ]'
-bare_scripts_resolve() {  # every script the plugin's commands, agents and instructions cite alone is where the rule says
-  local f n d seen=0
+cited_alone() {  # cited_alone FILE|DIR...: each script the plugin ships that these files cite alone, in backticks
+  local f n
   for f in "$PL"/skills/*/scripts/*; do
     n="${f##*/}"
     case "$n" in _*) continue ;; esac  # _lib.sh, __pycache__
-    [ -d "$PL/skills/$n" ] && continue  # `impeccable` names its skill, not the script of the same name
-    grep -rqE "\`${n//./\\.}[\` ]" "$PL/commands" "$PL/agents" "$PINS" || continue
-    case "$n" in watch-*) d=adorno-watch ;; learn-*) d=adorno-learn ;; *) d=adorno-github ;; esac
-    [ -f "$PL/skills/$d/scripts/$n" ] || { echo "  cited alone: $n, not in $d/scripts/"; return 1; }
+    [ -f "$f" ] && [ ! -d "$PL/skills/$n" ] || continue  # a folder (impeccable's data/), or `impeccable` naming its skill
+    grep -rqE "\`${n//./\\.}[\` ]" "$@" && echo "$n"
+  done
+}
+rule_folder() { case "$1" in watch-*) echo adorno-watch ;; learn-*) echo adorno-learn ;; *) echo adorno-github ;; esac; }
+bare_scripts_resolve() {  # every script the plugin's commands, agents and instructions cite alone is where the rule says
+  local n seen=0
+  for n in $(cited_alone "$PL/commands" "$PL/agents" "$PINS"); do
+    [ -f "$PL/skills/$(rule_folder "$n")/scripts/$n" ] || { echo "  cited alone: $n, not in $(rule_folder "$n")/scripts/"; return 1; }
     seen=$((seen + 1))
   done
   [ "$seen" -gt 0 ]
@@ -555,17 +562,15 @@ check "every script cited alone in the plugin is a file in the folder the rule g
 SCRIPT_SCOPE='That holds in the instructions, an agent or a workflow: inside a skill, its own `scripts/` comes first.'
 check "the scope of that rule is in dist/AGENTS.md and in the plugin's instructions skill, once each" \
   '[ "$(tr -s "\n " "  " <"$SB/dist/AGENTS.md" | grep -oF "$SCRIPT_SCOPE" | wc -l)" -eq 1 ] && [ "$(tr -s "\n " "  " <"$PINS" | grep -oF "$SCRIPT_SCOPE" | wc -l)" -eq 1 ]'
-skill_scripts_resolve() {  # a script a skill's SKILL.md cites alone is in its own scripts/, else where the rule says
-  local s f n d seen=0
+# shortcut: a removed script with no extension (`run-begin`) cannot be told from prose; upgrade if one is ever renamed.
+skill_scripts_resolve() {  # a script a SKILL.md cites alone (a shipped name, or any name with a script extension) is its own, else where the rule says
+  local s k n seen=0
   for s in "$PL"/skills/*/SKILL.md; do
-    for f in "$PL"/skills/*/scripts/*; do
-      n="${f##*/}"
-      case "$n" in _*) continue ;; esac
-      [ -f "$f" ] && [ ! -d "$PL/skills/$n" ] || continue  # a folder (impeccable's data/), or a script named after its skill
-      grep -qE "\`${n//./\\.}[\` ]" "$s" || continue
-      case "$n" in watch-*) d=adorno-watch ;; learn-*) d=adorno-learn ;; *) d=adorno-github ;; esac
-      [ -f "${s%/SKILL.md}/scripts/$n" ] || [ -f "$PL/skills/$d/scripts/$n" ] \
-        || { echo "  ${s#"$PL"/skills/} cites alone: $n, neither its own nor in $d/scripts/"; return 1; }
+    k="${s%/SKILL.md}"
+    for n in $({ cited_alone "$s"; grep -ohE '`[A-Za-z0-9_-]+\.(py|sh|mjs|js|jq)[` ]' "$s" | tr -d '` '; } | sort -u); do
+      [ -z "$(find "$k" -type f -name "$n" ! -path "$k/scripts/*")" ] || continue  # a file of the skill, not a script: webapp-testing's examples/
+      [ -f "$k/scripts/$n" ] || [ -f "$PL/skills/$(rule_folder "$n")/scripts/$n" ] \
+        || { echo "  ${s#"$PL"/skills/} cites alone: $n, neither its own nor in $(rule_folder "$n")/scripts/"; return 1; }
       seen=$((seen + 1))
     done
   done
