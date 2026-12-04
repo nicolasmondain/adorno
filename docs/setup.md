@@ -7,8 +7,29 @@ the permissions you choose. Everything about you lives in `local/`, ignored by g
 
 ```mermaid
 flowchart LR
-  A["1. install"] --> B["2. profile<br/>adorno-setup profile"] --> C["3. repos<br/>adorno-setup repo"] --> D["4. permissions"] --> E["5. run<br/>a workflow"]
+  Z["0. zero config<br/>the plugin"] -.-> A["1. install"] --> B["2. profile<br/>adorno-setup profile"] --> C["3. repos<br/>adorno-setup repo"] --> D["4. permissions"] --> E["5. run<br/>a workflow"]
 ```
+
+## 0. Zero config, through the plugin
+
+Nothing to clone or write: in Claude Code, with authenticated `gh`, `jq` >= 1.7.1 and `python3` >= 3.9 on PATH,
+
+```
+/plugin marketplace add nicolasmondain/adorno
+/plugin install adorno@adorno
+```
+
+then, for example, `/adorno:adorno-review-requested`. The plugin ships the commands, the agents, the skills, the
+instructions (as the `adorno-instructions` skill) and the guard hook (step 4). It has no personal layer, so a repo that
+nothing declares gets the **implicit scope**, the `implicit` block of `repos.yaml`: the public defaults (no `owner`,
+`context` or `reviewers`), `max_level: L3`, every GitHub write denied but a **pending** review, which only
+`workflow:pr:review` and `workflow:review:requested` may open. Any workflow that has a `report` mode can still run in it (nothing goes
+out; the others stop and say so); every other write is refused with code 4 (see Troubleshooting).
+
+The scope is data, not code, and it is not yours to edit: `implicit` is a public setting, and `bin/kit check` refuses
+it in `local/adorno.yaml`. It exists only while there is no personal layer: as soon as you install one (steps 1 to 3,
+`bin/kit install` with `local/`, `--global` or in a repo), the registry it writes replaces the public defaults and an
+undeclared repo exits with code 3. Why: [decisions/zero-config.md](decisions/zero-config.md).
 
 ## 1. Install
 
@@ -17,7 +38,7 @@ provides), authenticated `gh` >= 2.99.0 (`gh auth status`), `jq` >= 1.7.1, `pyth
 `bin/kit doctor` checks the versions.
 
 ```sh
-git clone https://github.com/<owner>/adorno ~/code/adorno && cd ~/code/adorno
+git clone https://github.com/nicolasmondain/adorno ~/code/adorno && cd ~/code/adorno
 bin/kit doctor                    # jq, python3, gh and uv at their minimum versions
 cp -r local.example local
 bin/kit check
@@ -71,7 +92,9 @@ evidence; you accept, rephrase, postpone or reject. A rejected point does not co
 
 ## 3. Your repos
 
-A workflow only acts on a **declared** repo. In the repo, ask: **"run the adorno-setup skill, repo mode"**.
+Under your personal layer, a workflow only acts on a **declared** repo: any other exits with code 3. Without one
+(zero config, [step 0](#0-zero-config-through-the-plugin)), an undeclared repo has the implicit scope. To declare a
+repo, in it, ask: **"run the adorno-setup skill, repo mode"**.
 It detects the commands, the usual reviewers and the default branch, asks you for the team, the context and the
 permissions, then writes the entry in `local/adorno.yaml`.
 
@@ -267,7 +290,7 @@ which decides them (below). The agents publish through the scripts, which check 
 add up from one level to the next, never replace each other).
 
 **The guard hook.** The rules only compare the start of a command. `bin/kit install` also installs a hook
-(`adorno-github/scripts/guard_bash.py`) that reads each shell command the way the shell would: chains,
+(`adorno-github/scripts/guard_bash.py`; the plugin ships the same one, in `ask` mode) that reads each shell command the way the shell would: chains,
 subshells, `$( … )` and backticks, `bash -c`, `eval`, `env`, `sudo`, `timeout`, `git -C folder`, git aliases,
 the code passed to `python3 -c` or `node -e`, and the local scripts a command runs (`./deploy.sh`,
 `bash x.sh`). It stops any push, any GitHub publication, any write to the registry or the runs, any
@@ -293,6 +316,7 @@ outside a run: the decision above. Codex and Gemini have no `allow` in their hoo
 | Tool | In a repo | With `--global` |
 | --- | --- | --- |
 | Claude Code | hook, refuses (`.claude/settings.local.json`) | hook, asks; refuses in `bypassPermissions` / `dontAsk` (`~/.claude/settings.json`) |
+| Claude Code plugin | not applicable | hook, asks like `--global` (`hooks/hooks.json` of the plugin); no native rules |
 | Codex | hook, refuses (`.codex/hooks.json`) | `prompt` rules (`~/.codex/rules/adorno.rules`): asks |
 | Gemini CLI | `BeforeTool` hook, refuses (`.gemini/settings.json`) | `ask_user` policy (`~/.gemini/policies/adorno.toml`): asks |
 
@@ -545,13 +569,14 @@ skill `local/src/skills/<name>/SKILL.md`, an instruction `local/src/instructions
 ## Another machine
 
 Clone the repo, copy `local/` over (or point `ADORNO_LOCAL` to a synced folder), then `bin/kit install
---global`. `--public-only` installs without the personal layer.
+--global`. `--public-only` installs without the personal layer: the repos you declared are then unknown, and an undeclared repo has the implicit scope (step 0).
 
 ## Troubleshooting
 
 | Symptom | Cause | Remedy |
 | --- | --- | --- |
-| "not declared in your local config" (code 3) | the repo is in no `repos` or `workspaces` | `adorno-setup` repo mode, then `bin/kit install` |
+| "not declared in your local config" (code 3) | you have a personal layer and the repo is in no `repos` or `workspaces` | `adorno-setup` repo mode, then `bin/kit install` |
+| "is declared nowhere (implicit scope)" (`run-begin`) or "it is declared nowhere" (any write script), code 4 | zero config: no personal layer, so the repo has the implicit scope (reports and pending reviews only) and the run's mode or the action is not one of them | to go further, clone the repo (`git clone https://github.com/nicolasmondain/adorno && cd adorno`), `cp -r local.example local`, `bin/kit install --global`, then `adorno-setup` repo mode and `bin/kit install --global` again; otherwise use `report`, or a pending review where the workflow has it |
 | "allows up to L2" (code 5) | the repo's `max_level`, or the workflow's mode is too low | raise `max_level` or change mode |
 | "denies 'submit'" (code 4) | the repo's `permissions.deny` | remove the action from the list if intended |
 | "must stop" (code 7, `run-budget`) | the run reached its `max_usd`, a model has no price (`unpriced`), or the cost cannot be measured (no Claude Code session) | rerun the workflow with `--max-usd N` (the budget for the rest, counted from the resume), add the price in `local/adorno.yaml` › `prices` then `bin/kit install`, or run uncapped explicitly with `--max-usd off` |

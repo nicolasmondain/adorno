@@ -438,6 +438,28 @@ check "an import without a root license points to the one in its skill" \
   'grep -q "^- License: Apache-2.0, in \`skills/webapp-testing/LICENSE.txt\`" "$PL/THIRD_PARTY_NOTICES.md" && [ -f "$PL/skills/webapp-testing/LICENSE.txt" ]'
 check "plugin.json and the marketplace entry carry the license" \
   '[ "$(jq -r .license "$PL/.claude-plugin/plugin.json")" = MIT ] && [ "$(jq -r ".plugins[0].license" "$SB/.claude-plugin/marketplace.json")" = MIT ]'
+check "the plugin has its own README at its root, the copy of src/extras/claude-plugin/README.md" \
+  '[ -s "$ROOT/src/extras/claude-plugin/README.md" ] && cmp -s "$PL/README.md" "$ROOT/src/extras/claude-plugin/README.md"'
+check "no <owner> placeholder is left in the README or the setup guide" \
+  '! grep -n "<owner>" "$ROOT/README.md" "$ROOT/docs/setup.md"'
+dead_links() {  # every relative link of the README and the docs is a tracked file or folder (anchor stripped)
+  local f link p seen=0 bad=0
+  for f in "$ROOT"/README.md "$ROOT"/docs/*.md "$ROOT"/docs/decisions/*.md; do
+    [ -f "$f" ] || { echo "  missing: ${f#"$ROOT"/}"; return 1; }
+    while IFS= read -r link; do
+      case "$link" in http://*|https://*|mailto:*|\#*) continue ;; esac
+      p="${link%%#*}"
+      p="$(cd "$(dirname "$f")" && cd "$(dirname "$p")" 2>/dev/null && pwd -P)/$(basename "$p")"
+      p="${p#"$ROOT"/}"
+      seen=$((seen + 1))
+      [ -n "$(git -C "$ROOT" ls-files -- "$p")" ] || { echo "  dead link in ${f#"$ROOT"/}: $link"; bad=1; }
+    done < <(grep -o '\]([^) ]*)' "$f" | sed 's/^](//; s/)$//')
+  done
+  [ "$bad" = 0 ] && [ "$seen" -gt 0 ]
+}
+check "every relative link of the README and the docs points to a tracked file" dead_links
+check "plugin.json has an author with a name, and the marketplace owner is that author" \
+  'jq -e ".author.name | type == \"string\" and length > 0" "$PL/.claude-plugin/plugin.json" >/dev/null && [ "$(jq -cS .author "$PL/.claude-plugin/plugin.json")" = "$(jq -cS .owner "$SB/.claude-plugin/marketplace.json")" ]'
 PHOOKS="$PL/hooks/hooks.json"
 PHOOK="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$PHOOKS" 2>/dev/null)"
 plugin_hook_shape() {
@@ -517,20 +539,53 @@ check "no skill of the plugin names the plugin root: an agent reads SKILL.md uns
 SCRIPT_RULE='A script named alone is in `adorno-github/scripts/`, except `watch-*` in `adorno-watch/scripts/` and `learn-*` in `adorno-learn/scripts/`'
 check "the rule for a script named alone is in dist/AGENTS.md and in the plugin's instructions skill, once each" \
   '[ "$(tr -s "\n " "  " <"$SB/dist/AGENTS.md" | grep -oF "$SCRIPT_RULE" | wc -l)" -eq 1 ] && [ "$(tr -s "\n " "  " <"$PINS" | grep -oF "$SCRIPT_RULE" | wc -l)" -eq 1 ]'
-bare_scripts_resolve() {  # every script the plugin's commands, agents and instructions cite alone is where the rule says
-  local f n d seen=0
+cited_alone() {  # cited_alone FILE|DIR...: each script the plugin ships that these files cite alone, in backticks
+  local f n
   for f in "$PL"/skills/*/scripts/*; do
     n="${f##*/}"
     case "$n" in _*) continue ;; esac  # _lib.sh, __pycache__
-    [ -d "$PL/skills/$n" ] && continue  # `impeccable` names its skill, not the script of the same name
-    grep -rqE "\`${n//./\\.}[\` ]" "$PL/commands" "$PL/agents" "$PINS" || continue
-    case "$n" in watch-*) d=adorno-watch ;; learn-*) d=adorno-learn ;; *) d=adorno-github ;; esac
-    [ -f "$PL/skills/$d/scripts/$n" ] || { echo "  cited alone: $n, not in $d/scripts/"; return 1; }
+    [ -f "$f" ] && [ ! -d "$PL/skills/$n" ] || continue  # a folder (impeccable's data/), or `impeccable` naming its skill
+    grep -rqE "\`${n//./\\.}[\` ]" "$@" && echo "$n"
+  done
+}
+rule_folder() { case "$1" in watch-*) echo adorno-watch ;; learn-*) echo adorno-learn ;; *) echo adorno-github ;; esac; }
+bare_scripts_resolve() {  # every script the plugin's commands, agents and instructions cite alone is where the rule says
+  local n seen=0
+  for n in $(cited_alone "$PL/commands" "$PL/agents" "$PINS"); do
+    [ -f "$PL/skills/$(rule_folder "$n")/scripts/$n" ] || { echo "  cited alone: $n, not in $(rule_folder "$n")/scripts/"; return 1; }
     seen=$((seen + 1))
   done
   [ "$seen" -gt 0 ]
 }
 check "every script cited alone in the plugin is a file in the folder the rule gives" bare_scripts_resolve
+# shellcheck disable=SC2034  # SCRIPT_SCOPE is read by check's eval on the next line
+SCRIPT_SCOPE='That holds in the instructions, an agent or a workflow: inside a skill, its own `scripts/` comes first.'
+check "the scope of that rule is in dist/AGENTS.md and in the plugin's instructions skill, once each" \
+  '[ "$(tr -s "\n " "  " <"$SB/dist/AGENTS.md" | grep -oF "$SCRIPT_SCOPE" | wc -l)" -eq 1 ] && [ "$(tr -s "\n " "  " <"$PINS" | grep -oF "$SCRIPT_SCOPE" | wc -l)" -eq 1 ]'
+# shortcut: a removed script with no extension (`run-begin`) cannot be told from prose; upgrade if one is ever renamed.
+skill_scripts_resolve() {  # a script a SKILL.md cites alone (a shipped name, or any name with a script extension) is its own, else where the rule says
+  local s k n seen=0
+  for s in "$PL"/skills/*/SKILL.md; do
+    k="${s%/SKILL.md}"
+    for n in $({ cited_alone "$s"; grep -ohE '`[A-Za-z0-9_-]+\.(py|sh|mjs|js|jq)[` ]' "$s" | tr -d '` '; } | sort -u); do
+      [ -z "$(find "$k" -type f -name "$n" ! -path "$k/scripts/*")" ] || continue  # a file of the skill, not a script: webapp-testing's examples/
+      [ -f "$k/scripts/$n" ] || [ -f "$PL/skills/$(rule_folder "$n")/scripts/$n" ] \
+        || { echo "  ${s#"$PL"/skills/} cites alone: $n, neither its own nor in $(rule_folder "$n")/scripts/"; return 1; }
+      seen=$((seen + 1))
+    done
+  done
+  [ "$seen" -gt 0 ] && grep -qE '`journal\.py[` ]' "$PL/skills/adorno-journal/SKILL.md"
+}
+check "every script a skill cites alone is in its own scripts/, else in the folder the rule gives" skill_scripts_resolve
+implicit_asked_stops() {  # in both copies: a write mode the user asked for stops, never narrowed to report
+  local f p
+  for f in "$SB/dist/AGENTS.md" "$PINS"; do
+    p="$(awk '/^\*\*Implicit repo\.\*\*/ {on = 1} on && /^$/ {exit} on' "$f" | tr -s "\n " "  ")"
+    grep -qF 'a write mode the user asked for' <<<"$p" && ! grep -qF 'whatever its default' <<<"$p" \
+      && grep -qF 'is never narrowed: the workflow stops before `run-begin`' <<<"$p" || return 1
+  done
+}
+check "the implicit repo paragraph stops on a write mode the user asked for and never narrows it" implicit_asked_stops
 new_instruction_text() {  # the implicit repo paragraph and the script rule, as dist/AGENTS.md ships them
   awk '/^\*\*Implicit repo\.\*\*/ || /^- A script named alone/ {on = 1; print; next} /^$/ || /^- / || /^#/ {on = 0} on' "$SB/dist/AGENTS.md"
 }

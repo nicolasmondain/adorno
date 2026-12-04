@@ -59,4 +59,6 @@ Every run has a level from L0 (read) to L4 (merge, never automatic) that never w
 GitHub opens a run that fixes it. The table is in `src/instructions/10-orchestration.md`, the per-repo cap in
 [setup.md](setup.md#4-permissions).
 
+With no `local/` (the plugin alone), a repo nothing declares gets the implicit scope: reports and pending reviews only ([zero config](setup.md#0-zero-config-through-the-plugin)).
+
 More: [models.md](models.md) (which model each step runs on), [decisions/](decisions/) (why things are the way they are).

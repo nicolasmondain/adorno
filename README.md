@@ -75,12 +75,37 @@ that you set.
 
 New to adorno? Read the one-page [overview](docs/overview.md) first.
 
+### Try it on your repos: the Claude Code plugin
+
+Prerequisites: authenticated `gh` (`gh auth status`), `jq` >= 1.7.1, `python3` >= 3.9 on PATH (the guard hook needs
+it). In Claude Code:
+
+```
+/plugin marketplace add nicolasmondain/adorno
+/plugin install adorno@adorno
+```
+
+Then run a first command, for example `/adorno:adorno-review-requested`: it reviews the PRs where your review is
+requested, on any repo your `gh` token can read, and leaves one **pending** review per PR for you to read and submit.
+Nothing to clone, no `local/`. The commands carry the `adorno:` prefix through the plugin.
+
+| | Zero config (the plugin alone) | With a profile (`bin/kit install` with your `local/`) |
+| --- | --- | --- |
+| Repos | any repo your `gh` token can read | the repos you declare; an undeclared repo is refused (code 3) |
+| What goes to GitHub | `report` runs of any workflow that has a `report` mode (nothing goes out; the others stop and say so) and a **pending** review from `workflow:pr:review` and `workflow:review:requested`; every other write is refused (code 4) | what each repo's `max_level` and `permissions.deny` allow, never L4 (merge, tag) |
+| Who writes | the public defaults: no `owner`, no `context`, no `reviewers` | you: your profile, voice, vision, reviewers and context |
+
+The zero-config scope disappears as soon as a personal layer is installed: from then on, every repo you have not
+declared is refused. Details and how to declare a repo: [docs/setup.md](docs/setup.md).
+
+### With a profile: your own Adorno
+
 Prerequisites: [uv](https://docs.astral.sh/uv/) >= 0.4.19 (`brew install uv`; `bin/kit` runs on the Python 3.11 it
 provides), authenticated `gh` >= 2.99.0 (`--attach`), `jq` >= 1.7.1, `python3` >= 3.9 on PATH, `git`.
 `bin/kit doctor` checks the versions.
 
 ```sh
-git clone https://github.com/<owner>/adorno && cd adorno
+git clone https://github.com/nicolasmondain/adorno && cd adorno
 cp -r local.example local          # your personal layer, ignored by git
 bin/kit install --global           # ~/.claude, ~/.agents, ~/.gemini: everywhere on the machine
 ```
@@ -90,15 +115,6 @@ interviews you (one question at a time, reading your real reviews on GitHub for 
 `local/`. The `repo` mode declares a repo or a whole workspace, with its reviewers, its context and its permissions.
 
 The full guide, from installation to per-repo permissions: **[docs/setup.md](docs/setup.md)**.
-
-The public plugin provides the agents, skills and commands, without the instructions or your personal layer:
-the GitHub workflows refuse every repo there (none is declared). It is for trying things out; to work, install with
-`bin/kit install --global`:
-
-```
-/plugin marketplace add <owner>/adorno
-/plugin install adorno@adorno
-```
 
 ## Your personal layer
 
@@ -257,6 +273,7 @@ Four barriers separate an agent command from GitHub (details in `docs/setup.md`,
 
 In an installed repo, barriers 1 and 2 refuse; with `--global` (valid in all your projects), they ask you
 for confirmation, and refuse where nobody can answer (`bypassPermissions`, `dontAsk`: a schedule, a headless run).
+The plugin ships barrier 2 only, which asks like `--global`; the native rules of barrier 1 come with `bin/kit install`.
 Inside a run, the guard lets the end of a workflow through without a prompt: commit, a plain push of the branch,
 `gh pr create|edit|ready`, at the run's level (`docs/setup.md`, step 4).
 
