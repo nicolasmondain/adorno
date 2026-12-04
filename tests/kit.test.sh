@@ -438,6 +438,24 @@ check "an import without a root license points to the one in its skill" \
   'grep -q "^- License: Apache-2.0, in \`skills/webapp-testing/LICENSE.txt\`" "$PL/THIRD_PARTY_NOTICES.md" && [ -f "$PL/skills/webapp-testing/LICENSE.txt" ]'
 check "plugin.json and the marketplace entry carry the license" \
   '[ "$(jq -r .license "$PL/.claude-plugin/plugin.json")" = MIT ] && [ "$(jq -r ".plugins[0].license" "$SB/.claude-plugin/marketplace.json")" = MIT ]'
+check "the plugin has its own README at its root, the copy of src/extras/claude-plugin/README.md" \
+  '[ -s "$ROOT/src/extras/claude-plugin/README.md" ] && cmp -s "$PL/README.md" "$ROOT/src/extras/claude-plugin/README.md"'
+check "no <owner> placeholder is left in the README or the setup guide" \
+  '! grep -n "<owner>" "$ROOT/README.md" "$ROOT/docs/setup.md"'
+dead_links() {  # every relative link of the README and the docs is a tracked file or folder (anchor stripped)
+  local f link p bad=0
+  for f in README.md docs/*.md docs/decisions/*.md; do
+    while IFS= read -r link; do
+      case "$link" in http://*|https://*|mailto:*|\#*) continue ;; esac
+      p="${link%%#*}"
+      p="$(cd "$ROOT/$(dirname "$f")" && cd "$(dirname "$p")" 2>/dev/null && pwd -P)/$(basename "$p")"
+      p="${p#"$ROOT"/}"
+      [ -n "$(git -C "$ROOT" ls-files -- "$p")" ] || { echo "  dead link in $f: $link"; bad=1; }
+    done < <(grep -o '\]([^) ]*)' "$ROOT/$f" | sed 's/^](//; s/)$//')
+  done
+  [ "$bad" = 0 ]
+}
+check "every relative link of the README and the docs points to a tracked file" dead_links
 check "plugin.json has an author with a name, and the marketplace owner is that author" \
   'jq -e ".author.name | type == \"string\" and length > 0" "$PL/.claude-plugin/plugin.json" >/dev/null && [ "$(jq -cS .author "$PL/.claude-plugin/plugin.json")" = "$(jq -cS .owner "$SB/.claude-plugin/marketplace.json")" ]'
 PHOOKS="$PL/hooks/hooks.json"
