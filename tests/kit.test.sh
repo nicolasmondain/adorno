@@ -438,6 +438,8 @@ check "an import without a root license points to the one in its skill" \
   'grep -q "^- License: Apache-2.0, in \`skills/webapp-testing/LICENSE.txt\`" "$PL/THIRD_PARTY_NOTICES.md" && [ -f "$PL/skills/webapp-testing/LICENSE.txt" ]'
 check "plugin.json and the marketplace entry carry the license" \
   '[ "$(jq -r .license "$PL/.claude-plugin/plugin.json")" = MIT ] && [ "$(jq -r ".plugins[0].license" "$SB/.claude-plugin/marketplace.json")" = MIT ]'
+check "plugin.json has an author with a name, and the marketplace owner is that author" \
+  'jq -e ".author.name | type == \"string\" and length > 0" "$PL/.claude-plugin/plugin.json" >/dev/null && [ "$(jq -cS .author "$PL/.claude-plugin/plugin.json")" = "$(jq -cS .owner "$SB/.claude-plugin/marketplace.json")" ]'
 PHOOKS="$PL/hooks/hooks.json"
 PHOOK="$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$PHOOKS" 2>/dev/null)"
 plugin_hook_shape() {

@@ -7,6 +7,10 @@
 name: adorno
 version: 0.2.0
 license: MIT
+# plugin.json's author and the marketplace owner (bin/kitlib/build.py)
+author:
+  name: nicolasmondain
+  url: https://github.com/nicolasmondain
 description: "Adorno, an agent that works like you: it reviews the PRs you are asked to review, answers the reviews you receive and opens your PRs, with your standards and your voice. Portable agent setup (Claude Code, Codex, Gemini CLI) built on addy/agent-skills and ponytail."
 
 # Targets built by `kit build` and installed by default by `kit install`.
