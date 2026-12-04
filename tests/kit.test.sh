@@ -531,6 +531,36 @@ bare_scripts_resolve() {  # every script the plugin's commands, agents and instr
   [ "$seen" -gt 0 ]
 }
 check "every script cited alone in the plugin is a file in the folder the rule gives" bare_scripts_resolve
+# shellcheck disable=SC2034  # SCRIPT_SCOPE is read by check's eval on the next line
+SCRIPT_SCOPE='That holds in the instructions, an agent or a workflow: inside a skill, its own `scripts/` comes first.'
+check "the scope of that rule is in dist/AGENTS.md and in the plugin's instructions skill, once each" \
+  '[ "$(tr -s "\n " "  " <"$SB/dist/AGENTS.md" | grep -oF "$SCRIPT_SCOPE" | wc -l)" -eq 1 ] && [ "$(tr -s "\n " "  " <"$PINS" | grep -oF "$SCRIPT_SCOPE" | wc -l)" -eq 1 ]'
+skill_scripts_resolve() {  # a script a skill's SKILL.md cites alone is in its own scripts/, else where the rule says
+  local s f n d seen=0
+  for s in "$PL"/skills/*/SKILL.md; do
+    for f in "$PL"/skills/*/scripts/*; do
+      n="${f##*/}"
+      case "$n" in _*) continue ;; esac
+      [ -f "$f" ] && [ ! -d "$PL/skills/$n" ] || continue  # a folder (impeccable's data/), or a script named after its skill
+      grep -qE "\`${n//./\\.}[\` ]" "$s" || continue
+      case "$n" in watch-*) d=adorno-watch ;; learn-*) d=adorno-learn ;; *) d=adorno-github ;; esac
+      [ -f "${s%/SKILL.md}/scripts/$n" ] || [ -f "$PL/skills/$d/scripts/$n" ] \
+        || { echo "  ${s#"$PL"/skills/} cites alone: $n, neither its own nor in $d/scripts/"; return 1; }
+      seen=$((seen + 1))
+    done
+  done
+  [ "$seen" -gt 0 ] && grep -qE '`journal\.py[` ]' "$PL/skills/adorno-journal/SKILL.md"
+}
+check "every script a skill cites alone is in its own scripts/, else in the folder the rule gives" skill_scripts_resolve
+implicit_asked_stops() {  # in both copies: a write mode the user asked for stops, never narrowed to report
+  local f p
+  for f in "$SB/dist/AGENTS.md" "$PINS"; do
+    p="$(awk '/^\*\*Implicit repo\.\*\*/ {on = 1} on && /^$/ {exit} on' "$f" | tr -s "\n " "  ")"
+    grep -qF 'a write mode the user asked for' <<<"$p" && ! grep -qF 'whatever its default' <<<"$p" \
+      && grep -qF 'is never narrowed: the workflow stops before `run-begin`' <<<"$p" || return 1
+  done
+}
+check "the implicit repo paragraph stops on a write mode the user asked for and never narrows it" implicit_asked_stops
 new_instruction_text() {  # the implicit repo paragraph and the script rule, as dist/AGENTS.md ships them
   awk '/^\*\*Implicit repo\.\*\*/ || /^- A script named alone/ {on = 1; print; next} /^$/ || /^- / || /^#/ {on = 0} on' "$SB/dist/AGENTS.md"
 }

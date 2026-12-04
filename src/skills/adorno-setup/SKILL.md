@@ -11,10 +11,9 @@ validated it. Ask **one question at a time**, propose a default each time, and m
 
 Locate the layer first: `scripts/adorno-source` → `source` (the adorno repo), `local` (the layer), `localExists`.
 `localExists: false` → offer `cp -r <source>/local.example <local>` and continue once they agree.
-Exit 3 (no adorno checkout, e.g. a plugin-only session) → show the three commands its message gives (clone,
-`cp -r local.example local`, `bin/kit install --global`) and stop: nothing below runs, nothing is written. Once that
-install has a personal layer, the implicit scope is gone: every repo it does not declare exits 3 until mode `repo`
-declares it.
+Exit 3 (no adorno checkout, e.g. a plugin-only session) → show its message, tell the owner that once that install has
+a personal layer the implicit scope is gone (every repo it does not declare exits 3 until mode `repo` declares it),
+then stop: nothing below runs, nothing is written.
 
 Mode from the request: `profile`, `voice`, `repo`, or several (`profile` first, it includes `voice`). Unclear → ask.
 

@@ -11,7 +11,8 @@
   `agent:perf:mongodb` → `adorno-agent-perf-mongodb`, `agent:adorno` → `adorno`, skills `adorno-*`. A command is
   called by that name (`/adorno-pr-status`); through the plugin, it is also prefixed with `adorno:`.
 - A script named alone is in `adorno-github/scripts/`, except `watch-*` in `adorno-watch/scripts/` and `learn-*` in
-  `adorno-learn/scripts/` (each folder in the skills folder).
+  `adorno-learn/scripts/` (each folder in the skills folder). That holds in the instructions, an agent or a workflow:
+  inside a skill, its own `scripts/` comes first.
 - Delegating to an agent: a subagent of the same name when the tool has them; otherwise, apply the skill of the same
   name in a separate pass, giving it only its input.
 - **A single level of delegation**: only the session running the workflow starts agents; an agent never starts another
@@ -87,9 +88,12 @@ the registry's `implicit` scope: `repo-conf` exits 0 with `implicit: true` and t
 `context` or `reviewers`). There, `run-begin` opens only a `report` run, or a `pending` one for the workflows of
 `implicit.pending`, whose pending review goes out; every other write is refused (code 4). Under a personal layer, an
 undeclared repo has no scope: `repo-conf` exits 3. So before `run-begin`, `adorno-github/scripts/repo-conf owner/repo`
-once per distinct repo: on `implicit: true`, the run opens in `report` (or `pending` where the workflow has it),
-whatever its default; a workflow with neither stops before `run-begin`, in one line. The final report says once, in
-one line: implicit scope, what was not done, and the way out (`adorno-setup` skill, mode `repo`).
+once per distinct repo: on `implicit: true`, the default mode is narrowed to `report` (or `pending` where the workflow
+has it); a write mode the user asked for (`--mode auto`, `draft`, `comment`, or `pending` outside `implicit.pending`;
+in `--unattended`, the scheduler's: that item is skipped) is never narrowed: the workflow stops before `run-begin`, in
+one line (implicit scope, the mode asked, the way out), as does a workflow with neither `report` nor `pending`. The
+final report says once, in one line: implicit scope, what was not done, and the way out (`adorno-setup` skill, mode
+`repo`).
 
 ## Models: each task on the model that suffices
 
