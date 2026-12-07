@@ -5,7 +5,7 @@
 
 # Claude Code plugin name: commands are called /adorno:<name>.
 name: adorno
-version: 0.3.0
+version: 0.3.1
 license: MIT
 # plugin.json's author and the marketplace owner (bin/kitlib/build.py)
 author:
