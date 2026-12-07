@@ -438,6 +438,8 @@ check "an import without a root license points to the one in its skill" \
   'grep -q "^- License: Apache-2.0, in \`skills/webapp-testing/LICENSE.txt\`" "$PL/THIRD_PARTY_NOTICES.md" && [ -f "$PL/skills/webapp-testing/LICENSE.txt" ]'
 check "plugin.json and the marketplace entry carry the license" \
   '[ "$(jq -r .license "$PL/.claude-plugin/plugin.json")" = MIT ] && [ "$(jq -r ".plugins[0].license" "$SB/.claude-plugin/marketplace.json")" = MIT ]'
+check "the marketplace carries the description of kit.yaml" \
+  'd="$(sed -n "s/^description: \"\(.*\)\"$/\1/p" "$ROOT/kit.yaml")" && [ -n "$d" ] && [ "$(jq -r .description "$SB/.claude-plugin/marketplace.json")" = "$d" ]'
 check "the plugin has its own README at its root, the copy of src/extras/claude-plugin/README.md" \
   '[ -s "$ROOT/src/extras/claude-plugin/README.md" ] && cmp -s "$PL/README.md" "$ROOT/src/extras/claude-plugin/README.md"'
 check "no <owner> placeholder is left in the README or the setup guide" \

@@ -4,6 +4,7 @@
     "name": "nicolasmondain",
     "url": "https://github.com/nicolasmondain"
   },
+  "description": "Adorno, an agent that works like you: it reviews the PRs you are asked to review, answers the reviews you receive and opens your PRs, with your standards and your voice. Portable agent setup (Claude Code, Codex, Gemini CLI) built on addy/agent-skills and ponytail.",
   "plugins": [
     {
       "name": "adorno",

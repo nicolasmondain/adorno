@@ -122,6 +122,7 @@ def marketplace_json(cfg: Config) -> bytes:
     data = {
         "name": m["name"],
         "owner": m.get("author") or {"name": m["name"]},
+        "description": m.get("description", ""),
         "plugins": [{"name": m["name"], "source": "./dist/claude-plugin",
                      "description": m.get("description", ""), "version": m.get("version", "0.0.0"),
                      **({"license": m["license"]} if m.get("license") else {})}],
