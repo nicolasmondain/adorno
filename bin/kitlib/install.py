@@ -514,7 +514,7 @@ JOURNAL_NAME = "adorno-journal/scripts/journal.py"
 # session ends is killed, and the end of the run would be lost.
 JOURNAL_HOOKS = {"SessionStart": False, "UserPromptSubmit": False, "PostToolUse": True, "PostToolUseFailure": True,
                  "SubagentStart": False, "SubagentStop": False, "Stop": False, "PostCompact": False,
-                 "SessionEnd": False}
+                 "SessionEnd": False, "PermissionRequest": False, "PermissionDenied": True}
 
 
 def guard_path(plan: dict, target: str, name: str = GUARD_NAME) -> str | None:

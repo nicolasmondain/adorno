@@ -13,7 +13,7 @@
     "parent": {"type": ["string", "null"], "pattern": "^session$"},
     "type": {"enum": ["run.begin", "run.end", "step.begin", "step.end", "agent.spawn", "agent.return", "model.turn",
                       "tool.call", "script.call", "guard", "message", "checkpoint", "finding", "loop", "github",
-                      "session", "self-review"]},
+                      "session", "self-review", "permission"]},
     "dur": {"type": "integer", "minimum": 0},
 
     "workflow": {"type": "string"},
@@ -90,6 +90,7 @@
     {"if": {"properties": {"type": {"const": "tool.call"}}}, "then": {"required": ["tool"]}},
     {"if": {"properties": {"type": {"const": "script.call"}}}, "then": {"required": ["script", "exit"]}},
     {"if": {"properties": {"type": {"const": "guard"}}}, "then": {"required": ["decision", "reason", "command"]}},
+    {"if": {"properties": {"type": {"const": "permission"}}}, "then": {"required": ["decision", "tool"]}},
     {"if": {"properties": {"type": {"const": "message"}}}, "then": {"required": ["from", "to", "kind"]}},
     {"if": {"properties": {"type": {"const": "checkpoint"}}}, "then": {"required": ["question"]}},
     {"if": {"properties": {"type": {"const": "finding"}}}, "then": {"required": ["severity", "title", "stage"]}},

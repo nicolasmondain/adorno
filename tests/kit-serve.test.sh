@@ -93,7 +93,7 @@ expect_jq "the runs that have a journal, newest first; not the grants, a run wit
 expect_jq "a run: what it was, how long, what it cost" \
   '.runs[2] | .run == "20260101T100000-1000-1" and .workflow == "workflow:feature:build" and .mode == "draft" and .level == "L2" and .repos == ["acme/app"]
    and .start == "2026-01-01T10:00:00.000Z" and .end == "2026-01-01T10:17:10.100Z" and .duration_ms == 1030100 and .outcome == "ended"
-   and .agents == 9 and .events == 86 and .bad_lines == 0 and .tokens == {"in": 32900, "out": 5930, "cache_read": 39300, "cache_write": 51800} and .size > 0'
+   and .agents == 9 and .events == 87 and .bad_lines == 0 and .tokens == {"in": 32900, "out": 5930, "cache_read": 39300, "cache_write": 51800} and .size > 0'
 expect_jq "a run still open, its transcripts' turns counted with the rest" \
   '.runs[1] | .outcome == "open" and .end == null and .agents == 3 and .events == 13 and .tokens.in == 2500'
 expect_jq "a damaged journal is listed, its unreadable lines counted" '.runs[0] | .bad_lines == 1 and .events == 2 and .workflow == null and .outcome == "open"'
@@ -103,7 +103,7 @@ get /api/runs; expect_jq "a journal that grew is read again" '.runs[0].events ==
 echo "read"
 status 200 "/api/runs/$F1"
 expect_jq "events in order, numbered, in milliseconds from the start" \
-  '.t0 == "2026-01-01T10:00:00.000Z" and .duration_ms == 1030100 and (.events | length) == 79 and ([.events[].i] == [range(0; 79)])
+  '.t0 == "2026-01-01T10:00:00.000Z" and .duration_ms == 1030100 and (.events | length) == 80 and ([.events[].i] == [range(0; 80)])
    and ([.events[].t] | . == sort) and ([.events[].u] | . == sort) and .open == false and .outcome == "ended"'
 expect_jq "lanes: you, the session, each agent in spawn order, scripts, the guard, GitHub" \
   '[.lanes[].id] == ["you", "session", "agent:a-plan", "agent:a-build", "agent:a-rev-code", "agent:a-rev-sec", "agent:a-rev-pony",
