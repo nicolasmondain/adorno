@@ -34,6 +34,8 @@ voice.
 
 Clone https://github.com/nicolasmondain/adorno, add your profile and the repos you declare in `local/`, and install
 with `bin/kit install --global`: Adorno then writes in your voice and acts on each repo within the permissions you set.
-That ends the implicit scope: a repo you have not declared is refused. The step-by-step guide is
+That ends the implicit scope: a repo you have not declared is refused. Run `/plugin uninstall adorno@adorno` first: the
+install does not look for the plugin, so with both present you get each command twice (`/adorno-…` and
+`/adorno:adorno-…`) and, most likely, the guard hook twice; this was not tried. The step-by-step guide is
 https://github.com/nicolasmondain/adorno/blob/master/docs/setup.md and the licenses of the imported skills are in
 `THIRD_PARTY_NOTICES.md`.

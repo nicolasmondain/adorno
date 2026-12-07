@@ -278,7 +278,7 @@ Four barriers separate an agent command from GitHub (details in `docs/setup.md`,
 
 In an installed repo, barriers 1 and 2 refuse; with `--global` (valid in all your projects), they ask you
 for confirmation, and refuse where nobody can answer (`bypassPermissions`, `dontAsk`: a schedule, a headless run).
-The plugin ships barrier 2 only, which asks like `--global`; the native rules of barrier 1 come with `bin/kit install`.
+The plugin ships barrier 2 (its hook asks like `--global`) and barrier 3 (the adorno scripts, in its `adorno-github` skill); the native rules of barrier 1 come with `bin/kit install`.
 Inside a run, the guard lets the end of a workflow through without a prompt: commit, a plain push of the branch,
 `gh pr create|edit|ready`, at the run's level (`docs/setup.md`, step 4).
 
