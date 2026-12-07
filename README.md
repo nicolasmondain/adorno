@@ -11,6 +11,10 @@ The repo is a portable agent setup: written once, installed everywhere (Claude C
 public and generic. What makes Adorno *your* agent (your identity, profile, voice, vision, repos, the permissions you
 give it) stays with you, in a folder ignored by git.
 
+![Terminal recording of the zero-config run: installing the adorno plugin, then /adorno:adorno-pr-review on a PR](docs/assets/zero-config-demo.gif)
+
+From nothing to a pending review, [with no configuration](#try-it-on-your-repos-the-claude-code-plugin): two install commands, one `/adorno:adorno-pr-review <PR url>`. Sped up; this run took about 3 minutes and cost $1.24.
+
 ```mermaid
 flowchart LR
   T["A PR to review<br/>reviews received<br/>a branch ready"] --> W["adorno workflow"]
@@ -88,6 +92,11 @@ it). In Claude Code:
 Then run a first command, for example `/adorno:adorno-review-requested`: it reviews the PRs where your review is
 requested, on any repo your `gh` token can read, and leaves one **pending** review per PR for you to read and submit.
 Nothing to clone, no `local/`. The commands carry the `adorno:` prefix through the plugin.
+
+In auto mode (seen on Claude Code v2.1.336), the first command asks once to "Read outside the working directories": adorno's
+instructions and skills live in the plugin folder, and a PR's workspace under `~/.adorno`, both outside your project. Pick
+"Yes, and keep allowing any reads outside the working directories": it allows reads only, of any path, and is asked once per
+machine. In another permission mode, allow the reads of the plugin folder and `~/.adorno` when Claude Code asks.
 
 | | Zero config (the plugin alone) | With a profile (`bin/kit install` with your `local/`) |
 | --- | --- | --- |
@@ -275,7 +284,7 @@ Four barriers separate an agent command from GitHub (details in `docs/setup.md`,
 
 In an installed repo, barriers 1 and 2 refuse; with `--global` (valid in all your projects), they ask you
 for confirmation, and refuse where nobody can answer (`bypassPermissions`, `dontAsk`: a schedule, a headless run).
-The plugin ships barrier 2 only, which asks like `--global`; the native rules of barrier 1 come with `bin/kit install`.
+The plugin ships barrier 2 (its hook asks like `--global`) and barrier 3 (the adorno scripts, in its `adorno-github` skill); the native rules of barrier 1 come with `bin/kit install`.
 Inside a run, the guard lets the end of a workflow through without a prompt: commit, a plain push of the branch,
 `gh pr create|edit|ready`, at the run's level (`docs/setup.md`, step 4).
 

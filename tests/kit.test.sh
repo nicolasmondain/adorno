@@ -438,8 +438,22 @@ check "an import without a root license points to the one in its skill" \
   'grep -q "^- License: Apache-2.0, in \`skills/webapp-testing/LICENSE.txt\`" "$PL/THIRD_PARTY_NOTICES.md" && [ -f "$PL/skills/webapp-testing/LICENSE.txt" ]'
 check "plugin.json and the marketplace entry carry the license" \
   '[ "$(jq -r .license "$PL/.claude-plugin/plugin.json")" = MIT ] && [ "$(jq -r ".plugins[0].license" "$SB/.claude-plugin/marketplace.json")" = MIT ]'
+check "the marketplace carries the description of kit.yaml" \
+  'd="$(sed -n "s/^description: \"\(.*\)\"$/\1/p" "$ROOT/kit.yaml")" && [ -n "$d" ] && [ "$(jq -r .description "$SB/.claude-plugin/marketplace.json")" = "$d" ]'
 check "the plugin has its own README at its root, the copy of src/extras/claude-plugin/README.md" \
   '[ -s "$ROOT/src/extras/claude-plugin/README.md" ] && cmp -s "$PL/README.md" "$ROOT/src/extras/claude-plugin/README.md"'
+flat() { [ -f "$1" ] && tr -s "\n " "  " <"$1"; }  # flat FILE: one line, so a sentence wrapped in the Markdown still matches
+read_screen_announced() {  # read_screen_announced FILE: names the screen and the option to pick
+  local t
+  t="$(flat "$1")" && grep -qF 'Read outside the working directories' <<<"$t" \
+    && grep -qF 'Yes, and keep allowing any reads outside the working directories' <<<"$t"
+}
+check "the README quickstart announces the Read outside the working directories screen and the option to pick" \
+  'read_screen_announced "$ROOT/README.md"'
+check "the built plugin README announces the Read outside the working directories screen and the option to pick" \
+  'read_screen_announced "$PL/README.md"'
+check "the README says the plugin ships barriers 2 and 3, never barrier 2 only" \
+  't="$(flat "$ROOT/README.md")" && ! grep -qF "barrier 2 only" <<<"$t" && grep -qE "The plugin ships barrier 2 \([^)]*\) and barrier 3 " <<<"$t"'
 check "no <owner> placeholder is left in the README or the setup guide" \
   '! grep -n "<owner>" "$ROOT/README.md" "$ROOT/docs/setup.md"'
 dead_links() {  # every relative link of the README and the docs is a tracked file or folder (anchor stripped)
