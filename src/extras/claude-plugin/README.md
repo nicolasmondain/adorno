@@ -18,6 +18,11 @@ You need authenticated `gh`, `jq` 1.7.1 or later and `python3` 3.9 or later on y
 The last command reviews the PRs where your review is requested and leaves a pending review on each, which you read
 and submit yourself.
 
+On the first command, Claude Code asks once to "Read outside the working directories": adorno's instructions and skills live
+in the plugin folder, and a PR's workspace under `~/.adorno`, both outside your project. Pick "Yes, and keep allowing any
+reads outside the working directories" (option 1): it allows reads only, of any path on your machine, never a write, and it is asked once per
+machine. "Yes, but ask again next time" works too, but asks at each such read. Seen on Claude Code v2.1.336 (2026-12-04) with option 1.
+
 ## What zero config allows
 
 With no personal layer, any repo your `gh` token can read has the implicit scope: every workflow that has a `report` mode can run in it
