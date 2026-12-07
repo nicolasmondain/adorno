@@ -255,6 +255,13 @@ expect_jq "a failed tool call" '.type == "tool.call" and .error == true and .exc
 hook "{\"hook_event_name\":\"PostToolUse\",$common,\"tool_name\":\"AskUserQuestion\",\"duration_ms\":720000,\"tool_input\":{\"questions\":[{\"question\":\"Validate the plan?\",\"header\":\"Plan\",\"options\":[]}]},\"tool_response\":{\"answers\":{\"Validate the plan?\":\"Yes\"}}}"; hl
 expect_jq "a question to the owner is a checkpoint, with its answer and how long it waited" \
   '.type == "checkpoint" and .question == "Validate the plan?" and .answer == "Yes" and .by == "you" and .dur == 720000'
+hook "{\"hook_event_name\":\"PermissionRequest\",$common,\"agent_id\":\"a1b2\",\"agent_type\":\"adorno-agent-review-code\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push origin feat/x\"},\"permission_suggestions\":[]}"; hl
+expect_jq "Claude Code asks the owner for a tool call: a permission asked, by the agent that needs it" \
+  '.type == "permission" and .decision == "ask" and .actor == "agent:a1b2" and .tool == "Bash" and .input == "git push origin feat/x"'
+hook "{\"hook_event_name\":\"PermissionDenied\",$common,\"tool_name\":\"mcp__slack__send_message\",\"tool_input\":{\"channel_id\":\"C0123ABC\",\"text\":\"Leaving early today\"},\"reason\":\"auto mode: outward message\"}"; hl
+expect_jq "auto mode refuses a tool call: a permission denied, the tool's content never written" \
+  '.type == "permission" and .decision == "deny" and .actor == "session" and (.input | fromjson) == {"channel_id": "C0123ABC", "text": "…"} and .reason == "auto mode: outward message"'
+grep -q "Leaving early" "$H" && ko "a denied call's content reached the journal" || ok "a denied call's content is not in the journal"
 hook "{\"hook_event_name\":\"SubagentStop\",$common,\"agent_id\":\"a1b2\",\"agent_type\":\"adorno-agent-review-code\",\"agent_transcript_path\":\"/synthetic/sess-h/subagents/agent-a1b2.jsonl\",\"last_assistant_message\":\"Review written\"}"; hl
 expect_jq "SubagentStop: the agent returns, with where its transcript is" \
   '.type == "agent.return" and .actor == "agent:a1b2" and .agent.id == "a1b2" and .transcript == "/synthetic/sess-h/subagents/agent-a1b2.jsonl" and .excerpt == "Review written"'

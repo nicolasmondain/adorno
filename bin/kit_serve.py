@@ -228,6 +228,8 @@ def label_of(e, names):
         return f"{who} runs {e.get('script')} (exit {e.get('exit')})"
     if kind == "guard":
         return f"guard {e.get('decision')}: {e.get('command')}"
+    if kind == "permission":
+        return f"{who}: permission {'asked' if e.get('decision') == 'ask' else 'denied'} for {e.get('tool')} {e.get('input') or ''}".rstrip()
     if kind == "message":
         return f"{names.get(e.get('from'), e.get('from'))} to {names.get(e.get('to'), e.get('to'))}: {e.get('kind')}"
     if kind == "checkpoint":

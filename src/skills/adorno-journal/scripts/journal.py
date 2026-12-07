@@ -360,6 +360,15 @@ def hook_events(payload):
     if name == "SubagentStop" and agent:
         return [("agent.return", {"agent": about, "transcript": payload.get("agent_transcript_path"), "text": said},
                  actor)]
+    if name in ("PermissionRequest", "PermissionDenied"):
+        # Claude Code asks the owner for a tool call (its dialog), or its auto mode refused one; the owner's answer
+        # to a dialog is in no payload: a call let through shows as its tool.call
+        tool, given = str(payload.get("tool_name") or ""), payload.get("tool_input")
+        fields = {"decision": "ask" if name == "PermissionRequest" else "deny", "tool": tool,
+                  "input": tool_summary(tool, given if isinstance(given, dict) else {})}
+        if isinstance(payload.get("reason"), str):
+            fields["reason"] = payload["reason"]
+        return [("permission", fields, actor)]
     if name in ("PostToolUse", "PostToolUseFailure"):
         tool, given, got = str(payload.get("tool_name") or ""), payload.get("tool_input"), payload.get("tool_response")
         given, got = given if isinstance(given, dict) else {}, got if isinstance(got, dict) else {}

@@ -38,6 +38,7 @@ goes to stderr, the exit code is 0, and the run goes on.
 | `tool.call` | one tool call | `tool`, `input`, `exit`, `error`, text of the result |
 | `script.call` | one adorno script | `script`, `exit`, `args`, `level`, `action`, `dry_run` |
 | `guard` | the guard refused or asked | `decision` (`deny`, `ask`), `reason`, `command` |
+| `permission` | Claude Code asked the owner for a tool call (`ask`), or its auto mode refused one (`deny`) | `decision`, `tool`, `input`, `reason` |
 | `message` | a prompt, a reply, a text a model wrote, the merged verdict of a review | `from`, `to`, `kind` (`prompt`, `reply`, `text`, `verdict`), text, `transcript` or `ref` |
 | `checkpoint` | the owner decides | `question`, `answer`, `by` |
 | `finding` | a review finding | `severity`, `title`, `stage` (`produced`, `merged`), `reviewer`, `file`, `line` |
@@ -56,13 +57,15 @@ goes to stderr, the exit code is 0, and the run goes on.
 | `review-merge` | `finding`, as produced by each reviewer then as merged; a `message` of kind `verdict`, from `scripts` to `session` |
 | the guard (`guard_bash.py`) | `guard`, for a refusal or a question; what it lets through is not an event |
 | `adorno-github/scripts/run-mark`, called by the session that runs a plan | `step.begin`, `step.end`, `loop`, `self-review` |
-| the Claude Code hooks `bin/kit install` adds (`journal.py hook`) | `session`, `message` (the owner's prompt, the session's reply), `tool.call`, `checkpoint` (a question to the owner), `agent.spawn`, `agent.return` |
+| the Claude Code hooks `bin/kit install` adds (`journal.py hook`) | `session`, `message` (the owner's prompt, the session's reply), `tool.call`, `checkpoint` (a question to the owner), `permission`, `agent.spawn`, `agent.return` |
 
 `ADORNO_JOURNAL=0` in a script's environment records nothing for it.
 
 Not recorded in this version: an agent's `tier` (no producer knows it: the hooks give the model it resolved to), a
 `consult` between agents, and a handoff through a file. An agent's written files are not a field either: the viewer's
 server derives them from the agent's own `Write`, `Edit` and `NotebookEdit` calls.
+The owner's answer to a permission dialog is in no hook's payload: a call they let through shows as its `tool.call`
+right after the `permission`, one they refused as nothing more.
 
 The hooks are Claude Code's only (Codex and Gemini sessions record their scripts, not their turns). They do nothing
 outside a run, never block (`PostToolUse` is not even waited for) and always exit 0. A tool call is recorded by what
