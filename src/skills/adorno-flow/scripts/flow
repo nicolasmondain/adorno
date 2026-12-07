@@ -94,8 +94,8 @@ def instant(text):
         return None
 
 
-def read(folder, until):
-    """The run's events from both files, sorted on `t` (stable), up to `until` (a datetime or None)."""
+def read(folder):
+    """The run's events from both files, sorted on `t` (stable)."""
     events = []
     for name in JOURNAL_FILES:
         for e in journal.read_events(os.path.join(folder, name)):
@@ -104,8 +104,6 @@ def read(folder, until):
                 e["_at"] = at
                 events.append(e)
     events.sort(key=lambda e: e["_at"])
-    if until:
-        events = [e for e in events if e["_at"] <= until]
     return events
 
 
@@ -309,8 +307,10 @@ def build(events):
             row(e, "round", None, None, f"↻ fix round {e.get('round')}/{e.get('cap')} · {oneline(e.get('reason'), 40)}",
                 f"fix round {e.get('round')}/{e.get('cap')}")
         elif kind == "self-review":
-            row(e, "mark", actor, None, f"✔ self-review {e.get('name')}: {e.get('fixed')} fixed",
-                f"self-review {e.get('name')}: {e.get('fixed')} fixed")
+            name = e.get("name")  # free text from run-mark: mermaid keeps it only when it is an agent id
+            known = f" {name}" if isinstance(name, str) and re.fullmatch(r"agent:[a-z]+(:[a-z0-9-]+)?", name) else ""
+            row(e, "mark", actor, None, f"✔ self-review {name}: {e.get('fixed')} fixed",
+                f"self-review{known}: {e.get('fixed')} fixed")
         elif kind == "github":
             row(e, "github", actor, "github", f"⇪ {e.get('action')} {oneline(e.get('target'), 40)}", str(e.get("action")))
         elif kind == "session" and e.get("kind") == "compact":
@@ -319,12 +319,13 @@ def build(events):
             row(e, "end", "session", None, f"■ run ends: {e.get('outcome')}", f"run ends: {e.get('outcome')}")
     if pending:
         flush(events[-1]["_at"])
-    for lane_id in order:  # an agent still running, or whose return the hooks missed
+    for lane_id in order:  # an agent still running, or whose return the hooks missed (the run has ended)
         a = agents[lane_id]
         if a["end"] is None:
+            state = "no return recorded" if end else "still running"
             rows.append({"at": events[-1]["_at"], "kind": "running", "src": lane_id, "dst": None,
-                         "text": f"… {a['label']} still running · {tools_line(a['tools']) or 'no tool yet'}",
-                         "safe": f"still running · {tools_line(a['tools']) or 'no tool yet'}"})
+                         "text": f"… {a['label']} {state} · {tools_line(a['tools']) or 'no tool yet'}",
+                         "safe": f"{state} · {tools_line(a['tools']) or 'no tool yet'}"})
     rows.sort(key=lambda r: r["at"])
     head = {"workflow": begin.get("workflow") or "?", "mode": begin.get("mode"), "level": begin.get("level"),
             "repos": begin.get("repos") or [], "start": events[0]["_at"] if events else None,
@@ -505,7 +506,7 @@ def main(argv):
         folder = find_run(positional[0] if positional else None)
     except LookupError as e:
         fail(str(e), 1)
-    events = read(folder, None)
+    events = read(folder)
     until = until_of(options["--until"], events)
     if until:
         events = [e for e in events if e["_at"] <= until]

@@ -27,8 +27,10 @@ lacks() { if grep -qF -- "$2" <<<"$out"; then ko "$1" "'$2' found"; else ok "$1"
 FB=feature-build-20260101T100000-1000-1
 cp -R "$FIX/$FB" "$RUNS/"
 J="$RUNS/$FB/events.jsonl"
-# what the shared fixture does not hold: a permission refused, a review verdict, a compaction summarizer
+# what the shared fixture does not hold: a permission refused, a review verdict, a compaction summarizer, a
+# self-review whose name is free text
 cat >>"$J" <<'EOF'
+{"v":1,"t":"2026-01-01T10:13:52.000Z","run":"20260101T100000-1000-1","session":"sess-fixture","actor":"session","parent":null,"type":"self-review","name":"pushed acme/app with ghp_x","fixed":2}
 {"v":1,"t":"2026-01-01T10:14:21.000Z","run":"20260101T100000-1000-1","session":"sess-fixture","actor":"session","parent":null,"type":"permission","decision":"deny","tool":"mcp__slack__send_message","input":"{\"channel_id\": \"C0123ABC\", \"text\": \"…\"}","reason":"auto mode"}
 {"v":1,"t":"2026-01-01T10:14:38.000Z","run":"20260101T100000-1000-1","session":"sess-fixture","actor":"scripts","parent":null,"type":"message","from":"scripts","to":"session","kind":"verdict","excerpt":"fix","hash":"1717171717171717171717171717171717171717171717171717171717171717","chars":3}
 {"v":1,"t":"2026-01-01T10:16:00.000Z","run":"20260101T100000-1000-1","session":"sess-fixture","actor":"agent:asum","parent":"session","type":"agent.return","agent":{"id":"asum","type":""},"excerpt":"<analysis> summary","hash":"1818181818181818181818181818181818181818181818181818181818181818","chars":18}
@@ -76,6 +78,18 @@ run 0 "the same run, still granted" -- "$OPEN"
 has "a run still granted is open" "still open"
 has "an agent alive now is still running" "still running"
 rm -f "$RUNS/active/20260102T100000-1001-1.json"; rm -rf "${RUNS:?}/$OPEN"
+ENDED=feature-build-20260103T100000-1002-1   # the run ended, one agent's return missed by the hooks
+mkdir -p "$RUNS/$ENDED"
+grep -v '"actor":"agent:a-rerev-2","parent":"session","type":"agent.return"' "$J" \
+  | sed 's/20260101T100000-1000-1/20260103T100000-1002-1/g' >"$RUNS/$ENDED/events.jsonl"
+run 0 "an ended run with an agent whose return was missed" -- "$ENDED"
+has "its agent has no return recorded" "review:code no return recorded"
+lacks "it is not said still running" "still running"
+run 0 "the same run, cut before its end" -- "$ENDED" --until 10:17:00
+has "then, the agent was still running" "still running"
+run 0 "the same run in mermaid" -- "$ENDED" --format mermaid
+has "mermaid says no return recorded" "no return recorded"
+rm -rf "${RUNS:?}/$ENDED"
 run 0 "--until an ISO instant" -- "$FB" --until 2026-01-01T10:00:05.000Z
 lacks "nothing after it" "▶ start core"
 run 1 "nothing recorded by then" -- "$FB" --until 2025-12-31T00:00:00.000Z
@@ -98,6 +112,29 @@ for secret in "Add pagination" "git push" "feat/teams" "acme/app" "Validate the 
   lacks "no free text in mermaid: $secret" "$secret"
 done
 grep -E ':.*[;#]' <<<"$out" | grep -v '^ *%%' >/dev/null && ko "a label holds mermaid syntax" || ok "no ; or # inside a label"
+has "a self-review with an agent id keeps it" "self-review agent:feat:back: 1 fixed"
+has "a self-review with free text drops it" "self-review: 2 fixed"
+lacks "no free text in mermaid: a self-review name" "ghp_x"
+# every line is one of the shapes the script emits, its label made of known tokens only
+odd="$(python3 -c '
+import re, sys
+TOOL = r"[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)?"
+TOOLS = rf"{TOOL}×[0-9]+( {TOOL}×[0-9]+)*( \+[0-9]+)?"
+LABEL = "|".join([
+    r"prompt|reply|answer|question to you|context compacted|step [0-9]+|fix round [0-9]+/[0-9]+",
+    r"start \([a-z0-9.?-]+\)", r"guard (refused|asks you)", rf"permission (asked|denied): {TOOL}",
+    rf"returns · (\?|[0-9]+(s|m[0-9]{{2}}|h[0-9]{{2}})) · (no tool|{TOOLS})",
+    rf"(still running|no return recorded) · (no tool yet|{TOOLS})", rf"used {TOOLS}",
+    r"review verdict (clean|[🔴🟠🟡❓][0-9]+( [🔴🟠🟡❓][0-9]+)*)",
+    r"self-review( agent:[a-z]+(:[a-z0-9-]+)?)?: [0-9]+ fixed", r"run ends: [a-z]+", r"[a-z_]+"])
+SHAPES = [r"sequenceDiagram", r"    title workflow:[a-z]+:[a-z-]+",
+          r"    participant L[0-9]+ as [A-Za-z]+(:[a-z0-9-]+)?",
+          rf"    L[0-9]+-?->>L[0-9]+: ({LABEL})", rf"    Note over L[0-9]+(,L[0-9]+)?: ({LABEL})"]
+for line in sys.stdin.read().splitlines():
+    if not any(re.fullmatch(s, line) for s in SHAPES):
+        print(line)
+' <<<"$out")"
+[ -z "$odd" ] && ok "every mermaid line is a known shape with known tokens" || ko "a mermaid line out of its shapes" "$odd"
 
 echo "usage"
 run 2 "an unknown format" -- "$FB" --format svg
