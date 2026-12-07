@@ -67,6 +67,13 @@ journal:
 Claude Code 2.1.319 and later no longer keep the reasoning's text in their transcripts (a signature only): with
 `reasoning: true` you get it for the models that still expose it; thinking tokens and time are recorded either way.
 
+## In the conversation
+
+From any repo, ask for the flow of a run (skill `adorno-flow`): the agents and the tools each used, the round trips,
+the steps and fix rounds, your prompts and answers, the permissions asked or refused, up to now or `--until 14:32`.
+ASCII by default; `--format mermaid` gives the same diagram with no free text, to paste into Notion or GitHub
+yourself. It writes no file.
+
 ## Opening the viewer
 
 From the adorno repo:

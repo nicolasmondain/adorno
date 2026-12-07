@@ -15,7 +15,7 @@ one event per line, written while it happens by `adorno-journal/scripts/journal.
 | 4 | **Replay only**, with a Reload control for a run still going. | Following a run live belongs to the run monitor; the append-only format allows it later without a change. |
 | 5 | Journals are kept **30 days and 2 GB**, pruned by `run-begin`, both adjustable in `local/adorno.yaml`. Only the journal's files are removed. | `~/.adorno/runs` was never pruned; a run folder also holds deliverables the journal does not own. |
 | 6 | The server and the viewer are a **tool of this repo**, not shipped in `dist/`; the `adorno-journal` skill ships only what records. | A skill is copied four times into `dist/` and installed in every project, while `bin/kit serve` only runs from here. |
-| 7 | **No export** in this version. | A replay shows code and names: an export needs a redaction pass the owner validates, a subject of its own. |
+| 7 | **No export** in this version. The `adorno-flow` skill (2026-12) draws a run in the conversation and writes no file; its Mermaid version holds no free text (actor kinds, exchange kinds, models, tool names, counts), for the owner to paste themself. | A replay shows code and names: an export needs a redaction pass the owner validates, a subject of its own. A flow with no free text has nothing to redact, and nothing leaves the machine unless the owner copies it. |
 | 8 | **Tokens only**, no price. | A price table goes stale; tokens per model do not. |
 | 9 | The server serves the journal's folder, and the run's `dir` **only when its parent folder is named `.agent-run`**. | Workflows opened with `run-begin --dir` keep their reviews, plan and status there; the name bounds what can be read to agents' deliverables. |
 | 10 | The viewer's browser test runs **in CI** (job `check`, a skip fails) and locally; the macOS job skips it with a warning. | `check` is already required: the viewer is proven on every PR without a new required check. |
@@ -29,6 +29,10 @@ Consequences:
   otherwise, saying so. `run-mark` lives with the run scripts of `adorno-github`: the guard lets its scripts through
   inside a run, so marking never prompts.
 - A thirteenth event type, `session` (start, end, compaction): the hooks carry it and no type of the plan fitted.
+- `permission` (2026-12): Claude Code's `PermissionRequest` (its dialog, `ask`) and `PermissionDenied` (auto mode,
+  `deny`) hooks, so a flow shows where an agent needed the owner. The owner's answer to a dialog is in no payload; a
+  call let through shows as its `tool.call`. `PermissionRequest` is waited for (whether it may run async is not
+  documented); it prints nothing, so the dialog is unchanged.
 - `actor` is who acts (`you`, `session`, `agent:<instance>`); scripts, the guard and GitHub are where an arrow
   lands, read from the event's type. A script does not know which agent ran it: its call is the session's.
 - What the transcripts add goes to a second file, `enriched.jsonl`, rewritten whole at each reading: `events.jsonl`

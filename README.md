@@ -192,7 +192,8 @@ corrections), `adorno-github` (`gh` scripts tested without network, runs and per
 memory of the Slack and Notion watches), `adorno-notion-sync` (the properties of the Notion spec page at each step,
 from your repo config), `adorno-llm` (a task sent to an OpenAI-compatible model),
 `adorno-run-plan` (run a plan from the session), `adorno-journal` (the journal of every run: who did what, with which
-model, replayed by `bin/kit serve`), `adorno-commit`, and the skills imported as is: [addy/agent-skills](https://skills.addy.ie/) (method, from spec
+model, replayed by `bin/kit serve`), `adorno-flow` (a run's flow in the conversation: agents, tools, round trips,
+your prompts and the permissions asked, in ASCII or as a Mermaid diagram with no free text), `adorno-commit`, and the skills imported as is: [addy/agent-skills](https://skills.addy.ie/) (method, from spec
 to deployment), [ponytail](https://ponytail.dev/) (the least code that works),
 [playwright-cli](https://github.com/microsoft/playwright-cli) and
 [webapp-testing](https://github.com/anthropics/skills) (browser QA),
@@ -240,6 +241,7 @@ bin/kit serve [--port 8765]  # replay your runs in a browser, on 127.0.0.1 only 
 bin/kit journal enrich RUN   # read a run's Claude Code transcripts again (models, tokens)
 tests/adorno-github.test.sh     # tests of the GitHub scripts, no network
 tests/adorno-journal.test.sh # tests of the run journal: format, redaction, hooks, transcripts
+tests/adorno-flow.test.sh    # tests of a run's flow (adorno-flow): ascii, mermaid without free text, --until
 tests/kit-serve.test.sh      # tests of the journals' local server
 tests/journal-viewer.test.sh # tests of the viewer, in Chromium when Playwright is there
 tests/adorno-watch.test.sh   # tests of the watch scripts, no connector
