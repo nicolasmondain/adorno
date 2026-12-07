@@ -89,10 +89,10 @@ Then run a first command, for example `/adorno:adorno-review-requested`: it revi
 requested, on any repo your `gh` token can read, and leaves one **pending** review per PR for you to read and submit.
 Nothing to clone, no `local/`. The commands carry the `adorno:` prefix through the plugin.
 
-On the first command, Claude Code asks once to "Read outside the working directories": adorno's instructions and skills live
-in the plugin folder, and a PR's workspace under `~/.adorno`, both outside your project. Pick "Yes, and keep allowing any
-reads outside the working directories" (option 1): it allows reads only, of any path on your machine, never a write, and it is asked once per
-machine. "Yes, but ask again next time" works too, but asks at each such read. Seen on Claude Code v2.1.336 (2026-12-04) with option 1.
+In auto mode (seen on Claude Code v2.1.336), the first command asks once to "Read outside the working directories": adorno's
+instructions and skills live in the plugin folder, and a PR's workspace under `~/.adorno`, both outside your project. Pick
+"Yes, and keep allowing any reads outside the working directories": it allows reads only, of any path, and is asked once per
+machine. In another permission mode, allow the reads of the plugin folder and `~/.adorno` when Claude Code asks.
 
 | | Zero config (the plugin alone) | With a profile (`bin/kit install` with your `local/`) |
 | --- | --- | --- |
