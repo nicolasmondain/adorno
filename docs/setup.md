@@ -290,7 +290,7 @@ which decides them (below). The agents publish through the scripts, which check 
 add up from one level to the next, never replace each other).
 
 **The guard hook.** The rules only compare the start of a command. `bin/kit install` also installs a hook
-(`adorno-github/scripts/guard_bash.py`; the plugin ships the same one, in `ask` mode) that reads each shell command the way the shell would: chains,
+(`adorno-github/scripts/guard_bash.py`; the table below says which tool gets which mode) that reads each shell command the way the shell would: chains,
 subshells, `$( … )` and backticks, `bash -c`, `eval`, `env`, `sudo`, `timeout`, `git -C folder`, git aliases,
 the code passed to `python3 -c` or `node -e`, and the local scripts a command runs (`./deploy.sh`,
 `bash x.sh`). It stops any push, any GitHub publication, any write to the registry or the runs, any

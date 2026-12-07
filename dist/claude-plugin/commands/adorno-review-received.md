@@ -20,7 +20,7 @@ level, and what step 7 leaves open.
 | Mode | Does | Level | Publishes |
 | --- | --- | --- | --- |
 | `report` | steps 1 to 4 and 9: what awaits a reply, with the specialists' verified opinion | L0 | nothing |
-| `draft` (default; `report` on an implicit repo, where a write mode asked for stops: orchestration › Implicit repo) | + fixes committed, pushed and the PR updated (`workflow:pr:ship`, step 6), replies drafted | L3, the conversation refused (forced by `run-begin --mode draft`) | the code only: no reply, resolution nor re-request |
+| `draft` (default; `report` on an implicit repo, where a write mode you ask for stops before the run starts: orchestration › Implicit repo) | + fixes committed, pushed and the PR updated (`workflow:pr:ship`, step 6), replies drafted | L3, the conversation refused (forced by `run-begin --mode draft`) | the code only: no reply, resolution nor re-request |
 | `auto` | everything: push, replies, resolutions, reviewer re-requests | L3 | yes (steps 6 and 7) |
 
 A lower repo `max_level` always wins.
