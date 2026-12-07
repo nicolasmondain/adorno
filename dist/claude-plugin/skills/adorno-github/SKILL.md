@@ -24,7 +24,7 @@ unregistered (exit 3).
 | `repo-skill NAME [--dir PATH]` | a repo's own skill (`/NAME` in the settings) in the checkout of PATH: `{skill, path, kind}`, first of `.claude/skills`, `.agents/skills`, `PLUGIN:SKILL` in `.agents/plugins`, `.claude/commands`; exit 1 unresolved or real path not a `.md` file git tracks in the checkout, 2 a name outside `[A-Za-z0-9_-]+` with at most one `:` | L0 |
 | `repo-skill --check owner/repo [--dir PATH]` | every `/name` of the repo's settings (`commit_skill`, `pr_skill`, `setup_skill`, `after_pr`, `areas.*.skills`, `fallbacks.perf.skills`) resolved in that checkout: `checked` (each with its `from` and `path` or null) and `dangling`; exit 1 when one dangles | L0 |
 | `pr-status [--ready] [owner/repo]` | all your open PRs: branch, review, CI, threads, `blocker`; `--ready`: without drafts, most recent first | L0 |
-| `pr-review-requested [owner/repo]` | PRs where your review is requested (directly or via a team), `reviewedHead` | L0 |
+| `pr-review-requested [owner/repo]` | PRs where your review is requested (directly or via a team), `reviewedHead`, `analyzedHead` (already analyzed at its head, `~/.adorno/state/review-analyzed.json`; exit 1 when that file does not parse) | L0 |
 | `pr-feedback-fetch owner/repo#N` | threads, comments and review summaries to handle (`needsReply`, `bot`), CI; `pending`: their ids keyed by last activity, for `watch-seen` | L0 |
 | `pr-workspace owner/repo#N` | your PR, run from your clone: its branch's worktree (created if missing); otherwise a dedicated workspace under `~/.adorno` (separate clone, detached at the head commit) | L0 * |
 | `pr-workspace --clean` | deletes the workspaces of closed PRs | L0 * |

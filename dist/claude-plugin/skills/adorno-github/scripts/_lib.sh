@@ -205,6 +205,9 @@ workspace_dir() { printf '%s/workspaces/%s__%s/pr-%s' "$(kit_home)" "$OWNER" "$N
 cache_dir() { printf '%s/cache/%s__%s.git' "$(kit_home)" "$OWNER" "$NAME"; }
 # Your own PR: the path of its branch worktree, written by pr-workspace and read by pr-push.
 workspace_link() { printf '%s/workspaces/%s__%s/pr-%s.link' "$(kit_home)" "$OWNER" "$NAME" "$NUM"; }
+# The PRs workflow:review:requested analyzed, at which head: {"seen": {"<owner/repo lowercase>#<N>@<head sha>": "<ISO
+# time>"}}. Read by pr-review-requested (analyzedHead); nothing creates it on a read.
+analyzed_file() { printf '%s/state/review-analyzed.json' "$(kit_home)"; }
 
 # local_clone owner/repo -> the git common dir of the repository in the current directory when its origin is
 # owner/repo (fetch URL and push URL); nothing otherwise

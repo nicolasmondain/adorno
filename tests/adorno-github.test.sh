@@ -718,6 +718,21 @@ expect_jq "team request kept, not direct" '(.[] | select(.number==11) | (.direct
 expect_jq "already reviewed head flagged and sorted last" '.[-1].number == 11 and .[-1].reviewedHead'
 expect_jq "unregistered repo flagged" '(.[] | select(.number==12) | .registered) == false'
 expect_jq "my pending review is surfaced" '(.[] | select(.number==10) | .pendingReview) and ((.[] | select(.number==11) | .pendingReview) | not)'
+AF="$KH/state/review-analyzed.json" ORDER="$(jq -c 'map(.number)' <<<"$out")"
+expect_jq "no analysis recorded: analyzedHead false everywhere" 'length == 3 and (map(.analyzedHead) | unique) == [false]'
+[ ! -e "$AF" ] && ok "... and no state file is created on a read" || ko "... and no state file is created on a read"
+mkdir -p "$KH/state"
+printf '%s' '{"seen": {"acme/docs#10@h10": "2026-12-07T10:00:00Z"}}' >"$AF"
+expect_exit 0 "an analysis recorded at #10's head" -- "$S/pr-review-requested"
+expect_jq "... flags #10 only" '(.[] | select(.number==10) | .analyzedHead) and ([.[] | select(.number!=10) | .analyzedHead] == [false, false])'
+expect_jq "... and leaves the order alone" "map(.number) == $ORDER"
+printf '%s' '{"seen": {"acme/docs#10@old": "2026-12-07T10:00:00Z"}}' >"$AF"
+expect_exit 0 "an analysis recorded at an older head" -- "$S/pr-review-requested"
+expect_jq "... a new commit is analyzed again" '(.[] | select(.number==10) | .analyzedHead) == false'
+printf '{ half' >"$AF"
+expect_exit 1 "a state file that is not JSON stops the list" -- "$S/pr-review-requested"
+grep -qF "$AF" "$TMP/err" && ok "... naming the file" || ko "... naming the file" "$(cat "$TMP/err")"
+rm -f "$AF"
 
 echo "pr-areas (public default rules from repos.yaml)"
 REAL="$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"

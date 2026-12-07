@@ -18,6 +18,8 @@ you), `auto` (submitted, never `APPROVE` if `allow_approve` is false).
    - unregistered repos (`registered: false`);
    - drafts (`isDraft`);
    - PRs already reviewed at their current commit (`reviewedHead`), unless `--include-reviewed`;
+   - PRs this workflow already analyzed at their current commit (`analyzedHead`), even when nothing was posted, unless
+     `--include-reviewed`; a new commit on the PR brings it back;
    - those where you already have a pending review (`pendingReview`): it is yours, leave it alone;
    - requests made to a team only, with `--direct-only`.
 
