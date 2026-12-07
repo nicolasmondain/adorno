@@ -11,6 +11,10 @@ The repo is a portable agent setup: written once, installed everywhere (Claude C
 public and generic. What makes Adorno *your* agent (your identity, profile, voice, vision, repos, the permissions you
 give it) stays with you, in a folder ignored by git.
 
+![Terminal recording of the zero-config run: installing the adorno plugin, then /adorno:adorno-pr-review on a PR](docs/assets/zero-config-demo.gif)
+
+From nothing to a pending review, [with no configuration](#try-it-on-your-repos-the-claude-code-plugin): two install commands, one `/adorno:adorno-pr-review <PR url>`. Sped up; this run took about 3 minutes and cost $1.24.
+
 ```mermaid
 flowchart LR
   T["A PR to review<br/>reviews received<br/>a branch ready"] --> W["adorno workflow"]
