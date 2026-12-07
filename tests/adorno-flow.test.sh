@@ -4,7 +4,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-FLOW="$ROOT/src/skills/adorno-flow/scripts/flow"
+FLOW="$ROOT/src/skills/adorno-flow/scripts/flow.py"
 FIX="$ROOT/tests/fixtures/journal"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; RUNS="$HOME/.adorno/runs"; mkdir -p "$RUNS/active"
@@ -42,6 +42,7 @@ has "the header: workflow, mode, level, repo, outcome" "workflow:feature:build �
 has "the header says how the run ended" "ended: ended"
 has "each agent kind is listed with its count" "review:code"
 has "the agents' tools are listed" "Read×"
+# shellcheck disable=SC1111
 has "the owner's prompt" "✍ prompt: “Add pagination to the teams list, 50 per page.”"
 has "a question to the owner, and the answer" "❓ question: Validate the plan (2 slices)?"
 has "the owner's answer" "✍ answer: Yes"

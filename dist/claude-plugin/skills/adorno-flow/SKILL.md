@@ -15,7 +15,7 @@ paste themself.
 1. Run the script (path relative to this skill's folder):
 
    ```sh
-   scripts/flow [RUN] [--until TIME] [--format ascii|mermaid] [--width N]
+   scripts/flow.py [RUN] [--until TIME] [--format ascii|mermaid] [--width N]
    ```
 
    - `RUN`: a run id (`20261204T113255-98416-13118`) or its folder name; without it, the run open for this session,

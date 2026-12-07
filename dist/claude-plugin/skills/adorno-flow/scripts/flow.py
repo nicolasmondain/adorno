@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """flow — the flow of a run, drawn from its journal, for the conversation only (Python 3 standard library).
 
-Usage: flow [RUN] [--until TIME] [--format ascii|mermaid] [--width N]
+Usage: flow.py [RUN] [--until TIME] [--format ascii|mermaid] [--width N]
   RUN: a run id, or the name of its folder under ~/.adorno/runs; by default the run open for this session
   (CLAUDE_CODE_SESSION_ID), else the most recent journal. TIME: HH:MM[:SS] (local time, on or after the run's start)
   or an ISO UTC instant: the flow as it stood then. Without it, the flow up to now, even while the run is open.
@@ -501,7 +501,7 @@ def main(argv):
         else:
             positional.append(arg)
     if len(positional) > 1 or options["--format"] not in ("ascii", "mermaid") or not options["--width"].isdigit():
-        raise Usage("usage: flow [RUN] [--until TIME] [--format ascii|mermaid] [--width N]")
+        raise Usage("usage: flow.py [RUN] [--until TIME] [--format ascii|mermaid] [--width N]")
     try:
         folder = find_run(positional[0] if positional else None)
     except LookupError as e:
