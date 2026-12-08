@@ -12,7 +12,7 @@ record="$HOME/.adorno/installed.json"
 if [ -z "$src" ] && [ -f "$record" ]; then src="$(jq -r '.source // empty' "$record")"; fi
 if [ -z "$src" ] || [ ! -x "$src/bin/kit" ] || ! grep -q '^name: adorno$' "$src/kit.yaml" 2>/dev/null; then
   printf '%s\n' "adorno-source: adorno repo not found; install it, or set ADORNO_SOURCE to a checkout:" \
-    "  git clone $REPO_URL && cd adorno" "  cp -r local.example local" "  bin/kit install --global" >&2
+    "  git clone $REPO_URL ~/.adorno/src" "  ~/.adorno/src/bin/kit init" >&2
   exit 3
 fi
 local_dir="${ADORNO_LOCAL:-$src/local}"

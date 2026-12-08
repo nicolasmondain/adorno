@@ -18,18 +18,19 @@ expect_exit() {
 expect_jq() { if jq -e "$2" >/dev/null 2>&1 <<<"$out"; then ok "$1"; else ko "$1" "$2 on: $out"; fi; }
 expect_install() {
   case "$(tr '\n' ' ' <"$TMP/err")" in
-    *"git clone https://github.com/nicolasmondain/adorno"*"cp -r local.example local"*"bin/kit install --global"*) ok "$1" ;;
+    *"cp -r local.example"*) ko "$1" "still copies the layer by hand: $(cat "$TMP/err")" ;;
+    *"git clone https://github.com/nicolasmondain/adorno ~/.adorno/src"*"~/.adorno/src/bin/kit init"*) ok "$1" ;;
     *) ko "$1" "stderr: $(cat "$TMP/err")" ;;
   esac
 }
 
 echo "adorno-source"
 expect_exit 3 "nothing installed: not found" -- "$S/adorno-source"
-expect_install "not found: clone, copy the layer, install, in that order"
+expect_install "not found: clone into ~/.adorno/src, then kit init, in that order"
 # the plugin ships the script under skills/adorno-setup/scripts/, with no kit.yaml above it
 PL="$TMP/plugin/skills/adorno-setup/scripts"; mkdir -p "$PL"; cp "$S/adorno-source" "$PL/"
 expect_exit 3 "from the plugin's folder: not found" -- sh -c "cd '$PL' && ./adorno-source"
-expect_install "from the plugin's folder: the three commands"
+expect_install "from the plugin's folder: the two commands"
 # a cloned project ships its own record pointing at a fake kit: never trusted
 P="$TMP/evil"; mkdir -p "$P/.adorno" "$P/kit/bin"; printf '#!/bin/sh\n' >"$P/kit/bin/kit"; chmod +x "$P/kit/bin/kit"
 printf 'name: adorno\n' >"$P/kit/kit.yaml"
@@ -44,7 +45,7 @@ if [ "$out" = "$want" ] && [ ! -s "$TMP/err" ]; then ok "with a checkout: stdout
 else ko "with a checkout: stdout unchanged, stderr empty" "stdout: $out stderr: $(cat "$TMP/err")"; fi
 printf '{"source": "%s"}' "$TMP" >"$HOME/.adorno/installed.json"
 expect_exit 3 "a source that is not adorno is refused" -- "$S/adorno-source"
-expect_install "a source that is not adorno: the three commands"
+expect_install "a source that is not adorno: the two commands"
 ADORNO_SOURCE="$ROOT" expect_exit 0 "ADORNO_SOURCE wins" -- "$S/adorno-source"
 
 echo "voice-samples"

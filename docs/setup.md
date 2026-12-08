@@ -38,12 +38,14 @@ provides), authenticated `gh` >= 2.99.0 (`gh auth status`), `jq` >= 1.7.1, `pyth
 `bin/kit doctor` checks the versions.
 
 ```sh
-git clone https://github.com/nicolasmondain/adorno ~/code/adorno && cd ~/code/adorno
-bin/kit doctor                    # jq, python3, gh and uv at their minimum versions
-cp -r local.example local
-bin/kit check
-bin/kit install --global          # ~/.claude, ~/.agents, ~/.gemini
+git clone https://github.com/nicolasmondain/adorno ~/.adorno/src
+~/.adorno/src/bin/kit init
 ```
+
+`bin/kit init` runs `doctor` (jq, python3, gh and uv at their minimum versions, before any write), copies
+`local.example/` to `local/` (your personal layer) only if you have none yet, runs `check`, then
+`install --global` (`~/.claude`, `~/.agents`, `~/.gemini`). The `bin/kit …`
+commands of the rest of this guide run from `~/.adorno/src`.
 
 `--global` makes Adorno available in all your projects, writes your registry to `~/.adorno/registry.json` (outside any
 repo, read-only) and adds to your Claude Code settings (`~/.claude/settings.json`, valid in **all** your projects,
@@ -576,7 +578,7 @@ Clone the repo, copy `local/` over (or point `ADORNO_LOCAL` to a synced folder),
 | Symptom | Cause | Remedy |
 | --- | --- | --- |
 | "not declared in your local config" (code 3) | you have a personal layer and the repo is in no `repos` or `workspaces` | `adorno-setup` repo mode, then `bin/kit install` |
-| "is declared nowhere (implicit scope)" (`run-begin`) or "it is declared nowhere" (any write script), code 4 | zero config: no personal layer, so the repo has the implicit scope (reports and pending reviews only) and the run's mode or the action is not one of them | to go further, clone the repo (`git clone https://github.com/nicolasmondain/adorno && cd adorno`), `cp -r local.example local`, `bin/kit install --global`, then `adorno-setup` repo mode and `bin/kit install --global` again; otherwise use `report`, or a pending review where the workflow has it |
+| "is declared nowhere (implicit scope)" (`run-begin`) or "it is declared nowhere" (any write script), code 4 | zero config: no personal layer, so the repo has the implicit scope (reports and pending reviews only) and the run's mode or the action is not one of them | to go further, clone the repo and run `bin/kit init` (see step 1), then `adorno-setup` repo mode and `bin/kit install --global` again; otherwise use `report`, or a pending review where the workflow has it |
 | "allows up to L2" (code 5) | the repo's `max_level`, or the workflow's mode is too low | raise `max_level` or change mode |
 | "denies 'submit'" (code 4) | the repo's `permissions.deny` | remove the action from the list if intended |
 | "must stop" (code 7, `run-budget`) | the run reached its `max_usd`, a model has no price (`unpriced`), or the cost cannot be measured (no Claude Code session) | rerun the workflow with `--max-usd N` (the budget for the rest, counted from the resume), add the price in `local/adorno.yaml` › `prices` then `bin/kit install`, or run uncapped explicitly with `--max-usd off` |

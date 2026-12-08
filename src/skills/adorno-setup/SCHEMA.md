@@ -5,7 +5,7 @@
 ```mermaid
 flowchart TD
   T["Trigger: first use, profile or voice missing, or change of profile, voice, vision"] --> LO["scripts/adorno-source: source, local, localExists"]
-  LO -->|"exit 3: no checkout"| NC["Show clone, cp -r local.example local, bin/kit install --global; stop"]
+  LO -->|"exit 3: no checkout"| NC["Show git clone into ~/.adorno/src, then ~/.adorno/src/bin/kit init; stop"]
   LO --> LE{"localExists?"}
   LE -->|"no"| CP["Offer cp -r local.example local"]
   LE -->|"yes"| ID

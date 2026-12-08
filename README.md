@@ -114,10 +114,13 @@ provides), authenticated `gh` >= 2.99.0 (`--attach`), `jq` >= 1.7.1, `python3` >
 `bin/kit doctor` checks the versions.
 
 ```sh
-git clone https://github.com/nicolasmondain/adorno && cd adorno
-cp -r local.example local          # your personal layer, ignored by git
-bin/kit install --global           # ~/.claude, ~/.agents, ~/.gemini: everywhere on the machine
+git clone https://github.com/nicolasmondain/adorno ~/.adorno/src
+~/.adorno/src/bin/kit init
 ```
+
+`bin/kit init` runs `doctor`, copies `local.example/` to `local/` (your personal layer, ignored by git) only if you
+have none yet, runs `check`, then `install --global` (`~/.claude`, `~/.agents`, `~/.gemini`: everywhere on the
+machine). After a change to your profile or to a repo, rerun `~/.adorno/src/bin/kit install --global`.
 
 Then, in Claude Code, ask Adorno to get to know you: **"run the adorno-setup skill"**. The `profile` mode
 interviews you (one question at a time, reading your real reviews on GitHub for your voice) and writes your profile in
@@ -237,6 +240,7 @@ tests/                  tests of the adorno-github scripts against a fake gh
 
 ```sh
 bin/kit check [--dist]       # validates (and checks that the committed dist/ is up to date)
+bin/kit init                 # first install: doctor, local/ from local.example/ if none, check, install --global
 bin/kit doctor               # checks the minimum versions of jq, python3, gh and uv
 bin/kit build                # regenerates dist/ and the marketplace (never with local/)
 bin/kit list                 # everything available, with its provenance

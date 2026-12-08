@@ -1,4 +1,4 @@
-"""Commands install, uninstall, journal and serve."""
+"""Commands init, install, uninstall, journal and serve."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ from kitlib.registry import github_repo, local_conf, local_on, registry, resolve
 from kitlib.model import Config, Item
 from kitlib.render import build_target, global_path, managed_files, render_instructions
 from kitlib.build import build_all, CLAUDE_GUARD_MATCHER, CLAUDE_GUARD_TIMEOUT, GUARD_NAME, guard_command
-from kitlib.commands import load_valid
+from kitlib.commands import cmd_check, cmd_doctor, load_valid
 
 
 def load_state(dest: Path) -> dict:
@@ -237,6 +238,25 @@ def install_dests(args) -> list[Path]:
             die(f"workspace '{args.workspace}': no git repository with a GitHub origin under its `paths`")
         return dirs
     return [Path(args.path).expanduser().resolve()]
+
+
+def cmd_init(args) -> None:
+    """From a checkout to a global install: doctor (stops before any write), the layer, check, install --global."""
+    cmd_doctor(args)
+    if LOCAL.is_dir():
+        print(f"kept {rel(LOCAL)}: your personal layer, left as it is")
+    elif LOCAL.exists():
+        die(f"{rel(LOCAL)} exists and is not a folder: point ADORNO_LOCAL at a folder, or move that file away; "
+            f"nothing was written")
+    else:
+        shutil.copytree(ROOT / "local.example", LOCAL)
+        print(f"created {rel(LOCAL)}: your personal layer, from local.example/")
+    vars(args).update(dist=False, global_=True, public_only=False, link=False, targets=None, dry_run=False,
+                      force=False)
+    cmd_check(args)
+    cmd_install(args)
+    print('next: in Claude Code, ask Adorno to get to know you: "run the adorno-setup skill"')
+    print("with a personal layer, a repo it does not declare is refused (code 3) until adorno-setup repo mode declares it")
 
 
 def cmd_install(args) -> None:
