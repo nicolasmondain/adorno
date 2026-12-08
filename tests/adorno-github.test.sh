@@ -1296,6 +1296,23 @@ jq -e --argjson o "$out" '.body == $o.body and .comments == []' "$TMP/last.json"
   && ok "... and is the body GitHub received" || ko "... and is the body GitHub received" "$(cat "$TMP/last.json")"
 FAKE_PR_AUTHOR=alice expect_exit 0 "more than max_inline comments, posted" -- "$S/pr-review-submit" acme/docs#10 "$TMP/many.json"
 expect_jq "... the printed body carries the overflow" '.inBody == 2 and (.body | contains("a.ts:10`: point 9"))'
+# a repo with a reply_footer: the printed body ends with it, once, and is the body GitHub received
+jq '.repos["acme/docs"].reply_footer = "— sent by adorno"' "$ROOT/tests/fixtures/repos.json" >"$TMP/footer-repos.json"
+reg "$TMP/footer-repos.json"
+footed() {  # footed NAME: $out's body ends with the footer, carries it once, and equals the body in $TMP/last.json
+  jq -e --slurpfile l "$TMP/last.json" '(.body | endswith("\n\n— sent by adorno")) and (.body | split("— sent by adorno") | length) == 2
+    and .body == $l[0].body' >/dev/null 2>&1 <<<"$out" && ok "$1" || ko "$1" "$out vs $(cat "$TMP/last.json")"
+}
+FAKE_LAST_REVIEW="$TMP/last.json" FAKE_PR_AUTHOR=alice expect_exit 0 "a repo with a reply_footer: posted" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json"
+expect_jq "... the body, then the footer" '.pending and .inline == 1 and .body == "One null check to settle.\n\n— sent by adorno"'
+footed "... once, and the body GitHub received"
+FAKE_LAST_REVIEW="$TMP/last.json" FAKE_PR_AUTHOR=alice expect_exit 0 "... more than max_inline comments" -- "$S/pr-review-submit" acme/docs#10 "$TMP/many.json"
+expect_jq "... the overflow is in the body" '.inBody == 2 and (.body | contains("a.ts:10`: point 9"))'
+footed "... the footer after the overflow, once, and the body GitHub received"
+FAKE_LAST_REVIEW="$TMP/last.json" FAKE_REVIEW_422=1 FAKE_PR_AUTHOR=alice expect_exit 0 "... inline rejected (422): folded" -- "$S/pr-review-submit" acme/docs#10 "$TMP/many.json"
+expect_jq "... every comment is in the body, in order" '.folded and .inline == 0 and (.body | test("a.ts:1`: point 0\n(.|\n)*a.ts:8`: point 7\n- `a.ts:9`: point 8\n- `a.ts:10`: point 9"))'
+footed "... the footer after the fold, once, and the body GitHub received"
+reg "$ROOT/tests/fixtures/repos.json"
 
 echo "pr-comment"
 ADORNO_DRY_RUN=1 expect_exit 0 "dry-run comment" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md"
