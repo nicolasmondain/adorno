@@ -376,6 +376,14 @@ parse_attach() {
     ATTACH+=("$2"); ATTACH_ARGS+=(--attach "$2"); shift 2
   done
   [ "${#ATTACH[@]}" -le 50 ] || die "gh attaches at most 50 files per command" "$E_USAGE"
+  # not dry_run(): called this early it would mark the journal's script.call of a call that dies before its own check
+  [ "${#ATTACH[@]}" -gt 0 ] && [ "$(grant "${REPO:-}" | jq -r .dry_run)" != "true" ] || return 0
+  local v a b c
+  v="$(gh --version 2>/dev/null | sed -n '1s/^gh version \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' || true)"
+  [ -n "$v" ] || return 0  # an unreadable version: gh answers for itself
+  IFS=. read -r a b c <<<"$v"
+  [ $((10#$a * 1000000 + 10#$b * 1000 + 10#$c)) -ge 2099000 ] \
+    || die "--attach needs gh >= 2.99.0 (found $v): upgrade gh, or publish without the attachment"
 }
 
 # attach_json — the attachments as a JSON array (dry runs)
