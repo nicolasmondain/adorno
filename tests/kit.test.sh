@@ -1082,6 +1082,7 @@ INKIT=("${KIT[@]}"); INKIT[${#INKIT[@]}-1]="$IN/bin/kit"
 init() { expect_exit "$1" "$2" -- env -u ADORNO_LOCAL HOME="$IH" PATH="$3" "${INKIT[@]}" init; }  # init CODE NAME PATH
 fakes jq-1.6 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 init 1 "init: a too-old jq stops it" "$FAKE"
+check "... on doctor's jq refusal" 'grep -q "^error: jq 1\.6 is too old" "$TMP/err"'
 check "... before any write: no layer, no ~/.adorno" '[ ! -e "$IN/local" ] && [ ! -e "$IH/.adorno" ]'
 rm "$FAKE/jq"  # the real jq: the install validates the layer's regexes with it
 init 0 "init: a fresh home and no layer" "$FAKE:$PATH"
