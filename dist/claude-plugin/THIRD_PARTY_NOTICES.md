@@ -4,7 +4,7 @@ adorno is released under the terms of `LICENSE`. It ships items imported from th
 
 ## addy
 
-- Source: https://github.com/addyosmani/agent-skills at commit `e997ac5b9a74eab332d5e9793bb38a38c8cfdd74`
+- Source: https://github.com/addyosmani/agent-skills at commit `57d90c8b288b6d87787e6451f24af6e095ef4488`
 - License: MIT, in `licenses/addy/LICENSE`
 - Items: `skill/api-and-interface-design`, `skill/browser-testing-with-devtools`, `skill/ci-cd-and-automation`, `skill/code-review-and-quality`, `skill/code-simplification`, `skill/constraint-driven-development`, `skill/context-engineering`, `skill/debugging-and-error-recovery`, `skill/deprecation-and-migration`, `skill/documentation-and-adrs`, `skill/doubt-driven-development`, `skill/frontend-ui-engineering`, `skill/idea-refine`, `skill/incremental-implementation`, `skill/interview-me`, `skill/observability-and-instrumentation`, `skill/performance-optimization`, `skill/planning-and-task-breakdown`, `skill/security-and-hardening`, `skill/shipping-and-launch`, `skill/source-driven-development`, `skill/spec-driven-development`, `skill/test-driven-development`
 
@@ -16,25 +16,25 @@ adorno is released under the terms of `LICENSE`. It ships items imported from th
 
 ## playwright
 
-- Source: https://github.com/microsoft/playwright-cli at commit `bca79d3697a752a0b7fbfaeb09bcff18b9dab0a2`
+- Source: https://github.com/microsoft/playwright-cli at commit `57a222af808cdabefb76413a8f4f10f8562e4ca2`
 - License: Apache-2.0, in `licenses/playwright/LICENSE`
 - Items: `skill/playwright-cli`
 
 ## anthropic
 
-- Source: https://github.com/anthropics/skills at commit `6e83444ffacecd38b93d1be8381967de84a427f6`
+- Source: https://github.com/anthropics/skills at commit `c82f95bc9d46711013adb11f692bcd915f559ce0`
 - License: Apache-2.0, in `skills/webapp-testing/LICENSE.txt`
 - Items: `skill/webapp-testing`
 
 ## jeffallan
 
-- Source: https://github.com/Jeffallan/claude-skills at commit `111c923e6f2dd4ce293265af55662f1c36deb823`
+- Source: https://github.com/Jeffallan/claude-skills at commit `a18b83dc75227e1900e1cdd450d5834dd6cf7e9f`
 - License: MIT, in `licenses/jeffallan/LICENSE`
 - Items: `skill/typescript-pro`
 
 ## impeccable
 
-- Source: https://github.com/pbakaus/impeccable at commit `4832897cc8393c2000e5f0c6d92b85bb1cd7940a`
+- Source: https://github.com/pbakaus/impeccable at commit `f28c8037d990fc9231c2bf7d80bd5e2bdad246dd`
 - License: Apache-2.0, in `licenses/impeccable/LICENSE`, `licenses/impeccable/NOTICE.md`
 - Items: `skill/impeccable`
 
