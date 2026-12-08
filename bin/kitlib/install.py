@@ -174,6 +174,26 @@ def git_dir_file(dest: Path, name: str) -> Path | None:
     return p if p.is_absolute() else dest / p
 
 
+def warn_if_older(dest: Path, state: dict, head: str | None) -> None:
+    """Warn when this checkout is behind the commit dest was installed from (offline: local objects only)."""
+    recorded = state.get("commit")
+    if not recorded or not head:
+        return
+
+    def run(*a: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True)
+
+    full = run("rev-parse", "--verify", "--quiet", f"{recorded}^{{commit}}")
+    if full.returncode != 0:
+        warn(f"{dest} was installed from a commit this checkout does not have ({recorded}): it may be behind, "
+             f"git pull first")
+    elif full.stdout.strip() != run("rev-parse", "HEAD").stdout.strip() \
+            and run("merge-base", "--is-ancestor", "HEAD", full.stdout.strip()).returncode == 0:
+        source = state.get("source") or "the checkout it came from"
+        warn(f"this checkout ({head}) is older than what is installed in {dest} ({recorded}, from {source}): "
+             f"git pull first, or install from {source}")
+
+
 def is_tracked(dest: Path, path: str) -> bool:
     return subprocess.run(["git", "-C", str(dest), "ls-files", "--error-unmatch", path],
                           capture_output=True).returncode == 0
@@ -353,6 +373,9 @@ def install_into(args, cfg: Config, items, dest: Path) -> None:
     for settings_rel in set(hooks) | set(previous_hooks):
         read_settings(dest / settings_rel)
     state = load_state(dest)
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
+                            capture_output=True, text=True).stdout.strip() or None
+    warn_if_older(dest, state, commit)
     if args.dry_run:
         shown = str(spath).replace(str(Path.home()), "~", 1) if args.global_ else str(spath.relative_to(dest))
         for k, v in env.items():
@@ -422,8 +445,6 @@ def install_into(args, cfg: Config, items, dest: Path) -> None:
         upsert_block(dest / path, text)
         new_managed[path] = created
 
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                            capture_output=True, text=True).stdout.strip() or None
     state_path = dest / STATE
     state_path.parent.mkdir(parents=True, exist_ok=True)
     record = {
