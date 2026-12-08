@@ -1333,6 +1333,14 @@ expect_exit 2 "a text file is not an attachment" -- "$S/pr-comment" acme/docs#42
 expect_exit 2 "--attach without a file" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md" --attach
 FAKE_ARGV="$TMP/argv" expect_exit 0 "comment without attachment (empty array, bash 3.2 set -u)" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md"
 grep -q -- "--attach" "$TMP/argv" && ko "... no --attach handed to gh" "$(cat "$TMP/argv")" || ok "... no --attach handed to gh"
+comments="$(grep -c "^pr comment" "$FAKE_LOG")"
+FAKE_GH_VERSION=2.98.0 expect_exit 1 "comment with an attachment, gh 2.98.0: refused" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md" --attach "$TMP/qa/shot.PNG"
+grep -qF -- "--attach needs gh >= 2.99.0 (found 2.98.0)" "$TMP/err" && ok "... the refusal names the minimum and the gh found" || ko "... the refusal names the minimum and the gh found" "$(cat "$TMP/err")"
+[ "$(grep -c "^pr comment" "$FAKE_LOG")" = "$comments" ] && ok "... gh pr comment never called" || ko "... gh pr comment never called" "$(tail -3 "$FAKE_LOG")"
+versions="$(grep -c "^--version" "$FAKE_LOG" || true)"
+FAKE_GH_VERSION=2.98.0 expect_exit 0 "comment without attachment, gh 2.98.0: posted as today" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md"
+expect_jq "... posted" '.posted'
+[ "$(grep -c "^--version" "$FAKE_LOG" || true)" = "$versions" ] && ok "... gh's version never read" || ko "... gh's version never read" "$(tail -3 "$FAKE_LOG")"
 
 echo "pr-merged and pr-deploys (impact reports)"
 expect_exit 0 "merged PRs" -- "$S/pr-merged" acme/docs --since 2026-10-01
