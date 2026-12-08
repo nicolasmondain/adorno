@@ -44,8 +44,7 @@ git clone https://github.com/nicolasmondain/adorno ~/.adorno/src
 
 `bin/kit init` runs `doctor` (jq, python3, gh and uv at their minimum versions, before any write), copies
 `local.example/` to `local/` (your personal layer) only if you have none yet, runs `check`, then
-`install --global` (`~/.claude`, `~/.agents`, `~/.gemini`). A personal layer ends the zero-config scope: a repo you
-have not declared is refused (code 3) until you declare it with `adorno-setup` repo mode (step 3). The `bin/kit …`
+`install --global` (`~/.claude`, `~/.agents`, `~/.gemini`). The `bin/kit …`
 commands of the rest of this guide run from `~/.adorno/src`.
 
 `--global` makes Adorno available in all your projects, writes your registry to `~/.adorno/registry.json` (outside any
