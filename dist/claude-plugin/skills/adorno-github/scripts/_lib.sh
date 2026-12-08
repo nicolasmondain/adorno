@@ -205,12 +205,20 @@ workspace_dir() { printf '%s/workspaces/%s__%s/pr-%s' "$(kit_home)" "$OWNER" "$N
 cache_dir() { printf '%s/cache/%s__%s.git' "$(kit_home)" "$OWNER" "$NAME"; }
 # Your own PR: the path of its branch worktree, written by pr-workspace and read by pr-push.
 workspace_link() { printf '%s/workspaces/%s__%s/pr-%s.link' "$(kit_home)" "$OWNER" "$NAME" "$NUM"; }
-# The PRs workflow:pr:review analyzed (alone or for workflow:review:requested), at which head: {"seen": {"<owner/repo
-# lowercase>#<N>@<head sha>": "<ISO time>"}}. Read by pr-review-requested (analyzedHead), written by review-analysis
-# only; nothing creates it on a read.
+# The PRs workflow:pr:review analyzed (alone or for workflow:review:requested), at which head: {"seen": {KEY: "<ISO
+# time>"}, "failed": {KEY: <failed posts at that head>}} (`failed` absent when empty, and in files written before it).
+# Read by pr-review-requested (analyzedHead), written by review-analysis only; nothing creates it on a read.
 analyzed_file() { printf '%s/state/review-analyzed.json' "$(kit_home)"; }
-# analyzed_key owner/repo N SHA -> that head's key in analyzed_file
-analyzed_key() { printf '%s#%s@%s' "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" "$2" "$3"; }
+# analyzed_check FILE — dies unless FILE has that shape: a corrupt file stops the reader and the writer, never read as
+# empty (that would re-analyze every PR at every tick)
+analyzed_check() {
+  jq -e 'type == "object" and (.seen | type) == "object" and ((.failed // {}) | type) == "object"' "$1" >/dev/null 2>&1 \
+    || die "$1 is not {\"seen\": {…}}: fix or delete it"
+}
+# KEY, the only place its format is written: a jq function for the reader and the writer, analyzed_key(owner/repo; N;
+# head sha) -> "<owner/repo lowercase>#<N>@<sha>"
+# shellcheck disable=SC2016  # jq's own $variables
+ANALYZED_KEY_JQ='def analyzed_key($repo; $n; $sha): "\($repo | ascii_downcase)#\($n)@\($sha)";'
 
 # local_clone owner/repo -> the git common dir of the repository in the current directory when its origin is
 # owner/repo (fetch URL and push URL); nothing otherwise

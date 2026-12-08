@@ -729,9 +729,14 @@ expect_jq "... and leaves the order alone" "map(.number) == $ORDER"
 printf '%s' '{"seen": {"acme/docs#10@old": "2026-12-07T10:00:00Z"}}' >"$AF"
 expect_exit 0 "an analysis recorded at an older head" -- "$S/pr-review-requested"
 expect_jq "... a new commit is analyzed again" '(.[] | select(.number==10) | .analyzedHead) == false'
-printf '{ half' >"$AF"
-expect_exit 1 "a state file that is not JSON stops the list" -- "$S/pr-review-requested"
-grep -qF "$AF" "$TMP/err" && ok "... naming the file" || ko "... naming the file" "$(cat "$TMP/err")"
+printf '%s' '{"seen": {"acme/docs#10@h10": "2026-12-07T10:00:00Z"}, "failed": {"acme/docs#11@h11": 2}}' >"$AF"
+expect_exit 0 "a state file with failed posts counted" -- "$S/pr-review-requested"
+expect_jq "... reads as before: a counted failure is not analyzed" '(.[] | select(.number==10) | .analyzedHead) and ((.[] | select(.number==11) | .analyzedHead) | not)'
+for st in '{ half' '{}' '{"seen":[]}' '{"seen":{},"failed":[]}'; do
+  printf '%s' "$st" >"$AF"
+  expect_exit 1 "a state file $st stops the list" -- "$S/pr-review-requested"
+  grep -qF "$AF" "$TMP/err" && ok "... naming the file" || ko "... naming the file" "$(cat "$TMP/err")"
+done
 rm -f "$AF"
 
 echo "pr-areas (public default rules from repos.yaml)"
@@ -1436,14 +1441,38 @@ expect_exit 0 "pr-review-submit only printed it (dry run)" -- build
 expect_jq "... review none, recorded" '.review == {state: "none"} and .recorded'
 
 fresh; : >"$PRD/review-posted.json"
-expect_exit 0 "a post that failed (empty output)" -- build
+jq -n --arg k "$KEY" '{seen: {($k): "2026-12-07T10:00:00Z"}, failed: {"acme/docs#22223@older": 2}}' >"$AF"
+expect_exit 0 "a post that failed (empty output), the head recorded before" -- build
 expect_jq "... analysis.json written, the head not recorded, the reason said" '.recorded == false and (.reason | test("review-posted.json"))'
 [ -f "$PRD/analysis.json" ] && ok "... analysis.json is there" || ko "... analysis.json missing"
-jq -e --arg k "$KEY" '.seen | has($k) | not' "$AF" >/dev/null && ok "... and a record of that head is removed: the PR comes back" || ko "... record removed" "$(cat "$AF")"
+jq -e --arg k "$KEY" '(.seen | has($k) | not) and .failed == {($k): 1}' "$AF" >/dev/null \
+  && ok "... the record removed (the PR comes back), 1 failure counted, an older head's count dropped" || ko "... record removed, 1 failure" "$(cat "$AF")"
 grep -qF "review-posted.json" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
 fresh
-expect_exit 0 "comments to post, outside a dry run, and no review-posted.json" -- build
+expect_exit 0 "comments to post, outside a dry run, and no review-posted.json: the 2nd failure" -- build
+expect_jq "... not recorded" '.recorded == false and (.reason | test("missing"))'
+jq -e --arg k "$KEY" '(.seen | has($k) | not) and .failed[$k] == 2' "$AF" >/dev/null && ok "... 2 failures counted" || ko "... 2 failures counted" "$(cat "$AF")"
+expect_exit 0 "the 3rd failed post at the same head" -- build
+expect_jq "... recorded, the reason names the failures and --include-reviewed" \
+  '.recorded and (.reason | test("3 times")) and (.reason | test("--include-reviewed"))'
+jq -e --arg k "$KEY" '(.seen | has($k)) and (has("failed") | not)' "$AF" >/dev/null \
+  && ok "... the head recorded, its count cleared" || ko "... the head recorded, its count cleared" "$(cat "$AF")"
+grep -qF -- "--include-reviewed" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
+jq -n --arg k "$KEY" '{seen: {}, failed: {($k): 2}}' >"$AF"
+jq '{submitted: false, pending: true, url: "https://github.com/acme/docs/pull/22223#pullrequestreview-2", body}' "$PRD/review-final.json" >"$PRD/review-posted.json"
+expect_exit 0 "a post that succeeds after 2 failures" -- build
+expect_jq "... recorded, no reason" '.recorded and (has("reason") | not)'
+jq -e --arg k "$KEY" '(.seen | has($k)) and (has("failed") | not)' "$AF" >/dev/null && ok "... the count reset" || ko "... the count reset" "$(cat "$AF")"
+rm -f "$AF"; : >"$PRD/review-posted.json"
+expect_exit 0 "a failed post with no state file yet" -- build
+jq -e --arg k "$KEY" '.seen == {} and .failed == {($k): 1}' "$AF" >/dev/null && ok "... creates it to count the failure, nothing recorded" || ko "... count the failure" "$(cat "$AF" 2>&1)"
+printf '%s' '{"pending": false, "submitted": false}' >"$PRD/review-posted.json"
+expect_exit 0 "a non-empty output that is neither pending nor submitted" -- build
 expect_jq "... not recorded" '.recorded == false'
+jq '{submitted: true, pending: false, url: "https://github.com/acme/docs/pull/22223#pullrequestreview-3", body}' "$PRD/review-final.json" >"$PRD/review-posted.json"
+expect_exit 0 "a submitted review (auto)" -- build
+expect_jq "... review submitted, recorded" '.recorded and .review.state == "submitted"'
+fresh
 fresh; jq '.comments = [] | .body = ""' "$RAFIX/review-final.json" >"$PRD/review-final.json"
 expect_exit 0 "nothing worth posting (no comment, empty body)" -- build
 expect_jq "... recorded" '.recorded'
@@ -1471,6 +1500,33 @@ jq -e --slurpfile a "$PRD/analysis.json" '.body == $a[0].draftBody' "$PRD/review
 rm -rf "$TMP/norun-home2"; mkdir -p "$TMP/norun-home2/.adorno"; cp "$KH/registry.json" "$TMP/norun-home2/.adorno/"
 expect_exit 0 "no open run: the script needs none" -- env HOME="$TMP/norun-home2" "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" --post blocking
 jq -e --arg k "$KEY" '.seen | has($k)' "$TMP/norun-home2/.adorno/state/review-analyzed.json" >/dev/null && ok "... same record" || ko "... same record"
+
+fresh
+jq -n '{seen: ([range(5000) | {key: "old/repo#\(.)@s", value: (1577836800 + . | todate)}] | from_entries)}' >"$AF"
+expect_exit 0 "a build with 5000 heads already recorded" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+jq -e --arg k "$KEY" '(.seen | length) == 5000 and (.seen | has($k)) and (.seen | has("old/repo#0@s") | not) and (.seen | has("old/repo#1@s"))' "$AF" >/dev/null \
+  && ok "... 5000 kept: the new one in, the oldest out" || ko "... 5000 kept" "$(jq -c '.seen | length' "$AF")"
+jq -n '{seen: ([range(5000) | {key: "zz/repo#\(.)@s", value: "2099-01-01T00:00:00Z"}] | from_entries)}' >"$AF"
+expect_exit 0 "5000 heads stamped in the same second, no older than the new one" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+jq -e --arg k "$KEY" '(.seen | length) == 5000 and (.seen | has($k))' "$AF" >/dev/null \
+  && ok "... the head just recorded is never the one evicted" || ko "... the new head evicted" "$(jq -c '.seen | length' "$AF")"
+rm -f "$AF"
+expect_exit 0 "an upper-case repo name" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build Acme/Docs#22223 "$PRD" --workspace "$WS"
+expect_jq "... the key is lower case" ".key == \"$KEY\""
+jq -e --arg k "$KEY" '.seen | has($k)' "$AF" >/dev/null && ok "... and so is the record" || ko "... and so is the record" "$(cat "$AF")"
+[ "$(jq -r .repo "$PRD/analysis.json")" = Acme/Docs ] && ok "... analysis.json keeps the name as given" || ko "... repo as given"
+jq '(.data.search.nodes[] | select(.number == 22223)) |= (.repository.nameWithOwner = "Acme/Docs")' \
+  "$TMP/rafix/review-requested.json" >"$TMP/rafix/rr-upper.json"; mv "$TMP/rafix/rr-upper.json" "$TMP/rafix/review-requested.json"
+FAKE_FIX="$TMP/rafix" expect_exit 0 "pr-review-requested lists it as Acme/Docs" -- "$S/pr-review-requested"
+expect_jq "... analyzedHead against the lower-case record" '(.[] | select(.number == 22223) | .repo == "Acme/Docs" and .analyzedHead)'
+for st in '{ half' '{"seen":[]}' '{}' '[]'; do
+  fresh; printf '%s' "$st" >"$AF"; cp "$AF" "$TMP/af-before"
+  expect_exit 1 "a state file $st stops the build" -- build
+  grep -qF "$AF" "$TMP/err" && ok "... naming the file" || ko "... naming the file" "$(cat "$TMP/err")"
+  cmp -s "$AF" "$TMP/af-before" && [ ! -e "$PRD/analysis.json" ] && ok "... the file left byte for byte, no analysis.json" \
+    || ko "... the file left byte for byte, no analysis.json"
+done
+rm -f "$AF"
 
 rm -f "$AF"
 bad() {  # bad NAME WANT_ON_STDERR JQ_ON_DECISIONS — the build refuses and leaves nothing behind

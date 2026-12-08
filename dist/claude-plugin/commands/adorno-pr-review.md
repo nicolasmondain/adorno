@@ -55,7 +55,9 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
     recorded as analyzed (`analyzedHead`). Exit 1 → call Adorno back once with the stderr, to fix
     `review-decisions.json` only, then `build` again; still failing → said in the report, the PR not recorded.
     `recorded: false` (a review was to be posted and `review-posted.json` is missing or not its output: the post
-    failed) → the report names the PR and the `reason`; it comes back on the next run.
+    failed) → the report names the PR and the `reason`; it comes back on the next run. The 3rd failed post at the
+    same head is recorded all the same (`recorded: true` with a `reason`): the report names the PR, the `reason`, and
+    `--include-reviewed` to take it again.
 11. **Models and hand-off** — after `run-end` (it writes `<dir>/usage.json`), when the Analysis step passed; called
     by `review:requested`, that workflow does it for each PR after its own `run-end`.
     `review-analysis models <PR folder> --usage <dir>/usage.json --journal <journal>/events.jsonl`: each finding's

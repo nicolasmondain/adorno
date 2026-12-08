@@ -10,8 +10,10 @@
 # Then records that head in ~/.adorno/state/review-analyzed.json (analyzed_file; read by pr-review-requested), unless
 # a review was to be posted and was not: outside a dry run, review-final.json has a comment (or, under --post all,
 # a body) and review-posted.json is missing or is not an output of pr-review-submit. Then analysis.json is still
-# written, any record of that head is removed (the PR comes back on the next run) and the output says
-# `recorded: false` with the reason. A key already recorded keeps its first time, which is `analyzedAt`.
+# written, any record of that head is removed (the PR comes back on the next run), the failed post is counted and the
+# output says `recorded: false` with the reason. The 3rd failed post at the same head records it (`recorded: true`
+# with a `reason`); a success or a new head clears the count. A key already recorded keeps its first time, which is
+# `analyzedAt`.
 # Prints {analysis, findings, blocking, review, key, recorded[, reason]}. No GitHub call, no level: any mode, any run.
 #
 # Usage: review-analysis models PR_DIR --usage FILE --journal FILE
@@ -23,6 +25,8 @@
 # the sorted models of the linked agents of its name; none linked, a file missing or unreadable -> ["unknown"], said
 # on stderr, exit 0 (never guessed). Prints {analysis, resolved, unknown} (counts of findings[].agents[]).
 . "$(dirname "$0")/_lib.sh"
+
+write_json() { printf '%s\n' "$2" >"$1.$$"; mv "$1.$$" "$1"; }  # write_json FILE JSON: whole or not at all
 
 models() {
   local musage="usage: review-analysis models PR_DIR --usage FILE --journal FILE"
@@ -68,8 +72,7 @@ models() {
     ([$agents[] | select(.id | IN($linked[]))] | group_by(.name)
      | map({key: .[0].name, value: (map(.models[]) | unique)}) | from_entries) as $m
     | .findings[].agents[] |= (.models = ($m[.name] // [] | if . == [] then ["unknown"] else . end))' "$af")"
-  printf '%s\n' "$out" >"$dir/.analysis.json.$$"
-  mv "$dir/.analysis.json.$$" "$af"
+  write_json "$af" "$out"
   out="$(jq -r '[.findings[].agents[] | select(.models == ["unknown"]) | .name] | unique | join(", ")' "$af")"
   [ -z "$out" ] || log "models unknown (no agent of the run linked to this PR): $out"
   jq --arg a "$af" '[.findings[].agents[] | .models == ["unknown"]] as $u
@@ -155,10 +158,8 @@ if [ -e "$pj" ]; then
 elif ! dry_run && jq -e --arg post "$post" '((.comments // []) | length) > 0 or ($post == "all" and .body != "")' "$fj" >/dev/null; then
   reason="a review was to be posted and $pj is missing: pr-review-submit failed or did not run"
 fi
-recorded=true
-[ -z "$reason" ] || { recorded=false; log "$reason; the head is not recorded, the PR comes back on the next run"; }
 
-key="$(analyzed_key "$REPO" "$NUM" "$sha")"
+key="$(jq -rn --arg r "$REPO" --arg n "$((10#$NUM))" --arg s "$sha" "$ANALYZED_KEY_JQ"' analyzed_key($r; $n; $s)')"
 assemble() {  # assemble ANALYZED_AT -> analysis.json (contract v1: plan of the run, SKILL.md)
   jq -n --slurpfile r "$rj" --slurpfile d "$dj" --argjson draft "$draft" --argjson review "$review" \
     --arg repo "$REPO" --argjson num "$((10#$NUM))" --arg sha "$sha" --arg at "$1" --arg producer "$producer" '
@@ -177,34 +178,39 @@ assemble() {  # assemble ANALYZED_AT -> analysis.json (contract v1: plan of the 
                   + [$ds[] | select(has("ref") | not) | entry(.; .; ["agent:adorno"])])}'
 }
 
-# Under the lock: the time of the record (the first one, if any), analysis.json, then the record itself.
+# Under the lock: the time of the record (the first one, if any), analysis.json, the record, then the output. A failed
+# post is counted at its head; the 3rd one records it all the same, so a failure that repeats (a refusal, an expired
+# run) is not analyzed again at every tick. A success, or a new head of the PR, clears the count.
 record() {
-  local af at state json
+  local af at state rec=true why="$reason" n=0
   af="$(analyzed_file)" state='{"seen":{}}'
-  if [ -e "$af" ]; then
-    jq -e 'type == "object" and (.seen | type) == "object"' "$af" >/dev/null 2>&1 \
-      || die "$af is not {\"seen\": {…}}: fix or delete it"
-    state="$(cat "$af")"
+  [ ! -e "$af" ] || { analyzed_check "$af"; state="$(cat "$af")"; }
+  if [ -n "$why" ]; then
+    n="$(jq --arg k "$key" '(.failed[$k] // 0) + 1' <<<"$state")"
+    if [ "$n" -lt 3 ]; then
+      rec=false; log "$why; the head is not recorded, the PR comes back on the next run (failed post $n of 3)"
+    else
+      why="the post failed $n times at this head ($why): recorded so it is not analyzed again; --include-reviewed takes it again"
+      log "$why"
+    fi
   fi
   at=""
-  [ "$recorded" = false ] || at="$(jq -r --arg k "$key" '.seen[$k] // empty' <<<"$state")"
+  [ "$rec" = false ] || at="$(jq -r --arg k "$key" '.seen[$k] // empty' <<<"$state")"
   [ -n "$at" ] || at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  json="$(assemble "$at")"
-  printf '%s\n' "$json" >"$dir/.analysis.json.$$"
-  mv "$dir/.analysis.json.$$" "$dir/analysis.json"
-  if [ "$recorded" = true ]; then
-    state="$(jq --arg k "$key" --arg at "$at" '.seen[$k] = $at | .seen |= (to_entries | sort_by(.value) | .[-5000:] | from_entries)' <<<"$state")"
-  elif jq -e --arg k "$key" '.seen | has($k)' <<<"$state" >/dev/null; then
-    state="$(jq --arg k "$key" 'del(.seen[$k])' <<<"$state")"
-  else
-    return 0
-  fi
+  write_json "$dir/analysis.json" "$(assemble "$at")"
+  # the new key is added after the cap, never evicted by entries of the same second
+  # shortcut: keeps the 5000 most recent heads; raise it or prune by closed PRs if re-analysis of old PRs shows up
+  # shortcut: `failed` counts of a PR closed between two failures are never pruned; prune them with the cap if the file grows
+  state="$(jq --arg k "$key" --arg at "$at" --argjson rec "$rec" --argjson n "$n" '
+    ($k | sub("@[^@]*$"; "@")) as $pr
+    | .failed = ((.failed // {}) | with_entries(select(.key | startswith($pr) | not)))
+    | if $rec then .seen = ((.seen | del(.[$k]) | to_entries | sort_by(.value) | .[-4999:] | from_entries) + {($k): $at})
+      else del(.seen[$k]) | .failed[$k] = $n end
+    | if .failed == {} then del(.failed) else . end' <<<"$state")"
   mkdir -p "$(dirname "$af")"
-  printf '%s\n' "$state" >"$af.$$"
-  mv "$af.$$" "$af"
+  write_json "$af" "$state"
+  jq --arg a "$dir/analysis.json" --arg key "$key" --argjson rec "$rec" --arg reason "$why" \
+    '{analysis: $a, findings: (.findings | length), blocking: ([.findings[] | select(.blocking)] | length), review,
+      key: $key, recorded: $rec} + (if $reason == "" then {} else {reason: $reason} end)' "$dir/analysis.json"
 }
 with_lock review-analyzed record
-
-jq --arg a "$dir/analysis.json" --arg key "$key" --argjson rec "$recorded" --arg reason "$reason" \
-  '{analysis: $a, findings: (.findings | length), blocking: ([.findings[] | select(.blocking)] | length), review,
-    key: $key, recorded: $rec} + (if $reason == "" then {} else {reason: $reason} end)' "$dir/analysis.json"
