@@ -189,7 +189,7 @@ def warn_if_older(dest: Path, state: dict, head: str | None) -> None:
              f"git pull first")
     elif full.stdout.strip() != run("rev-parse", "HEAD").stdout.strip() \
             and run("merge-base", "--is-ancestor", "HEAD", full.stdout.strip()).returncode == 0:
-        source = state.get("source") or "the checkout it came from"
+        source = state["source"]
         warn(f"this checkout ({head}) is older than what is installed in {dest} ({recorded}, from {source}): "
              f"git pull first, or install from {source}")
 
