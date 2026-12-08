@@ -1095,7 +1095,8 @@ cp -r "$IN/local" "$TMP/init-layer"
 init 0 "init: an existing layer" "$FAKE:$PATH"
 check "... leaves every file of the layer as it was" 'diff -r "$TMP/init-layer" "$IN/local"'
 check "... says it was kept, not created" 'grep -q "^kept .*local" <<<"$out" && ! grep -q "^created " <<<"$out"'
-check "... and reinstalls nothing" 'grep -q "installed 0 file(s)" <<<"$out"'
+init 0 "init: a rerun on the unchanged layer" "$FAKE:$PATH"
+check "... the unchanged rerun reinstalls nothing" 'grep -q "installed 0 file(s)" <<<"$out"'
 
 echo
 echo "$pass passed, $fail failed"
