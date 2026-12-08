@@ -274,6 +274,22 @@ expect_jq "another command after a guard ask is its own dialog" '.type == "permi
 python3 "$J" event guard '{"decision":"ask","reason":"r","command":"npm publish","t":"2020-01-01T00:00:00.000Z"}' --session sess-h
 hook "{\"hook_event_name\":\"PermissionRequest\",$common,\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm publish\"}}"; hl
 expect_jq "a guard ask long past does not hide a new dialog" '.type == "permission" and .input == "npm publish"'
+python3 "$J" event guard '{"decision":"deny","reason":"r","command":"git push --force"}' --session sess-h
+n="$(wc -l <"$H")"
+hook "{\"hook_event_name\":\"PermissionRequest\",$common,\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push --force\"}}"; hl
+[ "$(wc -l <"$H")" -eq "$((n + 1))" ] && expect_jq "a guard deny is not a dialog: the permission asked after it is written" \
+  '.type == "permission" and .decision == "ask" and .input == "git push --force"' || ko "a permission after a guard deny was not written"
+python3 "$J" event guard '{"decision":"ask","reason":"r","command":"gh pr merge 7"}' --session sess-h
+n="$(wc -l <"$H")"
+hook "{\"hook_event_name\":\"PermissionDenied\",$common,\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr merge 7\"},\"reason\":\"auto mode: merge\"}"; hl
+[ "$(wc -l <"$H")" -eq "$((n + 1))" ] && expect_jq "a permission denied after a guard ask on the same command is written" \
+  '.type == "permission" and .decision == "deny" and .input == "gh pr merge 7"' || ko "a permission denied after a guard ask was not written"
+tok="synthetic.bearer.token-for-journal-tests"
+python3 "$J" event guard '{"decision":"ask","reason":"r","command":"curl -H \"Authorization: Bearer '"$tok"'\" https://example.invalid"}' --session sess-h
+n="$(wc -l <"$H")"
+hook "{\"hook_event_name\":\"PermissionRequest\",$common,\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"curl -H \\\"Authorization: Bearer $tok\\\" https://example.invalid\"}}"
+[ "$(wc -l <"$H")" = "$n" ] && ok "a guard ask on a command with a token hides its dialog (both sides redacted alike)" || ko "a guard ask on a command with a token was recorded twice"
+grep -q "$tok" "$H" && ko "a bearer token reached the journal" || ok "the bearer token is not in the journal"
 hook "{\"hook_event_name\":\"SubagentStop\",$common,\"agent_id\":\"a1b2\",\"agent_type\":\"adorno-agent-review-code\",\"agent_transcript_path\":\"/synthetic/sess-h/subagents/agent-a1b2.jsonl\",\"last_assistant_message\":\"Review written\"}"; hl
 expect_jq "SubagentStop: the agent returns, with where its transcript is" \
   '.type == "agent.return" and .actor == "agent:a1b2" and .agent.id == "a1b2" and .transcript == "/synthetic/sess-h/subagents/agent-a1b2.jsonl" and .excerpt == "Review written"'
