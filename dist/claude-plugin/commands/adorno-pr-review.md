@@ -42,7 +42,8 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    profile, `repo-conf`), rechecks each point, keeps what you would post (8 inline comments at most), writes
    `review-final.json` and `review-notes.md`. If it returns `consult` requests, run those specialists on their
    precise question and call it back with their answers (once).
-   With `--post blocking`, pass it the flag: it writes the situation 2 "Blocking only" output.
+   Pass it the mode and the flag (`--mode <mode> --post <post>`): with `--post blocking` it writes the situation 2
+   "Blocking only" output, whose body depends on the mode.
    It also writes `review-decisions.json` (summary in the owner's language, one decision per finding). A file it
    returns in a fenced block (its write was refused) is saved verbatim with your file tool, never retyped.
 9. **Publish** — `report`: nothing. `pending`: `pr-review-submit owner/repo#N review-final.json` without `event` → pending
@@ -62,10 +63,11 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
     by `review:requested`, that workflow does it for each PR after its own `run-end`.
     `review-analysis models <PR folder> --usage <dir>/usage.json --journal <journal>/events.jsonl`: each finding's
     agents get the models the run used; what cannot be linked stays `unknown` (said on stderr, never guessed).
-    Then the hand-off: a tool whose name ends with `store_pr_analysis` is in your tool list (Takt:
-    `mcp__takt__store_pr_analysis`) → one call, `{"path": "<analysis from build's output>"}`; it returns the stored
-    key, or a refusal naming the field: quoted in the report, the file not edited, the call not retried. No such tool
-    → skipped. Never call a tool that is not in your list.
+    Then the hand-off, to a tool whose name ends with `store_pr_analysis` (Takt: `mcp__takt__store_pr_analysis`):
+    look for it in your tool list, then by that exact name among the tools you can load on demand (a tool search),
+    and load it when found. Found → one call, `{"path": "<analysis from build's output>"}`; it returns the stored
+    key, or a refusal naming the field: quoted in the report, the file not edited, the call not retried. Found in
+    neither → skipped (no tool). Never call a tool that is not available.
 12. **Report** — scope, one line per point (severity, `file:line`, problem, consequence, source), verdict,
     review agents and areas, dropped points and why, review link.
     With `--post blocking`, the kept points that were not posted (🟠, 🟡, ❓), marked as such.

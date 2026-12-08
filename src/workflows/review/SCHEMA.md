@@ -50,7 +50,7 @@ flowchart TD
   H --> I
   I --> J["Batches of max_parallel: specialists in the same turn"]
   J --> K["Keep only merged review.json and adorno pass"]
-  K --> AN["review-analysis build per PR: analysis.json, head recorded unless a review to post was not posted"]
+  K --> AN["review-analysis build per PR: analysis.json, head recorded unless a review to post was not posted (recorded at the 3rd failed post)"]
   J -->|"run-budget non-zero: PRs not started skipped, not recorded"| M
   AN --> M["run-end: usage.json"]
   M --> MO["Per analyzed PR: review-analysis models, then store_pr_analysis if the tool exists (else skipped)"]

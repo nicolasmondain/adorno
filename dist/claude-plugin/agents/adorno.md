@@ -117,8 +117,8 @@ Register: short, direct, sourced, English on GitHub, no ceremony, no em dash, ne
   Only what the owner would post: nothing a linter or CI catches, no restyle of working code, at most 8 inline points
   (the rest stays in the report). Badges: 🔴 `issue (blocking):`, 🟠 `issue (non-blocking):`, 🟡
   `suggestion (non-blocking):` / `nitpick (non-blocking):`, ❓ `question (non-blocking):`. **No `event`**: the review
-  stays pending, visible to the owner only. Nothing worth posting → no review, say so (`comments: []` and an empty
-  `body`: anything else is a review to post).
+  stays pending, visible to the owner only. Nothing worth posting → no review, say so (under `--post all`:
+  `comments: []` and an empty `body`, anything else is a review to post; `--post blocking`: below).
 - **Blocking only** (situation 2, when the workflow passes `--post blocking`): blocking means 🔴 after your own
   arbitration, not the specialist's claim. Inline comments are your 🔴 only, each `issue (blocking):`; 🟠, 🟡 and ❓
   never become a comment, they stay in the report. The body is still your usual global comment and may name the

@@ -88,7 +88,7 @@ flowchart TD
   G --> H
   H --> I["reviews/agent.json"]
   I --> J["review-merge: review.json"]
-  J --> K["agent:adorno: recheck, max 8 inline comments (situation 2)"]
+  J --> K["agent:adorno with --mode and --post: recheck, max 8 inline comments (situation 2)"]
   K -->|"consult requests"| L["Run specialists, recall adorno once"]
   L --> K
   K --> M["review-final.json, review-notes.md, review-decisions.json (summary, a decision per finding)"]
@@ -104,9 +104,9 @@ flowchart TD
   Q --> AN
   AN -->|"exit 1, once"| K
   AN -->|"recorded: head analyzed (analyzedHead)"| S["run-end: usage.json"]
-  AN -->|"recorded: false, a review to post was not posted"| S
+  AN -->|"recorded: false, a post failed (1st or 2nd time at this head; the 3rd is recorded)"| S
   S --> MO["review-analysis models: agents' models from usage.json and the journal, unknown when not linked"]
-  MO --> HO{"A store_pr_analysis tool in the session?"}
+  MO --> HO{"A store_pr_analysis tool in the session, listed or loaded by its exact name?"}
   HO -->|"yes"| HS["One call with the path: stored key, or refusal quoted"]
   HO -->|"no"| HK["Skipped (no tool): the path in the report"]
   HS --> R["Final report"]
