@@ -3,9 +3,10 @@
 # Every open PR where your review is requested (directly or through a team), as a JSON array.
 # `reviewedHead: true` = you already reviewed the current head commit (nothing new to look at).
 # `pendingReview: true` = you have an unsubmitted review on it: leave it to you, never overwrite it.
-# `analyzedHead: true` = workflow:review:requested already analyzed its current head (analyzed_file in _lib.sh): no
-# file → false; a file that does not parse or has another shape (analyzed_check) → exit 1, never a silent false that
-# would re-analyze every PR.
+# `analyzedHead: true` = workflow:pr:review already analyzed its current head, by hand or through
+# workflow:review:requested (analyzed_file in _lib.sh): a hand run in `--mode report` drops the PR from the next
+# scheduled run, `--include-reviewed` takes it again. No file → false; a file that does not parse or has another shape
+# (analyzed_check) → exit 1, never a silent false that would re-analyze every PR.
 . "$(dirname "$0")/_lib.sh"
 
 filter="${1:-}"

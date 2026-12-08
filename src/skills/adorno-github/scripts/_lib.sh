@@ -206,7 +206,7 @@ cache_dir() { printf '%s/cache/%s__%s.git' "$(kit_home)" "$OWNER" "$NAME"; }
 # Your own PR: the path of its branch worktree, written by pr-workspace and read by pr-push.
 workspace_link() { printf '%s/workspaces/%s__%s/pr-%s.link' "$(kit_home)" "$OWNER" "$NAME" "$NUM"; }
 # The PRs workflow:pr:review analyzed (alone or for workflow:review:requested), at which head: {"seen": {KEY: "<ISO
-# time>"}, "failed": {KEY: <failed posts at that head>}} (`failed` absent when empty, and in files written before it).
+# time>"}, "failed": {KEY: <failed builds and posts at that head>}} (no `failed` in files written before it).
 # Read by pr-review-requested (analyzedHead), written by review-analysis only; nothing creates it on a read.
 analyzed_file() { printf '%s/state/review-analyzed.json' "$(kit_home)"; }
 # analyzed_check FILE — dies unless FILE has that shape: a corrupt file stops the reader and the writer, never read as

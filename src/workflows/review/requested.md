@@ -20,8 +20,9 @@ posted, and a PR with none gets nothing on GitHub.
    - unregistered repos (`registered: false`);
    - drafts (`isDraft`);
    - PRs already reviewed at their current commit (`reviewedHead`), unless `--include-reviewed`;
-   - PRs this workflow already analyzed at their current commit (`analyzedHead`), even when nothing was posted, unless
-     `--include-reviewed`; a new commit on the PR brings it back;
+   - PRs already analyzed at their current commit by `workflow:pr:review`, by hand or through this workflow
+     (`analyzedHead`), even when nothing was posted (a hand run in `--mode report` drops the PR from the next
+     scheduled run), unless `--include-reviewed`; a new commit on the PR brings it back;
    - those where you already have a pending review (`pendingReview`): it is yours, leave it alone;
    - requests made to a team only, with `--direct-only`.
 
@@ -49,7 +50,7 @@ posted, and a PR with none gets nothing on GitHub.
    PRs (repo, PR, author) and how to take them, then the skipped ones (same columns) after a budget stop: rerun the
    workflow, in any mode (the PRs just analyzed drop out in step 1: a `report` run records them too, nothing goes to
    GitHub; `--include-reviewed` takes them again). Then, for each PR, what steps 10 and 11 of `workflow:pr:review`
-   put in the report: not recorded or recorded after failed posts (with the `reason`), the `analysis.json` path and
+   put in the report: not recorded, or recorded after 3 failed builds or posts (with the `reason`), the `analysis.json` path and
    its hand-off.
 
 Workspaces stay in place for a second pass; `pr-workspace --clean` deletes those of closed PRs.

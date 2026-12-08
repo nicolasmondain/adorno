@@ -102,7 +102,7 @@ flowchart TD
   NB --> AN
   P --> AN
   Q --> AN
-  AN -->|"exit 1, once"| K
+  AN -->|"exit 1, once (each failed build counted; the 3rd at this head records it, no analysis.json)"| K
   AN -->|"recorded: head analyzed (analyzedHead)"| S["run-end: usage.json"]
   AN -->|"recorded: false, a post failed (1st or 2nd time at this head; the 3rd is recorded)"| S
   S --> MO["review-analysis models: agents' models from usage.json and the journal, unknown when not linked"]

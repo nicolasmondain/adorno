@@ -1462,21 +1462,26 @@ jq -e --arg k "$KEY" '(.seen | has($k) | not) and .failed == {($k): 1}' "$AF" >/
   && ok "... the record removed (the PR comes back), 1 failure counted, an older head's count dropped" || ko "... record removed, 1 failure" "$(cat "$AF")"
 grep -qF "review-posted.json" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
 cmp -s "$RAFIX/review-final.json" "$PRD/review-final.json" && ok "... review-final.json left byte for byte (no summary in it)" || ko "... review-final.json changed"
-fresh
+seed() {  # seed N: N failures already counted at this head, nothing recorded (asserted)
+  jq -n --arg k "$KEY" --argjson n "$1" '{seen: {}, failed: {($k): $n}}' >"$AF"
+  jq -e --arg k "$KEY" --argjson n "$1" '.seen == {} and .failed == {($k): $n}' "$AF" >/dev/null && ok "(seed: $1 failures at this head)" || ko "(seed: $1 failures at this head)"
+}
+fresh; seed 1
 expect_exit 0 "comments to post, outside a dry run, and no review-posted.json: the 2nd failure" -- build
 expect_jq "... not recorded" '.recorded == false and (.reason | test("missing"))'
 jq -e --arg k "$KEY" '(.seen | has($k) | not) and .failed[$k] == 2' "$AF" >/dev/null && ok "... 2 failures counted" || ko "... 2 failures counted" "$(cat "$AF")"
+fresh; seed 2
 expect_exit 0 "the 3rd failed post at the same head" -- build
 expect_jq "... recorded, the reason names the failures and --include-reviewed" \
   '.recorded and (.reason | test("3 times")) and (.reason | test("--include-reviewed"))'
-jq -e --arg k "$KEY" '(.seen | has($k)) and (has("failed") | not)' "$AF" >/dev/null \
+jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null \
   && ok "... the head recorded, its count cleared" || ko "... the head recorded, its count cleared" "$(cat "$AF")"
 grep -qF -- "--include-reviewed" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
-jq -n --arg k "$KEY" '{seen: {}, failed: {($k): 2}}' >"$AF"
+seed 2
 jq '{submitted: false, pending: true, url: "https://github.com/acme/docs/pull/22223#pullrequestreview-2", body}' "$PRD/review-final.json" >"$PRD/review-posted.json"
 expect_exit 0 "a post that succeeds after 2 failures" -- build
 expect_jq "... recorded, no reason" '.recorded and (has("reason") | not)'
-jq -e --arg k "$KEY" '(.seen | has($k)) and (has("failed") | not)' "$AF" >/dev/null && ok "... the count reset" || ko "... the count reset" "$(cat "$AF")"
+jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null && ok "... the count reset" || ko "... the count reset" "$(cat "$AF")"
 rm -f "$AF"; : >"$PRD/review-posted.json"
 expect_exit 0 "a failed post with no state file yet" -- build
 jq -e --arg k "$KEY" '.seen == {} and .failed == {($k): 1}' "$AF" >/dev/null && ok "... creates it to count the failure, nothing recorded" || ko "... count the failure" "$(cat "$AF" 2>&1)"
@@ -1543,12 +1548,16 @@ for st in '{ half' '{"seen":[]}' '{}' '[]'; do
 done
 rm -f "$AF"
 
-rm -f "$AF"
-bad() {  # bad NAME WANT_ON_STDERR JQ_ON_DECISIONS — the build refuses and leaves nothing behind
-  fresh; jq "$3" "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
-  expect_exit 1 "$1" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+dry_build() { env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" "$@"; }
+unrecorded() {  # unrecorded N NAME: no analysis.json, the head not in `seen`, N failures counted at it
+  [ ! -e "$PRD/analysis.json" ] && jq -e --arg k "$KEY" --argjson n "$1" '(.seen | has($k) | not) and .failed == {($k): $n}' "$AF" >/dev/null 2>&1 \
+    && ok "$2" || ko "$2" "$(cat "$AF" 2>&1)"
+}
+bad() {  # bad NAME WANT_ON_STDERR JQ_ON_DECISIONS — the build refuses, writes no analysis.json and does not record the head
+  fresh; rm -f "$AF"; jq "$3" "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+  expect_exit 1 "$1" -- dry_build
   grep -qF -- "$2" "$TMP/err" && ok "... names it ($2)" || ko "... names it ($2)" "$(cat "$TMP/err")"
-  [ ! -e "$PRD/analysis.json" ] && [ ! -e "$AF" ] && ok "... no analysis.json, no record" || ko "... no analysis.json, no record"
+  unrecorded 1 "... no analysis.json, the head not recorded, 1 failure counted"
 }
 bad "a finding without a decision" "ref 3" 'del(.decisions[3])'
 bad "a ref decided twice" "ref 1" '.decisions[2].ref = 1'
@@ -1557,24 +1566,62 @@ bad "a dropped finding without a reason" "reason" 'del(.decisions[2].reason)'
 bad "a changed severity without a reason" "reason" 'del(.decisions[4].reason)'
 bad "an empty summary" "summary" '.summary.goal = ""'
 bad "Adorno's own finding without a title" "title" 'del(.decisions[8].title)'
-bad "fewer posted decisions than review-final.json's comments" "posted" '.decisions[1].status = "kept"'
-fresh; jq '.comments = [.comments[0] | .body = "issue (blocking): the cursor ignores the sort key."]' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+PER="one posted decision per comment (fix the decisions: review-final.json must not be changed after a post)"
+bad "fewer posted decisions than review-final.json's comments" "1 decisions posted, review-final.json has 2 inline comments: $PER" '.decisions[1].status = "kept"'
+fresh; rm -f "$AF"; jq '.comments = []' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+expect_exit 1 "more posted decisions than review-final.json's comments" -- dry_build
+grep -qF "2 decisions posted, review-final.json has 0 inline comments: $PER" "$TMP/err" && ok "... names it" || ko "... names it" "$(cat "$TMP/err")"
+unrecorded 1 "... no analysis.json, the head not recorded, 1 failure counted"
+fresh; rm -f "$AF"; jq '.comments = [.comments[0] | .body = "issue (blocking): the cursor ignores the sort key."]' "$RAFIX/review-final.json" >"$PRD/review-final.json"
 jq '.decisions[1].status = "kept"' "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
-expect_exit 1 "--post blocking: a non-blocker decided posted" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" --post blocking
+expect_exit 1 "--post blocking: a non-blocker decided posted" -- dry_build --post blocking
 grep -qF "decision 0" "$TMP/err" && grep -qF "blocker" "$TMP/err" && ok "... names it" || ko "... names it" "$(cat "$TMP/err")"
-[ ! -e "$PRD/analysis.json" ] && [ ! -e "$AF" ] && ok "... no analysis.json, no record" || ko "... no analysis.json, no record"
+unrecorded 1 "... no analysis.json, the head not recorded, 1 failure counted"
 jq '.decisions[0] |= (.severity = "blocker" | .reason = "Data loss on the next page.")' "$PRD/review-decisions.json" >"$TMP/ra-dec.json"
 cp "$TMP/ra-dec.json" "$PRD/review-decisions.json"
-expect_exit 0 "--post blocking: the blocker decided posted" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" --post blocking
-rm -f "$AF"
-fresh; printf '{ half' >"$PRD/review-decisions.json"
+expect_exit 0 "--post blocking: the blocker decided posted" -- dry_build --post blocking
+jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null && ok "... recorded, the failure counted before it cleared" || ko "... recorded, count cleared" "$(cat "$AF")"
+fresh; rm -f "$AF"; printf '{ half' >"$PRD/review-decisions.json"
 expect_exit 1 "review-decisions.json that is not JSON" -- build
 grep -qF "review-decisions.json" "$TMP/err" && ok "... names the file" || ko "... names the file" "$(cat "$TMP/err")"
-fresh; rm "$PRD/review-final.json"
+unrecorded 1 "... counted like any failed build"
+fresh; rm -f "$AF"; rm "$PRD/review-final.json"
 expect_exit 1 "review-final.json missing" -- build
-grep -qF "review-final.json" "$TMP/err" && [ ! -e "$PRD/analysis.json" ] && ok "... named, nothing written" || ko "... named, nothing written" "$(cat "$TMP/err")"
+grep -qF "review-final.json" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"
+unrecorded 1 "... nothing written, counted"
+fresh; rm -f "$AF"; jq '.findings[0].title = ""' "$RAFIX/review.json" >"$PRD/review.json"
+expect_exit 1 "a review.json the one call back to Adorno cannot fix (an empty title)" -- build
+grep -qF "review.json is not an output of review-merge" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"
+unrecorded 1 "... nothing written, counted"
+
+# a build that keeps failing is bounded like a post that keeps failing: the 3rd failure at a head records it
+fresh; rm -f "$AF"; jq 'del(.decisions[3])' "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+for n in 1 2; do
+  expect_exit 1 "the same fault, failed build $n at this head" -- build
+  unrecorded "$n" "... no analysis.json, the head not recorded, $n counted"
+  grep -qF "ref 3" "$TMP/err" && grep -qF "failure $n of 3" "$TMP/err" && ok "... the fault and the count on stderr" || ko "... the fault and the count on stderr" "$(cat "$TMP/err")"
+done
+expect_exit 1 "the 3rd failed build at the same head" -- build
+[ ! -e "$PRD/analysis.json" ] && jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null \
+  && ok "... the head recorded, its count cleared, still no analysis.json" || ko "... the head recorded, no analysis.json" "$(cat "$AF")"
+grep -qF "ref 3" "$TMP/err" && grep -qF "3 times" "$TMP/err" && grep -qF -- "--include-reviewed" "$TMP/err" \
+  && ok "... the reason on stderr names the fault, the failures and --include-reviewed" || ko "... the reason on stderr" "$(cat "$TMP/err")"
+FAKE_FIX="$TMP/rafix" expect_exit 0 "pr-review-requested after it" -- "$S/pr-review-requested"
+expect_jq "... the PR is analyzedHead: not analyzed again at every run" '(.[] | select(.number == 22223) | .analyzedHead) == true'
+cp "$AF" "$TMP/af-before"
+expect_exit 1 "a failed build at a head already recorded (the call back, --include-reviewed)" -- build
+cmp -s "$AF" "$TMP/af-before" && [ ! -e "$PRD/analysis.json" ] && ok "... the record stays, nothing counted" || ko "... the record stays, nothing counted" "$(cat "$AF")"
+seed 2; cp "$RAFIX/review-decisions.json" "$PRD/review-decisions.json"
+expect_exit 0 "a build that passes after 2 failures" -- dry_build
+jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null && ok "... recorded, the count cleared" || ko "... recorded, the count cleared" "$(cat "$AF")"
+fresh; printf '{ half' >"$AF"; jq 'del(.decisions[3])' "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+expect_exit 1 "a fault with a state file that does not parse" -- build
+grep -qF "ref 3" "$TMP/err" && grep -qF "$AF" "$TMP/err" && [ "$(cat "$AF")" = '{ half' ] && ok "... both named, the file left as is, nothing counted" \
+  || ko "... both named, the file left as is" "$(cat "$TMP/err")"
+rm -f "$AF"
 fresh
 expect_exit 2 "a workspace that is not a git checkout" -- "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$TMP/nowhere"
+[ ! -e "$AF" ] && ok "... a usage error is not counted" || ko "... a usage error is not counted" "$(cat "$AF")"
 expect_exit 2 "an unknown subcommand" -- "$S/review-analysis" nope
 rm -f "$AF"
 
