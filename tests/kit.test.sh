@@ -1106,9 +1106,8 @@ cp -r "$ROOT/bin" "$ROOT/src" "$ROOT/adapters" "$ROOT/vendor" "$ROOT/kit.yaml" "
 echo "__pycache__/" >"$UO/.gitignore"
 git init -q -b main "$UO"; git -C "$UO" add -A; git -C "$UO" commit -q -m kit
 git clone -q "$UO" "$UC"
-for r in "$UO" "$UC"; do git -C "$r" config user.email t@t; git -C "$r" config user.name t; done
 UPKIT=("${KIT[@]}"); UPKIT[${#UPKIT[@]}-1]="$UC/bin/kit"
-kit_in_home() { env HOME="$UH" ADORNO_HOME="$UH/.adorno" ADORNO_LOCAL="$TMP/none" "${UPKIT[@]}" "$@"; }
+kit_in_home() { env LC_ALL=C HOME="$UH" ADORNO_HOME="$UH/.adorno" ADORNO_LOCAL="$TMP/none" "${UPKIT[@]}" "$@"; }
 expect_exit 0 "update: no global install" -- kit_in_home update
 check "... names bin/kit install --global" 'grep -qF "bin/kit install --global" <<<"$out"'
 check "... installs nothing" '[ ! -e "$UH/.adorno/installed.json" ]'
@@ -1126,7 +1125,17 @@ git -C "$UC" commit -q --allow-empty -m local; git -C "$UO" commit -q --allow-em
 cp "$UH/.adorno/installed.json" "$TMP/update-record"
 expect_exit 1 "update: a clone diverged from its origin" -- kit_in_home update
 check "... stops on git's fast-forward refusal" 'grep -q "fast-forward" "$TMP/err"'
+check "... says nothing was reinstalled" 'grep -q "nothing was reinstalled" "$TMP/err"'
 check "... leaves the global record untouched" 'cmp -s "$TMP/update-record" "$UH/.adorno/installed.json"'
+git -C "$UC" reset -q --hard "@{upstream}"
+printf '\nraise SystemExit(2)\n' >>"$UO/bin/kitlib/install.py"
+git -C "$UO" commit -q -am "an installer that cannot load"
+cp "$UH/.adorno/installed.json" "$TMP/update-record"
+expect_exit 1 "update: the reinstall fails after the pull" -- kit_in_home update
+check "... says the reinstall failed" 'grep -q "the reinstall failed" "$TMP/err"'
+check "... names the command to rerun" 'grep -qF "install --global --targets claude" "$TMP/err"'
+check "... the clone's HEAD has still moved to the origin's" '[ "$(git -C "$UC" rev-parse HEAD)" = "$(git -C "$UO" rev-parse HEAD)" ]'
+check "... leaves the global record as it was" 'cmp -s "$TMP/update-record" "$UH/.adorno/installed.json"'
 
 echo
 echo "$pass passed, $fail failed"
