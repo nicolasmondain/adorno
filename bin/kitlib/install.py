@@ -243,13 +243,16 @@ def install_dests(args) -> list[Path]:
 def cmd_init(args) -> None:
     """From a checkout to a global install: doctor (stops before any write), the layer, check, install --global."""
     cmd_doctor(args)
-    if LOCAL.exists():
+    if LOCAL.is_dir():
         print(f"kept {rel(LOCAL)}: your personal layer, left as it is")
+    elif LOCAL.exists():
+        die(f"{rel(LOCAL)} exists and is not a folder: point ADORNO_LOCAL at a folder, or move that file away; "
+            f"nothing was written")
     else:
         shutil.copytree(ROOT / "local.example", LOCAL)
         print(f"created {rel(LOCAL)}: your personal layer, from local.example/")
-    vars(args).update(dist=False, global_=True, workspace=None, path=None, public_only=False, link=False,
-                      targets=None, dry_run=False, force=False)
+    vars(args).update(dist=False, global_=True, public_only=False, link=False, targets=None, dry_run=False,
+                      force=False)
     cmd_check(args)
     cmd_install(args)
     print('next: in Claude Code, ask Adorno to get to know you: "run the adorno-setup skill"')
