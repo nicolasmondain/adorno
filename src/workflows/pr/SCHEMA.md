@@ -91,17 +91,20 @@ flowchart TD
   J --> K["agent:adorno: recheck, max 8 inline comments (situation 2)"]
   K -->|"consult requests"| L["Run specialists, recall adorno once"]
   L --> K
-  K --> M["review-final.json and review-notes.md"]
+  K --> M["review-final.json, review-notes.md, review-decisions.json (summary, a decision per finding)"]
   M --> PB{"--post blocking and no comment (no red kept)?"}
   PB -->|"yes"| NB["Nothing posted (no blocker): body stays a local draft"]
   PB -->|"no"| N{"Mode"}
   N -->|"report"| O["Nothing published"]
-  N -->|"pending"| P["pr-review-submit without event (+ --post blocking)"]
-  N -->|"auto"| Q["pr-review-submit with event (+ --post blocking)"]
-  O --> R["Final report"]
-  NB --> R
-  P --> R
-  Q --> R
+  N -->|"pending"| P["pr-review-submit without event (+ --post blocking) > review-posted.json"]
+  N -->|"auto"| Q["pr-review-submit with event (+ --post blocking) > review-posted.json"]
+  O --> AN["review-analysis build: analysis.json"]
+  NB --> AN
+  P --> AN
+  Q --> AN
+  AN -->|"exit 1, once"| K
+  AN -->|"recorded: head analyzed (analyzedHead)"| R["Final report"]
+  AN -->|"recorded: false, a review to post was not posted"| R
   R --> S["run-end"]
 ```
 

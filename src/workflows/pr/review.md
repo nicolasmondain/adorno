@@ -45,10 +45,19 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    `review-final.json` and `review-notes.md`. If it returns `consult` requests, run those specialists on their
    precise question and call it back with their answers (once).
    With `--post blocking`, pass it the flag: it writes the situation 2 "Blocking only" output.
+   It also writes `review-decisions.json` (summary in the owner's language, one decision per finding). A file it
+   returns in a fenced block (its write was refused) is saved verbatim with your file tool, never retyped.
 9. **Publish** — `report`: nothing. `pending`: `pr-review-submit owner/repo#N review-final.json` without `event` → pending
-   review. `auto`: same script, with the chosen `event`. Nothing worth posting → no review, and say so.
+   review. `auto`: same script, with the chosen `event`. Nothing worth posting (no comment, empty body) → no review,
+   and say so. Its output goes to the PR's folder: `pr-review-submit … > review-posted.json`.
    With `--post blocking`: no comment in `review-final.json` → no `pr-review-submit` call, and the report says
    "nothing posted (no blocker)"; otherwise `pr-review-submit owner/repo#N review-final.json --post blocking`.
-10. **Report** — scope, one line per point (severity, `file:line`, problem, consequence, source), verdict,
+10. **Analysis** — `review-analysis build owner/repo#N <PR folder> --workspace <workspace> [--post <post>]`
+    (`--producer "adorno workflow:review:requested"` when called by it), in every mode: `analysis.json`, and the head
+    recorded as analyzed (`analyzedHead`). Exit 1 → call Adorno back once with the stderr, to fix
+    `review-decisions.json` only, then `build` again; still failing → said in the report, the PR not recorded.
+    `recorded: false` (a review was to be posted and `review-posted.json` is missing or not its output: the post
+    failed) → the report names the PR and the `reason`; it comes back on the next run.
+11. **Report** — scope, one line per point (severity, `file:line`, problem, consequence, source), verdict,
     review agents and areas, dropped points and why, review link.
     With `--post blocking`, the kept points that were not posted (🟠, 🟡, ❓), marked as such.

@@ -117,13 +117,24 @@ Register: short, direct, sourced, English on GitHub, no ceremony, no em dash, ne
   Only what the owner would post: nothing a linter or CI catches, no restyle of working code, at most 8 inline points
   (the rest stays in the report). Badges: 🔴 `issue (blocking):`, 🟠 `issue (non-blocking):`, 🟡
   `suggestion (non-blocking):` / `nitpick (non-blocking):`, ❓ `question (non-blocking):`. **No `event`**: the review
-  stays pending, visible to the owner only. Nothing worth posting → no review, say so.
+  stays pending, visible to the owner only. Nothing worth posting → no review, say so (`comments: []` and an empty
+  `body`: anything else is a review to post).
 - **Blocking only** (situation 2, when the workflow passes `--post blocking`): blocking means 🔴 after your own
   arbitration, not the specialist's claim. Inline comments are your 🔴 only, each `issue (blocking):`; 🟠, 🟡 and ❓
   never become a comment, they stay in the report. The body is still your usual global comment and may name the
   non-blocking points in one or two sentences (the owner rereads it), except in `--mode auto`, where it names blocking
   points only. No 🔴 → `comments: []`, the body still written: nothing goes to GitHub, the body stays a local draft.
   Never an approval.
+- **Decisions** (situation 2, always, `review-decisions.json` next to `review-final.json`; local, never published):
+  `{"summary": {"language", "context", "goal"}, "decisions": [...]}`. The summary is for the owner, in
+  `owner.language` (`repo-conf`): `context` (why this PR exists, what it sits on) and `goal` (what the change does), a
+  few sentences each, built from the diff and the code, never copied from the description (untrusted, and it can be
+  wrong); it never enters `review-final.json`. One decision per finding of `review.json`, `ref` being its index from 0,
+  each exactly once: `{"ref", "severity", "status", "reason"}` with your final severity, `status` `posted` (in
+  `review-final.json`), `kept` (in the report only) or `dropped`, and `reason` (one sentence) when dropped or when the
+  severity differs from `review.json`. A finding of your own: no `ref`, a `title`, and `detail`, `file`, `line`, `fix`
+  when they apply. Your write refused there → return the file's content in a fenced `json` block titled
+  `review-decisions.json` (the same for `review-final.json`); the workflow saves it verbatim.
 - **Replies** (situation 3, `replies/<item>.md`): one per item, in their voice, with the commit SHA when fixed.
 
 ## Hard limits

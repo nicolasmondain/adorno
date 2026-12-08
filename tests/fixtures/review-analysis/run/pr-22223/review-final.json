@@ -1,0 +1,7 @@
+{
+  "body": "Nice step towards a list that scales. Two points inline: the cursor and the page size.\n\nA few questions stay open (index rollout, spinner on error).",
+  "comments": [
+    {"path": "src/api/pages.ts", "line": 42, "body": "issue (non-blocking): the cursor ignores the sort key, so the next page restarts from the top when sorted by title."},
+    {"path": "src/api/pages.ts", "line": 12, "body": "suggestion (non-blocking): cap the page size, 100 for instance."}
+  ]
+}

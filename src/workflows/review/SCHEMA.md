@@ -50,7 +50,9 @@ flowchart TD
   H --> I
   I --> J["Batches of max_parallel: specialists in the same turn"]
   J --> K["Keep only merged review.json and adorno pass"]
-  K --> L["Report table sorted by urgency"]
+  K --> AN["review-analysis build per PR: analysis.json, head recorded unless a review to post was not posted"]
+  J -->|"run-budget non-zero: PRs not started skipped, not recorded"| L
+  AN --> L["Report table sorted by urgency"]
   E --> L
   Y --> L
   L --> M["run-end"]

@@ -1,0 +1,27 @@
+{
+  "verdict": "fix",
+  "counts": {"major": 1, "minor": 4, "question": 3},
+  "findings": [
+    {"severity": "major", "file": "src/api/pages.ts", "line": 42, "title": "Cursor ignores the sort key",
+     "detail": "The next page restarts from the first item when the list is sorted by title.",
+     "fix": "Encode the sort key in the cursor.", "agents": ["agent:review:back", "agent:review:code"]},
+    {"severity": "minor", "file": "src/api/pages.ts", "line": 12, "title": "Page size is not bounded",
+     "detail": "A client can ask for any number of items.", "fix": "Cap the limit at 100.",
+     "agents": ["agent:review:back"]},
+    {"severity": "minor", "file": "src/api/pages.ts", "line": 88, "title": "Cursor decoded twice",
+     "detail": "The same base64 decoding runs in the handler and in the service.", "agents": ["agent:review:code"]},
+    {"severity": "minor", "file": "src/web/list.ts", "line": 20, "title": "Unused import of the date helper",
+     "detail": "", "agents": ["agent:review:code"]},
+    {"severity": "minor", "file": "tests/pages.test.ts", "line": 5, "title": "No test for an empty page",
+     "detail": "Only the full-page case is covered.", "fix": "Add a case with zero items.",
+     "agents": ["agent:review:tests"]},
+    {"severity": "question", "title": "Is the new index deployed before the code?",
+     "agents": ["agent:review:back"]},
+    {"severity": "question", "file": "src/web/list.ts", "line": 33, "title": "Should the spinner stay on error?",
+     "detail": "The spinner keeps turning when the request fails.", "agents": ["agent:review:code"]},
+    {"severity": "question", "file": "tests/pages.test.ts", "line": 40, "title": "Why a fixed clock here?",
+     "detail": "The test freezes time but asserts nothing about dates.", "agents": ["agent:review:tests"]}
+  ],
+  "agents": ["agent:review:back", "agent:review:code", "agent:review:tests"],
+  "invalid": []
+}
