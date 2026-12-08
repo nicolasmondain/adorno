@@ -8,7 +8,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 
 Input: $ARGUMENTS
 
-**Run** — before any write: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:review:requested --mode <mode> --level L3 --repo owner/repo [--repo …]` — once the PR list is known, one `--repo` per repo of the kept PRs (a run only covers the repos it names) (`--deny submit` in `pending` mode); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
+**Run** — before any write: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:review:requested --mode <mode> --level L3 --repo owner/repo [--repo …]` — once the PR list is known, one `--repo` per repo of the kept PRs (a run only covers the repos it names) (`--deny submit` in `pending` mode); keep `id`, `dir` (the run folder) and `journal`. Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
 
 Modes of `workflow:pr:review`: `report` (nothing on GitHub), `pending` (default: a pending review, visible only to
 you), `auto` (submitted, never `APPROVE` if `allow_approve` is false). `--post blocking|all` (default `all`; any
@@ -39,7 +39,10 @@ posted, and a PR with none gets nothing on GitHub.
    Before each batch, `run-budget <id>`: a non-zero exit
    → no further batch: the batch already launched goes to the end, Adorno's pass, its review and its Analysis step
    included; the PRs not started are *skipped* (`Stopped: budget`, orchestration › Runs), and not recorded.
-4. **Report** — a table sorted by urgency: PR (link), author, touched areas, reviewers called, verdict,
+4. **Models and hand-off** — after `run-end`, a budget stop included, for each PR whose Analysis step passed: step
+   11 of `workflow:pr:review` (`review-analysis models <dir>/pr-<N> --usage <dir>/usage.json --journal
+   <journal>/events.jsonl`, then `store_pr_analysis` when the tool is in your list), one PR after the other.
+5. **Report** — a table sorted by urgency: PR (link), author, touched areas, reviewers called, verdict,
    number of points (🔴 / 🟠 / 🟡 / ❓), and the link to the pending review (or submitted in `auto`; with `--post blocking`
    and no 🔴: "nothing posted (no blocker)"). In `report`, the command
    to create the pending review: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-review-submit owner/repo#N <review-final.json>` (`--post blocking` appended under that flag, and none when it left no comment). Below the table, the deferred
@@ -47,5 +50,7 @@ posted, and a PR with none gets nothing on GitHub.
    workflow, in any mode (the PRs just analyzed drop out in step 1: a `report` run records them too, nothing goes to
    GitHub; `--include-reviewed` takes them again). Then the PRs not recorded, each with why: Analysis step still
    failing, or `recorded: false` (the review was to be posted and was not, `reason`): they come back on the next run.
+   Then, per analyzed PR, its `analysis.json` path and its hand-off: stored (the key), skipped (no tool), or refused
+   (the tool's message).
 
 Workspaces stay in place for a second pass; `pr-workspace --clean` deletes those of closed PRs.

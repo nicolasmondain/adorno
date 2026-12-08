@@ -1470,6 +1470,52 @@ expect_exit 2 "a workspace that is not a git checkout" -- "$S/review-analysis" b
 expect_exit 2 "an unknown subcommand" -- "$S/review-analysis" nope
 rm -f "$AF"
 
+echo "review-analysis models (after run-end)"
+RARUN="$ROOT/tests/fixtures/review-analysis/run" FLASH="deepseek/deepseek-v4.1-flash-1017" PRO="deepseek/deepseek-v4.1-pro-1017"
+python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RARUN/events.jsonl" >"$TMP/err" 2>&1 \
+  && ok "the fixture's journal is schema-valid" || ko "the fixture's journal is schema-valid" "$(cat "$TMP/err")"
+ramodels() { "$S/review-analysis" models "$PRD" "$@"; }
+fresh; ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" >/dev/null
+nomodels='del(.findings[].agents[].models)'
+jq "$nomodels" "$PRD/analysis.json" >"$TMP/ra-before.json"
+expect_exit 0 "models from usage.json and the journal" -- ramodels --usage "$RARUN/usage.json" --journal "$RARUN/events.jsonl"
+expect_jq "... prints the file and the counts (Adorno's agent never names the PR: unknown)" \
+  ".analysis == \"$PRD/analysis.json\" and .resolved == 9 and .unknown == 1"
+grep -qF "agent:adorno" "$TMP/err" && ok "... the unknown agent named on stderr" || ko "... the unknown agent named on stderr" "$(cat "$TMP/err")"
+out="$(cat "$PRD/analysis.json")"
+expect_jq "... each specialist of pr-22223 on its model, through its workspace (/, space, quote, end of input)" \
+  "[.findings[].agents[] | select(.name == \"agent:review:back\" or .name == \"agent:review:tests\") | .models] | unique == [[\"$FLASH\"]]"
+expect_jq "... a rerun (two agents of one name) lists both models, sorted" \
+  "[.findings[].agents[] | select(.name == \"agent:review:code\") | .models] | unique == [[\"$FLASH\", \"$PRO\"]]"
+expect_jq "... another PR's agent (pr-222230) gives nothing" '[.. | strings | select(test("gpt-6"))] == []'
+expect_jq "... Adorno's own finding stays unknown" '.findings[8].agents == [{name: "agent:adorno", models: ["unknown"]}]'
+expect_jq "... still contract v1" "$V1"
+jq "$nomodels" "$PRD/analysis.json" | cmp -s - "$TMP/ra-before.json" && ok "... nothing changed but the models" || ko "... nothing changed but the models"
+cp "$RARUN/events.jsonl" "$TMP/ra-events.jsonl"
+printf '%s\n' "{\"v\":1,\"t\":\"2026-01-02T09:30:00.000Z\",\"run\":\"20260102T090000-2000-1\",\"session\":\"sess-ra\",\"actor\":\"agent:a1b2c3d4e5f60004\",\"parent\":\"session\",\"type\":\"tool.call\",\"tool\":\"Write\",\"input\":\"$PRD/review-decisions.json\",\"dur\":7}" >>"$TMP/ra-events.jsonl"
+expect_exit 0 "an agent that names the PR's folder of the run" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events.jsonl"
+expect_jq "... is linked too: nothing unknown" '.resolved == 10 and .unknown == 0'
+out="$(cat "$PRD/analysis.json")"
+expect_jq "... agent:adorno on its model" ".findings[8].agents == [{name: \"agent:adorno\", models: [\"$FLASH\"]}]"
+cp "$PRD/analysis.json" "$TMP/ra-once.json"
+expect_exit 0 "models a second time" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events.jsonl"
+cmp -s "$PRD/analysis.json" "$TMP/ra-once.json" && ok "... the same file (deterministic)" || ko "... the same file"
+expect_exit 0 "usage.json missing" -- ramodels --usage "$TMP/nowhere/usage.json" --journal "$TMP/ra-events.jsonl"
+expect_jq "... every model unknown" '.resolved == 0 and .unknown == 10'
+grep -qF "$TMP/nowhere/usage.json" "$TMP/err" && ok "... the missing file named on stderr" || ko "... the missing file named" "$(cat "$TMP/err")"
+[ "$(jq '[.findings[].agents[].models] | unique' -c "$PRD/analysis.json")" = '[["unknown"]]' ] \
+  && ok "... and written as unknown (a stale model never stays)" || ko "... written as unknown"
+expect_exit 0 "the journal missing (ADORNO_JOURNAL=0)" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/nowhere/events.jsonl"
+expect_jq "... every model unknown" '.resolved == 0 and .unknown == 10'
+grep -qF "$TMP/nowhere/events.jsonl" "$TMP/err" && ok "... the missing file named on stderr" || ko "... the missing file named" "$(cat "$TMP/err")"
+printf 'not json\n' >"$TMP/ra-bad-usage.json"
+expect_exit 0 "usage.json that does not parse" -- ramodels --usage "$TMP/ra-bad-usage.json" --journal "$TMP/ra-events.jsonl"
+expect_jq "... unknown, never guessed" '.unknown == 10'
+rm -f "$PRD/analysis.json"
+expect_exit 1 "no analysis.json in the folder (build did not pass)" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events.jsonl"
+expect_exit 2 "models without --journal" -- ramodels --usage "$RARUN/usage.json"
+rm -f "$AF"
+
 echo "pr-areas: tricky paths"
 printf 'diff --git "a/client/\\303\\251 x.tsx" "b/client/\\303\\251 x.tsx"\n--- "a/client/\\303\\251 x.tsx"\n+++ "b/client/\\303\\251 x.tsx"\n@@ -1 +1 @@\n+const a = 1\ndiff --git a/server/old.ts b/server/old.ts\ndeleted file mode 100644\n--- a/server/old.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n' >"$TMP/tricky.diff"
 if [ -f "$REAL" ]; then

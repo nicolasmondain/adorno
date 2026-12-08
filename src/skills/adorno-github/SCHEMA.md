@@ -45,7 +45,7 @@ flowchart TD
     PDP["pr-deploys"]
     CW["ci-wait"]
     CF["ci-failed"]
-    RAN["review-analysis build (writes only analysis.json and ~/.adorno/state, no GitHub call)"]
+    RAN["review-analysis build, models (write only analysis.json and ~/.adorno/state, no GitHub call)"]
   end
   subgraph L2["Push and CI, L2"]
     GP["git-push (branch without PR, never forced; --check: checks only)"]

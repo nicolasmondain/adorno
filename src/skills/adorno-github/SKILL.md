@@ -31,6 +31,7 @@ unregistered (exit 3).
 | `pr-areas owner/repo DIFF_FILE` or `owner/repo --files PATH…` (`--files -`: paths on stdin) | code areas touched (front, back, back.migration…) and the agents to use: `build`, `fix`, `perf`, `qa`, `review`, `skills`, and `ponytail` (the repo's level) | L0 |
 | `pr-diff owner/repo#N` | metadata + diff saved to a file | L0 |
 | `review-analysis build owner/repo#N PR_DIR --workspace DIR [--producer TEXT] [--post blocking\|all]` | assembles `PR_DIR/analysis.json` (PR analysis v1, below) from `review.json`, `review-decisions.json`, `review-final.json` and `review-posted.json` (the output of `pr-review-submit`, when it ran); exit 1 naming the fault (a finding without a decision, a ref twice or unknown, a missing reason or summary, a missing file), nothing written. Then records the workspace's HEAD in `~/.adorno/state/review-analyzed.json` (`analyzedHead`), unless a review was to be posted (outside a dry run, a comment, or a body under `--post all`) and `review-posted.json` is missing or not its output: `recorded: false` with a `reason`, and any record of that head removed. Prints `{analysis, findings, blocking, review, key, recorded}`; no GitHub call, no run needed | L0 |
+| `review-analysis models PR_DIR --usage FILE --journal FILE` | after `run-end`: sets `findings[].agents[].models` in `PR_DIR/analysis.json` from the run's `usage.json` and `events.jsonl`, nothing else. An agent belongs to the PR when one of its own tool calls names `PR_DIR/` or `/workspaces/<owner>__<name>/pr-<N>` (then `/`, a space, a quote or the end); a finding's agent gets the sorted models of the linked agents of its name. None linked, a file missing or unreadable: `["unknown"]`, said on stderr, exit 0. Prints `{analysis, resolved, unknown}` | L0 |
 | `pr-shortcuts DIFF_FILE` | the `shortcut:` (and older `ponytail:`) comments the diff adds, with `file` and `line`: the PR's shortcuts ledger | L0 |
 | `refactor-gate owner/repo --base SHA --baseline REPORT --after REPORT [--dir PATH]` | whether a refactor kept the behavior, from the test reports at `--base` and at HEAD (JUnit XML, else one passing id per line) and the commits of `base..HEAD`: `ok`, `green` (null for a plain list), `tests` (passing ids before and after) and `violations` (`test-file-changed`, `refactor-touches-test`, `test-lost`, `test-failing`); test files are the paths of the areas built by `agent:test:*`; it proves committed rounds only: exit 1 when refused, 2 for a dirty tree (untracked files included), a `--base` that is not an ancestor of HEAD, or a repo without an area built by `agent:test:*` | L0 |
 | `issue-fetch owner/repo#N` | issue + comments | L0 |
@@ -65,7 +66,10 @@ unregistered (exit 3).
 
 ## PR analysis v1 (`analysis.json`)
 
-What `review-analysis build` writes for a host app (Takt's `store_pr_analysis` reads it by path). No other key:
+What `review-analysis build` writes for a host app, its models set by `review-analysis models` after `run-end`. The
+host takes it through a tool whose name ends with `store_pr_analysis` (Takt: `mcp__takt__store_pr_analysis`), input
+`{"path": "<absolute path of analysis.json>"}`, which returns the stored key or a refusal naming the field; without
+that tool, the workflow skips the hand-off and reports the path. No other key:
 
 - `version` (`1`), `repo` and `number` (as given), `headSha` (the workspace's HEAD), `analyzedAt` (UTC, the time of
   the record, the first one for that head), `producer` (`adorno <workflow id>`).
@@ -74,7 +78,7 @@ What `review-analysis build` writes for a host app (Takt's `store_pr_analysis` r
 - `draftBody` (optional): `review-final.json` › `body`, the same string; absent when empty.
 - `findings[]`: every finding of `review.json` in its order, then Adorno's own: `blocking` (`severity == "blocker"`),
   `severity` and `status` (`posted` | `kept` | `dropped`) as Adorno decided (`posted` becomes `kept` when `review.state`
-  is `none`), `title`, `detail` (`""` when none), `agents: [{name, models}]` (`models`: `["unknown"]` until resolved);
+  is `none`), `title`, `detail` (`""` when none), `agents: [{name, models}]` (`models`: `["unknown"]` until resolved, and when no agent of the run can be linked);
   optional: `reason` (required in the input when dropped or when the severity changed), `file`, `line`, `fix`.
 
 ## Rules

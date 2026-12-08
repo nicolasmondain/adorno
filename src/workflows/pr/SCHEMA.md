@@ -103,9 +103,14 @@ flowchart TD
   P --> AN
   Q --> AN
   AN -->|"exit 1, once"| K
-  AN -->|"recorded: head analyzed (analyzedHead)"| R["Final report"]
-  AN -->|"recorded: false, a review to post was not posted"| R
-  R --> S["run-end"]
+  AN -->|"recorded: head analyzed (analyzedHead)"| S["run-end: usage.json"]
+  AN -->|"recorded: false, a review to post was not posted"| S
+  S --> MO["review-analysis models: agents' models from usage.json and the journal, unknown when not linked"]
+  MO --> HO{"A store_pr_analysis tool in the session?"}
+  HO -->|"yes"| HS["One call with the path: stored key, or refusal quoted"]
+  HO -->|"no"| HK["Skipped (no tool): the path in the report"]
+  HS --> R["Final report"]
+  HK --> R
 ```
 
 ## workflow:pr:status

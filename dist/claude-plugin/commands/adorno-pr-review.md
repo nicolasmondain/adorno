@@ -8,7 +8,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 
 Input: $ARGUMENTS
 
-**Run** — before anything else: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:pr:review --mode <mode> --level L3 --repo owner/repo` (`--deny submit` in `pending` mode); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
+**Run** — before anything else: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:pr:review --mode <mode> --level L3 --repo owner/repo` (`--deny submit` in `pending` mode); keep `id`, `dir` (the run folder) and `journal`. Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
 
 | Mode | What goes to GitHub | Level |
 | --- | --- | --- |
@@ -56,6 +56,15 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
     `review-decisions.json` only, then `build` again; still failing → said in the report, the PR not recorded.
     `recorded: false` (a review was to be posted and `review-posted.json` is missing or not its output: the post
     failed) → the report names the PR and the `reason`; it comes back on the next run.
-11. **Report** — scope, one line per point (severity, `file:line`, problem, consequence, source), verdict,
+11. **Models and hand-off** — after `run-end` (it writes `<dir>/usage.json`), when the Analysis step passed; called
+    by `review:requested`, that workflow does it for each PR after its own `run-end`.
+    `review-analysis models <PR folder> --usage <dir>/usage.json --journal <journal>/events.jsonl`: each finding's
+    agents get the models the run used; what cannot be linked stays `unknown` (said on stderr, never guessed).
+    Then the hand-off: a tool whose name ends with `store_pr_analysis` is in your tool list (Takt:
+    `mcp__takt__store_pr_analysis`) → one call, `{"path": "<analysis from build's output>"}`; it returns the stored
+    key, or a refusal naming the field: quoted in the report, the file not edited, the call not retried. No such tool
+    → skipped. Never call a tool that is not in your list.
+12. **Report** — scope, one line per point (severity, `file:line`, problem, consequence, source), verdict,
     review agents and areas, dropped points and why, review link.
     With `--post blocking`, the kept points that were not posted (🟠, 🟡, ❓), marked as such.
+    The `analysis.json` path and its hand-off: stored (the key), skipped (no tool), or refused (the tool's message).
