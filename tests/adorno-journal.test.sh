@@ -262,6 +262,18 @@ hook "{\"hook_event_name\":\"PermissionDenied\",$common,\"tool_name\":\"mcp__sla
 expect_jq "auto mode refuses a tool call: a permission denied, the tool's content never written" \
   '.type == "permission" and .decision == "deny" and .actor == "session" and (.input | fromjson) == {"channel_id": "C0123ABC", "text": "…"} and .reason == "auto mode: outward message"'
 grep -q "Leaving early" "$H" && ko "a denied call's content reached the journal" || ok "a denied call's content is not in the journal"
+# the guard's `ask` is the dialog Claude Code then shows and reports as PermissionRequest: one dialog, one event
+python3 "$J" event guard '{"decision":"ask","reason":"r","command":"echo '"'"'unbalanced"}' --session sess-h
+n="$(wc -l <"$H")"
+hook "{\"hook_event_name\":\"PermissionRequest\",$common,\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo 'unbalanced\"}}"
+[ "$(wc -l <"$H")" = "$n" ] && ok "the dialog of a guard ask is not counted twice" || ko "a guard ask was also recorded as a permission"
+hook "{\"hook_event_name\":\"PermissionRequest\",$common,\"agent_id\":\"a1b2\",\"agent_type\":\"adorno-agent-review-code\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo 'unbalanced\"}}"; hl
+expect_jq "the same command asked by another actor is its own dialog" '.type == "permission" and .actor == "agent:a1b2"'
+hook "{\"hook_event_name\":\"PermissionRequest\",$common,\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh release list\"}}"; hl
+expect_jq "another command after a guard ask is its own dialog" '.type == "permission" and .input == "gh release list"'
+python3 "$J" event guard '{"decision":"ask","reason":"r","command":"npm publish","t":"2020-01-01T00:00:00.000Z"}' --session sess-h
+hook "{\"hook_event_name\":\"PermissionRequest\",$common,\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm publish\"}}"; hl
+expect_jq "a guard ask long past does not hide a new dialog" '.type == "permission" and .input == "npm publish"'
 hook "{\"hook_event_name\":\"SubagentStop\",$common,\"agent_id\":\"a1b2\",\"agent_type\":\"adorno-agent-review-code\",\"agent_transcript_path\":\"/synthetic/sess-h/subagents/agent-a1b2.jsonl\",\"last_assistant_message\":\"Review written\"}"; hl
 expect_jq "SubagentStop: the agent returns, with where its transcript is" \
   '.type == "agent.return" and .actor == "agent:a1b2" and .agent.id == "a1b2" and .transcript == "/synthetic/sess-h/subagents/agent-a1b2.jsonl" and .excerpt == "Review written"'
