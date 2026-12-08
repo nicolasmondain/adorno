@@ -1544,9 +1544,16 @@ expect_exit 0 "a build with 5000 heads already recorded" -- env ADORNO_DRY_RUN=1
 jq -e --arg k "$KEY" '(.seen | length) == 5000 and (.seen | has($k)) and (.seen | has("old/repo#0@s") | not) and (.seen | has("old/repo#1@s"))' "$AF" >/dev/null \
   && ok "... 5000 kept: the new one in, the oldest out" || ko "... 5000 kept" "$(jq -c '.seen | length' "$AF")"
 jq -n '{seen: ([range(5000) | {key: "zz/repo#\(.)@s", value: "2099-01-01T00:00:00Z"}] | from_entries)}' >"$AF"
-expect_exit 0 "5000 heads stamped in the same second, no older than the new one" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+expect_exit 0 "5000 heads all stamped later than the new one (2099)" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
 jq -e --arg k "$KEY" '(.seen | length) == 5000 and (.seen | has($k))' "$AF" >/dev/null \
   && ok "... the head just recorded is never the one evicted" || ko "... the new head evicted" "$(jq -c '.seen | length' "$AF")"
+mkdir -p "$TMP/datebin"  # a `date` that answers the record's stamp with a fixed second, and is the real one otherwise
+printf '%s\n' '#!/bin/sh' 'case "$*" in "-u +%Y-%m-%dT%H:%M:%SZ") echo 2030-01-01T00:00:00Z ;; *) exec /bin/date "$@" ;; esac' >"$TMP/datebin/date"
+chmod +x "$TMP/datebin/date"
+jq -n '{seen: ([range(5000) | {key: "zz/repo#\(.)@s", value: "2030-01-01T00:00:00Z"}] | from_entries)}' >"$AF"
+expect_exit 0 "5000 heads stamped in the very second of the new one (date stubbed)" -- env ADORNO_DRY_RUN=1 PATH="$TMP/datebin:$PATH" "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+jq -e --arg k "$KEY" '(.seen | length) == 5000 and .seen[$k] == "2030-01-01T00:00:00Z"' "$AF" >/dev/null \
+  && ok "... an equal stamp never evicts the head just recorded" || ko "... the new head evicted on a tie" "$(jq -c --arg k "$KEY" '[(.seen | length), .seen[$k]]' "$AF")"
 rm -f "$AF"
 expect_exit 0 "an upper-case repo name" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build Acme/Docs#22223 "$PRD" --workspace "$WS"
 expect_jq "... the key is lower case" ".key == \"$KEY\""
