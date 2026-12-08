@@ -1074,6 +1074,29 @@ doctor 1 "doctor: a tool missing from PATH"
 check "... named" 'grep -q "^error: uv .*not found" "$TMP/err" && [ "$(grep -c "^ok: " <<<"$out")" = 3 ]'
 check "... and counted in the summary" 'grep -q "^kit: 1 prerequisite" "$TMP/err"'
 
+echo "init"
+# a kit copy with its template and an empty home: init writes the copy's local/ and the home's .adorno/
+IN="$TMP/init-kit"; IH="$TMP/init-home"; mkdir -p "$IN" "$IH"
+cp -r "$ROOT/bin" "$ROOT/src" "$ROOT/adapters" "$ROOT/vendor" "$ROOT/kit.yaml" "$ROOT/kit.lock" "$ROOT/repos.yaml" "$ROOT/LICENSE" "$ROOT/local.example" "$IN/"
+INKIT=("${KIT[@]}"); INKIT[${#INKIT[@]}-1]="$IN/bin/kit"
+init() { expect_exit "$1" "$2" -- env -u ADORNO_LOCAL HOME="$IH" PATH="$3" "${INKIT[@]}" init; }  # init CODE NAME PATH
+fakes jq-1.6 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
+init 1 "init: a too-old jq stops it" "$FAKE"
+check "... before any write: no layer, no ~/.adorno" '[ ! -e "$IN/local" ] && [ ! -e "$IH/.adorno" ]'
+rm "$FAKE/jq"  # the real jq: the install validates the layer's regexes with it
+init 0 "init: a fresh home and no layer" "$FAKE:$PATH"
+check "... copies the template as the layer" 'diff -r "$ROOT/local.example" "$IN/local"'
+check "... installs globally: installed.json and registry.json in ~/.adorno" '[ -f "$IH/.adorno/installed.json" ] && [ -f "$IH/.adorno/registry.json" ]'
+check "... says the layer was created" 'grep -q "^created .*local" <<<"$out"'
+check "... ends with the next step, then the code 3 scope line" \
+  'tail -n 2 <<<"$out" | head -n 1 | grep -q adorno-setup && tail -n 1 <<<"$out" | grep -F "(code 3)" | grep -q adorno-setup'
+printf '\nedited by the owner\n' >>"$IN/local/vision.md"
+cp -r "$IN/local" "$TMP/init-layer"
+init 0 "init: an existing layer" "$FAKE:$PATH"
+check "... leaves every file of the layer as it was" 'diff -r "$TMP/init-layer" "$IN/local"'
+check "... says it was kept, not created" 'grep -q "^kept .*local" <<<"$out" && ! grep -q "^created " <<<"$out"'
+check "... and reinstalls nothing" 'grep -q "installed 0 file(s)" <<<"$out"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
