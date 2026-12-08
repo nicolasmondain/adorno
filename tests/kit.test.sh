@@ -1090,8 +1090,13 @@ fake jq jq-1.7.1; fake python3 "Python 3.8.18"
 doctor 1 "doctor: python3 3.8.18 refused"
 check "... the error names python3, 3.8.18 and 3.9" 'grep -q "^error: python3 3\.8\.18 .*3\.9" "$TMP/err"'
 fake python3 "Python 3.9"; fake gh "gh version 2.98.0"
-doctor 1 "doctor: gh 2.98.0 refused"
-check "... the error names gh and 2.99.0" 'grep -q "^error: gh 2\.98\.0 .*2\.99\.0" "$TMP/err"'
+doctor 0 "doctor: gh 2.98.0 is a warning, not an error"
+check "... one warning names gh 2.98.0, 2.99.0 and --attach" \
+  '[ "$(grep -c "^warning: gh 2\.98\.0 .*2\.99\.0.*--attach" "$TMP/err")" = 1 ] && ! grep -q "^error:" "$TMP/err"'
+check "... the three others still reported ok" '[ "$(grep -c "^ok: " <<<"$out")" = 3 ]'
+rm "$FAKE/gh"
+doctor 1 "doctor: gh missing from PATH is still an error"
+check "... named" 'grep -q "^error: gh .*not found" "$TMP/err"'
 fake gh "gh version 2.99.0"; fake uv "uv (dev build)"
 doctor 1 "doctor: an unreadable version refused"
 check "... named" 'grep -q "^error: uv" "$TMP/err"'
