@@ -113,7 +113,8 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) >= 0.4.19 (`brew install uv`; `b
 provides), authenticated `gh` >= 2.99.0 (`--attach`), `jq` >= 1.7.1, `python3` >= 3.9 on PATH, `git`.
 `bin/kit doctor` checks the versions.
 
-Windows: not supported natively (bash scripts, hooks that run `python3`); under WSL 2 it is the Linux path. CI covers Ubuntu and macOS, not WSL itself.
+Windows: not supported natively (bash scripts, hooks that run `python3`); under WSL 2 it is the Linux path.
+CI covers Ubuntu and macOS, not WSL itself.
 
 ```sh
 git clone https://github.com/nicolasmondain/adorno ~/.adorno/src
