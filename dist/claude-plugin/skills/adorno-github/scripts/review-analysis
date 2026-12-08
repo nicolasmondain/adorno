@@ -2,8 +2,9 @@
 # Usage: review-analysis build owner/repo#N PR_DIR --workspace DIR [--producer TEXT] [--post blocking|all]
 # Assembles PR_DIR/analysis.json ("PR analysis v1", handed to a host app such as Takt) from the files of the PR's
 # review in PR_DIR: review.json (review-merge), review-decisions.json (agent:adorno: the summary and one decision per
-# finding), review-final.json (its `body` becomes `draftBody`) and, when the session ran pr-review-submit,
-# review-posted.json (its output, which sets `review.state`). `headSha` is the workspace's HEAD (what was analyzed).
+# finding), review-final.json and, when the session ran pr-review-submit, review-posted.json (its output, which sets
+# `review.state`). `draftBody` is the body GitHub received when a review was posted (review-posted.json › body: footer,
+# overflow and 422 fold included), else review-final.json › body. `headSha` is the workspace's HEAD (what was analyzed).
 # Exit 1 naming the fault (a finding without a decision, a ref decided twice or unknown, a missing reason, an empty
 # summary, a missing or broken file): nothing written, nothing recorded.
 # Then records that head in ~/.adorno/state/review-analyzed.json (analyzed_file; read by pr-review-requested), unless
@@ -141,11 +142,13 @@ faults="$(jq -r --slurpfile r "$rj" '
 
 # The review on GitHub: what pr-review-submit printed, when it ran. A review was meant outside a dry run when
 # review-final.json has something pr-review-submit would post under --post.
-review='{"state":"none"}' reason=""
+review='{"state":"none"}' reason="" draft="$(jq -c .body "$fj")"  # the draft: what GitHub holds once posted
 if [ -e "$pj" ]; then
   if jq -e '.dryRun == true' "$pj" >/dev/null 2>&1; then :
-  elif jq -e '(.pending == true or .submitted == true) and (.url | type) == "string" and (.url | length) > 0' "$pj" >/dev/null 2>&1; then
+  elif jq -e '(.pending == true or .submitted == true) and (.url | type) == "string" and (.url | length) > 0
+              and (.body | type) == "string"' "$pj" >/dev/null 2>&1; then
     review="$(jq -c '{state: (if .submitted then "submitted" else "pending" end), url}' "$pj")"
+    draft="$(jq -c .body "$pj")"
   else
     reason="$pj is not an output of pr-review-submit: the review was not posted"
   fi
@@ -157,7 +160,7 @@ recorded=true
 
 key="$(analyzed_key "$REPO" "$NUM" "$sha")"
 assemble() {  # assemble ANALYZED_AT -> analysis.json (contract v1: plan of the run, SKILL.md)
-  jq -n --slurpfile r "$rj" --slurpfile d "$dj" --slurpfile f "$fj" --argjson review "$review" \
+  jq -n --slurpfile r "$rj" --slurpfile d "$dj" --argjson draft "$draft" --argjson review "$review" \
     --arg repo "$REPO" --argjson num "$((10#$NUM))" --arg sha "$sha" --arg at "$1" --arg producer "$producer" '
     def opt($k; $t): if (.[$k] | type) == $t and ($t != "string" or (.[$k] | length) > 0) then {($k): .[$k]} else {} end;
     def entry($src; $dec; $agents):
@@ -169,7 +172,7 @@ assemble() {  # assemble ANALYZED_AT -> analysis.json (contract v1: plan of the 
     $d[0].decisions as $ds
     | {version: 1, repo: $repo, number: $num, headSha: $sha, analyzedAt: $at, producer: $producer,
        summary: ($d[0].summary | {language, context, goal}), review: $review}
-    + (if $f[0].body == "" then {} else {draftBody: $f[0].body} end)
+    + (if $draft == "" then {} else {draftBody: $draft} end)
     + {findings: ([$r[0].findings | to_entries[] | .key as $i | entry(.value; first($ds[] | select(.ref == $i)); .value.agents)]
                   + [$ds[] | select(has("ref") | not) | entry(.; .; ["agent:adorno"])])}'
 }

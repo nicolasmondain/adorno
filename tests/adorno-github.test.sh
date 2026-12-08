@@ -1276,6 +1276,15 @@ FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a body-only review (
 [ -s "$FAKE_LOG" ] && ko "... before any gh call" "$(cat "$FAKE_LOG")" || ok "... before any gh call"
 expect_exit 2 "--post with an unknown value is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post some
 expect_exit 2 "--post with no value is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post
+FAKE_PR_AUTHOR=alice expect_exit 0 "a posted review prints the body it posted" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking
+expect_jq "... the body as sent, inline comments left out" '.pending and .inline == 1 and .body == "One null check to settle."'
+FAKE_LAST_REVIEW="$TMP/last.json" FAKE_REVIEW_422=1 FAKE_PR_AUTHOR=alice expect_exit 0 "--post blocking, inline rejected (422): folded" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking
+expect_jq "... the printed body carries the blocking point" '.folded and .inline == 0 and (.body | startswith("One null check to settle.")) and (.body | contains("issue (blocking): null check?"))'
+jq -e --argjson o "$out" '.body == $o.body and .comments == []' "$TMP/last.json" >/dev/null \
+  && ok "... and is the body GitHub received" || ko "... and is the body GitHub received" "$(cat "$TMP/last.json")"
+FAKE_PR_AUTHOR=alice expect_exit 0 "more than max_inline comments, posted" -- "$S/pr-review-submit" acme/docs#10 "$TMP/many.json"
+expect_jq "... the printed body carries the overflow" '.inBody == 2 and (.body | contains("a.ts:10`: point 9"))'
+
 echo "pr-comment"
 ADORNO_DRY_RUN=1 expect_exit 0 "dry-run comment" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md"
 expect_jq "body shown" '.dryRun and .body == "Fixed in abc123.\n"'
@@ -1412,12 +1421,16 @@ expect_exit 0 "a second build at the same head" -- env ADORNO_DRY_RUN=1 "$S/revi
 out="$(cd "$TMP/ra" && ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 pr-22223 --workspace "$WS" 2>"$TMP/err")"
 expect_jq "a relative PR folder: the printed path is absolute (the host reads it by path)" ".analysis == \"$PRD/analysis.json\""
 
-printf '%s' '{"submitted": false, "pending": true, "inline": 2, "inBody": 0, "folded": false, "url": "https://github.com/acme/docs/pull/22223#pullrequestreview-1", "state": "PENDING"}' >"$PRD/review-posted.json"
+printf '%s' '{"submitted": false, "pending": true, "inline": 2, "inBody": 0, "folded": false, "url": "https://github.com/acme/docs/pull/22223#pullrequestreview-1", "state": "PENDING", "body": "Posted body.\n\n— sent by adorno"}' >"$PRD/review-posted.json"
 expect_exit 0 "the review was posted (pending)" -- build
 expect_jq "... recorded, review pending with its url" '.recorded and .review == {state: "pending", url: "https://github.com/acme/docs/pull/22223#pullrequestreview-1"}'
 out="$(cat "$PRD/analysis.json")"
 expect_jq "... posted decisions stay posted" '[.findings[] | select(.status == "posted") | .title] == ["Cursor ignores the sort key", "Page size is not bounded"]'
 expect_jq "... still contract v1" "$V1"
+expect_jq "... draftBody is the body GitHub holds, not review-final.json's" '.draftBody == "Posted body.\n\n— sent by adorno"'
+jq 'del(.body)' "$PRD/review-posted.json" >"$TMP/ra-nobody.json"; cp "$TMP/ra-nobody.json" "$PRD/review-posted.json"
+expect_exit 0 "a posted output without its body" -- build
+expect_jq "... is not an output of pr-review-submit: not recorded" '.recorded == false and (.reason | test("review-posted.json"))'
 jq '{dryRun: true, action: "review", pending: true} + .' "$PRD/review-final.json" >"$PRD/review-posted.json"
 expect_exit 0 "pr-review-submit only printed it (dry run)" -- build
 expect_jq "... review none, recorded" '.review == {state: "none"} and .recorded'
@@ -1441,6 +1454,20 @@ expect_jq "... recorded, the body kept as the draft" '.recorded and .review.stat
 expect_exit 0 "--post all with a body only: a review was meant" -- build --post all
 expect_jq "... not recorded without its output" '.recorded == false'
 expect_exit 2 "--post with an unknown value" -- build --post some
+fresh  # one 🔴 kept by Adorno, posted under --post blocking; GitHub rejects the inline comment (422)
+jq '.body = "One blocker to settle." | .comments = [.comments[0] | .body = "issue (blocking): the cursor ignores the sort key."]' \
+  "$RAFIX/review-final.json" >"$PRD/review-final.json"
+jq '.decisions[0] |= (.severity = "blocker" | .reason = "Data loss on the next page.") | .decisions[1].status = "kept"' \
+  "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+FAKE_REVIEW_422=1 FAKE_PR_AUTHOR=alice "$S/pr-review-submit" acme/docs#22223 "$PRD/review-final.json" --post blocking >"$PRD/review-posted.json" 2>"$TMP/err" \
+  || ko "pr-review-submit, 422 under --post blocking" "$(cat "$TMP/err")"
+expect_exit 0 "--post blocking, the blocker folded into the body by a 422" -- build --post blocking
+expect_jq "... recorded, pending" '.recorded and .review.state == "pending" and .blocking == 1'
+out="$(cat "$PRD/analysis.json")"
+expect_jq "... draftBody carries the blocking point (pressing send keeps it on GitHub)" \
+  '(.draftBody | startswith("One blocker to settle.")) and (.draftBody | contains("issue (blocking): the cursor ignores the sort key."))'
+jq -e --slurpfile a "$PRD/analysis.json" '.body == $a[0].draftBody' "$PRD/review-posted.json" >/dev/null \
+  && ok "... the same string as the posted body" || ko "... the same string as the posted body"
 rm -rf "$TMP/norun-home2"; mkdir -p "$TMP/norun-home2/.adorno"; cp "$KH/registry.json" "$TMP/norun-home2/.adorno/"
 expect_exit 0 "no open run: the script needs none" -- env HOME="$TMP/norun-home2" "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" --post blocking
 jq -e --arg k "$KEY" '.seen | has($k)' "$TMP/norun-home2/.adorno/state/review-analyzed.json" >/dev/null && ok "... same record" || ko "... same record"

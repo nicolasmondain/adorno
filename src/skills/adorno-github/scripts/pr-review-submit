@@ -8,6 +8,8 @@
 # At most `max_inline` inline comments (repos.yaml, 8 by default): the rest go into the body, and so do
 # all of them if GitHub rejects one (line outside the diff). Refuses when you already have a pending
 # review on the PR. Needs L3. ADORNO_DRY_RUN=1 prints the payload instead of posting it.
+# Prints {submitted, pending, inline, inBody, folded, url, state, body}: `body` is the one GitHub received (the
+# footer, the comments beyond max_inline and a 422 fold included), which review-analysis keeps as the draft.
 # --post blocking (default: all) refuses, before any GitHub call, a file with no comment or with a
 # comment whose body does not start with `issue (blocking):`: no blocker means nothing on GitHub.
 . "$(dirname "$0")/_lib.sh"
@@ -70,8 +72,8 @@ posted() { journal_github "$([ "$event" = "PENDING" ] && echo review || echo sub
 folded_count="$(jq --argjson max "$max_inline" '[(.comments // [])[]] | length - $max | if . < 0 then 0 else . end' "$file")"
 
 if out="$(post "$payload")"; then
-  jq --argjson n "$(jq '.comments | length' "$payload")" --argjson f "$folded_count" --arg e "$event" \
-    '{submitted: ($e != "PENDING"), pending: ($e == "PENDING"), inline: $n, inBody: $f, folded: false} + .' <<<"$out"
+  jq --argjson n "$(jq '.comments | length' "$payload")" --argjson f "$folded_count" --arg e "$event" --slurpfile p "$payload" \
+    '{submitted: ($e != "PENDING"), pending: ($e == "PENDING"), inline: $n, inBody: $f, folded: false} + . + {body: $p[0].body}' <<<"$out"
   posted
   exit 0
 fi
@@ -82,5 +84,6 @@ folded="$(work_dir)/review-$OWNER-$NAME-$NUM-folded.json"
 jq '.body += "\n\n" + ([.comments[] | "- `\(.path):\(.line)`: \(.body)"] | join("\n")) | .comments = []' \
   "$payload" >"$folded"
 out="$(post "$folded")" || die "review rejected: $(cat "$(work_dir)/review-err")"
-jq --arg e "$event" '{submitted: ($e != "PENDING"), pending: ($e == "PENDING"), inline: 0, folded: true} + .' <<<"$out"
+jq --arg e "$event" --slurpfile p "$folded" \
+  '{submitted: ($e != "PENDING"), pending: ($e == "PENDING"), inline: 0, folded: true} + . + {body: $p[0].body}' <<<"$out"
 posted
