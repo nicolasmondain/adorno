@@ -6,6 +6,7 @@ import copy
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -725,14 +726,16 @@ def cmd_update(args) -> None:
         return
     code = subprocess.run([sys.executable, kit, "install", "--global", *flags(gstate)]).returncode
     if code:
-        sys.exit(code)
+        die(f"{ROOT} was pulled, but the reinstall failed (exit {code}): the global install is still the previous one; "
+            f"rerun {shlex.join([kit, 'install', '--global', *flags(gstate)])}")
     head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     ctx.USE_LOCAL = True
     for ws in (local_conf().get("workspaces") or {}).values():
         for d in workspace_dirs(ws).values():
             state = load_state(d)
             if state.get("targets") and state.get("commit") != head:
-                print(f"{d} was installed from {state.get('commit')}: {kit} install {d} {' '.join(flags(state))}")
+                print(f"{d} was installed from {state.get('commit') or 'an unknown commit'}: "
+                      f"{shlex.join([kit, 'install', str(d), *flags(state)])}")
 
 
 def cmd_serve(args) -> None:
