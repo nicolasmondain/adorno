@@ -1281,6 +1281,13 @@ FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a body-only review (
 [ -s "$FAKE_LOG" ] && ko "... before any gh call" "$(cat "$FAKE_LOG")" || ok "... before any gh call"
 expect_exit 2 "--post with an unknown value is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post some
 expect_exit 2 "--post with no value is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post
+jq '.comments += [{path: "b.ts", line: 7, body: "issue (non-blocking): rename?"}]' "$TMP/blocking.json" >"$TMP/mixed.json"
+: >"$FAKE_LOG"
+FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a blocking comment next to a non-blocking one" -- "$S/pr-review-submit" acme/docs#10 "$TMP/mixed.json" --post blocking
+[ -s "$FAKE_LOG" ] && ko "... before any gh call" "$(cat "$FAKE_LOG")" || ok "... before any gh call"
+jq '.comments[0].body = "Issue (blocking): null check?"' "$TMP/blocking.json" >"$TMP/prefix.json"
+FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a prefix written another way" -- "$S/pr-review-submit" acme/docs#10 "$TMP/prefix.json" --post blocking
+expect_exit 2 "--post blocking with an extra argument is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking extra
 FAKE_PR_AUTHOR=alice expect_exit 0 "a posted review prints the body it posted" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking
 expect_jq "... the body as sent, inline comments left out" '.pending and .inline == 1 and .body == "One null check to settle."'
 FAKE_LAST_REVIEW="$TMP/last.json" FAKE_REVIEW_422=1 FAKE_PR_AUTHOR=alice expect_exit 0 "--post blocking, inline rejected (422): folded" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking
@@ -1425,6 +1432,11 @@ expect_exit 0 "a second build at the same head" -- env ADORNO_DRY_RUN=1 "$S/revi
 [ "$(jq -r .producer "$PRD/analysis.json")" = "adorno workflow:review:requested" ] && ok "... --producer names the workflow" || ko "... --producer"
 out="$(cd "$TMP/ra" && ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 pr-22223 --workspace "$WS" 2>"$TMP/err")"
 expect_jq "a relative PR folder: the printed path is absolute (the host reads it by path)" ".analysis == \"$PRD/analysis.json\""
+jq '.body = "  Quotes \"x\", a backslash \\, a tab\there, café — 日本\n\n"' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+expect_exit 0 "a body with quotes, a backslash, a tab, non-ASCII and trailing blanks" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+jq -j .draftBody "$PRD/analysis.json" >"$TMP/ra-draft"; jq -j .body "$PRD/review-final.json" >"$TMP/ra-body"
+cmp -s "$TMP/ra-draft" "$TMP/ra-body" && grep -qF "backslash \\," "$TMP/ra-body" && ok "... draftBody is that body byte for byte" || ko "... draftBody byte for byte" "$(od -c "$TMP/ra-draft" | tail -3)"
+cp "$RAFIX/review-final.json" "$PRD/review-final.json"
 
 printf '%s' '{"submitted": false, "pending": true, "inline": 2, "inBody": 0, "folded": false, "url": "https://github.com/acme/docs/pull/22223#pullrequestreview-1", "state": "PENDING", "body": "Posted body.\n\n— sent by adorno"}' >"$PRD/review-posted.json"
 expect_exit 0 "the review was posted (pending)" -- build
@@ -1433,6 +1445,7 @@ out="$(cat "$PRD/analysis.json")"
 expect_jq "... posted decisions stay posted" '[.findings[] | select(.status == "posted") | .title] == ["Cursor ignores the sort key", "Page size is not bounded"]'
 expect_jq "... still contract v1" "$V1"
 expect_jq "... draftBody is the body GitHub holds, not review-final.json's" '.draftBody == "Posted body.\n\n— sent by adorno"'
+cmp -s "$RAFIX/review-final.json" "$PRD/review-final.json" && ok "... review-final.json left byte for byte (no summary in it)" || ko "... review-final.json changed"
 jq 'del(.body)' "$PRD/review-posted.json" >"$TMP/ra-nobody.json"; cp "$TMP/ra-nobody.json" "$PRD/review-posted.json"
 expect_exit 0 "a posted output without its body" -- build
 expect_jq "... is not an output of pr-review-submit: not recorded" '.recorded == false and (.reason | test("review-posted.json"))'
@@ -1448,6 +1461,7 @@ expect_jq "... analysis.json written, the head not recorded, the reason said" '.
 jq -e --arg k "$KEY" '(.seen | has($k) | not) and .failed == {($k): 1}' "$AF" >/dev/null \
   && ok "... the record removed (the PR comes back), 1 failure counted, an older head's count dropped" || ko "... record removed, 1 failure" "$(cat "$AF")"
 grep -qF "review-posted.json" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
+cmp -s "$RAFIX/review-final.json" "$PRD/review-final.json" && ok "... review-final.json left byte for byte (no summary in it)" || ko "... review-final.json changed"
 fresh
 expect_exit 0 "comments to post, outside a dry run, and no review-posted.json: the 2nd failure" -- build
 expect_jq "... not recorded" '.recorded == false and (.reason | test("missing"))'
@@ -1605,6 +1619,20 @@ grep -qF "$TMP/nowhere/events.jsonl" "$TMP/err" && ok "... the missing file name
 printf 'not json\n' >"$TMP/ra-bad-usage.json"
 expect_exit 0 "usage.json that does not parse" -- ramodels --usage "$TMP/ra-bad-usage.json" --journal "$TMP/ra-events.jsonl"
 expect_jq "... unknown, never guessed" '.unknown == 10'
+for us in '{"agents": []}' '{}'; do
+  ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events.jsonl" >/dev/null 2>&1  # models written first
+  printf '%s' "$us" >"$TMP/ra-empty-usage.json"
+  expect_exit 0 "usage.json $us (no agent)" -- ramodels --usage "$TMP/ra-empty-usage.json" --journal "$TMP/ra-events.jsonl"
+  expect_jq "... every model unknown" '.resolved == 0 and .unknown == 10'
+  grep -qF "lists no agent" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
+  [ "$(jq -c '[.findings[].agents[].models] | unique' "$PRD/analysis.json")" = '[["unknown"]]' ] \
+    && ok "... the models written before replaced by unknown" || ko "... models replaced by unknown"
+done
+cp "$TMP/ra-events.jsonl" "$TMP/ra-events-other.jsonl"
+printf '%s\n' '{"v":1,"t":"2026-01-02T09:31:00.000Z","run":"20260102T090000-2000-1","session":"sess-ra","actor":"agent:a1b2c3d4e5f60006","parent":"session","type":"tool.call","tool":"Read","input":"/home/dev/.adorno/workspaces/other__docs/pr-22223/x","dur":7}' >>"$TMP/ra-events-other.jsonl"
+expect_exit 0 "an agent of another repo's PR with the same number" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events-other.jsonl"
+jq -e '[.. | strings | select(test("gpt-6"))] == []' "$PRD/analysis.json" >/dev/null \
+  && ok "... its model is not attached" || ko "... its model is not attached" "$(jq -c '[.findings[].agents[]] | unique' "$PRD/analysis.json")"
 rm -f "$PRD/analysis.json"
 expect_exit 1 "no analysis.json in the folder (build did not pass)" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events.jsonl"
 expect_exit 2 "models without --journal" -- ramodels --usage "$RARUN/usage.json"
