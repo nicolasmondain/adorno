@@ -3,10 +3,16 @@
 # Every open PR where your review is requested (directly or through a team), as a JSON array.
 # `reviewedHead: true` = you already reviewed the current head commit (nothing new to look at).
 # `pendingReview: true` = you have an unsubmitted review on it: leave it to you, never overwrite it.
+# `analyzedHead: true` = workflow:pr:review already analyzed its current head, by hand or through
+# workflow:review:requested (analyzed_file in _lib.sh): a hand run in `--mode report` drops the PR from the next
+# scheduled run, `--include-reviewed` takes it again. No file → false; a file that does not parse or has another shape
+# (analyzed_check) → exit 1, never a silent false that would re-analyze every PR.
 . "$(dirname "$0")/_lib.sh"
 
 filter="${1:-}"
 [ -z "$filter" ] || split_repo "$filter"
+af="$(analyzed_file)" state=/dev/null
+[ ! -e "$af" ] || { analyzed_check "$af"; state="$af"; }
 me="$(viewer_login)"
 
 query='query($q:String!, $me:String!){ search(query:$q, type:ISSUE, first:100){ issueCount nodes{ ... on PullRequest{
@@ -23,8 +29,9 @@ raw="$(gh api graphql -f query="$query" -F q="$q" -F me="$me")"
 reg="$(jq -r '.data.search.nodes[].repository.nameWithOwner' <<<"$raw" | sort -u | registered_map)"
 total="$(jq '.data.search.issueCount // 0' <<<"$raw")"
 [ "$total" -le 100 ] || log "warning: $total PRs match, only the first 100 are listed (narrow with owner/repo)"
-jq --arg me "$me" --argjson reg "$reg" '
-  [ .data.search.nodes[]
+jq --arg me "$me" --argjson reg "$reg" --slurpfile st "$state" "$ANALYZED_KEY_JQ"'
+  ($st[0].seen // {}) as $seen
+  | [ .data.search.nodes[]
     | .repository.nameWithOwner as $repo
     | [.reviewRequests.nodes[].requestedReviewer | (.login // .slug)] as $req
     | (.reviews.nodes[0] // null) as $mine
@@ -36,5 +43,6 @@ jq --arg me "$me" --argjson reg "$reg" '
         myLastReview: (if $mine then {state: $mine.state, at: $mine.submittedAt} else null end),
         reviewedHead: ($mine != null and $mine.commit.oid == .headRefOid),
         pendingReview: ((.pending.totalCount // 0) > 0),
+        analyzedHead: (analyzed_key($repo; .number; .headRefOid) as $k | $seen | has($k)),
         registered: ($reg[$repo] // false) } ]
   | sort_by(.reviewedHead, .isDraft, .updatedAt)' <<<"$raw"

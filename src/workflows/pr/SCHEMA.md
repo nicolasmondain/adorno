@@ -77,7 +77,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A["Input: owner/repo#N, --mode"] --> B["run-begin L3"]
+  A["Input: owner/repo#N, --mode, --post blocking|all"] --> B["run-begin L3"]
   B --> C{"PR closed, draft, or pendingReview?"}
   C -->|"yes"| X["Stop and say so"]
   C -->|"no"| D["pr-workspace + pr-diff"]
@@ -88,18 +88,29 @@ flowchart TD
   G --> H
   H --> I["reviews/agent.json"]
   I --> J["review-merge: review.json"]
-  J --> K["agent:adorno: recheck, max 8 inline comments (situation 2)"]
+  J --> K["agent:adorno with --mode and --post: recheck, max 8 inline comments (situation 2)"]
   K -->|"consult requests"| L["Run specialists, recall adorno once"]
   L --> K
-  K --> M["review-final.json and review-notes.md"]
-  M --> N{"Mode"}
+  K --> M["review-final.json, review-notes.md, review-decisions.json (summary, a decision per finding)"]
+  M --> PB{"--post blocking and no comment (no red kept)?"}
+  PB -->|"yes"| NB["Nothing posted (no blocker): body stays a local draft"]
+  PB -->|"no"| N{"Mode"}
   N -->|"report"| O["Nothing published"]
-  N -->|"pending"| P["pr-review-submit without event"]
-  N -->|"auto"| Q["pr-review-submit with event"]
-  O --> R["Final report"]
-  P --> R
-  Q --> R
-  R --> S["run-end"]
+  N -->|"pending"| P["pr-review-submit without event (+ --post blocking) > review-posted.json"]
+  N -->|"auto"| Q["pr-review-submit with event (+ --post blocking) > review-posted.json"]
+  O --> AN["review-analysis build: analysis.json"]
+  NB --> AN
+  P --> AN
+  Q --> AN
+  AN -->|"exit 1, once (each failed build counted; the 3rd at this head records it, no analysis.json)"| K
+  AN -->|"recorded: head analyzed (analyzedHead)"| S["run-end: usage.json"]
+  AN -->|"recorded: false, a post failed (1st or 2nd time at this head; the 3rd is recorded)"| S
+  S --> MO["review-analysis models: agents' models from usage.json and the journal, unknown when not linked"]
+  MO --> HO{"A store_pr_analysis tool in the session, listed or loaded by its exact name?"}
+  HO -->|"yes"| HS["One call with the path: stored key, or refusal quoted"]
+  HO -->|"no"| HK["Skipped (no tool): the path in the report"]
+  HS --> R["Final report"]
+  HK --> R
 ```
 
 ## workflow:pr:status

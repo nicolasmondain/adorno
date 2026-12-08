@@ -718,6 +718,26 @@ expect_jq "team request kept, not direct" '(.[] | select(.number==11) | (.direct
 expect_jq "already reviewed head flagged and sorted last" '.[-1].number == 11 and .[-1].reviewedHead'
 expect_jq "unregistered repo flagged" '(.[] | select(.number==12) | .registered) == false'
 expect_jq "my pending review is surfaced" '(.[] | select(.number==10) | .pendingReview) and ((.[] | select(.number==11) | .pendingReview) | not)'
+AF="$KH/state/review-analyzed.json" ORDER="$(jq -c 'map(.number)' <<<"$out")"
+expect_jq "no analysis recorded: analyzedHead false everywhere" 'length == 3 and (map(.analyzedHead) | unique) == [false]'
+[ ! -e "$AF" ] && ok "... and no state file is created on a read" || ko "... and no state file is created on a read"
+mkdir -p "$KH/state"
+printf '%s' '{"seen": {"acme/docs#10@h10": "2026-12-07T10:00:00Z"}}' >"$AF"
+expect_exit 0 "an analysis recorded at #10's head" -- "$S/pr-review-requested"
+expect_jq "... flags #10 only" '(.[] | select(.number==10) | .analyzedHead) and ([.[] | select(.number!=10) | .analyzedHead] == [false, false])'
+expect_jq "... and leaves the order alone" "map(.number) == $ORDER"
+printf '%s' '{"seen": {"acme/docs#10@old": "2026-12-07T10:00:00Z"}}' >"$AF"
+expect_exit 0 "an analysis recorded at an older head" -- "$S/pr-review-requested"
+expect_jq "... a new commit is analyzed again" '(.[] | select(.number==10) | .analyzedHead) == false'
+printf '%s' '{"seen": {"acme/docs#10@h10": "2026-12-07T10:00:00Z"}, "failed": {"acme/docs#11@h11": 2}}' >"$AF"
+expect_exit 0 "a state file with failed posts counted" -- "$S/pr-review-requested"
+expect_jq "... reads as before: a counted failure is not analyzed" '(.[] | select(.number==10) | .analyzedHead) and ((.[] | select(.number==11) | .analyzedHead) | not)'
+for st in '{ half' '{}' '{"seen":[]}' '{"seen":{},"failed":[]}'; do
+  printf '%s' "$st" >"$AF"
+  expect_exit 1 "a state file $st stops the list" -- "$S/pr-review-requested"
+  grep -qF "$AF" "$TMP/err" && ok "... naming the file" || ko "... naming the file" "$(cat "$TMP/err")"
+done
+rm -f "$AF"
 
 echo "pr-areas (public default rules from repos.yaml)"
 REAL="$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"
@@ -1245,6 +1265,55 @@ expect_exit 0 "pending allowed on my own PR" -- env ADORNO_DRY_RUN=1 "$S/pr-revi
 
 FAKE_PR_AUTHOR=alice FAKE_REVIEWS="$FAKE_FIX/reviews-pending.json" expect_exit 4 \
   "a pending review on a later page is found (pagination)" -- "$S/pr-review-submit" acme/docs#10 "$TMP/pending.json"
+jq '.body = "One null check to settle."' "$TMP/pending.json" >"$TMP/blocking.json"
+FAKE_PR_AUTHOR=alice ADORNO_DRY_RUN=1 expect_exit 0 "--post blocking: a blocking comment passes" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking
+expect_jq "... the payload carries the comment and the body, no event" \
+  '.pending and (has("event") | not) and (.comments | length) == 1 and (.body | startswith("One null check to settle."))'
+FAKE_PR_AUTHOR=alice ADORNO_DRY_RUN=1 expect_exit 0 "--post all is today's behavior" -- "$S/pr-review-submit" acme/docs#10 "$TMP/review.json" --post all
+expect_jq "... a non-blocking comment still goes out" '(.comments | length) == 1 and .event == "COMMENT"'
+jq '.comments[0].body = "issue (non-blocking): rename?"' "$TMP/blocking.json" >"$TMP/nonblocking.json"
+: >"$FAKE_LOG"
+FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a non-blocking comment" -- "$S/pr-review-submit" acme/docs#10 "$TMP/nonblocking.json" --post blocking
+[ -s "$FAKE_LOG" ] && ko "... before any gh call" "$(cat "$FAKE_LOG")" || ok "... before any gh call"
+jq '.comments = []' "$TMP/blocking.json" >"$TMP/bodyonly.json"
+: >"$FAKE_LOG"
+FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a body-only review (no blocker, nothing on GitHub)" -- "$S/pr-review-submit" acme/docs#10 "$TMP/bodyonly.json" --post blocking
+[ -s "$FAKE_LOG" ] && ko "... before any gh call" "$(cat "$FAKE_LOG")" || ok "... before any gh call"
+expect_exit 2 "--post with an unknown value is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post some
+expect_exit 2 "--post with no value is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post
+jq '.comments += [{path: "b.ts", line: 7, body: "issue (non-blocking): rename?"}]' "$TMP/blocking.json" >"$TMP/mixed.json"
+: >"$FAKE_LOG"
+FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a blocking comment next to a non-blocking one" -- "$S/pr-review-submit" acme/docs#10 "$TMP/mixed.json" --post blocking
+[ -s "$FAKE_LOG" ] && ko "... before any gh call" "$(cat "$FAKE_LOG")" || ok "... before any gh call"
+jq '.comments[0].body = "Issue (blocking): null check?"' "$TMP/blocking.json" >"$TMP/prefix.json"
+FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a prefix written another way" -- "$S/pr-review-submit" acme/docs#10 "$TMP/prefix.json" --post blocking
+expect_exit 2 "--post blocking with an extra argument is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking extra
+FAKE_PR_AUTHOR=alice expect_exit 0 "a posted review prints the body it posted" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking
+expect_jq "... the body as sent, inline comments left out" '.pending and .inline == 1 and .body == "One null check to settle."'
+FAKE_LAST_REVIEW="$TMP/last.json" FAKE_REVIEW_422=1 FAKE_PR_AUTHOR=alice expect_exit 0 "--post blocking, inline rejected (422): folded" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking
+expect_jq "... the printed body carries the blocking point" '.folded and .inline == 0 and (.body | startswith("One null check to settle.")) and (.body | contains("issue (blocking): null check?"))'
+jq -e --argjson o "$out" '.body == $o.body and .comments == []' "$TMP/last.json" >/dev/null \
+  && ok "... and is the body GitHub received" || ko "... and is the body GitHub received" "$(cat "$TMP/last.json")"
+FAKE_PR_AUTHOR=alice expect_exit 0 "more than max_inline comments, posted" -- "$S/pr-review-submit" acme/docs#10 "$TMP/many.json"
+expect_jq "... the printed body carries the overflow" '.inBody == 2 and (.body | contains("a.ts:10`: point 9"))'
+# a repo with a reply_footer: the printed body ends with it, once, and is the body GitHub received
+jq '.repos["acme/docs"].reply_footer = "— sent by adorno"' "$ROOT/tests/fixtures/repos.json" >"$TMP/footer-repos.json"
+reg "$TMP/footer-repos.json"
+footed() {  # footed NAME: $out's body ends with the footer, carries it once, and equals the body in $TMP/last.json
+  jq -e --slurpfile l "$TMP/last.json" '(.body | endswith("\n\n— sent by adorno")) and (.body | split("— sent by adorno") | length) == 2
+    and .body == $l[0].body' >/dev/null 2>&1 <<<"$out" && ok "$1" || ko "$1" "$out vs $(cat "$TMP/last.json")"
+}
+FAKE_LAST_REVIEW="$TMP/last.json" FAKE_PR_AUTHOR=alice expect_exit 0 "a repo with a reply_footer: posted" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json"
+expect_jq "... the body, then the footer" '.pending and .inline == 1 and .body == "One null check to settle.\n\n— sent by adorno"'
+footed "... once, and the body GitHub received"
+FAKE_LAST_REVIEW="$TMP/last.json" FAKE_PR_AUTHOR=alice expect_exit 0 "... more than max_inline comments" -- "$S/pr-review-submit" acme/docs#10 "$TMP/many.json"
+expect_jq "... the overflow is in the body" '.inBody == 2 and (.body | contains("a.ts:10`: point 9"))'
+footed "... the footer after the overflow, once, and the body GitHub received"
+FAKE_LAST_REVIEW="$TMP/last.json" FAKE_REVIEW_422=1 FAKE_PR_AUTHOR=alice expect_exit 0 "... inline rejected (422): folded" -- "$S/pr-review-submit" acme/docs#10 "$TMP/many.json"
+expect_jq "... every comment is in the body, in order" '.folded and .inline == 0 and (.body | test("a.ts:1`: point 0\n(.|\n)*a.ts:8`: point 7\n- `a.ts:9`: point 8\n- `a.ts:10`: point 9"))'
+footed "... the footer after the fold, once, and the body GitHub received"
+reg "$ROOT/tests/fixtures/repos.json"
+
 echo "pr-comment"
 ADORNO_DRY_RUN=1 expect_exit 0 "dry-run comment" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md"
 expect_jq "body shown" '.dryRun and .body == "Fixed in abc123.\n"'
@@ -1319,6 +1388,326 @@ expect_exit 0 "review-merge without an open run, HOME unset" -- env -u HOME PATH
 [ ! -e "$TMP/spy.called" ] && ok "... and starts no interpreter" || ko "review-merge started python3 with no run open, HOME unset"
 grep -q 'stage: "produced"\|kind: "verdict"' "$TMP/jq.calls" && ko "review-merge built the journal's messages with no run open" || ok "... nor builds the journal's messages"
 rm -f "$TMP/spy/jq"
+
+echo "review-analysis"
+RAFIX="$ROOT/tests/fixtures/review-analysis/run/pr-22223" PRD="$TMP/ra/pr-22223" AF="$KH/state/review-analyzed.json"
+fresh() { rm -rf "$PRD"; mkdir -p "$TMP/ra"; cp -R "$RAFIX" "$PRD"; }  # a clean copy of the PR's folder
+WS="$TMP/ra-ws"; git init -q "$WS"; git -C "$WS" commit -q --allow-empty -m one; HEADSHA="$(git -C "$WS" rev-parse HEAD)"
+KEY="acme/docs#22223@$HEADSHA"
+build() { "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" "$@"; }
+# contract "PR analysis v1": required keys and types, no other key (plan.md › Contract)
+V1='def only($k): (keys - $k) == [];
+  def str: type == "string"; def nes: str and length > 0;
+  only(["version","repo","number","headSha","analyzedAt","producer","summary","review","draftBody","findings"])
+  and .version == 1 and (.repo | nes) and (.number | type == "number") and (.headSha | nes)
+  and (.analyzedAt | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")) and (.producer | nes)
+  and (.summary | only(["language","context","goal"]) and (.language | nes) and (.context | nes) and (.goal | nes))
+  and (.review | only(["state","url"]) and (.state | IN("none","pending","submitted"))
+       and (if .state == "none" then has("url") | not else .url | nes end))
+  and ((.draftBody // "x") | nes)
+  and (.findings | type == "array" and all(.[];
+    only(["blocking","severity","status","reason","file","line","title","detail","fix","agents"])
+    and (.blocking == (.severity == "blocker")) and (.severity | IN("blocker","major","minor","question"))
+    and (.status | IN("posted","kept","dropped")) and ((.reason // "x") | nes)
+    and ((.file // "x") | str) and ((.line // 0) | type == "number") and ((.fix // "") | str)
+    and (.title | nes) and (.detail | str)
+    and (.agents | length > 0 and all(.[]; only(["name","models"]) and (.name | nes) and (.models | length > 0)))))'
+fresh
+expect_exit 0 "build in a report run (dry run): nothing was to be posted" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+expect_jq "... prints the file, the counts, the review and the key, recorded" \
+  ".analysis == \"$PRD/analysis.json\" and .findings == 9 and .blocking == 0 and .review == {state: \"none\"} and .key == \"$KEY\" and .recorded"
+out="$(cat "$PRD/analysis.json")"
+expect_jq "analysis.json follows contract v1" "$V1"
+expect_jq "... repo, number, head analyzed, producer" \
+  ".repo == \"acme/docs\" and .number == 22223 and .headSha == \"$HEADSHA\" and .producer == \"adorno workflow:pr:review\""
+expect_jq "... 9 findings: the 8 merged ones in review.json's order, then Adorno's own" \
+  '[.findings[].title] == ["Cursor ignores the sort key", "Page size is not bounded", "Cursor decoded twice", "Unused import of the date helper", "No test for an empty page", "Is the new index deployed before the code?", "Should the spinner stay on error?", "Why a fixed clock here?", "Error message echoes the raw cursor"]'
+expect_jq "... the dropped ones with their reason, a changed severity with its reason" \
+  '([.findings[] | select(.status == "dropped") | .reason | length > 0] == [true, true]) and (.findings[4] | .severity == "question" and (.reason | test("asked")))'
+expect_jq "... nothing was posted: posted becomes kept" '([.findings[].status] | index("posted")) == null and .findings[0].status == "kept"'
+expect_jq "... each agent from review.json, Adorno's own finding by agent:adorno, models unknown" \
+  '.findings[0].agents == [{name: "agent:review:back", models: ["unknown"]}, {name: "agent:review:code", models: ["unknown"]}] and .findings[8].agents == [{name: "agent:adorno", models: ["unknown"]}]'
+expect_jq "... optional fields copied when present, detail defaults to an empty string" \
+  '(.findings[5] | (has("file") or has("line") or has("fix")) | not) and .findings[5].detail == "" and .findings[8].fix != null and .findings[0].line == 42'
+jq -e --slurpfile f "$PRD/review-final.json" '.draftBody == $f[0].body' "$PRD/analysis.json" >/dev/null \
+  && ok "... draftBody is review-final.json's body, the same string" || ko "... draftBody is review-final.json's body"
+jq -e --arg k "$KEY" --slurpfile a "$PRD/analysis.json" '.seen[$k] == $a[0].analyzedAt' "$AF" >/dev/null \
+  && ok "... the head is recorded at analyzedAt" || ko "... the head is recorded at analyzedAt" "$(cat "$AF" 2>&1)"
+cmp -s "$RAFIX/review-final.json" "$PRD/review-final.json" && ok "review-final.json is left byte for byte" || ko "review-final.json changed"
+grep -qF "vingt éléments" "$PRD/review-final.json" && ko "the summary leaked into review-final.json" \
+  || { grep -qF "vingt éléments" "$PRD/analysis.json" && ok "... the summary is in analysis.json only" || ko "the summary is missing from analysis.json"; }
+FIRST="$(jq -r .analyzedAt "$PRD/analysis.json")"
+rm -rf "$TMP/rafix"; cp -R "$FAKE_FIX" "$TMP/rafix"
+jq --arg sha "$HEADSHA" '(.data.search.nodes[] | select(.number == 10)) |= (.number = 22223 | .headRefOid = $sha)' \
+  "$FAKE_FIX/review-requested.json" >"$TMP/rafix/review-requested.json"
+FAKE_FIX="$TMP/rafix" expect_exit 0 "pr-review-requested after the build" -- "$S/pr-review-requested"
+expect_jq "... the PR is analyzedHead at that head" '(.[] | select(.number == 22223) | .analyzedHead) == true'
+sleep 1
+expect_exit 0 "a second build at the same head" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" --producer "adorno workflow:review:requested"
+[ "$(jq -r .analyzedAt "$PRD/analysis.json")" = "$FIRST" ] && [ "$(jq -r --arg k "$KEY" '.seen[$k]' "$AF")" = "$FIRST" ] \
+  && ok "... keeps the first time" || ko "... keeps the first time" "$FIRST vs $(jq -r .analyzedAt "$PRD/analysis.json")"
+[ "$(jq -r .producer "$PRD/analysis.json")" = "adorno workflow:review:requested" ] && ok "... --producer names the workflow" || ko "... --producer"
+out="$(cd "$TMP/ra" && ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 pr-22223 --workspace "$WS" 2>"$TMP/err")"
+expect_jq "a relative PR folder: the printed path is absolute (the host reads it by path)" ".analysis == \"$PRD/analysis.json\""
+jq '.body = "  Quotes \"x\", a backslash \\, a tab\there, café — 日本\n\n"' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+expect_exit 0 "a body with quotes, a backslash, a tab, non-ASCII and trailing blanks" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+jq -j .draftBody "$PRD/analysis.json" >"$TMP/ra-draft"; jq -j .body "$PRD/review-final.json" >"$TMP/ra-body"
+cmp -s "$TMP/ra-draft" "$TMP/ra-body" && grep -qF "backslash \\," "$TMP/ra-body" && ok "... draftBody is that body byte for byte" || ko "... draftBody byte for byte" "$(od -c "$TMP/ra-draft" | tail -3)"
+cp "$RAFIX/review-final.json" "$PRD/review-final.json"
+
+printf '%s' '{"submitted": false, "pending": true, "inline": 2, "inBody": 0, "folded": false, "url": "https://github.com/acme/docs/pull/22223#pullrequestreview-1", "state": "PENDING", "body": "Posted body.\n\n— sent by adorno"}' >"$PRD/review-posted.json"
+expect_exit 0 "the review was posted (pending)" -- build
+expect_jq "... recorded, review pending with its url" '.recorded and .review == {state: "pending", url: "https://github.com/acme/docs/pull/22223#pullrequestreview-1"}'
+out="$(cat "$PRD/analysis.json")"
+expect_jq "... posted decisions stay posted" '[.findings[] | select(.status == "posted") | .title] == ["Cursor ignores the sort key", "Page size is not bounded"]'
+expect_jq "... still contract v1" "$V1"
+expect_jq "... draftBody is the body GitHub holds, not review-final.json's" '.draftBody == "Posted body.\n\n— sent by adorno"'
+cmp -s "$RAFIX/review-final.json" "$PRD/review-final.json" && ok "... review-final.json left byte for byte (no summary in it)" || ko "... review-final.json changed"
+jq 'del(.body)' "$PRD/review-posted.json" >"$TMP/ra-nobody.json"; cp "$TMP/ra-nobody.json" "$PRD/review-posted.json"
+expect_exit 0 "a posted output without its body" -- build
+expect_jq "... is not an output of pr-review-submit: not recorded" '.recorded == false and (.reason | test("review-posted.json"))'
+jq '{dryRun: true, action: "review", pending: true} + .' "$PRD/review-final.json" >"$PRD/review-posted.json"
+expect_exit 0 "pr-review-submit only printed it (dry run)" -- build
+expect_jq "... review none, recorded" '.review == {state: "none"} and .recorded'
+
+fresh; : >"$PRD/review-posted.json"
+jq -n --arg k "$KEY" '{seen: {($k): "2026-12-07T10:00:00Z"}, failed: {"acme/docs#22223@older": 2}}' >"$AF"
+expect_exit 0 "a post that failed (empty output), the head recorded before" -- build
+expect_jq "... analysis.json written, the head not recorded, the reason said" '.recorded == false and (.reason | test("review-posted.json"))'
+[ -f "$PRD/analysis.json" ] && ok "... analysis.json is there" || ko "... analysis.json missing"
+jq -e --arg k "$KEY" '(.seen | has($k) | not) and .failed == {($k): 1}' "$AF" >/dev/null \
+  && ok "... the record removed (the PR comes back), 1 failure counted, an older head's count dropped" || ko "... record removed, 1 failure" "$(cat "$AF")"
+grep -qF "review-posted.json" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
+cmp -s "$RAFIX/review-final.json" "$PRD/review-final.json" && ok "... review-final.json left byte for byte (no summary in it)" || ko "... review-final.json changed"
+seed() {  # seed N: N failures already counted at this head, nothing recorded (asserted)
+  jq -n --arg k "$KEY" --argjson n "$1" '{seen: {}, failed: {($k): $n}}' >"$AF"
+  jq -e --arg k "$KEY" --argjson n "$1" '.seen == {} and .failed == {($k): $n}' "$AF" >/dev/null && ok "(seed: $1 failures at this head)" || ko "(seed: $1 failures at this head)"
+}
+fresh; seed 1
+expect_exit 0 "comments to post, outside a dry run, and no review-posted.json: the 2nd failure" -- build
+expect_jq "... not recorded" '.recorded == false and (.reason | test("missing"))'
+jq -e --arg k "$KEY" '(.seen | has($k) | not) and .failed[$k] == 2' "$AF" >/dev/null && ok "... 2 failures counted" || ko "... 2 failures counted" "$(cat "$AF")"
+fresh; seed 2
+expect_exit 0 "the 3rd failed post at the same head" -- build
+expect_jq "... recorded, the reason names the failures and --include-reviewed" \
+  '.recorded and (.reason | test("3 times")) and (.reason | test("--include-reviewed"))'
+jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null \
+  && ok "... the head recorded, its count cleared" || ko "... the head recorded, its count cleared" "$(cat "$AF")"
+grep -qF -- "--include-reviewed" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
+seed 2
+jq '{submitted: false, pending: true, url: "https://github.com/acme/docs/pull/22223#pullrequestreview-2", body}' "$PRD/review-final.json" >"$PRD/review-posted.json"
+expect_exit 0 "a post that succeeds after 2 failures" -- build
+expect_jq "... recorded, no reason" '.recorded and (has("reason") | not)'
+jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null && ok "... the count reset" || ko "... the count reset" "$(cat "$AF")"
+rm -f "$AF"; : >"$PRD/review-posted.json"
+expect_exit 0 "a failed post with no state file yet" -- build
+jq -e --arg k "$KEY" '.seen == {} and .failed == {($k): 1}' "$AF" >/dev/null && ok "... creates it to count the failure, nothing recorded" || ko "... count the failure" "$(cat "$AF" 2>&1)"
+printf '%s' '{"pending": false, "submitted": false}' >"$PRD/review-posted.json"
+expect_exit 0 "a non-empty output that is neither pending nor submitted" -- build
+expect_jq "... not recorded" '.recorded == false'
+jq '{submitted: true, pending: false, url: "https://github.com/acme/docs/pull/22223#pullrequestreview-3", body}' "$PRD/review-final.json" >"$PRD/review-posted.json"
+expect_exit 0 "a submitted review (auto)" -- build
+expect_jq "... review submitted, recorded" '.recorded and .review.state == "submitted"'
+nopost='.decisions |= map(if .status == "posted" then .status = "kept" else . end)'  # no comment: nothing is posted
+fresh; jq '.comments = [] | .body = ""' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+jq "$nopost" "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+expect_exit 0 "nothing worth posting (no comment, empty body)" -- build
+expect_jq "... recorded" '.recorded'
+[ "$(jq 'has("draftBody")' "$PRD/analysis.json")" = false ] && ok "... an empty body leaves no draftBody" || ko "... draftBody with an empty body"
+jq '.comments = []' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+expect_exit 0 "--post blocking with no blocker: no review was meant" -- build --post blocking
+expect_jq "... recorded, the body kept as the draft" '.recorded and .review.state == "none"'
+expect_exit 0 "--post all with a body only: a review was meant" -- build --post all
+expect_jq "... not recorded without its output" '.recorded == false'
+expect_exit 2 "--post with an unknown value" -- build --post some
+fresh  # one 🔴 kept by Adorno, posted under --post blocking; GitHub rejects the inline comment (422)
+jq '.body = "One blocker to settle." | .comments = [.comments[0] | .body = "issue (blocking): the cursor ignores the sort key."]' \
+  "$RAFIX/review-final.json" >"$PRD/review-final.json"
+jq '.decisions[0] |= (.severity = "blocker" | .reason = "Data loss on the next page.") | .decisions[1].status = "kept"' \
+  "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+FAKE_REVIEW_422=1 FAKE_PR_AUTHOR=alice "$S/pr-review-submit" acme/docs#22223 "$PRD/review-final.json" --post blocking >"$PRD/review-posted.json" 2>"$TMP/err" \
+  || ko "pr-review-submit, 422 under --post blocking" "$(cat "$TMP/err")"
+expect_exit 0 "--post blocking, the blocker folded into the body by a 422" -- build --post blocking
+expect_jq "... recorded, pending" '.recorded and .review.state == "pending" and .blocking == 1'
+out="$(cat "$PRD/analysis.json")"
+expect_jq "... draftBody carries the blocking point (pressing send keeps it on GitHub)" \
+  '(.draftBody | startswith("One blocker to settle.")) and (.draftBody | contains("issue (blocking): the cursor ignores the sort key."))'
+jq -e --slurpfile a "$PRD/analysis.json" '.body == $a[0].draftBody' "$PRD/review-posted.json" >/dev/null \
+  && ok "... the same string as the posted body" || ko "... the same string as the posted body"
+rm -rf "$TMP/norun-home2"; mkdir -p "$TMP/norun-home2/.adorno"; cp "$KH/registry.json" "$TMP/norun-home2/.adorno/"
+expect_exit 0 "no open run: the script needs none" -- env HOME="$TMP/norun-home2" "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" --post blocking
+jq -e --arg k "$KEY" '.seen | has($k)' "$TMP/norun-home2/.adorno/state/review-analyzed.json" >/dev/null && ok "... same record" || ko "... same record"
+
+fresh
+jq -n '{seen: ([range(5000) | {key: "old/repo#\(.)@s", value: (1577836800 + . | todate)}] | from_entries)}' >"$AF"
+expect_exit 0 "a build with 5000 heads already recorded" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+jq -e --arg k "$KEY" '(.seen | length) == 5000 and (.seen | has($k)) and (.seen | has("old/repo#0@s") | not) and (.seen | has("old/repo#1@s"))' "$AF" >/dev/null \
+  && ok "... 5000 kept: the new one in, the oldest out" || ko "... 5000 kept" "$(jq -c '.seen | length' "$AF")"
+jq -n '{seen: ([range(5000) | {key: "zz/repo#\(.)@s", value: "2099-01-01T00:00:00Z"}] | from_entries)}' >"$AF"
+expect_exit 0 "5000 heads all stamped later than the new one (2099)" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+jq -e --arg k "$KEY" '(.seen | length) == 5000 and (.seen | has($k))' "$AF" >/dev/null \
+  && ok "... the head just recorded is never the one evicted" || ko "... the new head evicted" "$(jq -c '.seen | length' "$AF")"
+mkdir -p "$TMP/datebin"  # a `date` that answers the record's stamp with a fixed second, and is the real one otherwise
+printf '%s\n' '#!/bin/sh' 'case "$*" in "-u +%Y-%m-%dT%H:%M:%SZ") echo 2030-01-01T00:00:00Z ;; *) exec /bin/date "$@" ;; esac' >"$TMP/datebin/date"
+chmod +x "$TMP/datebin/date"
+jq -n '{seen: ([range(5000) | {key: "zz/repo#\(.)@s", value: "2030-01-01T00:00:00Z"}] | from_entries)}' >"$AF"
+expect_exit 0 "5000 heads stamped in the very second of the new one (date stubbed)" -- env ADORNO_DRY_RUN=1 PATH="$TMP/datebin:$PATH" "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+jq -e --arg k "$KEY" '(.seen | length) == 5000 and .seen[$k] == "2030-01-01T00:00:00Z"' "$AF" >/dev/null \
+  && ok "... an equal stamp never evicts the head just recorded" || ko "... the new head evicted on a tie" "$(jq -c --arg k "$KEY" '[(.seen | length), .seen[$k]]' "$AF")"
+rm -f "$AF"
+expect_exit 0 "an upper-case repo name" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build Acme/Docs#22223 "$PRD" --workspace "$WS"
+expect_jq "... the key is lower case" ".key == \"$KEY\""
+jq -e --arg k "$KEY" '.seen | has($k)' "$AF" >/dev/null && ok "... and so is the record" || ko "... and so is the record" "$(cat "$AF")"
+[ "$(jq -r .repo "$PRD/analysis.json")" = Acme/Docs ] && ok "... analysis.json keeps the name as given" || ko "... repo as given"
+jq '(.data.search.nodes[] | select(.number == 22223)) |= (.repository.nameWithOwner = "Acme/Docs")' \
+  "$TMP/rafix/review-requested.json" >"$TMP/rafix/rr-upper.json"; mv "$TMP/rafix/rr-upper.json" "$TMP/rafix/review-requested.json"
+FAKE_FIX="$TMP/rafix" expect_exit 0 "pr-review-requested lists it as Acme/Docs" -- "$S/pr-review-requested"
+expect_jq "... analyzedHead against the lower-case record" '(.[] | select(.number == 22223) | .repo == "Acme/Docs" and .analyzedHead)'
+for st in '{ half' '{"seen":[]}' '{}' '[]'; do
+  fresh; printf '%s' "$st" >"$AF"; cp "$AF" "$TMP/af-before"
+  expect_exit 1 "a state file $st stops the build" -- build
+  grep -qF "$AF" "$TMP/err" && ok "... naming the file" || ko "... naming the file" "$(cat "$TMP/err")"
+  cmp -s "$AF" "$TMP/af-before" && [ ! -e "$PRD/analysis.json" ] && ok "... the file left byte for byte, no analysis.json" \
+    || ko "... the file left byte for byte, no analysis.json"
+done
+rm -f "$AF"
+
+dry_build() { env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" "$@"; }
+unrecorded() {  # unrecorded N NAME: no analysis.json, the head not in `seen`, N failures counted at it
+  [ ! -e "$PRD/analysis.json" ] && jq -e --arg k "$KEY" --argjson n "$1" '(.seen | has($k) | not) and .failed == {($k): $n}' "$AF" >/dev/null 2>&1 \
+    && ok "$2" || ko "$2" "$(cat "$AF" 2>&1)"
+}
+bad() {  # bad NAME WANT_ON_STDERR JQ_ON_DECISIONS — the build refuses, writes no analysis.json and does not record the head
+  fresh; rm -f "$AF"; jq "$3" "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+  expect_exit 1 "$1" -- dry_build
+  grep -qF -- "$2" "$TMP/err" && ok "... names it ($2)" || ko "... names it ($2)" "$(cat "$TMP/err")"
+  unrecorded 1 "... no analysis.json, the head not recorded, 1 failure counted"
+}
+bad "a finding without a decision" "ref 3" 'del(.decisions[3])'
+bad "a ref decided twice" "ref 1" '.decisions[2].ref = 1'
+bad "a ref beyond review.json" "ref 8" '.decisions[8].ref = 8'
+bad "a dropped finding without a reason" "reason" 'del(.decisions[2].reason)'
+bad "a changed severity without a reason" "reason" 'del(.decisions[4].reason)'
+bad "an empty summary" "summary" '.summary.goal = ""'
+bad "Adorno's own finding without a title" "title" 'del(.decisions[8].title)'
+PER="one posted decision per comment (fix the decisions: review-final.json must not be changed after a post)"
+bad "fewer posted decisions than review-final.json's comments" "1 decisions posted, review-final.json has 2 inline comments: $PER" '.decisions[1].status = "kept"'
+fresh; rm -f "$AF"; jq '.comments = []' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+expect_exit 1 "more posted decisions than review-final.json's comments" -- dry_build
+grep -qF "2 decisions posted, review-final.json has 0 inline comments: $PER" "$TMP/err" && ok "... names it" || ko "... names it" "$(cat "$TMP/err")"
+unrecorded 1 "... no analysis.json, the head not recorded, 1 failure counted"
+fresh; rm -f "$AF"; jq '.comments = [.comments[0] | .body = "issue (blocking): the cursor ignores the sort key."]' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+jq '.decisions[1].status = "kept"' "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+expect_exit 1 "--post blocking: a non-blocker decided posted" -- dry_build --post blocking
+grep -qF "decision 0" "$TMP/err" && grep -qF "blocker" "$TMP/err" && ok "... names it" || ko "... names it" "$(cat "$TMP/err")"
+unrecorded 1 "... no analysis.json, the head not recorded, 1 failure counted"
+jq '.decisions[0] |= (.severity = "blocker" | .reason = "Data loss on the next page.")' "$PRD/review-decisions.json" >"$TMP/ra-dec.json"
+cp "$TMP/ra-dec.json" "$PRD/review-decisions.json"
+expect_exit 0 "--post blocking: the blocker decided posted" -- dry_build --post blocking
+jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null && ok "... recorded, the failure counted before it cleared" || ko "... recorded, count cleared" "$(cat "$AF")"
+fresh; rm -f "$AF"; printf '{ half' >"$PRD/review-decisions.json"
+expect_exit 1 "review-decisions.json that is not JSON" -- build
+grep -qF "review-decisions.json" "$TMP/err" && ok "... names the file" || ko "... names the file" "$(cat "$TMP/err")"
+unrecorded 1 "... counted like any failed build"
+fresh; rm -f "$AF"; rm "$PRD/review-final.json"
+expect_exit 1 "review-final.json missing" -- build
+grep -qF "review-final.json" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"
+unrecorded 1 "... nothing written, counted"
+fresh; rm -f "$AF"; jq '.findings[0].title = ""' "$RAFIX/review.json" >"$PRD/review.json"
+expect_exit 1 "a review.json the one call back to Adorno cannot fix (an empty title)" -- build
+grep -qF "review.json is not an output of review-merge" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"
+unrecorded 1 "... nothing written, counted"
+
+# a build that keeps failing is bounded like a post that keeps failing: the 3rd failure at a head records it
+fresh; rm -f "$AF"; jq 'del(.decisions[3])' "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+for n in 1 2; do
+  expect_exit 1 "the same fault, failed build $n at this head" -- build
+  unrecorded "$n" "... no analysis.json, the head not recorded, $n counted"
+  grep -qF "ref 3" "$TMP/err" && grep -qF "failure $n of 3" "$TMP/err" && ok "... the fault and the count on stderr" || ko "... the fault and the count on stderr" "$(cat "$TMP/err")"
+done
+expect_exit 1 "the 3rd failed build at the same head" -- build
+[ ! -e "$PRD/analysis.json" ] && jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null \
+  && ok "... the head recorded, its count cleared, still no analysis.json" || ko "... the head recorded, no analysis.json" "$(cat "$AF")"
+grep -qF "ref 3" "$TMP/err" && grep -qF "3 times" "$TMP/err" && grep -qF -- "--include-reviewed" "$TMP/err" \
+  && ok "... the reason on stderr names the fault, the failures and --include-reviewed" || ko "... the reason on stderr" "$(cat "$TMP/err")"
+FAKE_FIX="$TMP/rafix" expect_exit 0 "pr-review-requested after it" -- "$S/pr-review-requested"
+expect_jq "... the PR is analyzedHead: not analyzed again at every run" '(.[] | select(.number == 22223) | .analyzedHead) == true'
+cp "$AF" "$TMP/af-before"
+expect_exit 1 "a failed build at a head already recorded (the call back, --include-reviewed)" -- build
+cmp -s "$AF" "$TMP/af-before" && [ ! -e "$PRD/analysis.json" ] && ok "... the record stays, nothing counted" || ko "... the record stays, nothing counted" "$(cat "$AF")"
+seed 2; cp "$RAFIX/review-decisions.json" "$PRD/review-decisions.json"
+expect_exit 0 "a build that passes after 2 failures" -- dry_build
+jq -e --arg k "$KEY" '(.seen | has($k)) and .failed == {}' "$AF" >/dev/null && ok "... recorded, the count cleared" || ko "... recorded, the count cleared" "$(cat "$AF")"
+fresh; printf '{ half' >"$AF"; jq 'del(.decisions[3])' "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+expect_exit 1 "a fault with a state file that does not parse" -- build
+grep -qF "ref 3" "$TMP/err" && grep -qF "$AF" "$TMP/err" && [ "$(cat "$AF")" = '{ half' ] && ok "... both named, the file left as is, nothing counted" \
+  || ko "... both named, the file left as is" "$(cat "$TMP/err")"
+rm -f "$AF"
+fresh
+expect_exit 2 "a workspace that is not a git checkout" -- "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$TMP/nowhere"
+[ ! -e "$AF" ] && ok "... a usage error is not counted" || ko "... a usage error is not counted" "$(cat "$AF")"
+expect_exit 2 "an unknown subcommand" -- "$S/review-analysis" nope
+rm -f "$AF"
+
+echo "review-analysis models (after run-end)"
+RARUN="$ROOT/tests/fixtures/review-analysis/run" FLASH="deepseek/deepseek-v4.1-flash-1017" PRO="deepseek/deepseek-v4.1-pro-1017"
+python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RARUN/events.jsonl" >"$TMP/err" 2>&1 \
+  && ok "the fixture's journal is schema-valid" || ko "the fixture's journal is schema-valid" "$(cat "$TMP/err")"
+ramodels() { "$S/review-analysis" models "$PRD" "$@"; }
+fresh; ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" >/dev/null
+nomodels='del(.findings[].agents[].models)'
+jq "$nomodels" "$PRD/analysis.json" >"$TMP/ra-before.json"
+expect_exit 0 "models from usage.json and the journal" -- ramodels --usage "$RARUN/usage.json" --journal "$RARUN/events.jsonl"
+expect_jq "... prints the file and the counts (Adorno's agent never names the PR: unknown)" \
+  ".analysis == \"$PRD/analysis.json\" and .resolved == 9 and .unknown == 1"
+grep -qF "agent:adorno" "$TMP/err" && ok "... the unknown agent named on stderr" || ko "... the unknown agent named on stderr" "$(cat "$TMP/err")"
+out="$(cat "$PRD/analysis.json")"
+expect_jq "... each specialist of pr-22223 on its model, through its workspace (/, space, quote, end of input)" \
+  "[.findings[].agents[] | select(.name == \"agent:review:back\" or .name == \"agent:review:tests\") | .models] | unique == [[\"$FLASH\"]]"
+expect_jq "... a rerun (two agents of one name) lists both models, sorted" \
+  "[.findings[].agents[] | select(.name == \"agent:review:code\") | .models] | unique == [[\"$FLASH\", \"$PRO\"]]"
+expect_jq "... another PR's agent (pr-222230) gives nothing" '[.. | strings | select(test("gpt-6"))] == []'
+expect_jq "... Adorno's own finding stays unknown" '.findings[8].agents == [{name: "agent:adorno", models: ["unknown"]}]'
+expect_jq "... still contract v1" "$V1"
+jq "$nomodels" "$PRD/analysis.json" | cmp -s - "$TMP/ra-before.json" && ok "... nothing changed but the models" || ko "... nothing changed but the models"
+cp "$RARUN/events.jsonl" "$TMP/ra-events.jsonl"
+printf '%s\n' "{\"v\":1,\"t\":\"2026-01-02T09:30:00.000Z\",\"run\":\"20260102T090000-2000-1\",\"session\":\"sess-ra\",\"actor\":\"agent:a1b2c3d4e5f60004\",\"parent\":\"session\",\"type\":\"tool.call\",\"tool\":\"Write\",\"input\":\"$PRD/review-decisions.json\",\"dur\":7}" >>"$TMP/ra-events.jsonl"
+expect_exit 0 "an agent that names the PR's folder of the run" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events.jsonl"
+expect_jq "... is linked too: nothing unknown" '.resolved == 10 and .unknown == 0'
+out="$(cat "$PRD/analysis.json")"
+expect_jq "... agent:adorno on its model" ".findings[8].agents == [{name: \"agent:adorno\", models: [\"$FLASH\"]}]"
+cp "$PRD/analysis.json" "$TMP/ra-once.json"
+expect_exit 0 "models a second time" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events.jsonl"
+cmp -s "$PRD/analysis.json" "$TMP/ra-once.json" && ok "... the same file (deterministic)" || ko "... the same file"
+expect_exit 0 "usage.json missing" -- ramodels --usage "$TMP/nowhere/usage.json" --journal "$TMP/ra-events.jsonl"
+expect_jq "... every model unknown" '.resolved == 0 and .unknown == 10'
+grep -qF "$TMP/nowhere/usage.json" "$TMP/err" && ok "... the missing file named on stderr" || ko "... the missing file named" "$(cat "$TMP/err")"
+[ "$(jq '[.findings[].agents[].models] | unique' -c "$PRD/analysis.json")" = '[["unknown"]]' ] \
+  && ok "... and written as unknown (a stale model never stays)" || ko "... written as unknown"
+expect_exit 0 "the journal missing (ADORNO_JOURNAL=0)" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/nowhere/events.jsonl"
+expect_jq "... every model unknown" '.resolved == 0 and .unknown == 10'
+grep -qF "$TMP/nowhere/events.jsonl" "$TMP/err" && ok "... the missing file named on stderr" || ko "... the missing file named" "$(cat "$TMP/err")"
+printf 'not json\n' >"$TMP/ra-bad-usage.json"
+expect_exit 0 "usage.json that does not parse" -- ramodels --usage "$TMP/ra-bad-usage.json" --journal "$TMP/ra-events.jsonl"
+expect_jq "... unknown, never guessed" '.unknown == 10'
+for us in '{"agents": []}' '{}'; do
+  ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events.jsonl" >/dev/null 2>&1  # models written first
+  printf '%s' "$us" >"$TMP/ra-empty-usage.json"
+  expect_exit 0 "usage.json $us (no agent)" -- ramodels --usage "$TMP/ra-empty-usage.json" --journal "$TMP/ra-events.jsonl"
+  expect_jq "... every model unknown" '.resolved == 0 and .unknown == 10'
+  grep -qF "lists no agent" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
+  [ "$(jq -c '[.findings[].agents[].models] | unique' "$PRD/analysis.json")" = '[["unknown"]]' ] \
+    && ok "... the models written before replaced by unknown" || ko "... models replaced by unknown"
+done
+cp "$TMP/ra-events.jsonl" "$TMP/ra-events-other.jsonl"
+printf '%s\n' '{"v":1,"t":"2026-01-02T09:31:00.000Z","run":"20260102T090000-2000-1","session":"sess-ra","actor":"agent:a1b2c3d4e5f60006","parent":"session","type":"tool.call","tool":"Read","input":"/home/dev/.adorno/workspaces/other__docs/pr-22223/x","dur":7}' >>"$TMP/ra-events-other.jsonl"
+expect_exit 0 "an agent of another repo's PR with the same number" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events-other.jsonl"
+jq -e '[.. | strings | select(test("gpt-6"))] == []' "$PRD/analysis.json" >/dev/null \
+  && ok "... its model is not attached" || ko "... its model is not attached" "$(jq -c '[.findings[].agents[]] | unique' "$PRD/analysis.json")"
+rm -f "$PRD/analysis.json"
+expect_exit 1 "no analysis.json in the folder (build did not pass)" -- ramodels --usage "$RARUN/usage.json" --journal "$TMP/ra-events.jsonl"
+expect_exit 2 "models without --journal" -- ramodels --usage "$RARUN/usage.json"
+rm -f "$AF"
 
 echo "pr-areas: tricky paths"
 printf 'diff --git "a/client/\\303\\251 x.tsx" "b/client/\\303\\251 x.tsx"\n--- "a/client/\\303\\251 x.tsx"\n+++ "b/client/\\303\\251 x.tsx"\n@@ -1 +1 @@\n+const a = 1\ndiff --git a/server/old.ts b/server/old.ts\ndeleted file mode 100644\n--- a/server/old.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n' >"$TMP/tricky.diff"

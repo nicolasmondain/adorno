@@ -1,0 +1,242 @@
+#!/usr/bin/env bash
+# Usage: review-analysis build owner/repo#N PR_DIR --workspace DIR [--producer TEXT] [--post blocking|all]
+# Assembles PR_DIR/analysis.json ("PR analysis v1", handed to a host app such as Takt) from the files of the PR's
+# review in PR_DIR: review.json (review-merge), review-decisions.json (agent:adorno: the summary and one decision per
+# finding), review-final.json and, when the session ran pr-review-submit, review-posted.json (its output, which sets
+# `review.state`). `draftBody` is the body GitHub received when a review was posted (review-posted.json › body: footer,
+# overflow and 422 fold included), else review-final.json › body. `headSha` is the workspace's HEAD (what was analyzed).
+# Exit 1 naming the fault (a finding without a decision, a ref decided twice or unknown, a missing reason, an empty
+# summary, a missing or broken file, not one `posted` decision per inline comment of review-final.json, a non-blocker
+# `posted` under --post blocking): no analysis.json, and the failed build is counted at its head in the same file and
+# map as the failed posts below. The 3rd failure at a head records it all the same (still exit 1, the stderr names
+# --include-reviewed), so a fault that repeats is not analyzed again at every run; a head already recorded stays so.
+# Then records that head in ~/.adorno/state/review-analyzed.json (analyzed_file; read by pr-review-requested), unless
+# a review was to be posted and was not: outside a dry run, review-final.json has a comment (or, under --post all,
+# a body) and review-posted.json is missing or is not an output of pr-review-submit. Then analysis.json is still
+# written, any record of that head is removed (the PR comes back on the next run), the failed post is counted and the
+# output says `recorded: false` with the reason. The 3rd failure (post or build) at the same head records it
+# (`recorded: true` with a `reason`); a success or a new head clears the count. A key already recorded keeps its
+# first time, which is `analyzedAt`. A state file that does not parse: exit 1, left as is, nothing counted.
+# Prints {analysis, findings, blocking, review, key, recorded[, reason]}. No GitHub call, no level: any mode, any run.
+#
+# Usage: review-analysis models PR_DIR --usage FILE --journal FILE
+# After run-end: sets findings[].agents[].models in PR_DIR/analysis.json from the run's usage.json (run-end) and its
+# journal's events.jsonl, and changes nothing else. An agent of usage.json (`agent-<hex>`) belongs to the PR when one of
+# its own tool calls (actor `agent:<hex>`) names PR_DIR followed by `/`, or `/workspaces/<owner>__<name>/pr-<N>`
+# followed by `/`, a space, a quote or the end; its name is its type (`adorno` -> agent:adorno,
+# `adorno-agent-<type>-<specialty>` -> agent:<type>:<specialty>, a leading `adorno:` dropped). A finding's agent gets
+# the sorted models of the linked agents of its name; none linked, a file missing or unreadable -> ["unknown"], said
+# on stderr, exit 0 (never guessed). Prints {analysis, resolved, unknown} (counts of findings[].agents[]).
+. "$(dirname "$0")/_lib.sh"
+
+write_json() { printf '%s\n' "$2" >"$1.$$"; mv "$1.$$" "$1"; }  # write_json FILE JSON: whole or not at all
+
+models() {
+  local musage="usage: review-analysis models PR_DIR --usage FILE --journal FILE"
+  local dir="${1:-}" uf="" jf="" af agents='[]' linked='[]' ws out
+  [ -d "$dir" ] || die "$musage" "$E_USAGE"
+  dir="$(cd "$dir" && pwd)"
+  shift
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || die "$musage" "$E_USAGE"
+    case "$1" in
+      --usage) uf="$2" ;;
+      --journal) jf="$2" ;;
+      *) die "$musage" "$E_USAGE" ;;
+    esac
+    shift 2
+  done
+  [ -n "$uf" ] && [ -n "$jf" ] || die "$musage" "$E_USAGE"
+  af="$dir/analysis.json"
+  jq -e '(.repo | type) == "string" and (.number | type) == "number" and (.findings | type) == "array"' "$af" >/dev/null 2>&1 \
+    || die "$af is missing or not an analysis.json: run review-analysis build first"
+
+  if [ ! -f "$uf" ]; then log "$uf is missing: models unknown"
+  elif ! agents="$(jq -c '[(.agents // [])[] | select((.id | type) == "string" and (.models | type) == "array")
+      | {id: (.id | sub("^agent-"; "")), models: [.models[] | select(type == "string" and length > 0)],
+         name: ((.type // "") | sub("^adorno:"; "")
+                | if . == "adorno" then "agent:adorno"
+                  else ((capture("^adorno-agent-(?<t>[a-z]+)-(?<s>.+)$") | "agent:\(.t):\(.s)") // .) end)}]' "$uf" 2>/dev/null)"; then
+    log "$uf is not a usage.json of run-end: models unknown"; agents='[]'
+  elif [ "$agents" = '[]' ]; then log "$uf lists no agent (usage unavailable?): models unknown"
+  fi
+  if [ ! -f "$jf" ]; then log "$jf is missing (journal off?): models unknown"
+  else
+    ws="$(jq -r '"/workspaces/\(.repo | sub("/"; "__"))/pr-\(.number)"' "$af")"
+    # a line that does not parse (a journal being written) is skipped, never guessed from
+    linked="$(jq -cnR --arg dir "$dir/" --arg ws "$ws" '[inputs | fromjson? | select(type == "object" and .type == "tool.call"
+        and (.actor | type) == "string" and (.actor | startswith("agent:")) and (.input | type) == "string")
+      | select(.input as $i | ($i | contains($dir)) or ($i | endswith($ws))
+               or any($ws + "/", $ws + " ", $ws + "\"", $ws + "'"'"'"; . as $p | $i | contains($p)))
+      | .actor | sub("^agent:"; "")] | unique' "$jf")"
+  fi
+
+  out="$(jq --argjson agents "$agents" --argjson linked "$linked" '
+    ([$agents[] | select(.id | IN($linked[]))] | group_by(.name)
+     | map({key: .[0].name, value: (map(.models[]) | unique)}) | from_entries) as $m
+    | .findings[].agents[] |= (.models = ($m[.name] // [] | if . == [] then ["unknown"] else . end))' "$af")"
+  write_json "$af" "$out"
+  out="$(jq -r '[.findings[].agents[] | select(.models == ["unknown"]) | .name] | unique | join(", ")' "$af")"
+  [ -z "$out" ] || log "models unknown (no agent of the run linked to this PR): $out"
+  jq --arg a "$af" '[.findings[].agents[] | .models == ["unknown"]] as $u
+    | {analysis: $a, resolved: ($u | map(select(. | not)) | length), unknown: ($u | map(select(.)) | length)}' "$af"
+}
+
+usage="usage: review-analysis build owner/repo#N PR_DIR --workspace DIR [--producer TEXT] [--post blocking|all]
+       review-analysis models PR_DIR --usage FILE --journal FILE"
+if [ "${1:-}" = models ]; then shift; models "$@"; exit 0; fi
+[ "${1:-}" = build ] || die "$usage" "$E_USAGE"
+parse_ref "${2:-}"
+dir="${3:-}"
+[ -d "$dir" ] || die "$usage" "$E_USAGE"
+dir="$(cd "$dir" && pwd)"  # the host app reads analysis.json by its absolute path
+shift 3
+ws="" producer="adorno workflow:pr:review" post=all
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] || die "$usage" "$E_USAGE"
+  case "$1" in
+    --workspace) ws="$2" ;;
+    --producer) producer="$2" ;;
+    --post) post="$2" ;;
+    *) die "$usage" "$E_USAGE" ;;
+  esac
+  shift 2
+done
+case "$post" in all|blocking) ;; *) die "$usage" "$E_USAGE" ;; esac
+[ -n "$ws" ] && [ -n "$producer" ] || die "$usage" "$E_USAGE"
+sha="$(git -C "$ws" rev-parse HEAD 2>/dev/null)" || die "--workspace is not a git checkout: $ws" "$E_USAGE"
+key="$(jq -rn --arg r "$REPO" --arg n "$((10#$NUM))" --arg s "$sha" "$ANALYZED_KEY_JQ"' analyzed_key($r; $n; $s)')"
+
+# The state (analyzed_file), always read and written under the lock. A failure at this head, a build that cannot
+# complete or a post that failed, is counted; the 3rd one records the head all the same, so a failure that repeats (a
+# review.json the call back cannot fix, a refusal, an expired run) is not analyzed again at every run. A success, or
+# a new head of the PR, clears the count.
+load_state() {  # -> af, state; dies on a file that does not parse, left as is
+  af="$(analyzed_file)" state='{"seen":{}}'
+  [ ! -e "$af" ] || { analyzed_check "$af"; state="$(cat "$af")"; }
+}
+count_failure() {  # count_failure WHY -> n, rec (false before the 3rd), why (the reason, at the 3rd)
+  n="$(jq --arg k "$key" '(.failed[$k] // 0) + 1' <<<"$state")" rec=true
+  if [ "$n" -lt 3 ]; then
+    rec=false; log "the head is not recorded, the PR comes back on the next run (failure $n of 3)"
+  else
+    why="failed $n times at this head ($1): recorded so it is not analyzed again; --include-reviewed takes it again"
+    log "$why"
+  fi
+}
+save_state() {  # save_state AT: the head recorded at AT when rec, else its n failures
+  # the new key is added after the cap, never evicted by entries of the same second
+  # shortcut: keeps the 5000 most recent heads; raise it or prune by closed PRs if re-analysis of old PRs shows up
+  # shortcut: `failed` counts of a PR closed between two failures are never pruned; prune them with the cap if the file grows
+  state="$(jq --arg k "$key" --arg at "$1" --argjson rec "$rec" --argjson n "$n" '
+    ($k | sub("@[^@]*$"; "@")) as $pr
+    | .failed = ((.failed // {}) | with_entries(select(.key | startswith($pr) | not)))
+    | if $rec then .seen = ((.seen | del(.[$k]) | to_entries | sort_by(.value) | .[-4999:] | from_entries) + {($k): $at})
+      else del(.seen[$k]) | .failed[$k] = $n end' <<<"$state")"
+  mkdir -p "$(dirname "$af")"
+  write_json "$af" "$state"
+}
+failed_build() {  # failed_build FAULT, under the lock
+  local af state n rec why
+  load_state
+  if jq -e --arg k "$key" '.seen | has($k)' <<<"$state" >/dev/null; then
+    log "this head is already recorded: it stays so"
+  else
+    count_failure "$1"; save_state "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  fi
+}
+fault() { log "$1"; with_lock review-analyzed failed_build "$1"; exit 1; }  # fault MSG: a build that cannot complete
+
+rj="$dir/review.json" dj="$dir/review-decisions.json" fj="$dir/review-final.json" pj="$dir/review-posted.json"
+for f in "$rj" "$dj" "$fj"; do
+  [ -f "$f" ] || fault "$f is missing"
+  jq -e . "$f" >/dev/null 2>&1 || fault "$f is not JSON"
+done
+# Checked here, field by field, so that what assemble copies from it is already what contract v1 requires.
+jq -e 'def nes: type == "string" and length > 0;
+       (.findings | type) == "array" and all(.findings[]; (.severity | IN("blocker", "major", "minor", "question"))
+       and (.title | nes) and ((.detail // "") | type) == "string"
+       and (.agents | type) == "array" and (.agents | length) > 0 and all(.agents[]; nes))' "$rj" >/dev/null \
+  || fault "$rj is not an output of review-merge (findings[]: severity, a title, a text detail, agents)"
+jq -e '(.body | type) == "string" and ((.comments // []) | type) == "array"' "$fj" >/dev/null \
+  || fault "$fj needs a string body and a comments array"
+
+# Every fault of review-decisions.json at once, so a single call back to Adorno can fix them all.
+faults="$(jq -r --slurpfile r "$rj" --slurpfile fin "$fj" --arg post "$post" '
+  def nes: type == "string" and length > 0;
+  ($r[0].findings) as $f | (.decisions // null) as $d
+  | (if (.summary | type) == "object" and (.summary as $s | all("language", "context", "goal"; $s[.] | nes)) then empty
+   else "summary: language, context and goal must be non-empty strings" end),
+  (if ($d | type) != "array" then "decisions must be an array" else
+    ($d | to_entries[] | .key as $i | .value
+     | (if .severity | IN("blocker", "major", "minor", "question") then empty
+        else "decision \($i): severity must be blocker, major, minor or question" end),
+       (if .status | IN("posted", "kept", "dropped") then empty else "decision \($i): status must be posted, kept or dropped" end),
+       (if $post == "blocking" and .status == "posted" and .severity != "blocker" then
+          "decision \($i): under --post blocking, only a blocker is posted" else empty end),
+       (if has("ref") then
+          (if (.ref | type) == "number" and .ref == (.ref | floor) and .ref >= 0 and .ref < ($f | length) then
+             (if (.status == "dropped" or .severity != $f[.ref].severity) and (.reason | nes | not) then
+                "decision \($i) (ref \(.ref)): a reason is required when a finding is dropped or its severity changes"
+              else empty end)
+           else "ref \(.ref): no such finding in review.json (\($f | length) findings, from 0)" end)
+        else
+          (if .title | nes then empty else "decision \($i): a finding of Adorno'"'"'s own (no ref) needs a title" end),
+          (if .status == "dropped" and (.reason | nes | not) then "decision \($i): a dropped finding needs a reason" else empty end)
+        end)),
+    ([$d[] | select(has("ref")) | .ref] | group_by(.)[] | select(length > 1) | "ref \(.[0]) is decided twice"),
+    (range($f | length) as $i | select([$d[] | select(.ref == $i)] == []) | "ref \($i): no decision for this finding of review.json"),
+    (([$d[] | select(.status == "posted")] | length) as $p | (($fin[0].comments // []) | length) as $c
+     | if $p == $c then empty
+       else "\($p) decisions posted, review-final.json has \($c) inline comments: one posted decision per comment (fix the decisions: review-final.json must not be changed after a post)" end)
+  end)' "$dj")"
+[ -z "$faults" ] || fault "$dj: $(printf '%s' "$faults" | paste -sd ';' - | sed 's/;/; /g')"
+
+# The review on GitHub: what pr-review-submit printed, when it ran. A review was meant outside a dry run when
+# review-final.json has something pr-review-submit would post under --post.
+review='{"state":"none"}' reason="" draft="$(jq -c .body "$fj")"  # the draft: what GitHub holds once posted
+if [ -e "$pj" ]; then
+  if jq -e '.dryRun == true' "$pj" >/dev/null 2>&1; then :
+  elif jq -e '(.pending == true or .submitted == true) and (.url | type) == "string" and (.url | length) > 0
+              and (.body | type) == "string"' "$pj" >/dev/null 2>&1; then
+    review="$(jq -c '{state: (if .submitted then "submitted" else "pending" end), url}' "$pj")"
+    draft="$(jq -c .body "$pj")"
+  else
+    reason="$pj is not an output of pr-review-submit: the review was not posted"
+  fi
+elif ! dry_run && jq -e --arg post "$post" '((.comments // []) | length) > 0 or ($post == "all" and .body != "")' "$fj" >/dev/null; then
+  reason="a review was to be posted and $pj is missing: pr-review-submit failed or did not run"
+fi
+
+assemble() {  # assemble ANALYZED_AT -> analysis.json (contract v1: plan of the run, SKILL.md)
+  jq -n --slurpfile r "$rj" --slurpfile d "$dj" --argjson draft "$draft" --argjson review "$review" \
+    --arg repo "$REPO" --argjson num "$((10#$NUM))" --arg sha "$sha" --arg at "$1" --arg producer "$producer" '
+    def opt($k; $t): if (.[$k] | type) == $t and ($t != "string" or (.[$k] | length) > 0) then {($k): .[$k]} else {} end;
+    def entry($src; $dec; $agents):
+      {blocking: ($dec.severity == "blocker"), severity: $dec.severity,
+       status: (if $dec.status == "posted" and $review.state == "none" then "kept" else $dec.status end)}
+      + ($dec | opt("reason"; "string")) + ($src | opt("file"; "string") + opt("line"; "number"))
+      + {title: $src.title, detail: ($src.detail // "")} + ($src | opt("fix"; "string"))
+      + {agents: [$agents[] | {name: ., models: ["unknown"]}]};
+    $d[0].decisions as $ds
+    | {version: 1, repo: $repo, number: $num, headSha: $sha, analyzedAt: $at, producer: $producer,
+       summary: ($d[0].summary | {language, context, goal}), review: $review}
+    + (if $draft == "" then {} else {draftBody: $draft} end)
+    + {findings: ([$r[0].findings | to_entries[] | .key as $i | entry(.value; first($ds[] | select(.ref == $i)); .value.agents)]
+                  + [$ds[] | select(has("ref") | not) | entry(.; .; ["agent:adorno"])])}'
+}
+
+# Under the lock: the time of the record (the first one, if any), analysis.json, the record, then the output.
+record() {
+  local af state at="" rec=true why="$reason" n=0
+  load_state
+  [ -z "$why" ] || { log "$why"; count_failure "$why"; }
+  [ "$rec" = false ] || at="$(jq -r --arg k "$key" '.seen[$k] // empty' <<<"$state")"
+  [ -n "$at" ] || at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  write_json "$dir/analysis.json" "$(assemble "$at")"
+  save_state "$at"
+  jq --arg a "$dir/analysis.json" --arg key "$key" --argjson rec "$rec" --arg reason "$why" \
+    '{analysis: $a, findings: (.findings | length), blocking: ([.findings[] | select(.blocking)] | length), review,
+      key: $key, recorded: $rec} + (if $reason == "" then {} else {reason: $reason} end)' "$dir/analysis.json"
+}
+with_lock review-analyzed record

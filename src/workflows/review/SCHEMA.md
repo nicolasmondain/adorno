@@ -38,7 +38,7 @@ flowchart TD
 flowchart TD
   A["Input: optional owner/repo, --mode, flags"] --> B["run-begin L3, one --repo per repo"]
   B --> C["pr-review-requested"]
-  C --> D{"Unregistered, draft, reviewedHead, pendingReview, team-only with --direct-only?"}
+  C --> D{"Unregistered, draft, reviewedHead, analyzedHead, pendingReview, team-only with --direct-only?"}
   D -->|"yes"| E["Drop and cite in report"]
   D -->|"no"| X["Keep the first --max (5 by default), least recently updated first"]
   X -->|"beyond --max"| Y["Deferred, cited in report"]
@@ -50,8 +50,11 @@ flowchart TD
   H --> I
   I --> J["Batches of max_parallel: specialists in the same turn"]
   J --> K["Keep only merged review.json and adorno pass"]
-  K --> L["Report table sorted by urgency"]
+  K --> AN["review-analysis build per PR: analysis.json, head recorded unless the build failed or a review to post was not posted (recorded at the 3rd failure at that head)"]
+  J -->|"run-budget non-zero: PRs not started skipped, not recorded"| M
+  AN --> M["run-end: usage.json"]
+  M --> MO["Per analyzed PR: review-analysis models, then store_pr_analysis if the tool exists (else skipped)"]
+  MO --> L["Report table sorted by urgency, analysis.json path and hand-off per PR"]
   E --> L
   Y --> L
-  L --> M["run-end"]
 ```
