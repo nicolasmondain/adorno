@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: pr-review-submit owner/repo#N REVIEW_FILE
+# Usage: pr-review-submit owner/repo#N REVIEW_FILE [--post blocking|all]
 # Creates a review written as JSON:
 #   {"event": "PENDING|COMMENT|REQUEST_CHANGES|APPROVE", "body": "...",
 #    "comments": [{"path": "src/a.ts", "line": 12, "side": "RIGHT", "body": "..."}]}
@@ -8,11 +8,20 @@
 # At most `max_inline` inline comments (repos.yaml, 8 by default): the rest go into the body, and so do
 # all of them if GitHub rejects one (line outside the diff). Refuses when you already have a pending
 # review on the PR. Needs L3. ADORNO_DRY_RUN=1 prints the payload instead of posting it.
+# --post blocking (default: all) refuses, before any GitHub call, a file with no comment or with a
+# comment whose body does not start with `issue (blocking):`: no blocker means nothing on GitHub.
 . "$(dirname "$0")/_lib.sh"
 
+usage="usage: pr-review-submit owner/repo#N REVIEW_FILE [--post blocking|all]"
 parse_ref "${1:-}"
 file="${2:-}"
-[ -s "$file" ] || die "usage: pr-review-submit owner/repo#N REVIEW_FILE" "$E_USAGE"
+[ -s "$file" ] || die "$usage" "$E_USAGE"
+post=all
+if [ "$#" -gt 2 ]; then
+  [ "$#" = 4 ] && [ "$3" = "--post" ] || die "$usage" "$E_USAGE"
+  post="$4"
+fi
+case "$post" in all|blocking) ;; *) die "$usage" "$E_USAGE" ;; esac
 require_level "$REPO" L3 review
 
 jq -e '
@@ -21,6 +30,9 @@ jq -e '
   and ((.comments // []) | all(.path | type == "string") and all(.line | type == "number")
                          and all(.body | type == "string" and length > 0))' "$file" >/dev/null \
   || die "invalid review file: event, body and comments[].{path,line,body} are required" "$E_USAGE"
+[ "$post" = all ] || jq -e '(.comments // []) | length > 0 and all(.body | startswith("issue (blocking):"))' \
+  "$file" >/dev/null \
+  || die "--post blocking: every comment must start with 'issue (blocking):', and there must be at least one" "$E_USAGE"
 
 event="$(jq -r '.event // "PENDING"' "$file")"
 [ "$event" = "PENDING" ] || require_level "$REPO" L3 submit

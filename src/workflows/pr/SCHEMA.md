@@ -77,7 +77,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A["Input: owner/repo#N, --mode"] --> B["run-begin L3"]
+  A["Input: owner/repo#N, --mode, --post blocking|all"] --> B["run-begin L3"]
   B --> C{"PR closed, draft, or pendingReview?"}
   C -->|"yes"| X["Stop and say so"]
   C -->|"no"| D["pr-workspace + pr-diff"]
@@ -92,11 +92,14 @@ flowchart TD
   K -->|"consult requests"| L["Run specialists, recall adorno once"]
   L --> K
   K --> M["review-final.json and review-notes.md"]
-  M --> N{"Mode"}
+  M --> PB{"--post blocking and no comment (no red kept)?"}
+  PB -->|"yes"| NB["Nothing posted (no blocker): body stays a local draft"]
+  PB -->|"no"| N{"Mode"}
   N -->|"report"| O["Nothing published"]
-  N -->|"pending"| P["pr-review-submit without event"]
-  N -->|"auto"| Q["pr-review-submit with event"]
+  N -->|"pending"| P["pr-review-submit without event (+ --post blocking)"]
+  N -->|"auto"| Q["pr-review-submit with event (+ --post blocking)"]
   O --> R["Final report"]
+  NB --> R
   P --> R
   Q --> R
   R --> S["run-end"]

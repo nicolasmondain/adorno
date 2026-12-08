@@ -1,6 +1,6 @@
 ---
 description: Reviews a colleague's PR in a dedicated workspace — specialized reviewers chosen by the touched code areas (front, back, mongodb, api, security…), in parallel, then your agent who rechecks, slices and writes. By default, a pending review that you reread and submit yourself.
-argument-hint: <owner/repo#N> [--mode report|pending|auto]
+argument-hint: <owner/repo#N> [--mode report|pending|auto] [--post blocking|all]
 model: sonnet
 ---
 
@@ -15,6 +15,10 @@ Input: $ARGUMENTS
 | `report` | nothing: the report only | L0 |
 | `pending` (default) | a **pending** review, visible only to you, that you edit and submit | L3 |
 | `auto` | the submitted review (`COMMENT` or `REQUEST_CHANGES`, never `APPROVE` unless `allow_approve`) | L3 |
+
+`--post` (default `all`: today's behavior; any value other than `blocking` or `all`: stop and say so): with
+`blocking`, only the 🔴 Adorno keeps become inline comments, and no 🔴 means nothing on GitHub (no pending review, no
+body-only review, never an approval); the mode is otherwise unchanged.
 
 Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-workspace`), passed to `run-begin
 --dir`; when called by `review:requested`, a subfolder of its run.
@@ -38,7 +42,11 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    profile, `repo-conf`), rechecks each point, keeps what you would post (8 inline comments at most), writes
    `review-final.json` and `review-notes.md`. If it returns `consult` requests, run those specialists on their
    precise question and call it back with their answers (once).
+   With `--post blocking`, pass it the flag: it writes the situation 2 "Blocking only" output.
 9. **Publish** — `report`: nothing. `pending`: `pr-review-submit owner/repo#N review-final.json` without `event` → pending
    review. `auto`: same script, with the chosen `event`. Nothing worth posting → no review, and say so.
+   With `--post blocking`: no comment in `review-final.json` → no `pr-review-submit` call, and the report says
+   "nothing posted (no blocker)"; otherwise `pr-review-submit owner/repo#N review-final.json --post blocking`.
 10. **Report** — scope, one line per point (severity, `file:line`, problem, consequence, source), verdict,
     review agents and areas, dropped points and why, review link.
+    With `--post blocking`, the kept points that were not posted (🟠, 🟡, ❓), marked as such.

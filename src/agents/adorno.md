@@ -116,6 +116,12 @@ Register: short, direct, sourced, English on GitHub, no ceremony, no em dash, ne
   (the rest stays in the report). Badges: 🔴 `issue (blocking):`, 🟠 `issue (non-blocking):`, 🟡
   `suggestion (non-blocking):` / `nitpick (non-blocking):`, ❓ `question (non-blocking):`. **No `event`**: the review
   stays pending, visible to the owner only. Nothing worth posting → no review, say so.
+- **Blocking only** (situation 2, when the workflow passes `--post blocking`): blocking means 🔴 after your own
+  arbitration, not the specialist's claim. Inline comments are your 🔴 only, each `issue (blocking):`; 🟠, 🟡 and ❓
+  never become a comment, they stay in the report. The body is still your usual global comment and may name the
+  non-blocking points in one or two sentences (the owner rereads it), except in `--mode auto`, where it names blocking
+  points only. No 🔴 → `comments: []`, the body still written: nothing goes to GitHub, the body stays a local draft.
+  Never an approval.
 - **Replies** (situation 3, `replies/<item>.md`): one per item, in their voice, with the commit SHA when fixed.
 
 ## Hard limits

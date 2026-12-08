@@ -1260,6 +1260,22 @@ expect_exit 0 "pending allowed on my own PR" -- env ADORNO_DRY_RUN=1 "$S/pr-revi
 
 FAKE_PR_AUTHOR=alice FAKE_REVIEWS="$FAKE_FIX/reviews-pending.json" expect_exit 4 \
   "a pending review on a later page is found (pagination)" -- "$S/pr-review-submit" acme/docs#10 "$TMP/pending.json"
+jq '.body = "One null check to settle."' "$TMP/pending.json" >"$TMP/blocking.json"
+FAKE_PR_AUTHOR=alice ADORNO_DRY_RUN=1 expect_exit 0 "--post blocking: a blocking comment passes" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post blocking
+expect_jq "... the payload carries the comment and the body, no event" \
+  '.pending and (has("event") | not) and (.comments | length) == 1 and (.body | startswith("One null check to settle."))'
+FAKE_PR_AUTHOR=alice ADORNO_DRY_RUN=1 expect_exit 0 "--post all is today's behavior" -- "$S/pr-review-submit" acme/docs#10 "$TMP/review.json" --post all
+expect_jq "... a non-blocking comment still goes out" '(.comments | length) == 1 and .event == "COMMENT"'
+jq '.comments[0].body = "issue (non-blocking): rename?"' "$TMP/blocking.json" >"$TMP/nonblocking.json"
+: >"$FAKE_LOG"
+FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a non-blocking comment" -- "$S/pr-review-submit" acme/docs#10 "$TMP/nonblocking.json" --post blocking
+[ -s "$FAKE_LOG" ] && ko "... before any gh call" "$(cat "$FAKE_LOG")" || ok "... before any gh call"
+jq '.comments = []' "$TMP/blocking.json" >"$TMP/bodyonly.json"
+: >"$FAKE_LOG"
+FAKE_PR_AUTHOR=alice expect_exit 2 "--post blocking refuses a body-only review (no blocker, nothing on GitHub)" -- "$S/pr-review-submit" acme/docs#10 "$TMP/bodyonly.json" --post blocking
+[ -s "$FAKE_LOG" ] && ko "... before any gh call" "$(cat "$FAKE_LOG")" || ok "... before any gh call"
+expect_exit 2 "--post with an unknown value is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post some
+expect_exit 2 "--post with no value is refused" -- "$S/pr-review-submit" acme/docs#10 "$TMP/blocking.json" --post
 echo "pr-comment"
 ADORNO_DRY_RUN=1 expect_exit 0 "dry-run comment" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md"
 expect_jq "body shown" '.dryRun and .body == "Fixed in abc123.\n"'
