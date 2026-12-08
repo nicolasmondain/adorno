@@ -65,7 +65,8 @@ Not recorded in this version: an agent's `tier` (no producer knows it: the hooks
 `consult` between agents, and a handoff through a file. An agent's written files are not a field either: the viewer's
 server derives them from the agent's own `Write`, `Edit` and `NotebookEdit` calls.
 The owner's answer to a permission dialog is in no hook's payload: a call they let through shows as its `tool.call`
-right after the `permission`, one they refused as nothing more.
+right after the `permission`, one they refused as nothing more. A dialog the guard asked for is its `guard` event
+alone: the `permission` Claude Code reports for it right after is not written.
 
 The hooks are Claude Code's only (Codex and Gemini sessions record their scripts, not their turns). They do nothing
 outside a run, never block (`PostToolUse` is not even waited for) and always exit 0. A tool call is recorded by what

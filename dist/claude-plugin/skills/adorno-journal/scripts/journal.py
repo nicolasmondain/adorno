@@ -277,12 +277,42 @@ def event_for(kind, fields, run_id, session, actor, schema):
     return event
 
 
+GUARD_ASK_WINDOW_MS = 10_000
+
+
+def guard_asked(folder, event):
+    """True for a permission `ask` that the guard's own `ask` on the same command just recorded: the guard's question
+    is the dialog Claude Code then shows (and reports again as PermissionRequest), one dialog for the owner, one event
+    in the journal. Read from the journal's tail only: the guard writes a moment before."""
+    if event.get("type") != "permission" or event.get("decision") != "ask" or event.get("tool") != "Bash":
+        return False
+    try:
+        with open(os.path.join(folder, JOURNAL_FILES[0]), "rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 65536))
+            tail = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return False
+    for line in tail:
+        try:
+            seen = json.loads(line)
+        except ValueError:
+            continue
+        if (isinstance(seen, dict) and seen.get("type") == "guard" and seen.get("decision") == "ask"
+                and seen.get("actor") == event.get("actor") and seen.get("command") == event.get("input")
+                and 0 <= millis(seen.get("t", ""), event["t"]) <= GUARD_ASK_WINDOW_MS
+                and seen.get("t", "") <= event["t"]):
+            return True
+    return False
+
+
 def record(kind, fields, session, run=None, actor="session"):
     """Writes the event to each open run's journal. Returns how many journals got it."""
     schema, written = None, 0
     for run_id, folder in open_runs(session, run):
         schema = schema or load_schema()
         event = event_for(kind, fields, run_id, session, actor, schema)
+        if guard_asked(folder, event):
+            continue
         try:
             append(folder, event)
             written += 1

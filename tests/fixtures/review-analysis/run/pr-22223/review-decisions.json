@@ -1,0 +1,19 @@
+{
+  "summary": {
+    "language": "fr",
+    "context": "La liste des pages charge tout d'un coup ; cette PR s'appuie sur l'index ajouté la semaine dernière.",
+    "goal": "Paginer la liste par curseur, vingt éléments à la fois, côté API et côté interface."
+  },
+  "decisions": [
+    {"ref": 0, "severity": "major", "status": "posted"},
+    {"ref": 1, "severity": "minor", "status": "posted"},
+    {"ref": 2, "severity": "minor", "status": "dropped", "reason": "The handler only checks the format; the service decodes once."},
+    {"ref": 3, "severity": "minor", "status": "dropped", "reason": "A linter catches it; CI is red on it already."},
+    {"ref": 4, "severity": "question", "status": "kept", "reason": "The empty case may be covered by the API test suite; asked, not required."},
+    {"ref": 5, "severity": "question", "status": "kept"},
+    {"ref": 6, "severity": "question", "status": "kept"},
+    {"ref": 7, "severity": "question", "status": "kept"},
+    {"severity": "minor", "status": "kept", "file": "src/api/pages.ts", "line": 70, "title": "Error message echoes the raw cursor",
+     "detail": "An invalid cursor is copied into the 400 response.", "fix": "Say the cursor is invalid without repeating it."}
+  ]
+}

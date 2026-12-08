@@ -1,6 +1,6 @@
 ---
 description: Reviews a colleague's PR in a dedicated workspace — specialized reviewers chosen by the touched code areas (front, back, mongodb, api, security…), in parallel, then your agent who rechecks, slices and writes. By default, a pending review that you reread and submit yourself.
-argument-hint: <owner/repo#N> [--mode report|pending|auto]
+argument-hint: <owner/repo#N> [--mode report|pending|auto] [--post blocking|all]
 model: sonnet
 ---
 
@@ -8,13 +8,17 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 
 Input: $ARGUMENTS
 
-**Run** — before anything else: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:pr:review --mode <mode> --level L3 --repo owner/repo` (`--deny submit` in `pending` mode); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
+**Run** — before anything else: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:pr:review --mode <mode> --level L3 --repo owner/repo` (`--deny submit` in `pending` mode); keep `id`, `dir` (the run folder) and `journal`. Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
 
 | Mode | What goes to GitHub | Level |
 | --- | --- | --- |
 | `report` | nothing: the report only | L0 |
 | `pending` (default) | a **pending** review, visible only to you, that you edit and submit | L3 |
 | `auto` | the submitted review (`COMMENT` or `REQUEST_CHANGES`, never `APPROVE` unless `allow_approve`) | L3 |
+
+`--post` (default `all`: today's behavior; any value other than `blocking` or `all`: stop and say so): with
+`blocking`, only the 🔴 Adorno keeps become inline comments, and no 🔴 means nothing on GitHub (no pending review, no
+body-only review, never an approval); the mode is otherwise unchanged.
 
 Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-workspace`), passed to `run-begin
 --dir`; when called by `review:requested`, a subfolder of its run.
@@ -38,7 +42,36 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    profile, `repo-conf`), rechecks each point, keeps what you would post (8 inline comments at most), writes
    `review-final.json` and `review-notes.md`. If it returns `consult` requests, run those specialists on their
    precise question and call it back with their answers (once).
+   Pass it the mode and the flag (`--mode <mode> --post <post>`): with `--post blocking` it writes the situation 2
+   "Blocking only" output, whose body depends on the mode.
+   It also writes `review-decisions.json` (summary in the owner's language, one decision per finding). A file it
+   returns in a fenced block (its write was refused) is saved verbatim with your file tool, never retyped.
 9. **Publish** — `report`: nothing. `pending`: `pr-review-submit owner/repo#N review-final.json` without `event` → pending
-   review. `auto`: same script, with the chosen `event`. Nothing worth posting → no review, and say so.
-10. **Report** — scope, one line per point (severity, `file:line`, problem, consequence, source), verdict,
+   review. `auto`: same script, with the chosen `event`. Nothing worth posting (no comment, empty body) → no review,
+   and say so. Its output goes to the PR's folder: `pr-review-submit … > review-posted.json`.
+   With `--post blocking`: no comment in `review-final.json` → no `pr-review-submit` call, and the report says
+   "nothing posted (no blocker)"; otherwise `pr-review-submit owner/repo#N review-final.json --post blocking`.
+10. **Analysis** — `review-analysis build owner/repo#N <PR folder> --workspace <workspace> [--post <post>]`
+    (`--producer "adorno workflow:review:requested"` when called by it), in every mode: `analysis.json`, and the head
+    recorded as analyzed (`analyzedHead`). Exit 1 → call Adorno back once with the stderr, to fix
+    `review-decisions.json` only, then `build` again; still failing → said in the report, the PR not recorded: it
+    comes back on the next run. Each failed build is counted at its head (the stderr says `failure N of 3`); the 3rd
+    one records the head all the same, with no `analysis.json`, and still exits 1: the report names the PR, the fault
+    and `--include-reviewed` to take it again.
+    `recorded: false` (a review was to be posted and `review-posted.json` is missing or not its output: the post
+    failed) → the report names the PR and the `reason`; it comes back on the next run. Failed posts and failed
+    builds share that count: the 3rd failure at the same head is recorded all the same (`recorded: true` with a
+    `reason`): the report names the PR, the `reason`, and `--include-reviewed` to take it again.
+11. **Models and hand-off** — after `run-end` (it writes `<dir>/usage.json`), when the Analysis step passed; called
+    by `review:requested`, that workflow does it for each PR after its own `run-end`.
+    `review-analysis models <PR folder> --usage <dir>/usage.json --journal <journal>/events.jsonl`: each finding's
+    agents get the models the run used; what cannot be linked stays `unknown` (said on stderr, never guessed).
+    Then the hand-off, to a tool whose name ends with `store_pr_analysis` (Takt: `mcp__takt__store_pr_analysis`):
+    look for it in your tool list, then by that exact name among the tools you can load on demand (a tool search),
+    and load it when found. Found → one call, `{"path": "<analysis from build's output>"}`; it returns the stored
+    key, or a refusal naming the field: quoted in the report, the file not edited, the call not retried. Found in
+    neither → skipped (no tool). Never call a tool that is not available.
+12. **Report** — scope, one line per point (severity, `file:line`, problem, consequence, source), verdict,
     review agents and areas, dropped points and why, review link.
+    With `--post blocking`, the kept points that were not posted (🟠, 🟡, ❓), marked as such.
+    The `analysis.json` path and its hand-off: stored (the key), skipped (no tool), or refused (the tool's message).

@@ -32,7 +32,9 @@ Consequences:
 - `permission` (2026-12): Claude Code's `PermissionRequest` (its dialog, `ask`) and `PermissionDenied` (auto mode,
   `deny`) hooks, so a flow shows where an agent needed the owner. The owner's answer to a dialog is in no payload; a
   call let through shows as its `tool.call`. `PermissionRequest` is waited for (whether it may run async is not
-  documented); it prints nothing, so the dialog is unchanged.
+  documented); it prints nothing, so the dialog is unchanged. A guard `ask` is that same dialog: the `permission`
+  that follows it for the same command, from the same actor, within 10 s, is not written (seen live: one dialog,
+  two events).
 - `actor` is who acts (`you`, `session`, `agent:<instance>`); scripts, the guard and GitHub are where an arrow
   lands, read from the event's type. A script does not know which agent ran it: its call is the session's.
 - What the transcripts add goes to a second file, `enriched.jsonl`, rewritten whole at each reading: `events.jsonl`

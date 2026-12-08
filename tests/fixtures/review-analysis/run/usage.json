@@ -1,0 +1,22 @@
+{
+  "source": "claude-code", "session": "sess-ra", "started": "2026-01-02T09:00:00Z", "ended": "2026-01-02T09:40:00Z",
+  "duration_s": 2400,
+  "session_usage": {"messages": 40, "models": {"claude-sonnet-5-5": {"input": 1000, "cache_write": 0, "cache_read": 0, "output": 500, "total": 1500, "usd": 0.01}}},
+  "agents": [
+    {"id": "agent-a1b2c3d4e5f60004", "type": "adorno", "model": "deepseek/deepseek-v4.1-flash-1017", "models": ["deepseek/deepseek-v4.1-flash-1017"],
+     "duration_s": 300, "messages": 20, "tokens": {"input": 10, "cache_write": 0, "cache_read": 0, "output": 10, "total": 20}, "usd": 0.001},
+    {"id": "agent-a1b2c3d4e5f60001", "type": "adorno-agent-review-back", "model": "deepseek/deepseek-v4.1-flash-1017", "models": ["deepseek/deepseek-v4.1-flash-1017"],
+     "duration_s": 200, "messages": 12, "tokens": {"input": 10, "cache_write": 0, "cache_read": 0, "output": 10, "total": 20}, "usd": 0.001},
+    {"id": "agent-a1b2c3d4e5f60006", "type": "adorno-agent-review-back", "model": "openai/gpt-6-mini", "models": ["openai/gpt-6-mini"],
+     "duration_s": 180, "messages": 10, "tokens": {"input": 10, "cache_write": 0, "cache_read": 0, "output": 10, "total": 20}, "usd": 0.001},
+    {"id": "agent-a1b2c3d4e5f60002", "type": "adorno-agent-review-code", "model": "deepseek/deepseek-v4.1-flash-1017", "models": ["deepseek/deepseek-v4.1-flash-1017"],
+     "duration_s": 220, "messages": 14, "tokens": {"input": 10, "cache_write": 0, "cache_read": 0, "output": 10, "total": 20}, "usd": 0.001},
+    {"id": "agent-a1b2c3d4e5f60005", "type": "adorno-agent-review-code", "model": "deepseek/deepseek-v4.1-pro-1017", "models": ["deepseek/deepseek-v4.1-pro-1017"],
+     "duration_s": 240, "messages": 15, "tokens": {"input": 10, "cache_write": 0, "cache_read": 0, "output": 10, "total": 20}, "usd": 0.002},
+    {"id": "agent-a1b2c3d4e5f60003", "type": "adorno:adorno-agent-review-tests", "model": "deepseek/deepseek-v4.1-flash-1017", "models": ["deepseek/deepseek-v4.1-flash-1017"],
+     "duration_s": 160, "messages": 9, "tokens": {"input": 10, "cache_write": 0, "cache_read": 0, "output": 10, "total": 20}, "usd": 0.001}
+  ],
+  "totals": {"agents": 6, "messages": 120, "tokens": {"input": 1060, "cache_write": 0, "cache_read": 0, "output": 560, "total": 1620}, "usd": 0.017, "models": {}},
+  "unpriced": [], "skipped_lines": 0, "overlap": false,
+  "summary": "40m · 6 agents · $0.02 · 2k tokens (0 cache read)"
+}
