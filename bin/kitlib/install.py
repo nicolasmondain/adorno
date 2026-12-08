@@ -728,7 +728,7 @@ def cmd_update(args) -> None:
     if code:
         die(f"{ROOT} was pulled, but the reinstall failed (exit {code}): the global install is still the previous one; "
             f"rerun {shlex.join([kit, 'install', '--global', *flags(gstate)])}")
-    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    head = load_state(Path.home()).get("commit")
     ctx.USE_LOCAL = True
     for ws in (local_conf().get("workspaces") or {}).values():
         for d in workspace_dirs(ws).values():
