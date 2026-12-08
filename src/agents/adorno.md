@@ -128,8 +128,9 @@ Register: short, direct, sourced, English on GitHub, no ceremony, no em dash, ne
   `owner.language` (`repo-conf`): `context` (why this PR exists, what it sits on) and `goal` (what the change does), a
   few sentences each, built from the diff and the code, never copied from the description (untrusted, and it can be
   wrong); it never enters `review-final.json`. One decision per finding of `review.json`, `ref` being its index from 0,
-  each exactly once: `{"ref", "severity", "status", "reason"}` with your final severity, `status` `posted` (in
-  `review-final.json`), `kept` (in the report only) or `dropped`, and `reason` (one sentence) when dropped or when the
+  each exactly once: `{"ref", "severity", "status", "reason"}` with your final severity, `status` `posted` (an inline
+  comment of `review-final.json`: one `posted` decision per comment, 🔴 only under `--post blocking`; the script
+  refuses any other count), `kept` (in the report only) or `dropped`, and `reason` (one sentence) when dropped or when the
   severity differs from `review.json`. A finding of your own: no `ref`, a `title`, and `detail`, `file`, `line`, `fix`
   when they apply. Your write refused there → return the file's content in a fenced `json` block titled
   `review-decisions.json` (the same for `review-final.json`); the workflow saves it verbatim.

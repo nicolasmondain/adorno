@@ -1472,12 +1472,13 @@ expect_jq "... not recorded" '.recorded == false'
 jq '{submitted: true, pending: false, url: "https://github.com/acme/docs/pull/22223#pullrequestreview-3", body}' "$PRD/review-final.json" >"$PRD/review-posted.json"
 expect_exit 0 "a submitted review (auto)" -- build
 expect_jq "... review submitted, recorded" '.recorded and .review.state == "submitted"'
-fresh
+nopost='.decisions |= map(if .status == "posted" then .status = "kept" else . end)'  # no comment: nothing is posted
 fresh; jq '.comments = [] | .body = ""' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+jq "$nopost" "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
 expect_exit 0 "nothing worth posting (no comment, empty body)" -- build
 expect_jq "... recorded" '.recorded'
 [ "$(jq 'has("draftBody")' "$PRD/analysis.json")" = false ] && ok "... an empty body leaves no draftBody" || ko "... draftBody with an empty body"
-fresh; jq '.comments = []' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+jq '.comments = []' "$RAFIX/review-final.json" >"$PRD/review-final.json"
 expect_exit 0 "--post blocking with no blocker: no review was meant" -- build --post blocking
 expect_jq "... recorded, the body kept as the draft" '.recorded and .review.state == "none"'
 expect_exit 0 "--post all with a body only: a review was meant" -- build --post all
@@ -1542,6 +1543,16 @@ bad "a dropped finding without a reason" "reason" 'del(.decisions[2].reason)'
 bad "a changed severity without a reason" "reason" 'del(.decisions[4].reason)'
 bad "an empty summary" "summary" '.summary.goal = ""'
 bad "Adorno's own finding without a title" "title" 'del(.decisions[8].title)'
+bad "fewer posted decisions than review-final.json's comments" "posted" '.decisions[1].status = "kept"'
+fresh; jq '.comments = [.comments[0] | .body = "issue (blocking): the cursor ignores the sort key."]' "$RAFIX/review-final.json" >"$PRD/review-final.json"
+jq '.decisions[1].status = "kept"' "$RAFIX/review-decisions.json" >"$PRD/review-decisions.json"
+expect_exit 1 "--post blocking: a non-blocker decided posted" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" --post blocking
+grep -qF "decision 0" "$TMP/err" && grep -qF "blocker" "$TMP/err" && ok "... names it" || ko "... names it" "$(cat "$TMP/err")"
+[ ! -e "$PRD/analysis.json" ] && [ ! -e "$AF" ] && ok "... no analysis.json, no record" || ko "... no analysis.json, no record"
+jq '.decisions[0] |= (.severity = "blocker" | .reason = "Data loss on the next page.")' "$PRD/review-decisions.json" >"$TMP/ra-dec.json"
+cp "$TMP/ra-dec.json" "$PRD/review-decisions.json"
+expect_exit 0 "--post blocking: the blocker decided posted" -- env ADORNO_DRY_RUN=1 "$S/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" --post blocking
+rm -f "$AF"
 fresh; printf '{ half' >"$PRD/review-decisions.json"
 expect_exit 1 "review-decisions.json that is not JSON" -- build
 grep -qF "review-decisions.json" "$TMP/err" && ok "... names the file" || ko "... names the file" "$(cat "$TMP/err")"

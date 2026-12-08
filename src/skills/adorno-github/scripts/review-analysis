@@ -6,7 +6,8 @@
 # `review.state`). `draftBody` is the body GitHub received when a review was posted (review-posted.json › body: footer,
 # overflow and 422 fold included), else review-final.json › body. `headSha` is the workspace's HEAD (what was analyzed).
 # Exit 1 naming the fault (a finding without a decision, a ref decided twice or unknown, a missing reason, an empty
-# summary, a missing or broken file): nothing written, nothing recorded.
+# summary, a missing or broken file, not one `posted` decision per inline comment of review-final.json, a non-blocker
+# `posted` under --post blocking): nothing written, nothing recorded.
 # Then records that head in ~/.adorno/state/review-analyzed.json (analyzed_file; read by pr-review-requested), unless
 # a review was to be posted and was not: outside a dry run, review-final.json has a comment (or, under --post all,
 # a body) and review-posted.json is missing or is not an output of pr-review-submit. Then analysis.json is still
@@ -118,7 +119,7 @@ jq -e '(.body | type) == "string" and ((.comments // []) | type) == "array"' "$f
   || die "$fj needs a string body and a comments array"
 
 # Every fault of review-decisions.json at once, so a single call back to Adorno can fix them all.
-faults="$(jq -r --slurpfile r "$rj" '
+faults="$(jq -r --slurpfile r "$rj" --slurpfile fin "$fj" --arg post "$post" '
   def nes: type == "string" and length > 0;
   ($r[0].findings) as $f | (.decisions // null) as $d
   | (if (.summary | type) == "object" and (.summary as $s | all("language", "context", "goal"; $s[.] | nes)) then empty
@@ -128,6 +129,8 @@ faults="$(jq -r --slurpfile r "$rj" '
      | (if .severity | IN("blocker", "major", "minor", "question") then empty
         else "decision \($i): severity must be blocker, major, minor or question" end),
        (if .status | IN("posted", "kept", "dropped") then empty else "decision \($i): status must be posted, kept or dropped" end),
+       (if $post == "blocking" and .status == "posted" and .severity != "blocker" then
+          "decision \($i): under --post blocking, only a blocker is posted" else empty end),
        (if has("ref") then
           (if (.ref | type) == "number" and .ref == (.ref | floor) and .ref >= 0 and .ref < ($f | length) then
              (if (.status == "dropped" or .severity != $f[.ref].severity) and (.reason | nes | not) then
@@ -139,7 +142,10 @@ faults="$(jq -r --slurpfile r "$rj" '
           (if .status == "dropped" and (.reason | nes | not) then "decision \($i): a dropped finding needs a reason" else empty end)
         end)),
     ([$d[] | select(has("ref")) | .ref] | group_by(.)[] | select(length > 1) | "ref \(.[0]) is decided twice"),
-    (range($f | length) as $i | select([$d[] | select(.ref == $i)] == []) | "ref \($i): no decision for this finding of review.json")
+    (range($f | length) as $i | select([$d[] | select(.ref == $i)] == []) | "ref \($i): no decision for this finding of review.json"),
+    (([$d[] | select(.status == "posted")] | length) as $p | (($fin[0].comments // []) | length) as $c
+     | if $p == $c then empty
+       else "\($p) decisions posted, review-final.json has \($c) inline comments: one posted decision per comment" end)
   end)' "$dj")"
 [ -z "$faults" ] || die "$dj: $(printf '%s' "$faults" | paste -sd ';' - | sed 's/;/; /g')"
 
