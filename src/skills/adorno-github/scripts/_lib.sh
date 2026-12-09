@@ -20,9 +20,22 @@ fi
 # A registry older than your personal layer: an install was forgotten, a new repo or a tightened right is not known yet.
 if [ "$REGISTRY" = "$(kit_home)/registry.json" ]; then
   _layer="$(jq -r '._layer.file // empty' "$REGISTRY" 2>/dev/null || true)"
-  if [ -n "$_layer" ] && [ -f "$_layer" ] && [ "$_layer" -nt "$REGISTRY" ]; then
-    printf '%s: %s changed since the last bin/kit install: these rights may be stale (run bin/kit install)\n' \
-      "$(basename "$0")" "$_layer" >&2
+  _newer=""
+  if [ -n "$_layer" ] && [ -f "$_layer" ]; then
+    _newer="$(find -L "$_layer" "$(dirname "$_layer")/vision.md" "$(dirname "$_layer")/src" -type f -newer "$REGISTRY" -print -quit 2>/dev/null || true)"
+  fi
+  if [ -n "$_newer" ]; then
+    _kit="$(jq -r '._layer.kit // empty' "$REGISTRY" 2>/dev/null || true)"
+    [ -z "$_kit" ] || _kit="$(printf '%q' "$_kit")"
+    if [ -z "$_kit" ]; then
+      _install="bin/kit install"
+    elif [ -f "$(kit_home)/installed.json" ]; then
+      _install="$_kit/bin/kit install --global"
+    else
+      _install="$_kit/bin/kit install <repo path>"
+    fi
+    printf '%s: %s changed since the last bin/kit install: the installed copy may be stale (run %s)\n' \
+      "$SELF" "$_newer" "$_install" >&2
   fi
 fi
 
