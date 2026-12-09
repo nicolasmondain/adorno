@@ -56,13 +56,14 @@ def cmd_check(args) -> None:
         print("ok: dist/ is up to date")
 
 
-# tool -> (minimum, what needs it, below it: error or warning); README.md and docs/setup.md state the same minimums (tests/kit.test.sh checks it)
+# tool -> (minimum, what needs it); README.md and docs/setup.md state the same minimums (tests/kit.test.sh checks it)
 PREREQUISITES = {
-    "jq": ("1.7.1", "the scripts and tests fail on 1.6", "error"),
-    "python3": ("3.9", "the guard hook, the journal and the bench run on the PATH python3", "error"),
-    "gh": ("2.99.0", "--attach on gh pr create/edit/comment", "warning"),
-    "uv": ("0.4.19", "uv run --script, which runs bin/kit", "error"),
+    "jq": ("1.7.1", "the scripts and tests fail on 1.6"),
+    "python3": ("3.9", "the guard hook, the journal and the bench run on the PATH python3"),
+    "gh": ("2.99.0", "--attach on gh pr create/edit/comment"),
+    "uv": ("0.4.19", "uv run --script, which runs bin/kit"),
 }
+WARN_IF_OLD = {"gh"}  # below its minimum only --attach is refused
 
 
 def cmd_doctor(args) -> None:
@@ -70,7 +71,7 @@ def cmd_doctor(args) -> None:
     # `uv run` puts kit's own environment (python3 >= 3.11) first in PATH: look past it, at the user's PATH
     own = os.path.join(sys.prefix, "bin") if sys.prefix != sys.base_prefix else None
     search = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if d != own)
-    for tool, (minimum, why, too_old) in PREREQUISITES.items():
+    for tool, (minimum, why) in PREREQUISITES.items():
         path = shutil.which(tool, path=search)
         if not path:
             print(f"error: {tool} not found on PATH; needs >= {minimum}: {why}", file=sys.stderr)
@@ -88,7 +89,7 @@ def cmd_doctor(args) -> None:
                   file=sys.stderr)
             errors += 1
         elif tuple(map(int, m.group().split("."))) < tuple(map(int, minimum.split("."))):
-            if too_old == "warning":
+            if tool in WARN_IF_OLD:
                 warn(f"{tool} {m.group()} is older than {minimum}: {why} will be refused")
             else:
                 print(f"error: {tool} {m.group()} is too old; needs >= {minimum}: {why}", file=sys.stderr)
