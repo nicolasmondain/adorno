@@ -11,6 +11,7 @@ Gemini CLI, Copilot, Cursor and any tool that reads Agent Skills (SKILL.md).
   kit check [--dist]            validate sources (public, then with local/)
   kit doctor                    check the minimum versions of jq, python3, gh and uv
   kit init                      doctor, local/ from local.example/ if missing, check, then install --global
+  kit update                    git pull --ff-only, then reinstall the global install (and list the repos to reinstall)
   kit list                      show every skill, agent and workflow
   kit conf [OWNER/REPO]         the settings a repo resolves to (no argument: the current repo, or the scopes)
   kit new skill|agent|workflow NAME

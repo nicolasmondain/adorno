@@ -1125,6 +1125,44 @@ check "... says it was kept, not created" 'grep -q "^kept .*local" <<<"$out" && 
 init 0 "init: a rerun on the unchanged layer" "$FAKE:$PATH"
 check "... the unchanged rerun reinstalls nothing" 'grep -q "installed 0 file(s)" <<<"$out"'
 
+echo "update"
+# a kit origin, its clone (the kit that updates) and an empty home; commits run under the suite's HOME
+UO="$TMP/kit-origin"; UC="$TMP/kit-clone"; UH="$TMP/update-home"; mkdir -p "$UO" "$UH"
+cp -r "$ROOT/bin" "$ROOT/src" "$ROOT/adapters" "$ROOT/vendor" "$ROOT/kit.yaml" "$ROOT/kit.lock" "$ROOT/repos.yaml" "$ROOT/LICENSE" "$UO/"
+echo "__pycache__/" >"$UO/.gitignore"
+git init -q -b main "$UO"; git -C "$UO" add -A; git -C "$UO" commit -q -m kit
+git clone -q "$UO" "$UC"
+UPKIT=("${KIT[@]}"); UPKIT[${#UPKIT[@]}-1]="$UC/bin/kit"
+kit_in_home() { env LC_ALL=C HOME="$UH" ADORNO_HOME="$UH/.adorno" ADORNO_LOCAL="$TMP/none" "${UPKIT[@]}" "$@"; }
+expect_exit 0 "update: no global install" -- kit_in_home update
+check "... names bin/kit install --global" 'grep -qF "bin/kit install --global" <<<"$out"'
+check "... installs nothing" '[ ! -e "$UH/.adorno/installed.json" ]'
+expect_exit 0 "update: setup, a global install from the clone" -- kit_in_home install --global --targets claude
+printf '\nupdate-marker\n' >>"$UO/src/skills/adorno-commit/SKILL.md"
+printf '\nprint("update-probe")\n' >>"$UO/bin/kitlib/install.py"
+git -C "$UO" commit -q -am "a skill and the installer change"
+expect_exit 0 "update: the origin one commit ahead" -- kit_in_home update
+check "... moves the clone's HEAD to the origin's" '[ "$(git -C "$UC" rev-parse HEAD)" = "$(git -C "$UO" rev-parse HEAD)" ]'
+check "... the global record's commit is the new HEAD" \
+  '[ "$(git -C "$UO" rev-parse "$(jq -r .commit "$UH/.adorno/installed.json")")" = "$(git -C "$UO" rev-parse HEAD)" ]'
+check "... the changed skill is installed in its new version" 'grep -qx update-marker "$UH/.claude/skills/adorno-commit/SKILL.md"'
+check "... reinstalls through a new process running the pulled code" 'grep -qx update-probe <<<"$out"'
+git -C "$UC" commit -q --allow-empty -m local; git -C "$UO" commit -q --allow-empty -m upstream
+cp "$UH/.adorno/installed.json" "$TMP/update-record"
+expect_exit 1 "update: a clone diverged from its origin" -- kit_in_home update
+check "... stops on git's fast-forward refusal" 'grep -q "fast-forward" "$TMP/err"'
+check "... says nothing was reinstalled" 'grep -q "nothing was reinstalled" "$TMP/err"'
+check "... leaves the global record untouched" 'cmp -s "$TMP/update-record" "$UH/.adorno/installed.json"'
+git -C "$UC" reset -q --hard "@{upstream}"
+printf '\nraise SystemExit(2)\n' >>"$UO/bin/kitlib/install.py"
+git -C "$UO" commit -q -am "an installer that cannot load"
+cp "$UH/.adorno/installed.json" "$TMP/update-record"
+expect_exit 1 "update: the reinstall fails after the pull" -- kit_in_home update
+check "... says the reinstall failed" 'grep -q "the reinstall failed" "$TMP/err"'
+check "... names the command to rerun" 'grep -qF "install --global --targets claude" "$TMP/err"'
+check "... the clone's HEAD has still moved to the origin's" '[ "$(git -C "$UC" rev-parse HEAD)" = "$(git -C "$UO" rev-parse HEAD)" ]'
+check "... leaves the global record as it was" 'cmp -s "$TMP/update-record" "$UH/.adorno/installed.json"'
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

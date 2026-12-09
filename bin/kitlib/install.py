@@ -1,4 +1,4 @@
-"""Commands init, install, uninstall, journal and serve."""
+"""Commands init, install, uninstall, update, journal and serve."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import copy
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -727,6 +728,35 @@ def uninstall_from(args, dest: Path) -> None:
 def cmd_journal(args) -> None:
     """`kit journal enrich RUN`: the skill's own writer does it (run-end starts it too; this runs it again)."""
     sys.exit(subprocess.run([sys.executable, str(ROOT / "src" / "skills" / JOURNAL_NAME), args.action, args.run]).returncode)
+
+
+def cmd_update(args) -> None:
+    """`kit update`: pull, then reinstall the global install in a new process (the loaded modules predate the pull)."""
+    if subprocess.run(["git", "-C", str(ROOT), "pull", "--ff-only"]).returncode:
+        die(f"git pull --ff-only failed in {ROOT}: nothing was reinstalled")
+    kit = str(ROOT / "bin" / "kit")
+
+    def flags(state: dict) -> list[str]:
+        """The options that reinstall what a record describes, the way it was made."""
+        return ["--targets", ",".join(state["targets"])] + (["--link"] if state.get("mode") == "link" else []) \
+            + ([] if state.get("local") else ["--public-only"])
+
+    gstate = load_state(Path.home())
+    if not gstate.get("targets"):
+        print(f"no global install to update: make one with {kit} install --global")
+        return
+    code = subprocess.run([sys.executable, kit, "install", "--global", *flags(gstate)]).returncode
+    if code:
+        die(f"{ROOT} was pulled, but the reinstall failed (exit {code}): the global install is still the previous one; "
+            f"rerun {shlex.join([kit, 'install', '--global', *flags(gstate)])}")
+    head = load_state(Path.home()).get("commit")
+    ctx.USE_LOCAL = True
+    for ws in (local_conf().get("workspaces") or {}).values():
+        for d in workspace_dirs(ws).values():
+            state = load_state(d)
+            if state.get("targets") and state.get("commit") != head:
+                print(f"{d} was installed from {state.get('commit') or 'an unknown commit'}: "
+                      f"{shlex.join([kit, 'install', str(d), *flags(state)])}")
 
 
 def cmd_serve(args) -> None:
