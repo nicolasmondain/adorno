@@ -49,7 +49,7 @@ git clone https://github.com/nicolasmondain/adorno ~/.adorno/src
 `local.example/` to `local/` (your personal layer) only if you have none yet, runs `check`, then
 `install --global` (`~/.claude`, `~/.agents`, `~/.gemini`). The `bin/kit …`
 commands of the rest of this guide run from `~/.adorno/src`.
-`~/.adorno/src/bin/kit update` updates adorno itself: `git pull --ff-only`, then a reinstall of the global install.
+`~/.adorno/src/bin/kit update` updates adorno itself: `git pull --ff-only`, then a reinstall of the global install (refused when that install was made from another checkout).
 
 `--global` makes Adorno available in all your projects, writes your registry to `~/.adorno/registry.json` (outside any
 repo, read-only) and adds to your Claude Code settings (`~/.claude/settings.json`, valid in **all** your projects,

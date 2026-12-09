@@ -732,9 +732,14 @@ def cmd_journal(args) -> None:
 
 def cmd_update(args) -> None:
     """`kit update`: pull, then reinstall the global install in a new process (the loaded modules predate the pull)."""
+    kit = str(ROOT / "bin" / "kit")
+    source = load_state(Path.home()).get("source")
+    if source and Path(source).resolve() != ROOT:
+        die(f"the global install was made from {source}, not from {ROOT}: run "
+            f"{shlex.join([str(Path(source) / 'bin' / 'kit'), 'update'])}, or {shlex.join([kit, 'install', '--global'])} "
+            f"to move it here")
     if subprocess.run(["git", "-C", str(ROOT), "pull", "--ff-only"]).returncode:
         die(f"git pull --ff-only failed in {ROOT}: nothing was reinstalled")
-    kit = str(ROOT / "bin" / "kit")
 
     def flags(state: dict) -> list[str]:
         """The options that reinstall what a record describes, the way it was made."""
@@ -747,7 +752,7 @@ def cmd_update(args) -> None:
         return
     code = subprocess.run([sys.executable, kit, "install", "--global", *flags(gstate)]).returncode
     if code:
-        die(f"{ROOT} was pulled, but the reinstall failed (exit {code}): the global install is still the previous one; "
+        die(f"{ROOT} was pulled, but the reinstall failed (exit {code}): the global install may not match it; "
             f"rerun {shlex.join([kit, 'install', '--global', *flags(gstate)])}")
     head = load_state(Path.home()).get("commit")
     ctx.USE_LOCAL = True
