@@ -1162,6 +1162,28 @@ check "... says the reinstall failed" 'grep -q "the reinstall failed" "$TMP/err"
 check "... names the command to rerun" 'grep -qF "install --global --targets claude" "$TMP/err"'
 check "... the clone's HEAD has still moved to the origin's" '[ "$(git -C "$UC" rev-parse HEAD)" = "$(git -C "$UO" rev-parse HEAD)" ]'
 check "... leaves the global record as it was" 'cmp -s "$TMP/update-record" "$UH/.adorno/installed.json"'
+git -C "$UO" revert --no-edit HEAD >/dev/null; git -C "$UC" pull -q --ff-only
+# checkout B: another clone of the origin, which then moves one commit ahead of it; the global install is the clone's
+UB="$TMP/kit-other"; git clone -q "$UO" "$UB"; git -C "$UO" commit -q --allow-empty -m "ahead of B"
+UBKIT=("${KIT[@]}"); UBKIT[${#UBKIT[@]}-1]="$UB/bin/kit"
+# shellcheck disable=SC2034  # read by check's eval
+UBHEAD="$(git -C "$UB" rev-parse HEAD)"
+cp "$UH/.adorno/installed.json" "$TMP/update-record"
+expect_exit 1 "update: from a checkout other than the global install's source" -- \
+  env LC_ALL=C HOME="$UH" ADORNO_HOME="$UH/.adorno" ADORNO_LOCAL="$TMP/none" "${UBKIT[@]}" update
+check "... names the recorded source" 'grep -qF "$(jq -r .source "$TMP/update-record")" "$TMP/err" && ! grep -q Traceback "$TMP/err"'
+check "... pulls nothing" '[ "$(git -C "$UB" rev-parse HEAD)" = "$UBHEAD" ]'
+check "... reinstalls nothing" 'cmp -s "$TMP/update-record" "$UH/.adorno/installed.json"'
+# shellcheck disable=SC2034  # read by check's eval
+UCR="$(cd "$UC" && pwd -P)"; ln -s "$UC" "$TMP/kit-link"
+jq --arg s "$TMP/kit-link" '.source = $s' "$TMP/update-record" >"$UH/.adorno/installed.json"
+expect_exit 0 "update: a recorded source that is a symlink to this checkout" -- kit_in_home update
+check "... reinstalls from this checkout" '[ "$(jq -r .source "$UH/.adorno/installed.json")" = "$UCR" ]'
+git -C "$UO" commit -q --allow-empty -m "after the symlink"
+jq 'del(.source)' "$UH/.adorno/installed.json" >"$TMP/update-record"; cp "$TMP/update-record" "$UH/.adorno/installed.json"
+expect_exit 0 "update: a global record with no source" -- kit_in_home update
+check "... reinstalls without a traceback" \
+  '! grep -q Traceback "$TMP/err" && [ "$(git -C "$UO" rev-parse "$(jq -r .commit "$UH/.adorno/installed.json")")" = "$(git -C "$UO" rev-parse HEAD)" ]'
 
 echo
 echo "$pass passed, $fail failed"

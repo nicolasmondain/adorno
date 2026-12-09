@@ -124,7 +124,7 @@ git clone https://github.com/nicolasmondain/adorno ~/.adorno/src
 `bin/kit init` runs `doctor`, copies `local.example/` to `local/` (your personal layer, ignored by git) only if you
 have none yet, runs `check`, then `install --global` (`~/.claude`, `~/.agents`, `~/.gemini`: everywhere on the
 machine). After a change to your profile or to a repo, rerun `~/.adorno/src/bin/kit install --global`.
-`~/.adorno/src/bin/kit update` updates adorno itself: `git pull --ff-only`, then a reinstall of the global install.
+`~/.adorno/src/bin/kit update` updates adorno itself: `git pull --ff-only`, then a reinstall of the global install (refused when that install was made from another checkout).
 
 Then, in Claude Code, ask Adorno to get to know you: **"run the adorno-setup skill"**. The `profile` mode
 interviews you (one question at a time, reading your real reviews on GitHub for your voice) and writes your profile in
