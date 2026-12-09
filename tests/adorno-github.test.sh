@@ -1341,6 +1341,8 @@ versions="$(grep -c "^--version" "$FAKE_LOG" || true)"
 FAKE_GH_VERSION=2.98.0 expect_exit 0 "comment without attachment, gh 2.98.0: posted as today" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md"
 expect_jq "... posted" '.posted'
 [ "$(grep -c "^--version" "$FAKE_LOG" || true)" = "$versions" ] && ok "... gh's version never read" || ko "... gh's version never read" "$(tail -3 "$FAKE_LOG")"
+ADORNO_DRY_RUN=1 FAKE_GH_VERSION=2.98.0 expect_exit 0 "dry-run comment with an attachment, gh 2.98.0: unchanged" -- "$S/pr-comment" acme/docs#42 "$TMP/body.md" --attach "$TMP/qa/shot.PNG"
+expect_jq "... attachments listed" ".dryRun and .attachments == [\"$TMP/qa/shot.PNG\"]"
 
 echo "pr-merged and pr-deploys (impact reports)"
 expect_exit 0 "merged PRs" -- "$S/pr-merged" acme/docs --since 2026-10-01
