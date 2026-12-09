@@ -113,6 +113,9 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) >= 0.4.19 (`brew install uv`; `b
 provides), authenticated `gh` >= 2.99.0 (`--attach`), `jq` >= 1.7.1, `python3` >= 3.9 on PATH, `git`.
 `bin/kit doctor` checks the versions.
 
+Windows: not supported natively (bash scripts, hooks that run `python3`); under WSL 2 it is the Linux path.
+CI covers Ubuntu and macOS, not WSL itself.
+
 ```sh
 git clone https://github.com/nicolasmondain/adorno ~/.adorno/src
 ~/.adorno/src/bin/kit init
@@ -276,6 +279,8 @@ and next to a global install (with your personal layer) it leaves the instructio
 Codex and Gemini. Your full registry lives in `~/.adorno/registry.json`, outside any repo, read-only; each
 install with your layer rewrites it, and the scripts warn when `local/` has changed since. An invalid settings file
 stops the install before any write.
+A checkout older than what is already installed (or missing the recorded commit) only warns on stderr, offline, and
+the install goes on; run `git pull` in the checkout, then install again.
 
 Four barriers separate an agent command from GitHub (details in `docs/setup.md`, step 4):
 
