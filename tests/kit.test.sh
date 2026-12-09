@@ -1108,6 +1108,25 @@ rm "$FAKE/uv"
 doctor 1 "doctor: a tool missing from PATH"
 check "... named" 'grep -q "^error: uv .*not found" "$TMP/err" && [ "$(grep -c "^ok: " <<<"$out")" = 3 ]'
 check "... and counted in the summary" 'grep -q "^kit: 1 prerequisite" "$TMP/err"'
+# install hints: a fake brew in its own folder, so the tests above run without it
+BREW="$TMP/fake-brew"; mkdir -p "$BREW"; printf '#!/bin/sh\nexit 0\n' >"$BREW/brew"; chmod +x "$BREW/brew"
+doctor_brew() { expect_exit "$1" "$2" -- env PATH="$FAKE:$BREW" "${KIT[@]}" doctor; }
+fakes jq-1.7.1 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
+doctor_brew 0 "T18 doctor: every tool at its minimum, brew on PATH"
+check "... the four ok: lines only, no hint" \
+  '[ "$(wc -l <<<"$out")" -eq 4 ] && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && ! grep -q "^hint:" "$TMP/err"'
+rm "$FAKE/jq"
+doctor_brew 1 "T17 doctor: jq missing, brew on PATH"
+check "... hints brew install jq" 'grep -qx "hint: brew install jq" "$TMP/err"'
+doctor 1 "T17 doctor: jq missing, no brew"
+check "... hints jq's install page, no brew" 'grep -qx "hint: see https://jqlang.org/download/" "$TMP/err" && ! grep -q brew "$TMP/err"'
+fake jq jq-1.6
+doctor_brew 1 "doctor: jq 1.6, brew on PATH"
+check "... hints brew upgrade jq, not install" 'grep -qx "hint: brew upgrade jq" "$TMP/err" && ! grep -q "brew install" "$TMP/err"'
+fake jq jq-1.7.1; fake gh "gh version 2.98.0"
+doctor_brew 0 "doctor: gh 2.98.0, brew on PATH"
+check "... the warning, then brew upgrade gh, no error" \
+  '[ "$(grep -A1 "^warning: gh 2\.98\.0" "$TMP/err" | tail -n 1)" = "hint: brew upgrade gh" ] && ! grep -q "^error:" "$TMP/err"'
 
 echo "init"
 # a kit copy with its template and an empty home: init writes the copy's local/ and the home's .adorno/

@@ -64,6 +64,12 @@ PREREQUISITES = {
     "uv": ("0.4.19", "uv run --script, which runs bin/kit"),
 }
 WARN_IF_OLD = {"gh"}  # below its minimum only --attach is refused
+INSTALL_PAGES = {  # doctor's hint when brew is not on PATH
+    "jq": "https://jqlang.org/download/",
+    "python3": "https://www.python.org/downloads/",
+    "gh": "https://github.com/cli/cli#installation",
+    "uv": "https://docs.astral.sh/uv/getting-started/installation/",
+}
 
 
 def cmd_doctor(args) -> None:
@@ -71,10 +77,12 @@ def cmd_doctor(args) -> None:
     # `uv run` puts kit's own environment (python3 >= 3.11) first in PATH: look past it, at the user's PATH
     own = os.path.join(sys.prefix, "bin") if sys.prefix != sys.base_prefix else None
     search = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if d != own)
+    brew = shutil.which("brew", path=search)
     for tool, (minimum, why) in PREREQUISITES.items():
         path = shutil.which(tool, path=search)
         if not path:
             print(f"error: {tool} not found on PATH; needs >= {minimum}: {why}", file=sys.stderr)
+            print(f"hint: brew install {tool}" if brew else f"hint: see {INSTALL_PAGES[tool]}", file=sys.stderr)
             errors += 1
             continue
         try:
@@ -94,6 +102,7 @@ def cmd_doctor(args) -> None:
             else:
                 print(f"error: {tool} {m.group()} is too old; needs >= {minimum}: {why}", file=sys.stderr)
                 errors += 1
+            print(f"hint: brew upgrade {tool}" if brew else f"hint: see {INSTALL_PAGES[tool]}", file=sys.stderr)
         else:
             print(f"ok: {tool} {m.group()} (>= {minimum})")
     if errors:

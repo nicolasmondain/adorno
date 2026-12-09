@@ -36,7 +36,7 @@ undeclared repo exits with code 3. Why: [decisions/zero-config.md](decisions/zer
 Prerequisites: [uv](https://docs.astral.sh/uv/) >= 0.4.19 (`brew install uv`; `bin/kit` runs on the Python 3.11 it
 provides), authenticated `gh` >= 2.99.0 (`gh auth status`; an older one only loses
 `--attach`), `jq` >= 1.7.1, `python3` >= 3.9 on PATH, `git`.
-`bin/kit doctor` checks the versions.
+`bin/kit doctor` checks the versions and says how to install what is missing.
 
 Windows: not supported natively (bash scripts, hooks that run `python3`); under WSL 2 it is the Linux path.
 CI covers Ubuntu and macOS, not WSL itself.
