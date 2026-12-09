@@ -34,7 +34,7 @@ undeclared repo exits with code 3. Why: [decisions/zero-config.md](decisions/zer
 ## 1. Install
 
 Prerequisites: [uv](https://docs.astral.sh/uv/) >= 0.4.19 (`brew install uv`; `bin/kit` runs on the Python 3.11 it
-provides), authenticated `gh` >= 2.99.0 (`gh auth status`) (an older one only loses
+provides), authenticated `gh` >= 2.99.0 (`gh auth status`; an older one only loses
 `--attach`), `jq` >= 1.7.1, `python3` >= 3.9 on PATH, `git`.
 `bin/kit doctor` checks the versions.
 
