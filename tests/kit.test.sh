@@ -1059,6 +1059,10 @@ for f in README.md docs/setup.md; do
       para="$(sed -n "/^Prerequisites:/,/^$/p" "$ROOT/$f" | tr "\n" " ")"
       while read -r t v; do grep -qE "$t[^ ]* >= $v[ ,]" <<<"$para" || exit 1; done <<<"$mins")'
 done
+check "_lib.sh refuses --attach below doctor's gh minimum" \
+  '(v="$(sed -n "s/^ok: gh .* (>= \(.*\))$/\1/p" <<<"$out")"; [ -n "$v" ] || exit 1; IFS=. read -r a b c <<<"$v"
+    lib="$ROOT/src/skills/adorno-github/scripts/_lib.sh"
+    grep -qF "needs gh >= $v (" "$lib" && grep -qF -- "-ge $((a * 1000000 + b * 1000 + c))" "$lib")'
 # kit's own environment (a venv, or uv's) comes first in PATH: doctor must look past its python3, at the fake one
 VENV="$TMP/venv"
 if [ "${KIT[0]##*/}" != uv ] && "${KIT[0]}" -m venv --without-pip --system-site-packages "$VENV" 2>/dev/null &&
@@ -1090,8 +1094,13 @@ fake jq jq-1.7.1; fake python3 "Python 3.8.18"
 doctor 1 "doctor: python3 3.8.18 refused"
 check "... the error names python3, 3.8.18 and 3.9" 'grep -q "^error: python3 3\.8\.18 .*3\.9" "$TMP/err"'
 fake python3 "Python 3.9"; fake gh "gh version 2.98.0"
-doctor 1 "doctor: gh 2.98.0 refused"
-check "... the error names gh and 2.99.0" 'grep -q "^error: gh 2\.98\.0 .*2\.99\.0" "$TMP/err"'
+doctor 0 "doctor: gh 2.98.0 is a warning, not an error"
+check "... one warning names gh 2.98.0, 2.99.0 and --attach" \
+  '[ "$(grep -c "^warning: gh 2\.98\.0 .*2\.99\.0.*--attach" "$TMP/err")" = 1 ] && ! grep -q "^error:" "$TMP/err"'
+check "... the three others still reported ok" '[ "$(grep -c "^ok: " <<<"$out")" = 3 ]'
+rm "$FAKE/gh"
+doctor 1 "doctor: gh missing from PATH is still an error"
+check "... named" 'grep -q "^error: gh .*not found" "$TMP/err"'
 fake gh "gh version 2.99.0"; fake uv "uv (dev build)"
 doctor 1 "doctor: an unreadable version refused"
 check "... named" 'grep -q "^error: uv" "$TMP/err"'

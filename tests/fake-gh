@@ -54,6 +54,9 @@ if [[ "$all" =~ ^api\ repos/[^/\ ]+/[^/\ ]+$ ]]; then
   exit 0
 fi
 case "$all" in
+  --version)
+    v="${FAKE_GH_VERSION:-2.99.0}"
+    printf 'gh version %s (2026-01-01)\nhttps://github.com/cli/cli/releases/tag/v%s\n' "$v" "$v" ;;
   "api -i user")
     printf 'HTTP/2.0 200 OK\r\n'
     [ -z "${FAKE_SCOPES+x}" ] || printf 'X-Oauth-Scopes: %s\r\n' "$FAKE_SCOPES"

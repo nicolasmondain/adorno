@@ -15,7 +15,7 @@ import yaml
 
 from kitlib import ctx
 from kitlib.paths import DIST, KINDS, LEGACY_LOCAL, LOCAL, LOCAL_CONF, NAME_RE, ROOT, SRC, VISION
-from kitlib.util import deep_merge, die, load_yaml, rel
+from kitlib.util import deep_merge, die, load_yaml, rel, warn
 from kitlib.registry import github_repo, local_conf, registry, resolve_repo
 from kitlib.model import collect, Config
 from kitlib.validate import AGENT_RENAMES, orphan_agents, ROLE_FAMILIES, validate
@@ -63,6 +63,7 @@ PREREQUISITES = {
     "gh": ("2.99.0", "--attach on gh pr create/edit/comment"),
     "uv": ("0.4.19", "uv run --script, which runs bin/kit"),
 }
+WARN_IF_OLD = {"gh"}  # below its minimum only --attach is refused
 
 
 def cmd_doctor(args) -> None:
@@ -88,8 +89,11 @@ def cmd_doctor(args) -> None:
                   file=sys.stderr)
             errors += 1
         elif tuple(map(int, m.group().split("."))) < tuple(map(int, minimum.split("."))):
-            print(f"error: {tool} {m.group()} is too old; needs >= {minimum}: {why}", file=sys.stderr)
-            errors += 1
+            if tool in WARN_IF_OLD:
+                warn(f"{tool} {m.group()} is older than {minimum}: {why} will be refused")
+            else:
+                print(f"error: {tool} {m.group()} is too old; needs >= {minimum}: {why}", file=sys.stderr)
+                errors += 1
         else:
             print(f"ok: {tool} {m.group()} (>= {minimum})")
     if errors:
