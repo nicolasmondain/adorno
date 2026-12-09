@@ -277,6 +277,8 @@ and next to a global install (with your personal layer) it leaves the instructio
 Codex and Gemini. Your full registry lives in `~/.adorno/registry.json`, outside any repo, read-only; each
 install with your layer rewrites it, and the scripts warn when `local/` has changed since. An invalid settings file
 stops the install before any write.
+A checkout older than what is already installed (or missing the recorded commit) only warns on stderr, offline, and
+the install goes on; run `git pull` in the checkout, then install again.
 
 Four barriers separate an agent command from GitHub (details in `docs/setup.md`, step 4):
 

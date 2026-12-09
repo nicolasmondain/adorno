@@ -1010,6 +1010,32 @@ check "it lists the files it would write, the managed block and the guard hook" 
   'grep -q "^would install [1-9][0-9]* file(s) into .*/dry for claude$" <<<"$out" && grep -qx "  + .claude/agents/adorno.md" <<<"$out" && grep -qx "  ~ CLAUDE.md (managed block)" <<<"$out" && grep -q "hooks.PreToolUse.*: adorno guard$" <<<"$out"'
 check "... and writes nothing: the repo, its .git/info/exclude and the home are unchanged" 'tree_of | cmp -s - "$TMP/dry-before"'
 
+echo "install from an older checkout"
+# the sandbox kit (a git repo with no commit since the build section) gets two commits, A then B; install reads HEAD
+git -C "$SB" commit -q --allow-empty -m A && git -C "$SB" commit -q --allow-empty -m B
+B="$(git -C "$SB" rev-parse HEAD)"
+# shellcheck disable=SC2034  # read by check's eval
+CA="$(git -C "$SB" rev-parse --short HEAD~1)" CB="$(git -C "$SB" rev-parse --short HEAD)"
+S="$TMP/stale"; mkrepo "$S" acme/stale
+no_stale_warning() { ! grep -q "older than what is installed" "$TMP/err" && ! grep -q "does not have" "$TMP/err"; }
+expect_exit 0 "install from B" -- "${SBKIT[@]}" install "$S" --public-only --targets claude
+check "... records B" '[ "$(jq -r .commit "$S/.adorno/installed.json")" = "$CB" ]'
+git -C "$SB" checkout -q --detach HEAD~1
+expect_exit 0 "T6 reinstall from A, the parent of the recorded B, still succeeds" -- "${SBKIT[@]}" install "$S" --public-only --targets claude
+check "... warns the checkout is older than what is installed, naming both commits" \
+  'grep -q "older than what is installed" "$TMP/err" && grep -q "$CA" "$TMP/err" && grep -q "$CB" "$TMP/err"'
+check "... and installs the files as before" 'grep -q "^installed [0-9]* file(s)" <<<"$out"'
+git -C "$SB" checkout -q --detach "$B"
+expect_exit 0 "T7 reinstall from B, a descendant of the recorded A" -- "${SBKIT[@]}" install "$S" --public-only --targets claude
+check "... no stale warning" no_stale_warning
+git -C "$SB" checkout -q --detach HEAD~1 && git -C "$SB" commit -q --allow-empty -m C
+expect_exit 0 "T9 reinstall from a branch diverged from the recorded B" -- "${SBKIT[@]}" install "$S" --public-only --targets claude
+check "... no stale warning" no_stale_warning
+jq '.commit = "0123abc"' "$S/.adorno/installed.json" >"$TMP/state.json" && mv "$TMP/state.json" "$S/.adorno/installed.json"
+expect_exit 0 "T8 reinstall over a record from a commit this checkout does not have" -- "${SBKIT[@]}" install "$S" --public-only --targets claude
+check "... warns the checkout does not have it, without a traceback" \
+  'grep -q "does not have" "$TMP/err" && grep -q 0123abc "$TMP/err" && ! grep -q Traceback "$TMP/err"'
+
 echo "conf without a repo"
 expect_exit 0 "conf outside any repo" -- in_dir "$TMP" "${KIT[@]}" conf
 check "it lists the scopes, weakest first, then the presets" \
