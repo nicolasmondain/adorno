@@ -1059,6 +1059,10 @@ for f in README.md docs/setup.md; do
       para="$(sed -n "/^Prerequisites:/,/^$/p" "$ROOT/$f" | tr "\n" " ")"
       while read -r t v; do grep -qE "$t[^ ]* >= $v[ ,]" <<<"$para" || exit 1; done <<<"$mins")'
 done
+check "_lib.sh refuses --attach below doctor's gh minimum" \
+  '(v="$(sed -n "s/^ok: gh .* (>= \(.*\))$/\1/p" <<<"$out")"; [ -n "$v" ] || exit 1; IFS=. read -r a b c <<<"$v"
+    lib="$ROOT/src/skills/adorno-github/scripts/_lib.sh"
+    grep -qF "needs gh >= $v (" "$lib" && grep -qF -- "-ge $((a * 1000000 + b * 1000 + c))" "$lib")'
 # kit's own environment (a venv, or uv's) comes first in PATH: doctor must look past its python3, at the fake one
 VENV="$TMP/venv"
 if [ "${KIT[0]##*/}" != uv ] && "${KIT[0]}" -m venv --without-pip --system-site-packages "$VENV" 2>/dev/null &&
