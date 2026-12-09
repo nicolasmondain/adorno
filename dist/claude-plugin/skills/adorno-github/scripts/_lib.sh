@@ -19,21 +19,14 @@ else
 fi
 # A registry older than your personal layer: an install was forgotten, a new repo or a tightened right is not known yet.
 if [ "$REGISTRY" = "$(kit_home)/registry.json" ]; then
-  { IFS= read -r _layer || true; IFS= read -r _kit || true; } <<EOF
-$(jq -r '(._layer.file // ""), (._layer.kit // "")' "$REGISTRY" 2>/dev/null || true)
-EOF
+  _layer="$(jq -r '._layer.file // empty' "$REGISTRY" 2>/dev/null || true)"
   _newer=""
   if [ -n "$_layer" ] && [ -f "$_layer" ]; then
-    _layer_dir="$(dirname "$_layer")"
-    if [ "$_layer" -nt "$REGISTRY" ]; then
-      _newer="$_layer"
-    elif [ "$_layer_dir/vision.md" -nt "$REGISTRY" ]; then
-      _newer="$_layer_dir/vision.md"
-    elif [ -d "$_layer_dir/src" ]; then
-      _newer="$(find "$_layer_dir/src" -type f -newer "$REGISTRY" -print -quit 2>/dev/null || true)"
-    fi
+    _newer="$(find -L "$_layer" "$(dirname "$_layer")/vision.md" "$(dirname "$_layer")/src" -type f -newer "$REGISTRY" -print -quit 2>/dev/null || true)"
   fi
   if [ -n "$_newer" ]; then
+    _kit="$(jq -r '._layer.kit // empty' "$REGISTRY" 2>/dev/null || true)"
+    [ -z "$_kit" ] || _kit="$(printf '%q' "$_kit")"
     if [ -z "$_kit" ]; then
       _install="bin/kit install"
     elif [ -f "$(kit_home)/installed.json" ]; then
@@ -42,7 +35,7 @@ EOF
       _install="$_kit/bin/kit install <repo path>"
     fi
     printf '%s: %s changed since the last bin/kit install: the installed copy may be stale (run %s)\n' \
-      "$(basename "$0")" "$_newer" "$_install" >&2
+      "$SELF" "$_newer" "$_install" >&2
   fi
 fi
 
