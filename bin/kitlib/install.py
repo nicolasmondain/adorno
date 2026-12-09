@@ -733,20 +733,21 @@ def cmd_journal(args) -> None:
 def cmd_update(args) -> None:
     """`kit update`: pull, then reinstall the global install in a new process (the loaded modules predate the pull)."""
     kit = str(ROOT / "bin" / "kit")
-    source = load_state(Path.home()).get("source")
-    if source and Path(source).resolve() != ROOT:
-        die(f"the global install was made from {source}, not from {ROOT}: run "
-            f"{shlex.join([str(Path(source) / 'bin' / 'kit'), 'update'])}, or {shlex.join([kit, 'install', '--global'])} "
-            f"to move it here")
-    if subprocess.run(["git", "-C", str(ROOT), "pull", "--ff-only"]).returncode:
-        die(f"git pull --ff-only failed in {ROOT}: nothing was reinstalled")
+    gstate = load_state(Path.home())
 
     def flags(state: dict) -> list[str]:
         """The options that reinstall what a record describes, the way it was made."""
         return ["--targets", ",".join(state["targets"])] + (["--link"] if state.get("mode") == "link" else []) \
             + ([] if state.get("local") else ["--public-only"])
 
-    gstate = load_state(Path.home())
+    source = gstate.get("source")
+    if source and Path(source).resolve() != ROOT:
+        old = Path(source) / "bin" / "kit"
+        way = f"run {shlex.join([str(old), 'update'])}, or " if old.is_file() else "that checkout is gone: run "
+        die(f"the global install was made from {source}, not from {ROOT}: {way}"
+            f"{shlex.join([kit, 'install', '--global', *flags(gstate)])} to move it here")
+    if subprocess.run(["git", "-C", str(ROOT), "pull", "--ff-only"]).returncode:
+        die(f"git pull --ff-only failed in {ROOT}: nothing was reinstalled")
     if not gstate.get("targets"):
         print(f"no global install to update: make one with {kit} install --global")
         return
