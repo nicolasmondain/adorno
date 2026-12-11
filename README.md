@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/icon/adorno.svg" width="128" alt="adorno icon">
+</p>
+
 # adorno
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -199,7 +203,7 @@ called per repo with `use:`, and overridable per repo ([setup](docs/setup.md#are
 | `workflow:ci:red` | diagnosis of a red CI, one rerun if flaky, otherwise a fix |
 | `workflow:repo:onboard` | prepares a repo for the agents, then declares it with `adorno-setup`; `--audit` adds `repo:audit` |
 | `workflow:repo:audit` | a read-only audit of a whole repo (or `--area`, `--path`): bugs, security, load, untested risky code, code to delete; the report stays on your machine |
-| `workflow:profile:learn` | the profile adjustments noticed during work (tech, product, code, method, voice), one by one, with their evidence; writes only what you validate |
+| `workflow:profile:learn` | the profile adjustments noticed during work (tech, product, code, method, voice), one by one, with their evidence; writes only what you validate; `--review` (quarterly) ages the weak signals and sorts the whole profile (duplicates, contradictions, removals) |
 | `workflow:slack:mentions` | your Slack mentions: analysis and draft reply, sent to you alone |
 | `workflow:slack:watch` | a watch rule for a Slack channel, and its action on each matching message |
 | `workflow:notion:assigned` | the Notion documents assigned to you, and the right agent for each |
