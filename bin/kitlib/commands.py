@@ -105,6 +105,13 @@ def cmd_doctor(args) -> None:
             print(f"hint: brew upgrade {tool}" if brew else f"hint: see {INSTALL_PAGES[tool]}", file=sys.stderr)
         else:
             print(f"ok: {tool} {m.group()} (>= {minimum})")
+        if tool == "gh" and m:
+            try:
+                authed = subprocess.run([path, "auth", "status"], capture_output=True, timeout=10).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                authed = False
+            if not authed:
+                warn("gh is not authenticated: run gh auth login")
     if errors:
         die(f"{errors} prerequisite(s) missing or too old")
 

@@ -1127,6 +1127,18 @@ fake jq jq-1.7.1; fake gh "gh version 2.98.0"
 doctor_brew 0 "doctor: gh 2.98.0, brew on PATH"
 check "... the warning, then brew upgrade gh, no error" \
   '[ "$(grep -A1 "^warning: gh 2\.98\.0" "$TMP/err" | tail -n 1)" = "hint: brew upgrade gh" ] && ! grep -q "^error:" "$TMP/err"'
+fake_gh_auth() {  # a gh whose `auth status` exits $1, logging its calls
+  printf '#!/bin/sh\necho "$*" >>"%s"\n[ "$1" != auth ] || exit %s\necho "gh version 2.99.0"\n' "$TMP/gh.log" "$1" >"$FAKE/gh"
+  chmod +x "$FAKE/gh"; : >"$TMP/gh.log"
+}
+fake_gh_auth 1
+doctor 0 "T3 doctor: gh not authenticated is a warning, not an error"
+check "... one warning names gh auth login, the four ok: lines unchanged" \
+  '[ "$(grep -c "^warning: .*gh auth login" "$TMP/err")" = 1 ] && ! grep -q "^error:" "$TMP/err" && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && grep -qx "ok: gh 2.99.0 (>= 2.99.0)" <<<"$out"'
+fake_gh_auth 0
+doctor 0 "T4 doctor: gh authenticated"
+check "... asked once, nothing more than the four ok: lines" \
+  '[ "$(grep -cx "auth status" "$TMP/gh.log")" = 1 ] && [ "$(wc -l <<<"$out")" -eq 4 ] && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && [ ! -s "$TMP/err" ]'
 
 echo "init"
 # a kit copy with its template and an empty home: init writes the copy's local/ and the home's .adorno/
