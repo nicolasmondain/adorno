@@ -38,6 +38,38 @@ expect_jq "rejected not proposed" '[.[].key] == ["batch-reads"]'
 expect_exit 0 "all" -- "$S/learn-list" --all
 expect_jq "all keys" '(map(.key) | sort) == ["batch-reads", "no-any"]'
 expect_exit 3 "unknown key" -- "$S/learn-decide" nope accepted
+
+echo "purge"
+F="$HOME/.adorno/learn/candidates.json"
+old=2020-01-01T00:00:00Z recent="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+entry() {  # KEY STATUS STRENGTH SEEN LAST [DECIDED]
+  jq -n --arg k "$1" --arg st "$2" --arg sg "$3" --argjson n "$4" --arg l "$5" --arg d "${6:-}" \
+    '{key: $k, kind: "code", target: "t", observation: "o", proposal: "p", strength: $sg, evidence: ["e"],
+      seen: $n, first: $l, last: $l, status: $st} + (if $d == "" then {} else {decided: $d} end)'
+}
+{ entry weak-old pending inferred 1 "$old"; entry weak-recent pending inferred 1 "$recent"
+  entry seen-twice pending inferred 2 "$old"; entry said-once pending explicit 1 "$old"
+  entry was-rejected rejected inferred 1 "$old" "$old"; entry was-accepted accepted inferred 1 "$old" "$old"
+  entry later-old later explicit 1 "$old" "$old"; entry later-recent later explicit 1 "$old" "$recent"
+} | jq -s 'map({(.key): .}) | add' >"$F"
+expect_exit 0 "purge" -- "$S/learn-purge"
+expect_jq "old weak signal purged, in full" '[.purged[].key] == ["weak-old"] and .purged[0].observation == "o"'
+expect_jq "stale later listed, recent later not" '[.stale_later[].key] == ["later-old"]'
+expect_jq "cutoff is an ISO date" '.cutoff | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")'
+out="$(cat "$F")"
+expect_jq "every other entry kept" '(keys | sort) == ["later-old", "later-recent", "said-once", "seen-twice",
+  "was-accepted", "was-rejected", "weak-recent"]'
+expect_exit 0 "noted again after purge" -- note --key was-rejected --evidence pr/9
+expect_jq "rejected survives the purge" '.status == "rejected"'
+expect_exit 0 "nothing left to purge" -- "$S/learn-purge"
+expect_jq "second run purges nothing" '.purged == []'
+cp "$F" "$TMP/before"
+expect_exit 2 "purge takes no option" -- "$S/learn-purge" --anything
+if cmp -s "$F" "$TMP/before"; then ok "state untouched on usage error"; else ko "state untouched on usage error"; fi
+rm -rf "$HOME/.adorno"
+expect_exit 0 "purge without state" -- "$S/learn-purge"
+expect_jq "empty report with cutoff" '.purged == [] and .stale_later == [] and (.cutoff | type) == "string"'
+if [ ! -e "$HOME/.adorno" ]; then ok "nothing created"; else ko "nothing created"; fi
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

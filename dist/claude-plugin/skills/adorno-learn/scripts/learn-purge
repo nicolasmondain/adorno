@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Usage: learn-purge
+# Ages ~/.adorno/learn/candidates.json over a fixed 90-day window: deletes the weak signals (pending, inferred,
+# seen once, last seen before the cutoff) and lists, untouched, the `later` points decided before it.
+# Never deletes rejected, accepted, later or ready pending entries. Prints {cutoff, purged, stale_later}.
+set -euo pipefail
+. "$(dirname "$0")/_lib.sh"
+[ $# -eq 0 ] || die "usage: learn-purge (no option)" 2
+command -v jq >/dev/null 2>&1 || die "missing dependency: jq"
+
+f="$HOME/.adorno/learn/candidates.json"
+if [ ! -f "$f" ]; then  # nothing to age: create neither the file nor its folder
+  jq -n '{cutoff: (now - 90 * 86400 | floor | todate), purged: [], stale_later: []}'; exit 0
+fi
+learn_lock "$f"
+res="$(jq '
+  (now - 90 * 86400 | floor) as $c
+  | def weak: .status == "pending" and .strength == "inferred" and .seen == 1 and (.last | fromdateiso8601) < $c;
+  {cutoff: ($c | todate), purged: [.[] | select(weak)],
+   stale_later: [.[] | select(.status == "later" and (.decided | fromdateiso8601) < $c)],
+   state: with_entries(select(.value | weak | not))}' "$f")"
+if jq -e '.purged != []' >/dev/null <<<"$res"; then
+  jq '.state' <<<"$res" >"$f.$$.tmp" && mv "$f.$$.tmp" "$f"
+fi
+jq 'del(.state)' <<<"$res"
