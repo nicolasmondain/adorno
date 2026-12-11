@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TD
-  IN["Input: --all, --kind"]
+  IN["Input: --all, --kind, --review"]
   LS["adorno-learn/scripts/learn-list --ready"]
   EM{"Pending points?"}
   END1["Say so, end"]
@@ -25,3 +25,7 @@ flowchart TD
   CH -->|"accept"| WR --> LD --> AP
   CH -->|"reject / later"| LD2 --> AP
   AP --> RP
+  RV["--review: learn-purge, then reread whole profile"]
+  FD["Findings: duplicates, contradictions, removals, 20-owner.md length"]
+  IN -->|"--review"| RV --> SRC
+  RD -->|"--review"| FD --> PR

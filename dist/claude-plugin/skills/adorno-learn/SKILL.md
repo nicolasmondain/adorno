@@ -54,3 +54,7 @@ in the report — "Profile: 2 points ready to validate (`/adorno-profile-learn`)
 | `learn-note …` | record or reinforce a candidate |
 | `learn-list [--ready\|--all]` | pending candidates, most supported first; `--ready` = explicit or seen twice |
 | `learn-decide KEY accepted\|rejected\|later` | the owner's decision; a rejected key stays rejected |
+| `learn-purge` | deletes the weak signals (pending, inferred, seen once) not seen for 90 days; lists the stale `later` points, never deleted |
+
+`workflow:profile:learn --review` (quarterly) runs `learn-purge`, then rereads the whole profile for duplicates,
+contradictions and what to remove.

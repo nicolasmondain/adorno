@@ -72,7 +72,7 @@ In Claude Code (or another installed tool), ask: **"run the adorno-setup skill, 
 | Voice | your agreement to read your latest reviews and PR descriptions on GitHub, a few Slack messages if you want; then your examples, use case by use case | `local/src/skills/adorno-voice/references/voice.md` + `defaults.voice` |
 | Personality | how you react, situation by situation (ambiguous request, incident, disagreement, being wrong…), drawn from the corpus then asked | `local/src/skills/adorno-profile/references/personality.md` |
 | Profile | what you would change in each model: types and design, scale, method and review, product | `local/src/skills/adorno-profile/references/*.md` |
-| Summary | 15 to 30 lines always loaded, drawn from the profile | `local/src/instructions/20-owner.md` |
+| Summary | 15 to 30 lines always loaded, drawn from the profile (`/adorno-profile-learn --review`, quarterly, checks its length) | `local/src/instructions/20-owner.md` |
 | Vision | the few principles that override everything | `local/vision.md` |
 
 It shows you each file before writing it, then runs `bin/kit check` and offers `bin/kit install --global`.
