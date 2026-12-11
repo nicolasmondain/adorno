@@ -98,7 +98,8 @@ the end of its report, and `/adorno-profile-learn` presents them to you one by o
 evidence; you accept, rephrase, postpone or reject. A rejected point does not come back.
 Once a quarter, `/adorno-profile-learn --review` rereads the whole profile (duplicates, contradictions, a
 `20-owner.md` over 30 lines) and ages the candidates (`learn-purge`: weak signals seen once and older than 90 days are
-dropped, stale `later` points are proposed again), writing only what you accept.
+dropped, stale `later` points are only listed), and proposes the stale `later` points again, writing only what you
+accept.
 
 ## 3. Your repos
 
