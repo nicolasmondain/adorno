@@ -1050,7 +1050,7 @@ FAKE="$TMP/fake-tools"; mkdir -p "$FAKE"
 fake() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$FAKE/$1"; chmod +x "$FAKE/$1"; }  # fake TOOL "VERSION LINE"
 fakes() { fake jq "$1"; fake python3 "$2"; fake gh "$3"; fake uv "$4"; }
 doctor() { expect_exit "$1" "$2" -- env PATH="$FAKE" "${KIT[@]}" doctor; }  # only the fakes on PATH
-fakes jq-1.7.1 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
+fakes jq-1.7 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 doctor 0 "doctor: every tool exactly at its minimum"
 check "... four ok: lines" '[ "$(grep -c "^ok: " <<<"$out")" = 4 ]'
 for f in README.md docs/setup.md; do
@@ -1078,18 +1078,18 @@ fi
 fakes jq-1.7.1-apple "Python 3.9.6" "gh version 2.103.3 (2026-10-26)" "uv 0.8.18 (Homebrew 2025-09-17)"
 doctor 0 "doctor: real version strings"
 check "... read as their versions" \
-  'grep -qx "ok: jq 1.7.1 (>= 1.7.1)" <<<"$out" && grep -qx "ok: python3 3.9.6 (>= 3.9)" <<<"$out" && grep -qx "ok: gh 2.103.3 (>= 2.99.0)" <<<"$out" && grep -qx "ok: uv 0.8.18 (>= 0.4.19)" <<<"$out"'
+  'grep -qx "ok: jq 1.7.1 (>= 1.7)" <<<"$out" && grep -qx "ok: python3 3.9.6 (>= 3.9)" <<<"$out" && grep -qx "ok: gh 2.103.3 (>= 2.99.0)" <<<"$out" && grep -qx "ok: uv 0.8.18 (>= 0.4.19)" <<<"$out"'
 echo 'echo jq-1.7.1' >"$FAKE/jq"  # no shebang: exec fails with ENOEXEC
 doctor 1 "doctor: a tool that cannot be run"
 check "... an error names it, the three others still ok" \
   'grep -q "^error: jq" "$TMP/err" && ! grep -q Traceback "$TMP/err" && [ "$(grep -c "^ok: " <<<"$out")" = 3 ]'
 fake jq jq-1.6
 doctor 1 "doctor: jq 1.6 refused"
-check "... the error names jq, 1.6 and 1.7.1" 'grep -q "^error: jq 1\.6 .*1\.7\.1" "$TMP/err"'
+check "... the error names jq, 1.6 and 1.7" 'grep -q "^error: jq 1\.6 .*>= 1\.7:" "$TMP/err"'
 check "... the three others still reported ok" '[ "$(grep -c "^ok: " <<<"$out")" = 3 ] && ! grep -q "^ok: jq" <<<"$out"'
 fake jq jq-1.7
-doctor 1 "doctor: jq 1.7 (two components) refused"
-check "... as too old, against 1.7.1" 'grep -q "^error: jq 1\.7 is too old.*1\.7\.1" "$TMP/err"'
+doctor 0 "T1 doctor: jq 1.7 (Ubuntu 24.04's) accepted"
+check "... ok: against 1.7" 'grep -qx "ok: jq 1.7 (>= 1.7)" <<<"$out" && ! grep -q "^error:" "$TMP/err"'
 fake jq jq-1.7.1; fake python3 "Python 3.8.18"
 doctor 1 "doctor: python3 3.8.18 refused"
 check "... the error names python3, 3.8.18 and 3.9" 'grep -q "^error: python3 3\.8\.18 .*3\.9" "$TMP/err"'
@@ -1111,7 +1111,7 @@ check "... and counted in the summary" 'grep -q "^kit: 1 prerequisite" "$TMP/err
 # install hints: a fake brew in its own folder, so the tests above run without it
 BREW="$TMP/fake-brew"; mkdir -p "$BREW"; printf '#!/bin/sh\nexit 0\n' >"$BREW/brew"; chmod +x "$BREW/brew"
 doctor_brew() { expect_exit "$1" "$2" -- env PATH="$FAKE:$BREW" "${KIT[@]}" doctor; }
-fakes jq-1.7.1 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
+fakes jq-1.7 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 doctor_brew 0 "T18 doctor: every tool at its minimum, brew on PATH"
 check "... the four ok: lines only, no hint" \
   '[ "$(wc -l <<<"$out")" -eq 4 ] && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && ! grep -q "^hint:" "$TMP/err"'

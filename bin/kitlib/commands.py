@@ -58,7 +58,7 @@ def cmd_check(args) -> None:
 
 # tool -> (minimum, what needs it); README.md and docs/setup.md state the same minimums (tests/kit.test.sh checks it)
 PREREQUISITES = {
-    "jq": ("1.7.1", "the scripts and tests fail on 1.6"),
+    "jq": ("1.7", "the scripts and tests fail on 1.6"),
     "python3": ("3.9", "the guard hook, the journal and the bench run on the PATH python3"),
     "gh": ("2.99.0", "--attach on gh pr create/edit/comment"),
     "uv": ("0.4.19", "uv run --script, which runs bin/kit"),

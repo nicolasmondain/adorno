@@ -81,7 +81,7 @@ New to adorno? Read the one-page [overview](docs/overview.md) first.
 
 ### Try it on your repos: the Claude Code plugin
 
-Prerequisites: authenticated `gh` (`gh auth status`), `jq` >= 1.7.1, `python3` >= 3.9 on PATH (the guard hook needs
+Prerequisites: authenticated `gh` (`gh auth status`), `jq` >= 1.7, `python3` >= 3.9 on PATH (the guard hook needs
 it). In Claude Code:
 
 ```
@@ -111,7 +111,7 @@ declared is refused. Details and how to declare a repo: [docs/setup.md](docs/set
 
 Prerequisites: [uv](https://docs.astral.sh/uv/) >= 0.4.19 (`brew install uv`; `bin/kit` runs on the Python 3.11 it
 provides), authenticated `gh` >= 2.99.0 (an older one only loses `--attach`),
-`jq` >= 1.7.1, `python3` >= 3.9 on PATH, `git`.
+`jq` >= 1.7, `python3` >= 3.9 on PATH, `git`.
 `bin/kit doctor` checks the versions and says how to install what is missing.
 
 Windows: not supported natively (bash scripts, hooks that run `python3`); under WSL 2 it is the Linux path.

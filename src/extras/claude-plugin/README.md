@@ -7,7 +7,7 @@ This plugin is the public, generic part of it for Claude Code: the commands, age
 
 ## Use it
 
-You need authenticated `gh`, `jq` 1.7.1 or later and `python3` 3.9 or later on your PATH. Then, in Claude Code:
+You need authenticated `gh`, `jq` 1.7 or later and `python3` 3.9 or later on your PATH. Then, in Claude Code:
 
 ```
 /plugin marketplace add nicolasmondain/adorno
