@@ -1,9 +1,17 @@
-#!/usr/bin/env -S uv run --quiet --script
+#!/bin/sh
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml>=6"]
 # ///
-"""kit — build and install a portable agent setup.
+''':'
+# sh runs this block, Python reads it as a string: without uv, a readable message instead of `env: uv: not found`
+command -v uv >/dev/null 2>&1 && exec uv run --quiet --script "$0" "$@"
+if command -v brew >/dev/null 2>&1; then how="brew install uv"
+else how="see https://docs.astral.sh/uv/getting-started/installation/"; fi
+echo "kit: uv not found on PATH; it runs bin/kit (uv run --script). Install it: $how" >&2
+exit 1
+'''
+__doc__ = """kit — build and install a portable agent setup.
 
 One neutral source (src/ + vendor/) -> native layouts for Claude Code, Codex,
 Gemini CLI, Copilot, Cursor and any tool that reads Agent Skills (SKILL.md).

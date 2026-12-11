@@ -1139,6 +1139,12 @@ fake_gh_auth 0
 doctor 0 "T4 doctor: gh authenticated"
 check "... asked once, nothing more than the four ok: lines" \
   '[ "$(grep -cx "auth status" "$TMP/gh.log")" = 1 ] && [ "$(wc -l <<<"$out")" -eq 4 ] && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && [ ! -s "$TMP/err" ]'
+NOUV="$TMP/no-uv"; mkdir -p "$NOUV"  # bin/kit run as a program, as the docs say, on a PATH with no uv
+expect_exit 1 "T2 bin/kit without uv, no brew" -- env PATH="$NOUV" "$ROOT/bin/kit" doctor
+check "... names uv, what it runs and its install page; no env: error" \
+  'grep -q "uv.*bin/kit" "$TMP/err" && grep -qF "https://docs.astral.sh/uv/getting-started/installation/" "$TMP/err" && ! grep -q "env:" "$TMP/err" && [ -z "$out" ]'
+expect_exit 1 "T2 bin/kit without uv, brew on PATH" -- env PATH="$NOUV:$BREW" "$ROOT/bin/kit" doctor
+check "... says brew install uv" 'grep -qF "brew install uv" "$TMP/err" && ! grep -q "docs.astral.sh" "$TMP/err"'
 
 echo "init"
 # a kit copy with its template and an empty home: init writes the copy's local/ and the home's .adorno/
