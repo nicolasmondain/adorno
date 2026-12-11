@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/icon/adorno.svg" width="128" alt="adorno icon">
+</p>
+
 # adorno
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
