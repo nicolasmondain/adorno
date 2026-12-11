@@ -72,7 +72,7 @@ In Claude Code (or another installed tool), ask: **"run the adorno-setup skill, 
 | Voice | your agreement to read your latest reviews and PR descriptions on GitHub, a few Slack messages if you want; then your examples, use case by use case | `local/src/skills/adorno-voice/references/voice.md` + `defaults.voice` |
 | Personality | how you react, situation by situation (ambiguous request, incident, disagreement, being wrong…), drawn from the corpus then asked | `local/src/skills/adorno-profile/references/personality.md` |
 | Profile | what you would change in each model: types and design, scale, method and review, product | `local/src/skills/adorno-profile/references/*.md` |
-| Summary | 15 to 30 lines always loaded, drawn from the profile | `local/src/instructions/20-owner.md` |
+| Summary | 15 to 30 lines always loaded, drawn from the profile (`/adorno-profile-learn --review`, quarterly, checks its length) | `local/src/instructions/20-owner.md` |
 | Vision | the few principles that override everything | `local/vision.md` |
 
 It shows you each file before writing it, then runs `bin/kit check` and offers `bin/kit install --global`.
@@ -96,6 +96,10 @@ its drafts or say how you want things done, the `adorno-learn` skill notes it wi
 (`~/.adorno/learn/`). A point said explicitly, or seen twice, becomes "ready". Adorno flags it in one line at
 the end of its report, and `/adorno-profile-learn` presents them to you one by one: the proposed sentence, the file, the
 evidence; you accept, rephrase, postpone or reject. A rejected point does not come back.
+Once a quarter, `/adorno-profile-learn --review` rereads the whole profile (duplicates, contradictions, a
+`20-owner.md` over 30 lines) and ages the candidates (`learn-purge`: weak signals seen once and older than 90 days are
+dropped, stale `later` points are only listed), and proposes the stale `later` points again, writing only what you
+accept.
 
 ## 3. Your repos
 

@@ -18,4 +18,7 @@ flowchart TD
   ONE --> WF["workflow:profile:learn (/adorno-profile-learn)"]
   WF --> LD["scripts/learn-decide KEY accepted, rejected or later"]
   LD --> PF["Owner-validated change applied to the profile"]
+  RV["workflow:profile:learn --review (quarterly)"] --> PG["scripts/learn-purge: weak signals over 90 days deleted, stale later listed"]
+  PG --> STA
+  PG --> WF
 ```
