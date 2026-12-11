@@ -1050,7 +1050,7 @@ FAKE="$TMP/fake-tools"; mkdir -p "$FAKE"
 fake() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$FAKE/$1"; chmod +x "$FAKE/$1"; }  # fake TOOL "VERSION LINE"
 fakes() { fake jq "$1"; fake python3 "$2"; fake gh "$3"; fake uv "$4"; }
 doctor() { expect_exit "$1" "$2" -- env PATH="$FAKE" "${KIT[@]}" doctor; }  # only the fakes on PATH
-fakes jq-1.7.1 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
+fakes jq-1.7 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 doctor 0 "doctor: every tool exactly at its minimum"
 check "... four ok: lines" '[ "$(grep -c "^ok: " <<<"$out")" = 4 ]'
 for f in README.md docs/setup.md; do
@@ -1078,18 +1078,18 @@ fi
 fakes jq-1.7.1-apple "Python 3.9.6" "gh version 2.103.3 (2026-10-26)" "uv 0.8.18 (Homebrew 2025-09-17)"
 doctor 0 "doctor: real version strings"
 check "... read as their versions" \
-  'grep -qx "ok: jq 1.7.1 (>= 1.7.1)" <<<"$out" && grep -qx "ok: python3 3.9.6 (>= 3.9)" <<<"$out" && grep -qx "ok: gh 2.103.3 (>= 2.99.0)" <<<"$out" && grep -qx "ok: uv 0.8.18 (>= 0.4.19)" <<<"$out"'
+  'grep -qx "ok: jq 1.7.1 (>= 1.7)" <<<"$out" && grep -qx "ok: python3 3.9.6 (>= 3.9)" <<<"$out" && grep -qx "ok: gh 2.103.3 (>= 2.99.0)" <<<"$out" && grep -qx "ok: uv 0.8.18 (>= 0.4.19)" <<<"$out"'
 echo 'echo jq-1.7.1' >"$FAKE/jq"  # no shebang: exec fails with ENOEXEC
 doctor 1 "doctor: a tool that cannot be run"
 check "... an error names it, the three others still ok" \
   'grep -q "^error: jq" "$TMP/err" && ! grep -q Traceback "$TMP/err" && [ "$(grep -c "^ok: " <<<"$out")" = 3 ]'
 fake jq jq-1.6
 doctor 1 "doctor: jq 1.6 refused"
-check "... the error names jq, 1.6 and 1.7.1" 'grep -q "^error: jq 1\.6 .*1\.7\.1" "$TMP/err"'
+check "... the error names jq, 1.6 and 1.7" 'grep -q "^error: jq 1\.6 .*>= 1\.7:" "$TMP/err"'
 check "... the three others still reported ok" '[ "$(grep -c "^ok: " <<<"$out")" = 3 ] && ! grep -q "^ok: jq" <<<"$out"'
 fake jq jq-1.7
-doctor 1 "doctor: jq 1.7 (two components) refused"
-check "... as too old, against 1.7.1" 'grep -q "^error: jq 1\.7 is too old.*1\.7\.1" "$TMP/err"'
+doctor 0 "T1 doctor: jq 1.7 (Ubuntu 24.04's) accepted"
+check "... ok: against 1.7" 'grep -qx "ok: jq 1.7 (>= 1.7)" <<<"$out" && ! grep -q "^error:" "$TMP/err"'
 fake jq jq-1.7.1; fake python3 "Python 3.8.18"
 doctor 1 "doctor: python3 3.8.18 refused"
 check "... the error names python3, 3.8.18 and 3.9" 'grep -q "^error: python3 3\.8\.18 .*3\.9" "$TMP/err"'
@@ -1111,7 +1111,7 @@ check "... and counted in the summary" 'grep -q "^kit: 1 prerequisite" "$TMP/err
 # install hints: a fake brew in its own folder, so the tests above run without it
 BREW="$TMP/fake-brew"; mkdir -p "$BREW"; printf '#!/bin/sh\nexit 0\n' >"$BREW/brew"; chmod +x "$BREW/brew"
 doctor_brew() { expect_exit "$1" "$2" -- env PATH="$FAKE:$BREW" "${KIT[@]}" doctor; }
-fakes jq-1.7.1 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
+fakes jq-1.7 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 doctor_brew 0 "T18 doctor: every tool at its minimum, brew on PATH"
 check "... the four ok: lines only, no hint" \
   '[ "$(wc -l <<<"$out")" -eq 4 ] && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && ! grep -q "^hint:" "$TMP/err"'
@@ -1127,6 +1127,26 @@ fake jq jq-1.7.1; fake gh "gh version 2.98.0"
 doctor_brew 0 "doctor: gh 2.98.0, brew on PATH"
 check "... the warning, then brew upgrade gh, no error" \
   '[ "$(grep -A1 "^warning: gh 2\.98\.0" "$TMP/err" | tail -n 1)" = "hint: brew upgrade gh" ] && ! grep -q "^error:" "$TMP/err"'
+fake_gh_auth() {  # a gh whose `auth status` exits $1, logging its calls
+  printf '#!/bin/sh\necho "$*" >>"%s"\n[ "$1" != auth ] || exit %s\necho "gh version 2.99.0"\n' "$TMP/gh.log" "$1" >"$FAKE/gh"
+  chmod +x "$FAKE/gh"; : >"$TMP/gh.log"
+}
+fake_gh_auth 1
+doctor 0 "T3 doctor: gh not authenticated is a warning, not an error"
+check "... one warning names gh auth login, the four ok: lines unchanged" \
+  '[ "$(grep -c "^warning: .*gh auth login" "$TMP/err")" = 1 ] && ! grep -q "^error:" "$TMP/err" && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && grep -qx "ok: gh 2.99.0 (>= 2.99.0)" <<<"$out"'
+fake_gh_auth 0
+doctor 0 "T4 doctor: gh authenticated"
+check "... asked once, nothing more than the four ok: lines" \
+  '[ "$(grep -cx "auth status --hostname github.com" "$TMP/gh.log")" = 1 ] && [ "$(wc -l <<<"$out")" -eq 4 ] && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && [ ! -s "$TMP/err" ]'
+NOUV="$TMP/no-uv"; mkdir -p "$NOUV"  # bin/kit run as a program, as the docs say, on a PATH with no uv
+# shellcheck disable=SC2034  # UV_PAGE is read by check's eval; bin/kit's sh block copies INSTALL_PAGES['uv']
+UV_PAGE="$(sed -n 's/^ *"uv": "\(.*\)",$/\1/p' "$ROOT/bin/kitlib/commands.py")"
+expect_exit 1 "T2 bin/kit without uv, no brew" -- env PATH="$NOUV" "$ROOT/bin/kit" doctor
+check "... names uv, what it runs and its install page; no env: error" \
+  'grep -q "uv.*bin/kit" "$TMP/err" && [ -n "$UV_PAGE" ] && grep -qF "$UV_PAGE" "$TMP/err" && ! grep -q "env:" "$TMP/err" && [ -z "$out" ]'
+expect_exit 1 "T2 bin/kit without uv, brew on PATH" -- env PATH="$NOUV:$BREW" "$ROOT/bin/kit" doctor
+check "... says brew install uv" 'grep -qF "brew install uv" "$TMP/err" && ! grep -q "docs.astral.sh" "$TMP/err"'
 
 echo "init"
 # a kit copy with its template and an empty home: init writes the copy's local/ and the home's .adorno/

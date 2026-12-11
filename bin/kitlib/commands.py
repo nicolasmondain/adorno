@@ -58,7 +58,7 @@ def cmd_check(args) -> None:
 
 # tool -> (minimum, what needs it); README.md and docs/setup.md state the same minimums (tests/kit.test.sh checks it)
 PREREQUISITES = {
-    "jq": ("1.7.1", "the scripts and tests fail on 1.6"),
+    "jq": ("1.7", "the scripts and tests fail on 1.6"),
     "python3": ("3.9", "the guard hook, the journal and the bench run on the PATH python3"),
     "gh": ("2.99.0", "--attach on gh pr create/edit/comment"),
     "uv": ("0.4.19", "uv run --script, which runs bin/kit"),
@@ -105,6 +105,13 @@ def cmd_doctor(args) -> None:
             print(f"hint: brew upgrade {tool}" if brew else f"hint: see {INSTALL_PAGES[tool]}", file=sys.stderr)
         else:
             print(f"ok: {tool} {m.group()} (>= {minimum})")
+        if tool == "gh" and m:
+            try:  # github.com only, the host adorno's scripts use; no --active: gh 2.45.0 (Ubuntu 24.04) may lack it
+                if subprocess.run([path, "auth", "status", "--hostname", "github.com"], capture_output=True,
+                                  timeout=10).returncode != 0:
+                    warn("gh is not authenticated on github.com: run gh auth login")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                warn(f"gh auth status did not answer ({e}): check it, then gh auth login if needed")
     if errors:
         die(f"{errors} prerequisite(s) missing or too old")
 
