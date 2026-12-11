@@ -106,12 +106,12 @@ def cmd_doctor(args) -> None:
         else:
             print(f"ok: {tool} {m.group()} (>= {minimum})")
         if tool == "gh" and m:
-            try:
-                authed = subprocess.run([path, "auth", "status"], capture_output=True, timeout=10).returncode == 0
-            except (OSError, subprocess.TimeoutExpired):
-                authed = False
-            if not authed:
-                warn("gh is not authenticated: run gh auth login")
+            try:  # github.com only, the host adorno's scripts use; no --active: gh 2.45.0 (Ubuntu 24.04) may lack it
+                if subprocess.run([path, "auth", "status", "--hostname", "github.com"], capture_output=True,
+                                  timeout=10).returncode != 0:
+                    warn("gh is not authenticated on github.com: run gh auth login")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                warn(f"gh auth status did not answer ({e}): check it, then gh auth login if needed")
     if errors:
         die(f"{errors} prerequisite(s) missing or too old")
 

@@ -57,8 +57,6 @@ case "$all" in
   --version)
     v="${FAKE_GH_VERSION:-2.99.0}"
     printf 'gh version %s (2026-01-01)\nhttps://github.com/cli/cli/releases/tag/v%s\n' "$v" "$v" ;;
-  "auth status")  # FAKE_GH_AUTH=0: not logged in, exit 1 like gh
-    [ "${FAKE_GH_AUTH:-1}" = 1 ] || { echo "You are not logged into any GitHub hosts. To log in, run: gh auth login" >&2; exit 1; } ;;
   "api -i user")
     printf 'HTTP/2.0 200 OK\r\n'
     [ -z "${FAKE_SCOPES+x}" ] || printf 'X-Oauth-Scopes: %s\r\n' "$FAKE_SCOPES"
