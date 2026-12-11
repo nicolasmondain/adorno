@@ -2,9 +2,15 @@
   <img src="docs/assets/icon/adorno.svg" width="128" alt="adorno icon">
 </p>
 
-# adorno
+<h1 align="center">adorno</h1>
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/nicolasmondain/adorno/releases/latest"><img src="https://img.shields.io/github/v/release/nicolasmondain/adorno?label=version" alt="Latest version"></a>
+  <a href="https://github.com/nicolasmondain/adorno/actions/workflows/kit.yml?query=branch%3Amaster"><img src="https://github.com/nicolasmondain/adorno/actions/workflows/kit.yml/badge.svg?branch=master" alt="Tests on master"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/nicolasmondain/adorno" alt="License: MIT"></a>
+  <a href="https://www.conventionalcommits.org"><img src="https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg" alt="Conventional Commits 1.0.0"></a>
+  <a href="docs/setup.md"><img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20Codex%20%7C%20Gemini%20CLI-8A2BE2" alt="Works with Claude Code, Codex and Gemini CLI"></a>
+</p>
 
 **Adorno is an agent that works like you.** It reviews the PRs you are asked to review, answers the reviews you
 receive and opens your PRs, with your standards, your priorities and your way of writing. Behind it, specialists and
