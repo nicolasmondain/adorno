@@ -9,13 +9,14 @@ set -euo pipefail
 command -v jq >/dev/null 2>&1 || die "missing dependency: jq"
 
 f="$HOME/.adorno/learn/candidates.json"
+# shortcut: fixed 90-day window (spec C3), no flag or setting; add one when someone needs another cadence than quarterly
+c="$(jq -n 'now - 90 * 86400 | floor')"
 if [ ! -f "$f" ]; then  # nothing to age: create neither the file nor its folder
-  jq -n '{cutoff: (now - 90 * 86400 | floor | todate), purged: [], stale_later: []}'; exit 0
+  jq -n --argjson c "$c" '{cutoff: ($c | todate), purged: [], stale_later: []}'; exit 0
 fi
 learn_lock "$f"
-res="$(jq '
-  (now - 90 * 86400 | floor) as $c
-  | def weak: .status == "pending" and .strength == "inferred" and .seen == 1 and (.last | fromdateiso8601) < $c;
+res="$(jq --argjson c "$c" '
+  def weak: .status == "pending" and .strength == "inferred" and .seen == 1 and (.last | fromdateiso8601) < $c;
   {cutoff: ($c | todate), purged: [.[] | select(weak)],
    stale_later: [.[] | select(.status == "later" and (.decided | fromdateiso8601) < $c)],
    state: with_entries(select(.value | weak | not))}' "$f")"

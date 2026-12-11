@@ -8,6 +8,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 
 Input: $ARGUMENTS
 
+`--unattended` without `--review`: step 1 only, the ready points listed; nothing written, no decision recorded.
+
 1. **List** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-learn/scripts/learn-list --ready` (`--all`: every pending point, including those seen only
    once; `--kind` filters). Nothing → say so, end.
 2. **Locate** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-setup/scripts/adorno-source` → the personal layer. For each point, read the targeted file

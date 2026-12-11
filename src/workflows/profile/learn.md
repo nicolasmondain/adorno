@@ -8,6 +8,8 @@ uses:
 
 Input: {{args}}
 
+`--unattended` without `--review`: step 1 only, the ready points listed; nothing written, no decision recorded.
+
 1. **List** — `adorno-learn/scripts/learn-list --ready` (`--all`: every pending point, including those seen only
    once; `--kind` filters). Nothing → say so, end.
 2. **Locate** — `adorno-setup/scripts/adorno-source` → the personal layer. For each point, read the targeted file

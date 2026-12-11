@@ -41,24 +41,31 @@ expect_exit 3 "unknown key" -- "$S/learn-decide" nope accepted
 
 echo "purge"
 F="$HOME/.adorno/learn/candidates.json"
-old=2020-01-01T00:00:00Z recent="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+old=2020-01-01T00:00:00Z
+near="$(jq -nr 'now - 80 * 86400 | floor | todate')" past="$(jq -nr 'now - 100 * 86400 | floor | todate')"
 entry() {  # KEY STATUS STRENGTH SEEN LAST [DECIDED]
   jq -n --arg k "$1" --arg st "$2" --arg sg "$3" --argjson n "$4" --arg l "$5" --arg d "${6:-}" \
     '{key: $k, kind: "code", target: "t", observation: "o", proposal: "p", strength: $sg, evidence: ["e"],
       seen: $n, first: $l, last: $l, status: $st} + (if $d == "" then {} else {decided: $d} end)'
 }
-{ entry weak-old pending inferred 1 "$old"; entry weak-recent pending inferred 1 "$recent"
+{ entry weak-old pending inferred 1 "$old"; entry weak-near pending inferred 1 "$near"
+  entry weak-past pending inferred 1 "$past"
   entry seen-twice pending inferred 2 "$old"; entry said-once pending explicit 1 "$old"
   entry was-rejected rejected inferred 1 "$old" "$old"; entry was-accepted accepted inferred 1 "$old" "$old"
-  entry later-old later explicit 1 "$old" "$old"; entry later-recent later explicit 1 "$old" "$recent"
+  entry later-old later explicit 1 "$old" "$old"; entry later-near later explicit 1 "$old" "$near"
+  entry later-past later explicit 1 "$old" "$past"
 } | jq -s 'map({(.key): .}) | add' >"$F"
 expect_exit 0 "purge" -- "$S/learn-purge"
-expect_jq "old weak signal purged, in full" '[.purged[].key] == ["weak-old"] and .purged[0].observation == "o"'
-expect_jq "stale later listed, recent later not" '[.stale_later[].key] == ["later-old"]'
+expect_jq "weak signals past 90 days purged, in full, 80 days kept" \
+  '([.purged[].key] | sort) == ["weak-old", "weak-past"] and all(.purged[]; .observation == "o")'
+expect_jq "later decided past 90 days listed, 80 days not" \
+  '([.stale_later[].key] | sort) == ["later-old", "later-past"]'
 expect_jq "cutoff is an ISO date" '.cutoff | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")'
 out="$(cat "$F")"
-expect_jq "every other entry kept" '(keys | sort) == ["later-old", "later-recent", "said-once", "seen-twice",
-  "was-accepted", "was-rejected", "weak-recent"]'
+expect_jq "every other entry kept" '(keys | sort) == ["later-near", "later-old", "later-past", "said-once",
+  "seen-twice", "was-accepted", "was-rejected", "weak-near"]'
+expect_jq "accepted kept as accepted, later untouched" \
+  '.["was-accepted"].status == "accepted" and .["later-past"].status == "later"'
 expect_exit 0 "noted again after purge" -- note --key was-rejected --evidence pr/9
 expect_jq "rejected survives the purge" '.status == "rejected"'
 expect_exit 0 "nothing left to purge" -- "$S/learn-purge"
