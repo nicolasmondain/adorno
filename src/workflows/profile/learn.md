@@ -43,9 +43,9 @@ Replaces steps 1 to 5. With `--all` or `--kind`: usage error in one line (`--rev
      or naming something that no longer exists; never a sentence-by-sentence "still true?";
    - `20-owner.md` → its line count against the 30-line target (15 to 30): above it, what could go back down to
      `references/`.
-5. **Propose**, one point at a time, with its diff and the choices of step 3 (accept, rephrase, later, reject). The
+5. **Propose**, one point at a time, with its diff and the choices of the main flow (accept, rephrase, later, reject). The
    stale `later` points from step 1 are proposed again the same way; `learn-decide` records the new decision.
-6. **Write** only what the owner accepted, in the personal layer only; then **Apply** as in step 5, only if
+6. **Write** only what the owner accepted, in the personal layer only; then **Apply** as in the main flow, only if
    something was written.
 7. **Report** — purged candidates, findings and their decision, file by file; the ready points left
    (`learn-list --ready`) in one line pointing to `/adorno-profile-learn`.
