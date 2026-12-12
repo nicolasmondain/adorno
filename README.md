@@ -13,8 +13,8 @@
 </p>
 
 **Adorno reviews the PRs you are asked to review, answers the reviews you receive, fixes your red CI and builds your
-features, with more than thirty specialised agents for development behind it** (review, features, fixes, refactoring,
-performance, tests, CI, docs).
+features, with [more than thirty specialised agents](docs/architecture.md#agents) for development behind it** (review,
+features, fixes, refactoring, performance, tests, CI, docs).
 
 ```
 /plugin marketplace add nicolasmondain/adorno
