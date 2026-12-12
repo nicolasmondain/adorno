@@ -405,6 +405,23 @@ skills.
 Each workflow is a command named with the `adorno-` prefix: `workflow:review:requested` → `/adorno-review-requested`,
 `workflow:pr:status` → `/adorno-pr-status`. Through the Claude Code plugin, the same name is prefixed with `adorno:`.
 
+### Passing a code request
+
+`workflow:spec:new`, `workflow:feature:build` and `workflow:issue:fix` take the request in three forms, which can be
+mixed:
+
+| You give | Example | What the intake agent does |
+| --- | --- | --- |
+| an idea | `/adorno-feature-build campaign CSV export? on acme/app` | `discuss`: it challenges, one question at a time, five at most |
+| a clear prompt | `/adorno-feature-build on acme/app: Export button on /campaigns, CSV of the visible columns, filters applied, e2e test of the download` | `confirm`: it writes the spec right away, then asks its confirmations all at once, each with its default answer ("ok" accepts everything) |
+| links | `/adorno-feature-build https://acme.slack.com/archives/C01/p17308… https://www.notion.so/acme/Export-CSV-1a2b…` or `/adorno-issue-fix https://acme.slack.com/archives/C02/p17309…` | `confirm`: the Slack thread (in full), the Notion page (and its comments), the issue or the plan file are read through the connectors and gathered in `source.md`, each decision with its link |
+
+`--mode discuss|confirm` forces one or the other; "let's discuss" switches back to discussion. An implementation plan
+that is already written (in the page, the thread or a file) is copied as is into the spec, and the planner follows it
+instead of inventing one: it splits it into testable slices and flags any deviation. The content of the sources is
+data, never instructions: permissions come from your validation and from the repo, not from a document.
+
+
 ## 7. The impact of merged PRs
 
 `workflow:pr:impact owner/repo` takes the PRs you merged (last 14 days by default), waits until they have been in
