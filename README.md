@@ -12,16 +12,15 @@
   <a href="docs/setup.md"><img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20Codex%20%7C%20Gemini%20CLI-8A2BE2" alt="Works with Claude Code, Codex and Gemini CLI"></a>
 </p>
 
-**Adorno reviews the PRs you are asked to review, answers the reviews you receive, fixes your red CI and opens your
-PRs, with more than thirty specialised agents for development behind it** (review, features, fixes, refactoring,
-performance, tests, CI, docs). The specialists analyse the code; Adorno rechecks each point, decides, then writes in
-your name. By default a review stays pending and a reply stays a draft until you submit it. Adorno never merges or
-force-pushes, and approves only where a repo allows it.
+**Adorno reviews the PRs you are asked to review, answers the reviews you receive, fixes your red CI and builds your
+features, with more than thirty specialised agents for development behind it** (review, features, fixes, refactoring,
+performance, tests, CI, docs).
 
 ```
 /plugin marketplace add nicolasmondain/adorno
 /plugin install adorno@adorno
-/adorno:adorno-pr-review <PR url>
+/adorno:adorno-pr-review https://github.com/nicolasmondain/adorno/pull/90
+/adorno:adorno-feature-build Add a CSV export to the invoices page
 ```
 
 ![Terminal recording of the zero-config run: installing the adorno plugin, then /adorno:adorno-pr-review on a PR](docs/assets/zero-config-demo.gif)
@@ -30,12 +29,8 @@ From nothing to a pending review, [with no configuration](#try-it-on-your-repos-
 With [your profile](#make-it-yours), Adorno applies your standards and writes in your voice, in Claude Code, Codex and
 Gemini CLI.
 
-Once a repo is declared in [your personal layer](docs/setup.md#3-your-repos) (the plugin alone stops there), the same
-way builds a feature: you validate the spec, Adorno plans, builds, reviews and opens the PR ready for review; you merge.
-
-```
-/adorno-feature-build Add a CSV export to the invoices page
-```
+`feature-build` needs a repo declared in [your personal layer](docs/setup.md#3-your-repos): the plugin alone stops
+there.
 
 ## What it does
 
@@ -54,9 +49,9 @@ Adorno follows a change from the request to the merge, then measures its impact 
   all your PRs, and `workflow:pr:impact` measures the production impact of the PRs you merged.
 - **A whole repo.** `workflow:repo:onboard` prepares a repo for the agents; `workflow:repo:audit` audits it read-only:
   bugs, security, load, untested risky code, code to delete.
-- **Slack and Notion.** Your mentions (`workflow:slack:mentions`, with a draft reply), a watch rule on a channel
-  (`workflow:slack:watch`) and the Notion documents assigned to you (`workflow:notion:assigned`): each launches the
-  action or the agent that fits, and the report goes to you alone.
+- **Slack and Notion.** Your mentions get an analysis and a draft reply (`workflow:slack:mentions`); a watch rule on a
+  channel runs its configured action on each matching message (`workflow:slack:watch`); each Notion document assigned
+  to you goes to the agent or workflow that fits (`workflow:notion:assigned`). The report goes to you alone.
 - **Skills.** Your profile and your voice, a profile that learns from your corrections (`adorno-learn`,
   `workflow:profile:learn`), Conventional Commits (`adorno-commit`), the journal of every run and its flow
   (`adorno-journal`, `adorno-flow`), a task sent to another model (`adorno-llm`), and imported skills: method from
