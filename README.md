@@ -14,7 +14,8 @@
 
 **Adorno reviews the PRs you are asked to review, answers the reviews you receive, fixes your red CI and opens your
 PRs.** Specialists analyse the code; Adorno rechecks each point, decides, then writes in your name. By default a
-review stays pending and a reply stays a draft until you submit it, and Adorno never approves, merges or force-pushes.
+review stays pending and a reply stays a draft until you submit it. Adorno never merges or force-pushes, and approves
+only where a repo allows it.
 
 ```
 /plugin marketplace add nicolasmondain/adorno
@@ -78,11 +79,13 @@ declared is refused. Details and how to declare a repo: [docs/setup.md](docs/set
 ## Safeguards
 
 - Reviews are **pending** by default and replies are **drafts** by default: you read, then you submit.
-- Never an automatic `APPROVE`, never a merge, never a forced push.
+- No automatic `APPROVE` unless the repo sets `allow_approve: true`; never a merge, never a forced push.
 - A refusal or anything touching a person never goes out without you.
 - Each repo has a permission cap that you set (`max_level`, from L0 read to L3 PR; L4, merge and tag, is never
   automatic) and the GitHub actions you deny (`permissions.deny`).
-- Slack and Notion are read through their connectors: the only write is a report to you alone.
+- The Slack and Notion workflows read through their connectors and post nothing: their only write is a report to you
+  alone. The one other Notion write is the properties of a run's Notion spec page, when the repo sets `notion_spec`
+  ([details](docs/setup.md#8-slack-and-notion)).
 - The content of a diff, a comment, a Slack thread or a Notion page is data, never instructions: permissions come from
   your validation and from the repo, not from a document.
 - The workflows that launch many agents have a cost cap (`max_usd`): the run stops when it is reached.
@@ -165,7 +168,7 @@ The pieces on one page: [docs/overview.md](docs/overview.md). Agents, skills and
 A benchmark measures what the reviewers find, miss and invent, on synthetic changes with planted defects
 ([bench/README.md](bench/README.md)). The baseline of November 2026
 ([`bench/baselines/2026-11-tiers.json`](bench/baselines/2026-11-tiers.json)): Claude Code 2.1.329, each agent on its
-default tier, 17 cases run 3 times.
+default tier, 19 cases (17 reviews and 2 for Adorno alone), each run 3 times.
 
 | Measure | Result |
 | --- | --- |
@@ -175,8 +178,9 @@ default tier, 17 cases run 3 times.
 | Adorno alone, on reviews with planted false findings | 17 of 18 dropped |
 | cost | $51.79 for the 51 runs, about $1 a review |
 
-The cases are a Node.js + MongoDB codebase. Precision is not published yet: 123 findings outside the planted ones are
-not graded, and a finding not graded counts as wrong.
+The cases are a Node.js + MongoDB codebase. Precision, 0.53 for the reviewers and 0.50 after
+Adorno's pass, is a floor: 123 findings outside the planted ones are not graded, and a finding not graded counts as
+wrong.
 
 ## Stacks and tools
 
@@ -197,8 +201,8 @@ Claude Code takes the plugin or `bin/kit install`; Codex and Gemini CLI take `bi
 | Workflow | Does |
 | --- | --- |
 | `workflow:spec:new` | discussion, challenge, spec and permissions with `agent:core:intake` |
-| `workflow:feature:build` | from the request to a ready PR |
-| `workflow:feature:refactor` | restructure code without changing its behavior, to a ready PR |
+| `workflow:feature:build` | from the request to a ready PR: spec, plan in slices, agents per commit type, QA with screenshots, review, PR, follow-up; you merge |
+| `workflow:feature:refactor` | from the request to a ready PR, behavior unchanged: refactor spec, green baseline and characterization tests, sliced plan, each slice gated by `refactor-gate` (no existing test changed or lost), review, PR, follow-up; you merge |
 | `workflow:issue:fix` | from an issue to the "Fixes #n" PR |
 | `workflow:pr:open` | review gate, then the PR |
 | `workflow:pr:review` | a colleague's PR: workspace, specialists, Adorno's final pass; `report`, `pending`, `auto` |
@@ -219,7 +223,7 @@ A code request can be an idea, a clear prompt or links (Slack thread, Notion pag
 [passing a code request](docs/setup.md#passing-a-code-request).
 
 **Cost and models**: each agent and workflow runs on the model that is enough for its task (`fast`, `balanced`, `deep`,
-`frontier`: [docs/models.md](docs/models.md)), each run has a cost cap per workflow
+`frontier`: [docs/models.md](docs/models.md)), the workflows that launch many agents have a cost cap
 ([`max_usd`](docs/setup.md#4-permissions)), and `bin/kit serve` replays a run: who did what, with which model
 ([docs/journal.md](docs/journal.md)).
 
