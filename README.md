@@ -13,10 +13,10 @@
 </p>
 
 **Adorno reviews the PRs you are asked to review, answers the reviews you receive, fixes your red CI and opens your
-PRs, with more than thirty specialised agents for development behind it** (review, build, fix, performance, tests, CI,
-docs). The specialists analyse the code; Adorno rechecks each point, decides, then writes in your name. By default a
-review stays pending and a reply stays a draft until you submit it. Adorno never merges or force-pushes, and approves
-only where a repo allows it.
+PRs, with more than thirty specialised agents for development behind it** (review, features, fixes, refactoring,
+performance, tests, CI, docs). The specialists analyse the code; Adorno rechecks each point, decides, then writes in
+your name. By default a review stays pending and a reply stays a draft until you submit it. Adorno never merges or
+force-pushes, and approves only where a repo allows it.
 
 ```
 /plugin marketplace add nicolasmondain/adorno
@@ -30,9 +30,16 @@ From nothing to a pending review, [with no configuration](#try-it-on-your-repos-
 With [your profile](#make-it-yours), Adorno applies your standards and writes in your voice, in Claude Code, Codex and
 Gemini CLI.
 
+Once a repo is declared in [your personal layer](docs/setup.md#3-your-repos) (the plugin alone stops there), the same
+way builds a feature: you validate the spec, Adorno plans, builds, reviews and opens the PR ready for review; you merge.
+
+```
+/adorno-feature-build Add a CSV export to the invoices page
+```
+
 ## What it does
 
-Adorno follows a change from the request to production, and a few things around it:
+Adorno follows a change from the request to the merge, then measures its impact in production:
 
 - **Reviews, both ways.** It reviews every PR where your review is requested (`workflow:review:requested`, or one PR
   with `workflow:pr:review`): one workspace per PR, the specialists for the touched areas, then Adorno, and one
@@ -40,22 +47,22 @@ Adorno follows a change from the request to production, and a few things around 
   checked by the specialist of the subject, fixed if needed, then Adorno decides and replies, as drafts by default.
 - **From a request to a ready PR.** `workflow:spec:new` turns an idea, a prompt, a Slack thread, a Notion page or an
   issue into a spec. `workflow:feature:build`, `workflow:issue:fix` and `workflow:feature:refactor` take it to a PR:
-  plan in slices, agents per commit type, tests, QA with screenshots, review. `workflow:pr:open` passes the review gate
-  on your branch (no unresolved 🔴 or 🟠), then describes the PR in your voice.
+  plan in slices, agents per commit type, tests, QA with screenshots and videos, review.
+  `workflow:pr:open` passes the review gate on your branch (no unresolved 🔴 or 🟠), then describes the PR in your voice.
 - **Until the merge, and after.** `workflow:ci:red` diagnoses a red CI, reruns it once if flaky, otherwise fixes it.
   `workflow:pr:watch` loops on red CI and new comments until "ready to merge", `workflow:pr:status` gives the state of
   all your PRs, and `workflow:pr:impact` measures the production impact of the PRs you merged.
 - **A whole repo.** `workflow:repo:onboard` prepares a repo for the agents; `workflow:repo:audit` audits it read-only:
   bugs, security, load, untested risky code, code to delete.
-- **Slack and Notion.** Your mentions (`workflow:slack:mentions`), a watch rule on a channel (`workflow:slack:watch`)
-  and the Notion documents assigned to you (`workflow:notion:assigned`): the analysis and a draft reply, sent to you
-  alone.
+- **Slack and Notion.** Your mentions (`workflow:slack:mentions`, with a draft reply), a watch rule on a channel
+  (`workflow:slack:watch`) and the Notion documents assigned to you (`workflow:notion:assigned`): each launches the
+  action or the agent that fits, and the report goes to you alone.
 - **Skills.** Your profile and your voice, a profile that learns from your corrections (`adorno-learn`,
   `workflow:profile:learn`), Conventional Commits (`adorno-commit`), the journal of every run and its flow
   (`adorno-journal`, `adorno-flow`), a task sent to another model (`adorno-llm`), and imported skills: method from
   spec to deployment, the least code that works, browser QA with Playwright, advanced TypeScript, frontend design.
 
-Each one in a line: [all workflows](#all-workflows) and [the skills](docs/architecture.md#skills). Each workflow is a
+The details: [all workflows](#all-workflows) and [the skills](docs/architecture.md#skills). Each workflow is a
 command: `workflow:review:requested` → `/adorno-review-requested`, prefixed with `adorno:` through the plugin.
 
 Adorno is **the last step** of every workflow that produces something in your name.
