@@ -245,6 +245,17 @@ A code request can be an idea, a clear prompt or links (Slack thread, Notion pag
 ([`max_usd`](docs/setup.md#4-permissions)), and `bin/kit serve` replays a run: who did what, with which model
 ([docs/journal.md](docs/journal.md)).
 
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/journal-viewer-fix.gif" alt="The run journal's viewer replaying a workflow:issue:fix run: one lane per actor with its model, the detail of an agent's return, then the tokens and workflow views"></td>
+    <td width="50%"><img src="docs/assets/journal-viewer-review.gif" alt="The run journal's viewer replaying the review loop of workflow:pr:ship: two reviewers in parallel, then Adorno, the detail of a delegation, then the tokens and workflow views"></td>
+  </tr>
+  <tr>
+    <td align="center">A fix (<code>workflow:issue:fix</code>), replayed</td>
+    <td align="center">The review loop before a PR (<code>workflow:pr:ship</code>), replayed</td>
+  </tr>
+</table>
+
 ## Documentation
 
 - [docs/overview.md](docs/overview.md): adorno in one page.
