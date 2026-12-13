@@ -156,6 +156,8 @@ def main(argv):
         page.locator(".t-agent-return").first.click()
         page.wait_for_selector("#panel:not([hidden])")
         check("a click on a mark opens its detail", "returns" in page.locator("#panel .label").text_content())
+        check("... and a part it has nothing for is left out, not printed as null",
+              "null" not in page.locator("#panel").text_content(), page.locator("#panel").text_content()[:200])
         lanes = {lane["id"]: lane for lane in run["lanes"]}
         returns = [e for e in run["events"] if e["type"] == "agent.return"]
         planner = lanes[returns[0]["from"]]["wrote"]

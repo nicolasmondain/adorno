@@ -128,7 +128,7 @@ export function renderPanel(root, run, indices, handlers) {
   ].filter(Boolean).flat();
   // the files an agent wrote (the server reads them from its own Write and Edit calls), on its return only
   const wrote = e.type === "agent.return" ? about?.wrote || [] : [];
-  root.replaceChildren(head,
+  root.replaceChildren(...[head,
     el("p", { class: "label", text: e.label }),
     el("dl", {}, ...rows),
     e.tokens ? tokensTable(e.tokens) : null,
@@ -140,7 +140,7 @@ export function renderPanel(root, run, indices, handlers) {
     run.files.length ? el("section", { class: "files" }, el("h3", { text: "Files of the run" }),
       el("ul", {}, ...run.files.map((f) => el("li", {}, el("button", { class: "file", text: f.path, on: { click: () => handlers.onFile(f.path) } })))))
       : null,
-    el("pre", { class: "file-view", hidden: true }));
+    el("pre", { class: "file-view", hidden: true })].filter(Boolean));
 }
 
 // A file of the run, as text, in the panel.
