@@ -221,6 +221,13 @@ def main(argv):
               tall["session"] > tall["agent:a-fix-1"] >= lane_h > 0 and tall["you"] == lane_h, f"{heights}, other views {lane_h}")
         page.keyboard.press("4")
         check("the workflow view shows the steps of the plan", page.locator("rect.step").count() == len(run["steps"]) == 3)
+        for _ in range(4):   # labels of neighbouring steps and gaps now closer than their text
+            page.keyboard.press("-")
+        spans = sorted(page.evaluate("[...document.querySelectorAll('.step-label, .gap-label')]"
+                                     ".map((t) => { const b = t.getBBox(); return [b.x, b.x + b.width, t.textContent]; })"))
+        check("zoomed out, no label of the ruler (a step, a gap) is drawn over another",
+              len(spans) > 1 and all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), str(spans))
+        page.keyboard.press("0")
         page.keyboard.press("1")
         turn = max((e for e in run["events"] if e["type"] == "model.turn"), key=lambda e: e["dur"])
         page.focus(".diagram .scroll")

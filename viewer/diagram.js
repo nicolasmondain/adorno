@@ -7,6 +7,8 @@ import { cursorAt, formatDuration, formatTokens, laneHeights, marksFor, tOf, uOf
 
 const RULER = 24; // px above the lanes: the steps of the plan, the labels of the gaps
 const PAD = 12;   // px left and right of the drawing
+// px: a character of the labels' --size-small (12px) monospace font
+const CHAR_W = 7.2; // shortcut: an estimate of the text's width, measure it (getComputedTextLength) if tokens.css changes that font or size
 
 export class Diagram {
   // onSelect(indices): the events of the mark the reader clicked
@@ -96,10 +98,32 @@ export class Diagram {
     this.canvas.setAttribute("height", y);
     this.playhead.setAttribute("y2", y);
 
-    this.layers.gaps.replaceChildren(...run.time.segments.filter((s) => s.gap).flatMap((s) => [
-      svg("rect", { class: "gap", x: this.x(s.u0), y: RULER, width: (s.u1 - s.u0) * this.zoom, height: y - RULER }),
-      svg("text", { class: "gap-label", x: this.x((s.u0 + s.u1) / 2), y: RULER - 6, "text-anchor": "middle", text: `// ${formatDuration(s.t1 - s.t0)}` }),
-    ]));
+    // the ruler's labels, steps then gaps, as [start, end] in px: a gap label that would cross one is left out
+    const taken = [];
+    const steps = this.view === "workflow" ? run.steps : [];
+    this.layers.bands.replaceChildren(...steps.flatMap((step, i) => {
+      const x0 = this.x(uOf(run, step.start));
+      const w = Math.max(2, this.x(uOf(run, step.end)) - x0);
+      const text = `${step.index} ${step.name || ""}`;
+      // a label stops a character before the next step's: cut with an ellipsis, whole in its title
+      const fit = i + 1 < steps.length ? Math.floor((this.x(uOf(run, steps[i + 1].start)) - x0) / CHAR_W) - 1 : Infinity;
+      const label = text.length <= fit ? text : fit > 1 ? `${text.slice(0, fit - 1)}…` : "";
+      taken.push([x0 + 4, x0 + 4 + (label.length + 1) * CHAR_W]);
+      return [
+        svg("rect", { class: "step", x: x0, y: 2, width: w, height: y - 4 }),
+        label ? svg("text", { class: "step-label", x: x0 + 4, y: 14, text: label }, label === text ? null : svg("title", { text })) : null,
+      ].filter(Boolean);
+    }));
+
+    this.layers.gaps.replaceChildren(...run.time.segments.filter((s) => s.gap).flatMap((s) => {
+      const text = `// ${formatDuration(s.t1 - s.t0)}`;
+      const x = this.x((s.u0 + s.u1) / 2);
+      const half = (text.length * CHAR_W) / 2;
+      const gap = svg("rect", { class: "gap", x: this.x(s.u0), y: RULER, width: (s.u1 - s.u0) * this.zoom, height: y - RULER }, svg("title", { text }));
+      if (taken.some(([a, b]) => x - half < b && a < x + half + CHAR_W)) return [gap];
+      taken.push([x - half, x + half + CHAR_W]);
+      return [gap, svg("text", { class: "gap-label", x, y: RULER - 6, "text-anchor": "middle", text })];
+    }));
 
     const agents = run.lanes.filter((l) => l.kind === "agent").map((l) => l.id);
     this.layers.rounds.replaceChildren(...run.rounds.flatMap((round) => {
@@ -111,15 +135,6 @@ export class Diagram {
       return [
         svg("rect", { class: `round${round.round >= round.cap ? " last" : ""}`, x: x0, y: top + 2, width: Math.max(2, this.x(uOf(run, round.end)) - x0), height: bottom - top - 4 }),
         svg("text", { class: "round-label", x: x0 + 4, y: top - 3, text: `round ${round.round} / ${round.cap}` }),
-      ];
-    }));
-
-    this.layers.bands.replaceChildren(...(this.view === "workflow" ? run.steps : []).flatMap((step) => {
-      const x0 = this.x(uOf(run, step.start));
-      const w = Math.max(2, this.x(uOf(run, step.end)) - x0);
-      return [
-        svg("rect", { class: "step", x: x0, y: 2, width: w, height: y - 4 }),
-        svg("text", { class: "step-label", x: x0 + 4, y: 14, text: `${step.index} ${step.name || ""}` }),
       ];
     }));
   }
