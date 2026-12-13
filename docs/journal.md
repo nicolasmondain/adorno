@@ -85,10 +85,11 @@ bin/kit serve            # http://127.0.0.1:8765 — or --port N, --runs DIR
 - **Pick** a run (filters: workflow, repo, outcome, day); "compare with…" draws a second one next to it, with a table
   of what differs.
 - **The diagram**: one lane per actor — you, the main session, each agent instance with its model, scripts, the
-  guard, GitHub. A lane labelled `agent` with a red `?` and no model is an agent seen without its spawn (the hooks
-  missed it, or the run opened after it started): it still gets a lane, its model unknown. Time runs left to right,
-  idle time shortened (a grey band, with its real length). An arrow is an exchange; a framed block is a fix round; a
-  red disc on your lane is a question asked to you; a red cross on the guard's lane is a refusal.
+  guard, GitHub. A red `?` after a lane's name marks an agent seen without its spawn (the hooks missed it, or the run
+  opened after it started): it still gets a lane, labelled `agent` and without a model when nothing else named it.
+  Time runs left to right, idle time shortened (a grey band, with its real length). An arrow is an exchange; a framed
+  block is a fix round; a red disc on your lane is a question asked to you; a red cross on the guard's lane is a
+  refusal.
 - **Replay**: play, pause, speed (0.5× to 8×), step, a scrubber. Elapsed time and tokens add up as it plays.
 - **Detail**: click a mark (or press Enter on the current event) for its prompt excerpt, model, tokens, tool call,
   exit code, and the run's files (reviews, plan, status), opened as text. The return of an agent also lists the files
