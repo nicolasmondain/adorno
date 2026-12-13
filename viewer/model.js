@@ -64,12 +64,13 @@ export function cursorAt(run, u) {
   return upperBound(run.events, u, (e) => e.u);
 }
 
-// The lanes' heights: all the same, except in the tokens view where a lane weighs what it spent.
+// The lanes' heights: all the same, except in the tokens view where a lane adds what it spent to that height (a
+// head's two lines need it).
 export function laneHeights(run, view) {
   const total = sumTokens(run.totals.tokens);
   return run.lanes.map((lane) => {
     if (view !== "tokens" || !total) return LANE_H;
-    return Math.max(18, Math.round((160 * sumTokens(run.totals.by_lane[lane.id])) / total));
+    return LANE_H + Math.round((160 * sumTokens(run.totals.by_lane[lane.id])) / total);
   });
 }
 

@@ -156,6 +156,8 @@ def main(argv):
         page.locator(".t-agent-return").first.click()
         page.wait_for_selector("#panel:not([hidden])")
         check("a click on a mark opens its detail", "returns" in page.locator("#panel .label").text_content())
+        check("... and a part it has nothing for is left out, not printed as null",
+              "null" not in page.locator("#panel").text_content(), page.locator("#panel").text_content()[:200])
         lanes = {lane["id"]: lane for lane in run["lanes"]}
         returns = [e for e in run["events"] if e["type"] == "agent.return"]
         planner = lanes[returns[0]["from"]]["wrote"]
@@ -211,12 +213,21 @@ def main(argv):
               marked.count() == 1 and marked.get_attribute("data-i") == stage.get_attribute("data-index") != "-1",
               f'{marked.count()} {stage.get_attribute("data-index")}')
         page.keyboard.press("l")
+        lane_h = page.evaluate("document.querySelector('.head').offsetHeight")
         page.keyboard.press("3")
         heights = page.evaluate("[...document.querySelectorAll('.head')].map((h) => [h.dataset.lane, h.offsetHeight])")
         tall = dict(heights)
-        check("the tokens view sizes a lane by what it spent", tall["session"] > tall["agent:a-fix-1"] > 0 and tall["you"] == 18, str(heights))
+        check("the tokens view sizes a lane by what it spent, never below a lane of the other views (a head's two lines)",
+              tall["session"] > tall["agent:a-fix-1"] >= lane_h > 0 and tall["you"] == lane_h, f"{heights}, other views {lane_h}")
         page.keyboard.press("4")
         check("the workflow view shows the steps of the plan", page.locator("rect.step").count() == len(run["steps"]) == 3)
+        for _ in range(4):   # labels of neighbouring steps and gaps now closer than their text
+            page.keyboard.press("-")
+        spans = sorted(page.evaluate("[...document.querySelectorAll('.step-label, .gap-label')]"
+                                     ".map((t) => { const b = t.getBBox(); return [b.x, b.x + b.width, t.textContent]; })"))
+        check("zoomed out, no label of the ruler (a step, a gap) is drawn over another",
+              len(spans) > 1 and all(a[1] <= b[0] for a, b in zip(spans, spans[1:])), str(spans))
+        page.keyboard.press("0")
         page.keyboard.press("1")
         turn = max((e for e in run["events"] if e["type"] == "model.turn"), key=lambda e: e["dur"])
         page.focus(".diagram .scroll")
