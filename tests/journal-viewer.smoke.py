@@ -213,10 +213,12 @@ def main(argv):
               marked.count() == 1 and marked.get_attribute("data-i") == stage.get_attribute("data-index") != "-1",
               f'{marked.count()} {stage.get_attribute("data-index")}')
         page.keyboard.press("l")
+        lane_h = page.evaluate("document.querySelector('.head').offsetHeight")
         page.keyboard.press("3")
         heights = page.evaluate("[...document.querySelectorAll('.head')].map((h) => [h.dataset.lane, h.offsetHeight])")
         tall = dict(heights)
-        check("the tokens view sizes a lane by what it spent", tall["session"] > tall["agent:a-fix-1"] > 0 and tall["you"] == 18, str(heights))
+        check("the tokens view sizes a lane by what it spent, never below a lane of the other views (a head's two lines)",
+              tall["session"] > tall["agent:a-fix-1"] >= lane_h > 0 and tall["you"] == lane_h, f"{heights}, other views {lane_h}")
         page.keyboard.press("4")
         check("the workflow view shows the steps of the plan", page.locator("rect.step").count() == len(run["steps"]) == 3)
         page.keyboard.press("1")
