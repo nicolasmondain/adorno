@@ -1876,7 +1876,7 @@ out="$(jq -n '{tool_name: "AskUserQuestion", permission_mode: "default", tool_in
 [ -z "$out" ] && ok "a question in an interactive session passes untouched" || ko "a question in an interactive session passes untouched" "$out"
 
 echo "guard_bash: the Slack and Notion connectors"
-jq '. + {slack: {user_id: "U0SELF"}}' "$ROOT/tests/fixtures/repos.json" >"$TMP/reg-slack.json"
+jq '. + {slack: {user_id: "U0SELF", post_channels: ["C0POST"]}}' "$ROOT/tests/fixtures/repos.json" >"$TMP/reg-slack.json"
 reg "$TMP/reg-slack.json"
 hook() {  # hook EVENT_JSON — the hook's decision (pass = none, crash = the guard failed: the installed hook denies)
   local raw
@@ -1912,6 +1912,7 @@ mcp deny sess-w "$SEND" '{"channel_id": "C0123", "message": "hi"}'
 mcp deny sess-w "$SEND" '{"channel_id": "C0123", "thread_ts": "1730800000.000100", "message": "hi"}'
 mcp deny sess-w "$DRAFT" '{"channel_id": "U0456", "message": "draft for alice"}'
 mcp deny sess-w "$SEND" '{"channel_id": "U0SELF", "message": "report", "draft_id": "Dr0123"}'
+mcp deny sess-w "$SEND" '{"channel_id": "C0POST", "message": "a watch posts to your DM only"}'
 mcp deny sess-w mcp__claude_ai_Slack__slack_get_file_upload_url '{"filename": "x"}'
 mcp deny sess-w mcp__claude_ai_Slack__slack_schedule_message '{"channel_id": "C0123", "message": "later"}'
 mcp deny sess-w mcp__claude_ai_Slack__slack_add_reaction '{"channel_id": "C0123", "timestamp": "1.2", "name": "eyes"}'
@@ -1998,6 +1999,13 @@ mcp pass sess-other mcp__notion__notion-update-page '{"page_id": "p1"}'
 mcp pass sess-other "$SEND" '{"channel_id": "U0SELF", "message": "note to self"}'
 mcp deny sess-other "$SEND" '{"channel_id": "C0123", "message": "hi"}' bypassPermissions
 mcp ask sess-other mcp__claude_ai_Slack__slack_schedule_message '{"channel_id": "C0123", "message": "later"}'
+# slack.post_channels: a message goes there without a prompt, never one that would delete a draft, never scheduled
+mcp pass sess-other "$SEND" '{"channel_id": "C0POST", "message": "deployed"}'
+mcp pass sess-other "$SEND" '{"channel_id": "C0POST", "thread_ts": "1730800000.000100", "message": "done"}'
+mcp pass sess-other "$SEND" '{"channel_id": "C0POST", "message": "deployed"}' bypassPermissions
+mcp ask sess-other "$SEND" '{"channel_id": "C0POST", "message": "x", "draft_id": "Dr0123"}'
+mcp ask sess-other mcp__claude_ai_Slack__slack_schedule_message '{"channel_id": "C0POST", "message": "later"}'
+mcp ask sess-other "$SEND" '{"channel_id": "C0POSTX", "message": "hi"}'
 expect_exit 0 "the watch run ends" -- "$S/run-end" "$WATCH"
 mcp ask sess-w "$SEND" '{"channel_id": "C0123", "message": "hi"}'
 mcp pass sess-w mcp__notion__notion-update-page '{"page_id": "p1"}'

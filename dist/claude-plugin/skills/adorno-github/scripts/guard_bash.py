@@ -32,7 +32,8 @@ the watch launches included. Ending a watch run asks (run-end on its id; in a wa
 ordinary run's alone by its literal id), so a planted instruction to run run-end does not lift it; where nobody
 answers, it ends on its TTL. A deliberate shell evasion (a glob for the name, deleting the run file, code that builds a
 path) is not stopped: the guard is not a sandbox. Outside one, a Slack message sent to someone else asks (denied where
-nobody answers): drafts over sends. Drafts and Notion pass. Only tools named slack_* and notion-* are read: another
+nobody answers): drafts over sends; except slack_send_message to a channel of the registry's slack.post_channels,
+without draft_id (a send would delete that draft, possibly another channel's), which passes. Drafts and Notion pass. Only tools named slack_* and notion-* are read: another
 Slack or Notion server (e.g. a local Notion API server) is not covered.
 """
 import glob
@@ -992,6 +993,16 @@ def own_user():
     return user if isinstance(user, str) and user else None
 
 
+def post_channels():
+    """The channels the guard lets a message go to without asking (registry › slack.post_channels), else none; your permission mode still applies."""
+    try:
+        with open(os.path.join(os.path.expanduser("~"), ".adorno", "registry.json")) as f:
+            ids = (json.load(f).get("slack") or {}).get("post_channels") or []
+    except (OSError, ValueError, AttributeError):
+        return set()
+    return {i for i in ids if isinstance(i, str) and i} if isinstance(ids, list) else set()
+
+
 def check_mcp(kind, tool, tool_input, session):
     """-> (decision, reason key) for a Slack or Notion tool call, or None to let it through."""
     me = own_user() if tool in SLACK_SENDS else None
@@ -1003,6 +1014,9 @@ def check_mcp(kind, tool, tool_input, session):
             return None
         return "deny", "watch-write"
     if tool in ("slack_send_message", "slack_schedule_message") and not to_self:
+        if (tool == "slack_send_message" and not tool_input.get("draft_id")
+                and tool_input.get("channel_id") in post_channels()):
+            return None
         return "ask", "send"
     return None
 

@@ -323,6 +323,7 @@ def validate_areas(conf: dict, where: str, scope: str, agent_ids: set, skill_nam
 
 WATCH_NOTIFY = ("dm", "draft", "none")
 SINCE_RE = re.compile(r"^(\d+[mhd]|\d{4}-\d{2}-\d{2}(T[\d:]+Z?)?)$")
+SLACK_CHANNEL_RE = re.compile(r"^[CG][A-Z0-9]{2,}$")
 
 
 def validate_journal(reg: dict, where: str) -> list[str]:
@@ -365,6 +366,11 @@ def validate_watches(reg: dict, where: str, agent_ids: set) -> list[str]:
     slack = reg.get("slack") or {}
     if slack:
         common("slack", slack)
+        posts = slack.get("post_channels")
+        # the guard compares the connector's channel_id: a #name would never match, so it is refused here
+        if posts is not None and not (isinstance(posts, list)
+                                      and all(isinstance(c, str) and SLACK_CHANNEL_RE.match(c) for c in posts)):
+            errors.append(f"{where}: slack.post_channels must be a list of channel ids (C… or G…), not names")
         for name, w in (slack.get("watches") or {}).items():
             scope = f"slack.watches.{name}"
             if not isinstance(w, dict):
