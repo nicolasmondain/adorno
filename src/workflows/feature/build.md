@@ -17,9 +17,11 @@ Input: {{args}}
    orchestration › Challenge gate): an idea is discussed, a clear prompt, links or a plan (file, pasted, Notion) are
    confirmed. Nothing blocking, in an attended session: the run goes on in the same turn; a blocking point: it waits
    for your answer, then goes on without a second "yes". A plan that is already written goes into `spec.md`
-   § Provided plan, and `core:planner` follows it. An `.agent-run` folder with a validated spec: no gate. Once the
-   gate is passed, either way: `adorno-notion-sync start <spec folder> owner/repo` (the Notion page of the request
-   gets the repo's `notion_spec.start` properties; nothing to do without a Notion page or without that setting).
+   § Provided plan, and `core:planner` follows it. An `.agent-run` folder whose `spec.md` § Gate reads
+   `auto-continued` or `waited · answered` is validated: no gate; `pending` or no § Gate → `workflow:spec:new`
+   step 5 on that `spec.md` first. Once the gate is passed, either way: `adorno-notion-sync start <spec folder>
+   owner/repo` (the Notion page of the request gets the repo's `notion_spec.start` properties; nothing to do without
+   a Notion page or without that setting).
 2. **Route** — `agent:core:router` reads `spec.md` and writes `run-plan.yaml`. If the router concludes that a single
    agent is enough, the plan has only one step: that is normal.
 3. **Plan** — `agent:core:planner` writes `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance

@@ -6,7 +6,7 @@
 flowchart TD
   IN["Input: request, links, plan file or .agent-run folder"]
   RB["run-begin --mode auto --level from spec"]
-  SPEC{"Validated spec?"}
+  SPEC{"An .agent-run folder? spec.md Gate"}
   SN["workflow:spec:new - intake challenges the request and the provided plan"]
   CG{"Checkpoint 1, challenge gate: any blocking point?"}
   WA["Wait: blocking points with recommended answers, then go on without a second yes"]
@@ -26,10 +26,11 @@ flowchart TD
   ST["status.md: where, why, how to resume"]
   RE["run-end id - always"]
   IN --> RB --> SPEC
-  SPEC -->|"no"| SN --> CG
+  SPEC -->|"no folder"| SN --> CG
+  SPEC -->|"pending or missing"| CG
   CG -->|"none, attended: auto-continue"| NS
   CG -->|"blocking point, or unattended or watch: wait for answers"| WA --> NS
-  SPEC -->|"yes"| NS
+  SPEC -->|"auto-continued or waited answered"| NS
   NS --> RT
   RT --> PL --> SL --> SR --> QA --> RV
   RV -->|"blocker or major"| FX --> RV
@@ -44,7 +45,7 @@ flowchart TD
 flowchart TD
   IN["Input: request, links, plan file or .agent-run folder"]
   RB["run-begin --mode auto --level from spec"]
-  SPEC{"Validated spec?"}
+  SPEC{"An .agent-run folder? spec.md Gate"}
   SN["workflow:spec:new - intake writes Why, Perimeter, Invariants, Measures"]
   CG{"Checkpoint 1, challenge gate: any blocking point?"}
   WA["Wait: blocking points with recommended answers, then go on without a second yes"]
@@ -70,10 +71,11 @@ flowchart TD
   ST["status.md: where, why, how to resume"]
   RE["run-end id - always"]
   IN --> RB --> SPEC
-  SPEC -->|"no"| SN --> CG
+  SPEC -->|"no folder"| SN --> CG
+  SPEC -->|"pending or missing"| CG
   CG -->|"none, attended: auto-continue"| BH
   CG -->|"blocking point, or unattended or watch: wait for answers"| WA --> BH
-  SPEC -->|"yes"| BH
+  SPEC -->|"auto-continued or waited answered"| BH
   BH -->|"yes"| ST
   BH -->|"no"| NS --> BG
   BG -->|"no"| ST
