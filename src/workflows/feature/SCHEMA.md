@@ -28,7 +28,8 @@ flowchart TD
   RE["run-end id - always"]
   IN --> SPEC
   SPEC -->|"no folder"| SN --> CG
-  SPEC -->|"pending or missing"| CG
+  SPEC -->|"pending"| CG
+  SPEC -->|"no Gate: intake adds Gate, Blocking, Assumptions"| CG
   CG -->|"none, attended: auto-continue"| RB
   CG -->|"blocking point: wait for answers"| WA --> RB
   CG -->|"unattended or watch"| US
@@ -75,7 +76,8 @@ flowchart TD
   RE["run-end id - always"]
   IN --> SPEC
   SPEC -->|"no folder"| SN --> CG
-  SPEC -->|"pending or missing"| CG
+  SPEC -->|"pending"| CG
+  SPEC -->|"no Gate: intake adds Gate, Blocking, Assumptions"| CG
   CG -->|"none, attended: auto-continue"| RB
   CG -->|"blocking point: wait for answers"| WA --> RB
   CG -->|"unattended or watch"| US
