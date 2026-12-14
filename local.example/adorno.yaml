@@ -120,6 +120,7 @@ prices:                                # $ per million tokens, merged over repos
 slack:                                 # workflow:slack:watch and workflow:slack:mentions (Slack connector, read-only)
   user_id: U0123ABCD                   # your Slack ID: recipient of reports, target of mentions
   notify: dm                           # dm (message to yourself) | draft (draft, not sent) | none
+  post_channels: [C0123WXYZ]           # channel ids a message may go to without a prompt (guard); watches: your DM only
   watches:                             # named rules: workflow:slack:watch <name>
     prod-timeouts:
       channels: ["#platform-alerts"]
