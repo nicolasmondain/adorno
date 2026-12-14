@@ -313,6 +313,8 @@ there too, with the `--unattended` rule, so a schedule that forgot the flag goes
 if the hook file is missing, it blocks every shell command, and in Claude Code every question, rather than let
 them through.
 
+**Slack posts.** `slack.post_channels` takes channel ids (`C…` or `G…`; `kit check` refuses names). A `slack_send_message` without `draft_id` to one of them passes the guard without asking; never a scheduled message, never in a watch run (it writes to your DM only). The guard does not answer `allow`: your permission mode still applies, so for no prompt at all in the default mode add your own native `permissions.allow` rule on the Slack send tool.
+
 **Inside a run, no prompt.** The end of a workflow (`workflow:pr:ship`) runs the repo's `commit_skill` and
 `pr_skill` without asking. For Claude Code, the guard answers `allow` to a command made only of `git add` and
 `git commit` with listed flags (never `--no-verify` nor an abbreviation of it, never `-f`, a message read only from

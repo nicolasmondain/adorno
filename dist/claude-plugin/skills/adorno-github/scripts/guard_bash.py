@@ -994,7 +994,7 @@ def own_user():
 
 
 def post_channels():
-    """The channels you let a message go to without a prompt (registry › slack.post_channels), else none."""
+    """The channels the guard lets a message go to without asking (registry › slack.post_channels), else none; your permission mode still applies."""
     try:
         with open(os.path.join(os.path.expanduser("~"), ".adorno", "registry.json")) as f:
             ids = (json.load(f).get("slack") or {}).get("post_channels") or []
