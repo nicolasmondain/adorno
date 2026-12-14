@@ -25,10 +25,12 @@ Input: {{args}}
 2. `agent:fix:investigate` reproduces from this report and writes `diagnosis.md`. No repro possible → draft a reply
    (on the issue or the original thread, never posted) in English asking for what is missing, handed to the user;
    stop.
-3. **Checkpoint 1** — `workflow:spec:new` step 5 on `diagnosis.md` instead of `spec.md` (`max_level` from
-   `repo-conf owner/repo`), and `fix:investigate` writes the answers and re-evaluates. Once passed, either way:
-   `adorno-notion-sync start <.agent-run folder> owner/repo` (the Notion page of the report gets the repo's
-   `notion_spec.start` properties; nothing to do without a Notion page or without that setting).
+3. **Checkpoint 1** — `workflow:spec:new` step 5 (`max_level` from `repo-conf owner/repo`), reading `diagnosis.md`
+   for `spec.md` throughout (`status.md`: `diagnosis.md § Assumptions`; the answers go into `diagnosis.md`,
+   `fix:investigate` re-evaluates); when it goes on: `run-begin` (Run above) then step 4 in the same turn, never
+   `workflow:spec:new` step 6. Once passed, either way: `adorno-notion-sync start <.agent-run folder> owner/repo`
+   (the Notion page of the report gets the repo's `notion_spec.start` properties; nothing to do without a Notion
+   page or without that setting).
 4. Branch `fix/<n>-<slug>` (no issue: `fix/<slug>`) from the base. **Before any change**, the bug on video: the
    `qa` agent of the diagnosis's area (`pr-areas` `by_area.<a>.qa`, null: `agent:test:e2e`) writes the user path of
    the repro of `diagnosis.md` in `<.agent-run folder>/qa/journeys.md` and records it on the branch as it is, in the
