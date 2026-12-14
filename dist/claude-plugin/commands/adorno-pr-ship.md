@@ -92,8 +92,8 @@ command.
      run the guard lets `git push origin <branch>` and `gh pr create` through (never forced, never the base, at the
      run's level). Then `pr-status owner/repo` again: no PR for the branch → stop and report what the skill did;
      its description has no `## Proof`, no `## Behavior preserved` (a run with `qa/refactor-gate.json`), misses a
-     source of the run's `refs.json` (`## Sources`), the ponytail notes of `status.md` or, when it opens with
-     `Gate: auto-continued`, the `## Assumptions` of `spec.md` or `diagnosis.md` (both under Impact / Risks) or a
+     source of the run's `refs.json` (`## Sources`), the ponytail notes of `status.md` or, when the `## Gate` of
+     `spec.md` or `diagnosis.md` reads `auto-continued`, their `## Assumptions` (both under Impact / Risks) or a
      marker of `pr-shortcuts` (`## Shortcuts`, all in `workflow:pr:open` step 3; `workflow:pr:open` step 1 does not
      run here, so write the whole branch's diff first:
      `git diff origin/<base>...HEAD > <run>/branch.diff`, then `pr-shortcuts <run>/branch.diff`) → `agent:adorno`
