@@ -282,4 +282,4 @@ Each one is a command of the same name (without native commands: the skill of th
 - `workflow:review:requested` (`/adorno-review-requested`) — Analyzes all the PRs where your review is requested
 - `workflow:slack:mentions` (`/adorno-slack-mentions`) — Every time you are mentioned on Slack (on all channels or a list), analyze the problem in the conversation and
 - `workflow:slack:watch` (`/adorno-slack-watch`) — Watch one or more Slack channels according to a named rule
-- `workflow:spec:new` (`/adorno-spec-new`) — Scope a code request with the intake agent until you validate
+- `workflow:spec:new` (`/adorno-spec-new`) — Scope a code request with the intake agent, challenged against the code
