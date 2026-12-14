@@ -46,9 +46,7 @@ the ones that are off; "let's discuss" switches back to `discuss`.
    - otherwise: present the numbered blocking points, each with its recommended answer and evidence, then the
      assumptions, and wait. The agent writes the answers into `spec.md` and re-evaluates; once no blocking point is
      left, the `## Gate` line becomes `waited · answered <date> · <level>`, `status.md` opens with
-     `Gate: waited — <N> blocking points answered`, and the run goes on without a second "yes". Under
-     `--unattended` or as the action of a watch, the spec validation stays a real stop point, even with
-     `## Blocking: none` (orchestration › Unattended runs).
+     `Gate: waited — <N> blocking points answered`, and the run goes on without a second "yes".
    - `discuss`: the interview questions are the blocking points; when it ends, the same rule applies.
 6. Return the path of the run folder and the next command: `workflow:feature:build <folder>`,
    `workflow:feature:refactor <folder>` for a refactor, or `workflow:issue:fix <folder>` for a fix.
