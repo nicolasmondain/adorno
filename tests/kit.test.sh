@@ -55,7 +55,7 @@ expect_jq "no override: the public defaults adorno-commit and adorno-pr-open" \
 expect_exit 1 "an undeclared repo" -- "${KIT[@]}" conf nobody/repo
 "${KIT[@]}" list 2>"$TMP/err" | head -n 1 >/dev/null
 check "kit list | head: no traceback" '! grep -q Traceback "$TMP/err"'
-check "no workflow puts the request in input-refs' command line" '! grep -rn --exclude=input-refs "input-refs \"" "$ROOT/src"'
+check "no workflow puts the request in input-refs' command line" '! grep -rn --exclude=input-refs "input-refs [\"'\''\$]" "$ROOT/src"'
 check "the challenge gate's grid lives in one file under src/" '[ "$(grep -rl "No admissible default" "$ROOT/src" | wc -l)" -eq 1 ]'
 
 bad() {  # bad NAME YAML-APPENDED — the layer with YAML appended must fail check with a message
