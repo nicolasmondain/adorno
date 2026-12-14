@@ -24,20 +24,20 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  A["Request + source.md from adorno-inputs, mode discuss or confirm"] --> B["Read repo: AGENTS.md, CONSTRAINTS.md, repo-conf, source.md"]
+  A["request.md + source.md from adorno-inputs, mode discuss or confirm"] --> B["Read repo: AGENTS.md, CONSTRAINTS.md, repo-conf, source.md"]
   B --> C{"Mode?"}
   C -->|"discuss"| D["Challenge one question at a time (interview-me, idea-refine), stop at testable criteria or 5 questions"]
   C -->|"confirm"| E["Write spec directly, then ask up to 5 closed confirmations with defaults"]
   D --> F["Write spec.md (spec-driven-development)"]
   E --> F
-  F --> G{"Plan in source.md?"}
-  G -->|"yes"| H["Copy into spec.md Provided plan and check against code"]
-  G -->|"no"| I["Propose permissions: minimum L0-L3 (L3 for code, so ship opens the PR), checkpoints spec, merge"]
+  F --> G{"Plan in request.md or source.md?"}
+  G -->|"yes"| H["Copy into spec.md Provided plan and challenge it against code"]
+  G -->|"no"| I["Class each point Blocking or Assumption; Gate line pending at min(L3, max_level)"]
   H --> I
-  I --> J["Summary of 10 lines max + validation question"]
-  J --> K{"User says yes?"}
-  K -->|"yes"| L["Next: agent:core:router"]
-  K -->|"no"| D
+  I --> J["Summary of 10 lines max, Blocking, Assumptions"]
+  J --> K{"Challenge gate: Blocking is none?"}
+  K -->|"yes: auto-continue"| L["Next: agent:core:router"]
+  K -->|"no: wait for answers, re-evaluate"| D
 ```
 
 ## `agent:core:planner`
@@ -58,7 +58,9 @@ flowchart TD
   J --> K{"Deviation from provided plan?"}
   K -->|"yes"| L["Flag in plan.md Deviations from the provided plan"]
   K -->|"no"| M["plan.md: table + risks"]
-  L --> M
+  L --> Z{"Blocking deviation (B1 to B4)?"}
+  Z -->|"yes: stop before any slice"| ZS["Blocking points with recommended answers"]
+  Z -->|"no: assumption, copied into status.md"| M
 ```
 
 ## `agent:core:router`

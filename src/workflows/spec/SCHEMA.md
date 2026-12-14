@@ -4,16 +4,18 @@
 
 ```mermaid
 flowchart TD
-  IN["Input: idea, clear prompt or links, optional owner/repo and --mode"]
-  RP["Resolve repo (repo-conf); create .agent-run/date-slug/"]
+  IN["Input: idea, clear prompt, links, plan file or pasted plan, optional owner/repo and --mode"]
+  RP["Resolve repo (repo-conf); create .agent-run/date-slug/; write request.md with the file tool"]
   UN{"Repo declared?"}
   ON["Offer workflow:repo:onboard"]
-  SR["adorno-inputs/scripts/input-refs -> source.md"]
+  SR["request.md on stdin -> adorno-inputs/scripts/input-refs -> refs.json, source.md"]
   MD{"Mode"}
   DI["discuss: one question at a time"]
   CO["confirm: spec first, then numbered confirmations"]
-  IT["agent:core:intake writes spec.md"]
-  CP["Checkpoint 1: explicit yes"]
+  IT["agent:core:intake challenges, writes spec.md: Blocking, Assumptions, Gate"]
+  CP{"Checkpoint 1, challenge gate: Blocking is none, attended, not a watch?"}
+  AC["Auto-continue: Gate auto-continued, one message, no question"]
+  WA["Wait: blocking points with recommended answers, then Gate waited"]
   FX["Corrections: agent updates spec"]
   OUT["Return run folder + next command"]
   FB["workflow:feature:build folder"]
@@ -25,8 +27,10 @@ flowchart TD
   MD -->|"idea, no sources"| DI --> IT
   MD -->|"source.md or clear request"| CO --> IT
   IT --> CP
-  CP -->|"corrections"| FX --> CP
-  CP -->|"yes"| OUT
+  CP -->|"yes"| AC --> OUT
+  CP -->|"no"| WA
+  WA -->|"corrections"| FX --> CP
+  WA -->|"all answered"| OUT
   OUT --> FB
   OUT --> FR
   OUT --> IF

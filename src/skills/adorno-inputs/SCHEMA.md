@@ -2,7 +2,8 @@
 
 ```mermaid
 flowchart TD
-  T["Trigger: start of workflow:spec:new, workflow:feature:build, workflow:issue:fix with links or a plan"] --> IR["scripts/input-refs: text, refs in request order, kinds (read only, no network)"]
+  T["Trigger: start of workflow:spec:new, workflow:feature:build, workflow:issue:fix with links or a plan"] --> RQ["Write request.md as given, with the file tool"]
+  RQ --> IR["scripts/input-refs reads request.md on stdin: text, refs in request order, kinds (read only, no network)"]
   IR --> RJ["Save refs.json in the run folder (read by adorno-notion-sync)"]
   RJ --> K{"Kind of each ref"}
   K -->|"slack"| SL["Slack connector: whole thread via slack_read_thread"]
@@ -21,5 +22,5 @@ flowchart TD
   OK -->|"yes"| W["Write source.md in the run folder"]
   MS --> W
   W --> SEC["Sections: Sources, The request, What the sources say, Provided plan, Open points"]
-  SEC --> OUT["Output: source.md read by the intake agent (never committed or posted)"]
+  SEC --> OUT["Output: source.md read by the intake agent, which classes each point Blocking or Assumption at the challenge gate (never committed or posted)"]
 ```

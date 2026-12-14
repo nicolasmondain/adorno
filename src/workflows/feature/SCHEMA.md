@@ -7,10 +7,12 @@ flowchart TD
   IN["Input: request, links, plan file or .agent-run folder"]
   RB["run-begin --mode auto --level from spec"]
   SPEC{"Validated spec?"}
-  SN["workflow:spec:new - checkpoint 1"]
+  SN["workflow:spec:new - intake challenges the request and the provided plan"]
+  CG{"Checkpoint 1, challenge gate: any blocking point?"}
+  WA["Wait: blocking points with recommended answers, then go on without a second yes"]
   NS["adorno-notion-sync start - Notion spec page properties"]
   RT["agent:core:router writes run-plan.yaml"]
-  PL["agent:core:planner writes plan.md"]
+  PL["agent:core:planner writes plan.md - a blocking deviation from a provided plan stops the run"]
   subgraph BUILD["Run plan on branch type/slug (adorno-run-plan)"]
     SL["pr-areas build agent of each slice - test loop, 3 rounds"]
     SR["Self-review of the builder: one pass, fixes in its own commit, section copied into status.md"]
@@ -24,7 +26,9 @@ flowchart TD
   ST["status.md: where, why, how to resume"]
   RE["run-end id - always"]
   IN --> RB --> SPEC
-  SPEC -->|"no"| SN --> NS
+  SPEC -->|"no"| SN --> CG
+  CG -->|"none, attended: auto-continue"| NS
+  CG -->|"blocking point, or unattended or watch: wait for answers"| WA --> NS
   SPEC -->|"yes"| NS
   NS --> RT
   RT --> PL --> SL --> SR --> QA --> RV
@@ -41,7 +45,9 @@ flowchart TD
   IN["Input: request, links, plan file or .agent-run folder"]
   RB["run-begin --mode auto --level from spec"]
   SPEC{"Validated spec?"}
-  SN["workflow:spec:new - intake writes Why, Perimeter, Invariants, Measures - checkpoint 1"]
+  SN["workflow:spec:new - intake writes Why, Perimeter, Invariants, Measures"]
+  CG{"Checkpoint 1, challenge gate: any blocking point?"}
+  WA["Wait: blocking points with recommended answers, then go on without a second yes"]
   BH{"New or changed behavior?"}
   NS["adorno-notion-sync start - Notion spec page properties"]
   BG{"Base green: test, lint, typecheck?"}
@@ -64,7 +70,9 @@ flowchart TD
   ST["status.md: where, why, how to resume"]
   RE["run-end id - always"]
   IN --> RB --> SPEC
-  SPEC -->|"no"| SN --> BH
+  SPEC -->|"no"| SN --> CG
+  CG -->|"none, attended: auto-continue"| BH
+  CG -->|"blocking point, or unattended or watch: wait for answers"| WA --> BH
   SPEC -->|"yes"| BH
   BH -->|"yes"| ST
   BH -->|"no"| NS --> BG
