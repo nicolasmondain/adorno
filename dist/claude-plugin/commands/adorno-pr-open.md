@@ -26,6 +26,8 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
      by the commands actually run and their result, link to the issue (`Fixes #n`, `Fixes owner/repo#n` from another
      repo), what the review loop fixed, the 🟡 and ❓ left and the ponytail notes of the run's `status.md` (lite:
      the smaller option, ultra: the pushback) (`Impact / Risks`). No real data;
+   - in `Impact / Risks`, when the run's `status.md` opens with `Gate: auto-continued`: the `## Assumptions` of its
+     `spec.md` or `diagnosis.md`, one line each (the merge is the only human checkpoint left);
    - in `Impact / Risks`: what the deploy needs (a new environment variable or setting, a migration and when to run
      it) and why a plain revert would not be safe (data the change writes, a migration that does not roll back), only
      when present: a safe revert goes unsaid; the signals to watch once deployed (what `workflow:pr:impact` will
