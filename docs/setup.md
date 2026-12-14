@@ -413,7 +413,7 @@ mixed:
 | You give | Example | What the intake agent does |
 | --- | --- | --- |
 | an idea | `/adorno-feature-build campaign CSV export? on acme/app` | `discuss`: it challenges, one question at a time, five at most |
-| a clear prompt | `/adorno-feature-build on acme/app: Export button on /campaigns, CSV of the visible columns, filters applied, e2e test of the download` | `confirm`: it writes the spec right away, then asks its confirmations all at once, each with its default answer ("ok" accepts everything) |
+| a clear prompt | `/adorno-feature-build on acme/app: Export button on /campaigns, CSV of the visible columns, filters applied, e2e test of the download` | `confirm`: it writes the spec right away and classes each point blocking or assumption; it asks only the blocking points, all at once, each with its recommended answer ("ok" accepts everything) |
 | links | `/adorno-feature-build https://acme.slack.com/archives/C01/p17308… https://www.notion.so/acme/Export-CSV-1a2b…` or `/adorno-issue-fix https://acme.slack.com/archives/C02/p17309…` | `confirm`: the Slack thread (in full), the Notion page (and its comments), the issue or the plan file are read through the connectors and gathered in `source.md`, each decision with its link |
 | a plan | `/adorno-feature-build docs/plan.md on acme/app`, the plan pasted in the request, or its Notion link | `confirm`: the plan is copied as is into the spec and challenged against the code |
 

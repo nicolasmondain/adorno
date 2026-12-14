@@ -27,7 +27,7 @@ flowchart TD
   A["request.md + source.md from adorno-inputs, mode discuss or confirm"] --> B["Read repo: AGENTS.md, CONSTRAINTS.md, repo-conf, source.md"]
   B --> C{"Mode?"}
   C -->|"discuss"| D["Challenge one question at a time (interview-me, idea-refine), stop at testable criteria or 5 questions"]
-  C -->|"confirm"| E["Write spec directly, then ask up to 5 closed confirmations with defaults"]
+  C -->|"confirm"| E["Write spec directly, class each point Blocking or Assumption; ask only the blocking points"]
   D --> F["Write spec.md (spec-driven-development)"]
   E --> F
   F --> G{"Plan in request.md or source.md?"}

@@ -15,6 +15,7 @@ flowchart TD
   DR["Draft reply asking for missing info - never posted, stop"]
   CP1{"Checkpoint 1, challenge gate: any blocking point?"}
   WA["Wait: blocking points with recommended answers, then go on without a second yes"]
+  US["Unattended or watch: real stop point, item skipped, reason at the top of the report"]
   RB["run-begin --mode auto --level of diagnosis.md Gate"]
   NS["adorno-notion-sync start - Notion spec page properties"]
   BV["Branch fix/n-slug, before any change: qa agent records the bug - qa/journeys.md, qa/before-journey"]
@@ -33,7 +34,8 @@ flowchart TD
   REP -->|"no"| DR
   REP -->|"yes"| CP1
   CP1 -->|"none, attended: auto-continue"| RB
-  CP1 -->|"blocking point, or unattended or watch: wait for answers"| WA --> RB
+  CP1 -->|"blocking point: wait for answers"| WA --> RB
+  CP1 -->|"unattended or watch"| US
   RB --> NS --> BV --> PT --> RV --> BL
   BL -->|"yes, max 2 rounds"| PT
   BL -->|"no"| PO --> PW --> RE

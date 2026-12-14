@@ -5,11 +5,12 @@
 ```mermaid
 flowchart TD
   IN["Input: request, links, plan file or .agent-run folder"]
-  RB["run-begin --mode auto --level from spec"]
+  RB["run-begin --mode auto --level of spec.md Gate"]
   SPEC{"An .agent-run folder? spec.md Gate"}
   SN["workflow:spec:new - intake challenges the request and the provided plan"]
   CG{"Checkpoint 1, challenge gate: any blocking point?"}
   WA["Wait: blocking points with recommended answers, then go on without a second yes"]
+  US["Unattended or watch: real stop point, item skipped, reason at the top of the report"]
   NS["adorno-notion-sync start - Notion spec page properties"]
   RT["agent:core:router writes run-plan.yaml"]
   PL["agent:core:planner writes plan.md - a blocking deviation from a provided plan stops the run"]
@@ -25,13 +26,14 @@ flowchart TD
   CP3["Checkpoint 2: merge by the user"]
   ST["status.md: where, why, how to resume"]
   RE["run-end id - always"]
-  IN --> RB --> SPEC
+  IN --> SPEC
   SPEC -->|"no folder"| SN --> CG
   SPEC -->|"pending or missing"| CG
-  CG -->|"none, attended: auto-continue"| NS
-  CG -->|"blocking point, or unattended or watch: wait for answers"| WA --> NS
-  SPEC -->|"auto-continued or waited answered"| NS
-  NS --> RT
+  CG -->|"none, attended: auto-continue"| RB
+  CG -->|"blocking point: wait for answers"| WA --> RB
+  CG -->|"unattended or watch"| US
+  SPEC -->|"auto-continued or waited answered"| RB
+  RB --> NS --> RT
   RT --> PL --> SL --> SR --> QA --> RV
   RV -->|"blocker or major"| FX --> RV
   RV -->|"pass"| PO --> PW --> CP3 --> RE
@@ -44,11 +46,12 @@ flowchart TD
 ```mermaid
 flowchart TD
   IN["Input: request, links, plan file or .agent-run folder"]
-  RB["run-begin --mode auto --level from spec"]
+  RB["run-begin --mode auto --level of spec.md Gate"]
   SPEC{"An .agent-run folder? spec.md Gate"}
   SN["workflow:spec:new - intake writes Why, Perimeter, Invariants, Measures"]
   CG{"Checkpoint 1, challenge gate: any blocking point?"}
   WA["Wait: blocking points with recommended answers, then go on without a second yes"]
+  US["Unattended or watch: real stop point, item skipped, reason at the top of the report"]
   BH{"New or changed behavior?"}
   NS["adorno-notion-sync start - Notion spec page properties"]
   BG{"Base green: test, lint, typecheck?"}
@@ -70,12 +73,14 @@ flowchart TD
   IT["Back to agent:core:intake - status.md proposes /adorno-feature-build"]
   ST["status.md: where, why, how to resume"]
   RE["run-end id - always"]
-  IN --> RB --> SPEC
+  IN --> SPEC
   SPEC -->|"no folder"| SN --> CG
   SPEC -->|"pending or missing"| CG
-  CG -->|"none, attended: auto-continue"| BH
-  CG -->|"blocking point, or unattended or watch: wait for answers"| WA --> BH
-  SPEC -->|"auto-continued or waited answered"| BH
+  CG -->|"none, attended: auto-continue"| RB
+  CG -->|"blocking point: wait for answers"| WA --> RB
+  CG -->|"unattended or watch"| US
+  SPEC -->|"auto-continued or waited answered"| RB
+  RB --> BH
   BH -->|"yes"| ST
   BH -->|"no"| NS --> BG
   BG -->|"no"| ST
