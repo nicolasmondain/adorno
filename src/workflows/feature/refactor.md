@@ -1,6 +1,6 @@
 ---
-description: Restructure code end to end without changing its behavior — refactor spec, green baseline and characterization tests, before videos of its user paths, sliced plan, refactor agents gated by refactor-gate (no existing test changed or lost), review, PR ready for review with the after videos, without asking (workflow:pr:ship), follow-up until ready to merge. Two human checkpoints, the spec and the merge.
-args: "<the request, Slack / Notion / GitHub links, a plan file, or the .agent-run folder of a validated spec> [--mode discuss|confirm]"
+description: Restructure code end to end without changing its behavior — refactor spec, green baseline and characterization tests, before videos of its user paths, sliced plan, refactor agents gated by refactor-gate (no existing test changed or lost), review, PR ready for review with the after videos, without asking (workflow:pr:ship), follow-up until ready to merge. Stops for you only on a blocking point of the spec or the plan, and at the merge.
+args: "<the request, Slack / Notion / GitHub links, a plan (a .md file, pasted, or a Notion link), or the .agent-run folder of a validated spec> [--mode discuss|confirm]"
 roles: [qa, review, fix, perf]
 uses:
   skills: [adorno-run-plan, adorno-inputs, adorno-notion-sync, adorno-github]
@@ -34,7 +34,8 @@ Input: {{args}}
       (`by_area.<a>.qa`, null: `agent:test:e2e`) → `<run>/qa/before-<journey>.<ext>`. A path no screen reaches: no
       video (`agent:test:e2e` § No interface), its characterization tests stand for it. A screen that cannot be
       recorded: `status.md` says why, and the PR will go out as draft (`workflow:pr:ship` step 5).
-3. **Plan** — `agent:core:planner` (§ Refactor) writes `plan.md`; no router. You write `run-plan.yaml` yourself:
+3. **Plan** — `agent:core:planner` (§ Refactor) writes `plan.md`; no router. A blocking deviation from a provided
+   plan stops as in `workflow:feature:build` step 3. You write `run-plan.yaml` yourself:
 
    ```yaml
    workflow: workflow:feature:refactor

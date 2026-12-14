@@ -48,6 +48,19 @@ expect_exit 0 "a file name that does not exist" -- "$S/input-refs" "voir docs/no
 expect_jq "no file" '.refs == []'
 out="$(printf 'from stdin %s' "$NOTION" | "$S/input-refs")"
 expect_jq "the request on stdin" '.kinds == ["notion"]'
+
+# a pasted plan, written to a file then read on stdin: nothing in it is interpreted by the shell
+printf '%s\n' '# Plan' \
+  '1. Run `bin/kit build`, then "ship" it' \
+  "2. Keep \$(touch $TMP/executed) as written" \
+  "Spec: $NOTION" >"$TMP/pasted-plan.md"
+out="$("$S/input-refs" <"$TMP/pasted-plan.md" 2>"$TMP/err")"; got=$?
+if [ "$got" = 0 ]; then ok "a pasted plan on stdin"; else ko "a pasted plan on stdin" "exit $got: $(tail -c 300 "$TMP/err")"; fi
+expect_jq "the pasted plan's Notion link" '.kinds == ["notion"]'
+plan_lines="$(head -n 3 "$TMP/pasted-plan.md" | jq -Rsc 'rtrimstr("\n") | split("\n")')"
+expect_jq "backticks, quotes, \$(…) and line breaks kept" ".text | split(\"\\n\")[0:3] == $plan_lines"
+expect_jq "the line of the Notion link is kept, without the link" '(.text | contains("Spec:")) and (.text | contains("notion.so") | not)'
+if [ -e "$TMP/executed" ]; then ko "the script does not interpret stdin"; else ok "the script does not interpret stdin"; fi
 expect_exit 0 "two Notion pages" -- "$S/input-refs" "spec https://www.notion.so/acme/B-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, context https://www.notion.so/acme/A-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 expect_jq "refs keep the order of the request (the first one is the spec)" '[.refs[].page_id] == ["bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]'
 expect_exit 2 "nothing to read" -- "$S/input-refs" "   "

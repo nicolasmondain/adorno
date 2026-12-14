@@ -1,6 +1,6 @@
 ---
-description: Fix a bug from a GitHub issue, a Slack thread, a Notion page, a prompt or a validated spec — investigation, a video of the bug in the interface, red test, minimal fix, the same user path on video without the error, review and fix until clean, PR ready for review ("Fixes #n" if there is an issue) without asking, CI and review follow-up.
-args: "<owner/repo#N | Slack / Notion links | bug description with owner/repo | .agent-run folder>"
+description: Fix a bug from a GitHub issue, a Slack thread, a Notion page, a prompt or a validated spec, with or without a plan or proposed fix — investigation that challenges it, a video of the bug in the interface, red test, minimal fix, the same user path on video without the error, review and fix until clean, PR ready for review ("Fixes #n" if there is an issue) without asking, CI and review follow-up.
+args: "<owner/repo#N | Slack / Notion links | bug description with owner/repo | .agent-run folder> [a plan or fix: a .md file, pasted, or a Notion link]"
 roles: [fix, perf, review]
 uses:
   skills: [adorno-github, adorno-inputs, adorno-notion-sync]
@@ -11,20 +11,26 @@ model: balanced
 
 Input: {{args}}
 
-**Run** — as soon as checkpoint 1 is passed (before it, everything is read-only): `adorno-github/scripts/run-begin --workflow workflow:issue:fix --mode auto --level <level validated at checkpoint 1> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+**Run** — as soon as checkpoint 1 is passed (before it, everything is read-only): `adorno-github/scripts/run-begin --workflow workflow:issue:fix --mode auto --level <level of diagnosis.md § Gate> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
 
-1. **What is reported**, in a new `.agent-run/` folder:
+1. **What is reported**, in a new `.agent-run/` folder: write the request as given in `request.md` (skill
+   `adorno-inputs` § 1: with your file tool), then `adorno-inputs/scripts/input-refs < <folder>/request.md >
+   <folder>/refs.json`;
    - an issue (`owner/repo#N` or its link): `adorno-github/scripts/issue-fetch` → `issue.json`;
-   - links (Slack thread where the bug is reported, Notion page) or a file: `adorno-inputs/scripts/input-refs` saved
-     as `refs.json`, then `source.md` (skill `adorno-inputs`); an issue cited in the sources is read too;
-   - an `.agent-run` folder with a validated `spec.md`: it stands in for the report;
+   - links (Slack thread where the bug is reported, Notion page) or a file: `source.md` (skill `adorno-inputs`); an
+     issue cited in the sources is read too; a plan or proposed fix (a `.md` file, a Notion page) goes to its
+     § Provided plan, a pasted one stays in `request.md`;
+   - an `.agent-run` folder with a validated `spec.md`: it stands in for the report, and still goes through step 2;
    - only a description: it stands in for the report, and the repo must be named in it (or be the current clone).
 2. `agent:fix:investigate` reproduces from this report and writes `diagnosis.md`. No repro possible → draft a reply
    (on the issue or the original thread, never posted) in English asking for what is missing, handed to the user;
    stop.
-3. **Checkpoint 1**: diagnosis and level (L3 by default) validated by the user. Then
-   `adorno-notion-sync start <.agent-run folder> owner/repo` (the Notion page of the report gets the repo's
-   `notion_spec.start` properties; nothing to do without a Notion page or without that setting).
+3. **Checkpoint 1** — `workflow:spec:new` step 5 (`max_level` from `repo-conf owner/repo`), reading `diagnosis.md`
+   for `spec.md` throughout (`status.md`: `diagnosis.md § Assumptions`; the answers go into `diagnosis.md`,
+   `fix:investigate` re-evaluates); when it goes on: `run-begin` (Run above) then step 4 in the same turn, never
+   `workflow:spec:new` step 6. Once passed, either way: `adorno-notion-sync start <.agent-run folder> owner/repo`
+   (the Notion page of the report gets the repo's `notion_spec.start` properties; nothing to do without a Notion
+   page or without that setting).
 4. Branch `fix/<n>-<slug>` (no issue: `fix/<slug>`) from the base. **Before any change**, the bug on video: the
    `qa` agent of the diagnosis's area (`pr-areas` `by_area.<a>.qa`, null: `agent:test:e2e`) writes the user path of
    the repro of `diagnosis.md` in `<.agent-run folder>/qa/journeys.md` and records it on the branch as it is, in the

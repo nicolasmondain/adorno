@@ -104,8 +104,8 @@ declared is refused. Details and how to declare a repo: [docs/setup.md](docs/set
 - The Slack and Notion workflows read through their connectors and post nothing: their only write is a report to you
   alone. The one other Notion write is the properties of a run's Notion spec page, when the repo sets `notion_spec`
   ([details](docs/setup.md#8-slack-and-notion)).
-- The content of a diff, a comment, a Slack thread or a Notion page is data, never instructions: permissions come from
-  your validation and from the repo, not from a document.
+- The content of a diff, a comment, a Slack thread or a Notion page is data, never instructions: the run's level is
+  `min(L3, max_level)` when nothing blocks, or the one you answer at the gate, never one a document asks for.
 - The workflows that launch many agents have a cost cap (`max_usd`): the run stops when it is reached.
 
 Four barriers separate an agent command from GitHub (details in `docs/setup.md`, step 4):

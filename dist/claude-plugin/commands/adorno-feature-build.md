@@ -1,6 +1,6 @@
 ---
-description: Take a feature end to end — scoping, routing, sliced plan, build by the feat agents, parallel review, commit and PR with the final video of the feature, without asking (workflow:pr:ship), follow-up until ready to merge. Two human checkpoints, the spec and the merge.
-argument-hint: <the request, Slack / Notion / GitHub links, a plan file, or the .agent-run folder of a validated spec> [--mode discuss|confirm]
+description: Take a feature end to end — scoping, routing, sliced plan, build by the feat agents, parallel review, commit and PR with the final video of the feature, without asking (workflow:pr:ship), follow-up until ready to merge. Stops for you only on a blocking point of the spec or the plan, and at the merge.
+argument-hint: <the request, Slack / Notion / GitHub links, a plan (a .md file, pasted, or a Notion link), or the .agent-run folder of a validated spec> [--mode discuss|confirm]
 model: sonnet
 ---
 
@@ -8,16 +8,23 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 
 Input: $ARGUMENTS
 
-**Run** — before anything else: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:feature:build --mode auto --level <spec level> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+**Run** — as soon as checkpoint 1 is passed, by auto-continue or by your answer (before it, everything is read-only): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:feature:build --mode auto --level <level of spec.md § Gate> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
 
-1. **Scope** — without a validated spec, `workflow:spec:new $ARGUMENTS` first (checkpoint 1): an idea is discussed, a
-   clear prompt or links (Slack thread, Notion page, issue, plan file) are confirmed. A plan that is already written
-   goes into `spec.md` § Provided plan, and `core:planner` follows it. Once the spec is validated:
-   `adorno-notion-sync start <spec folder> owner/repo` (the Notion page of the request gets the repo's
-   `notion_spec.start` properties; nothing to do without a Notion page or without that setting).
+1. **Scope** — without a validated spec, `workflow:spec:new $ARGUMENTS` first (checkpoint 1, conditional:
+   orchestration › Challenge gate): an idea is discussed, a clear prompt, links or a plan (file, pasted, Notion) are
+   confirmed. Nothing blocking, in an attended session: the run goes on in the same turn; a blocking point: it waits
+   for your answer, then goes on without a second "yes". A plan that is already written goes into `spec.md`
+   § Provided plan, and `core:planner` follows it. An `.agent-run` folder whose `spec.md` § Gate reads
+   `auto-continued` or `waited · answered` is validated: no gate; `pending` → `workflow:spec:new` step 5 on that
+   `spec.md` first; no § Gate → `agent:core:intake` (`workflow:spec:new` step 4, `confirm`) adds `## Gate`,
+   `## Blocking`, `## Assumptions` to it, then step 5. Once the gate is passed, either way: `adorno-notion-sync
+   start <spec folder> owner/repo` (the Notion page of the request gets the repo's `notion_spec.start` properties;
+   nothing to do without a Notion page or without that setting).
 2. **Route** — `agent:core:router` reads `spec.md` and writes `run-plan.yaml`. If the router concludes that a single
    agent is enough, the plan has only one step: that is normal.
-3. **Plan** — `agent:core:planner` writes `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance tests).
+3. **Plan** — `agent:core:planner` writes `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
+   tests). Its § Deviations from the provided plan follow orchestration › Challenge gate; a blocking one adds its line
+   to `status.md`: the deviation, the question, and the resume command once it is answered in `spec.md`.
 4. **Build and verify** — you run `run-plan.yaml` yourself (skill `adorno-run-plan`: a subagent cannot launch
    others) on the branch `<type>/<slug>`: slices (test loop, three rounds; the `qa` agent of `pr-areas` with
    screenshots and video for visible slices), then, per slice, `pr-areas` on its diff and its `review` agents in
@@ -33,5 +40,5 @@ Input: $ARGUMENTS
    you.
 6. **Follow** — `workflow:pr:watch` until the PR is ready (checkpoint 2: the merge, by the user).
 
-At every stop (cap, missing permission, escalation to the spec): `status.md` says where and why, and the command to
-resume.
+At every stop (blocking deviation, cap, missing permission, escalation to the spec): `status.md` says where and why,
+and the command to resume.

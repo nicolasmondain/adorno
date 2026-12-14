@@ -4,17 +4,19 @@
 
 ```mermaid
 flowchart TD
-  IN["Input: owner/repo#N, links, description or .agent-run folder"]
+  IN["Input: owner/repo#N, links, description, optional plan or fix (file, pasted, Notion) or .agent-run folder"]
   SRC{"Kind of report"}
   IF["issue-fetch -> issue.json"]
-  IR["input-refs -> refs.json, source.md"]
+  IR["request.md on stdin -> input-refs -> refs.json, source.md"]
   SP["Validated spec.md"]
   DS["Description + repo"]
-  INV["agent:fix:investigate reproduces, writes diagnosis.md: nature bug or perf, area"]
+  INV["agent:fix:investigate reproduces, checks a provided plan or fix, writes diagnosis.md: nature bug or perf, area, Gate, Blocking, Assumptions"]
   REP{"Reproduced?"}
   DR["Draft reply asking for missing info - never posted, stop"]
-  CP1["Checkpoint 1: diagnosis and level (L3 default) validated"]
-  RB["run-begin --mode auto --level validated"]
+  CP1{"Checkpoint 1, challenge gate: any blocking point?"}
+  WA["Wait: blocking points with recommended answers, then go on without a second yes"]
+  US["Unattended or watch: real stop point, item skipped, reason at the top of the report"]
+  RB["run-begin --mode auto --level of diagnosis.md Gate"]
   NS["adorno-notion-sync start - Notion spec page properties"]
   BV["Branch fix/n-slug, before any change: qa agent records the bug - qa/journeys.md, qa/before-journey"]
   PT["pr-areas by_area fix (bug) or perf of the area - red test, fix, green suite"]
@@ -30,6 +32,10 @@ flowchart TD
   SRC -->|"description"| DS --> INV
   INV --> REP
   REP -->|"no"| DR
-  REP -->|"yes"| CP1 --> RB --> NS --> BV --> PT --> RV --> BL
+  REP -->|"yes"| CP1
+  CP1 -->|"none, attended: auto-continue"| RB
+  CP1 -->|"blocking point: wait for answers"| WA --> RB
+  CP1 -->|"unattended or watch"| US
+  RB --> NS --> BV --> PT --> RV --> BL
   BL -->|"yes, max 2 rounds"| PT
   BL -->|"no"| PO --> PW --> RE

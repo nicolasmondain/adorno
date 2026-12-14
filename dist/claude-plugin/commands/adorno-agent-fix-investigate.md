@@ -1,5 +1,5 @@
 ---
-description: agent:fix:investigate — Investigate a bug — reproduce, isolate the cause, return a written diagnosis without changing anything. Use first on a reported bug, an issue or a red CI of unknown cause.
+description: agent:fix:investigate — Investigate a bug — reproduce, isolate the cause, check a provided plan or fix against it, return a written diagnosis with each point classed Blocking or Assumption, without changing anything. Use first on a reported bug, an issue or a red CI of unknown cause.
 argument-hint: <request>
 disable-model-invocation: true
 ---

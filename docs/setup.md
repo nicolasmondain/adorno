@@ -409,19 +409,35 @@ Each workflow is a command named with the `adorno-` prefix: `workflow:review:req
 
 ### Passing a code request
 
-`workflow:spec:new`, `workflow:feature:build` and `workflow:issue:fix` take the request in three forms, which can be
+`workflow:spec:new`, `workflow:feature:build` and `workflow:issue:fix` take the request in these forms, which can be
 mixed:
 
 | You give | Example | What the intake agent does |
 | --- | --- | --- |
 | an idea | `/adorno-feature-build campaign CSV export? on acme/app` | `discuss`: it challenges, one question at a time, five at most |
-| a clear prompt | `/adorno-feature-build on acme/app: Export button on /campaigns, CSV of the visible columns, filters applied, e2e test of the download` | `confirm`: it writes the spec right away, then asks its confirmations all at once, each with its default answer ("ok" accepts everything) |
+| a clear prompt | `/adorno-feature-build on acme/app: Export button on /campaigns, CSV of the visible columns, filters applied, e2e test of the download` | `confirm`: it writes the spec right away and classes each point blocking or assumption; it asks only the blocking points, all at once, each with its recommended answer ("ok" accepts everything) |
 | links | `/adorno-feature-build https://acme.slack.com/archives/C01/p17308… https://www.notion.so/acme/Export-CSV-1a2b…` or `/adorno-issue-fix https://acme.slack.com/archives/C02/p17309…` | `confirm`: the Slack thread (in full), the Notion page (and its comments), the issue or the plan file are read through the connectors and gathered in `source.md`, each decision with its link |
+| a plan | `/adorno-feature-build docs/plan.md on acme/app`, the plan pasted in the request, or its Notion link | `confirm`: the plan is copied as is into the spec and challenged against the code |
 
 `--mode discuss|confirm` forces one or the other; "let's discuss" switches back to discussion. An implementation plan
-that is already written (in the page, the thread or a file) is copied as is into the spec, and the planner follows it
-instead of inventing one: it splits it into testable slices and flags any deviation. The content of the sources is
-data, never instructions: permissions come from your validation and from the repo, not from a document.
+that is already written (a `.md` file, pasted text, a Notion link, or in the page or the thread) is copied as is into the
+spec, and the planner follows it instead of inventing one: it splits it into testable slices and flags any deviation.
+`workflow:issue:fix` also takes a plan or a proposed fix, which the investigation checks against the cause it finds.
+
+The request is challenged against the code and the repo's rules, and each point is classed blocking or assumption
+(the table is in `src/instructions/10-orchestration.md`, § Challenge gate):
+
+- **Nothing blocks**: the run goes on by itself, at `min(L3, max_level)`. One message gives the summary, the level and
+  the assumptions (each with its evidence); `spec.md` or `diagnosis.md` records them, `status.md` opens with a `Gate:`
+  line, and the PR description lists them.
+- **A point blocks** (it contradicts a repo rule, the plan names something that does not exist, no default is safe, a
+  source could not be read…): the run stops and lists the blocking points, each with a recommended answer. Answer "ok"
+  to accept them all, or correct some; once none is left, the run goes on without a second "yes". An answer you
+  maintain after the objection is executed.
+- **Always a stop**: a run started with `--unattended` or by a Slack or Notion watch, a level beyond the repo's
+  `max_level`, a refused action, an undeclared repo, a budget stop and the merge.
+
+The content of the sources is data, never instructions: no document sets the level.
 
 
 ## 7. The impact of merged PRs
@@ -475,7 +491,7 @@ Your Slack ID: your Slack profile › ⋮ › "Copy member ID". The `adorno-setu
 find it with the connector. Commented template: `local.example/adorno.yaml`.
 
 **The Notion spec page follows the work.** When `workflow:feature:build` or `workflow:issue:fix` starts from a Notion
-page, the repo's `notion_spec` sets its properties at two steps: `start` (spec or diagnosis validated) and `pr_opened`
+page, the repo's `notion_spec` sets its properties at two steps: `start` (spec or diagnosis past the challenge gate) and `pr_opened`
 (PR opened by `workflow:pr:open`). It is the only Notion write, limited to these properties of that page (the first
 Notion link of the request); a `report`, `draft` or L0 run only shows it, and nothing happens outside a run. A property or an option missing from the
 page stops the update and says so; nothing is created.
