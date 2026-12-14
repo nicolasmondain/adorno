@@ -91,15 +91,16 @@ every workflow the run launches: nobody is there to answer, so the run never ask
 - A point that would ask goes to whoever owns it: scope and cost to the workflow (it goes on with everything
   retained and says so in the report); a verdict or a deferral to `agent:adorno`; a technical choice to the
   specialist of the area.
-- A real stop point (spec or diagnosis validation, a level beyond the run's, a refusal with code 4 or 5, L4, what the profile
-  files under "to validate") is never decided on the owner's behalf: that item is skipped, the reason goes at the
-  top of the report, and the run goes on with the others; except a budget stop (orchestration › Runs), which ends the
-  whole run.
+- A real stop point (spec or diagnosis validation, a level beyond the run's, a refusal with code 4 or 5, L4, what
+  the profile files under "to validate") is never decided on the owner's behalf: that item is skipped, the reason goes
+  at the top of the report, and the run goes on with the others; except a budget stop (orchestration › Runs), which
+  ends the whole run.
 - `--unattended` never widens a mode or a level: they are the ones the scheduler passed.
 
 **Challenge gate.** Checkpoint 1 (the spec, the diagnosis) is conditional. The framing agent always challenges the
 request and any provided plan against the code, and classes each point it raises Blocking or Assumption; the session
-only applies the result: `## Blocking` is `none` → go on, otherwise → stop and ask. A point is blocking when one holds:
+only applies the result: `## Blocking` is `none` → go on, otherwise → stop and ask. A point is blocking when one
+holds:
 
 | # | Blocking when | Evidence |
 | --- | --- | --- |
