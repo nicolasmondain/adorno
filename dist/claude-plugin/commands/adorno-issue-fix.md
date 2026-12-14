@@ -10,9 +10,9 @@ Input: $ARGUMENTS
 
 **Run** — as soon as checkpoint 1 is passed (before it, everything is read-only): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:issue:fix --mode auto --level <level of diagnosis.md § Gate> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
 
-1. **What is reported**, in a new `.agent-run/` folder: write the request as given in `request.md` with your file
-   tool, never through the shell (a pasted plan holds backticks, quotes and `$(…)`), then
-   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-inputs/scripts/input-refs < <folder>/request.md > <folder>/refs.json`;
+1. **What is reported**, in a new `.agent-run/` folder: write the request as given in `request.md` (skill
+   `adorno-inputs` § 1: with your file tool), then `${CLAUDE_PLUGIN_ROOT}/skills/adorno-inputs/scripts/input-refs < <folder>/request.md >
+   <folder>/refs.json`;
    - an issue (`owner/repo#N` or its link): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/issue-fetch` → `issue.json`;
    - links (Slack thread where the bug is reported, Notion page) or a file: `source.md` (skill `adorno-inputs`); an
      issue cited in the sources is read too; a plan or proposed fix (a `.md` file, a Notion page) goes to its
@@ -22,16 +22,10 @@ Input: $ARGUMENTS
 2. `agent:fix:investigate` reproduces from this report and writes `diagnosis.md`. No repro possible → draft a reply
    (on the issue or the original thread, never posted) in English asking for what is missing, handed to the user;
    stop.
-3. **Checkpoint 1** — the challenge gate (orchestration › Challenge gate) on `diagnosis.md`, as `workflow:spec:new`
-   step 5 on `spec.md`: `## Blocking` is `none`, in an attended session that is not the action of a watch → the
-   `## Gate` line becomes `auto-continued · <level> · <date>`, `status.md` in the `.agent-run` folder opens with
-   `Gate: auto-continued at <level> — <N> assumptions (diagnosis.md § Assumptions)` (below L3, a second line:
-   `L2: branch pushed, no PR`), one message that is not a question, and step 4 starts; otherwise the numbered
-   blocking points and the assumptions, wait, `fix:investigate` writes the answers and re-evaluates, then
-   `waited · answered <date> · <level>`, `Gate: waited — <N> blocking points answered`, and no second "yes". Under
-   `--unattended` or as the action of a watch, it stays a real stop point. Once passed, either way:
-   `adorno-notion-sync start <.agent-run folder> owner/repo` (the Notion page of the report gets the repo's
-   `notion_spec.start` properties; nothing to do without a Notion page or without that setting).
+3. **Checkpoint 1** — `workflow:spec:new` step 5 on `diagnosis.md` instead of `spec.md`, and `fix:investigate`
+   writes the answers and re-evaluates. Once passed, either way: `adorno-notion-sync start <.agent-run folder>
+   owner/repo` (the Notion page of the report gets the repo's `notion_spec.start` properties; nothing to do without a
+   Notion page or without that setting).
 4. Branch `fix/<n>-<slug>` (no issue: `fix/<slug>`) from the base. **Before any change**, the bug on video: the
    `qa` agent of the diagnosis's area (`pr-areas` `by_area.<a>.qa`, null: `agent:test:e2e`) writes the user path of
    the repro of `diagnosis.md` in `<.agent-run folder>/qa/journeys.md` and records it on the branch as it is, in the

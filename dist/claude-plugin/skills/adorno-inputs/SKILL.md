@@ -11,10 +11,10 @@ agent reads: `source.md`, in the run folder. `scripts/` (relative to this file) 
 
 ## 1. Find the sources
 
-`scripts/input-refs < <run folder>/request.md` (the request as given, written with the file tool, never
-interpolated in a command line) → `{text, refs, kinds}`: the request without its links, and each thing it points
-to (`slack`, `notion`, `github-issue`, `github-pr`, `github-ref`, `file`, `url`), in the order of the request. Read
-only, no network. Save its output as `refs.json` in the run folder: `adorno-notion-sync` reads the spec page there
+`scripts/input-refs < <run folder>/request.md` (the request as given, written with the file tool, never through
+the shell — `echo`, heredoc — nor interpolated in a command line: a pasted plan holds backticks, quotes and `$(…)`)
+→ `{text, refs, kinds}`: the request without its links, and each thing it points to (`slack`, `notion`,
+`github-issue`, `github-pr`, `github-ref`, `file`, `url`), in the order of the request. Read only, no network. Save its output as `refs.json` in the run folder: `adorno-notion-sync` reads the spec page there
 (the first Notion link).
 
 ## 2. Read each one

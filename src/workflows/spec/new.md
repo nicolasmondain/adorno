@@ -24,8 +24,7 @@ the ones that are off; "let's discuss" switches back to `discuss`.
 1. **Repo and folder** — the target repo: given, read from the sources (issue, PR), or the current clone. It must be
    declared (`repo-conf` answers); otherwise, first offer `workflow:repo:onboard`. Create the run folder
    `.agent-run/<date>-<slug>/` in the repo (and add `.agent-run/` to `.git/info/exclude`), then write the request
-   as given in `<run folder>/request.md` with your file tool, never through the shell (`echo`, heredoc): a pasted
-   plan holds backticks, quotes and `$(…)`.
+   as given in `<run folder>/request.md` (skill `adorno-inputs` § 1: with your file tool).
 2. **Sources** — `adorno-inputs/scripts/input-refs < <run folder>/request.md > <run folder>/refs.json`. Links or a
    file: read each with its connector and write `source.md` (skill `adorno-inputs`). A connector is missing or a
    page is unreadable: say which, and ask to connect it or paste the content; never guess what a link says.
