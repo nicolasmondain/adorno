@@ -12,7 +12,9 @@ entry: [workflow:feature:build, workflow:feature:refactor]
    If `spec.md` has a § Provided plan (written by the user or their team, in a Notion page, a Slack thread, a
    file): **follow it**. Keep its order, its technical choices and its names; your job is to split it into testable
    slices and attach agents and tests to it. A necessary deviation (an impossible step, a risk) is flagged in `plan.md`
-   § Deviations from the provided plan, with the reason, never applied silently.
+   § Deviations from the provided plan, with the reason, never applied silently. Each line carries its class
+   (orchestration › Challenge gate): `Blocking (B1 to B4)`, which stops the run before any slice is built, or
+   `Assumption`, with its evidence. No provided plan: nothing to class.
 2. Split into **vertical slices**: each delivers an observable behavior, end to end, in under ~150 lines of diff, and
    leaves the repo green.
 3. For each slice: goal, likely files, **acceptance test** (which of the spec's criteria it satisfies), and the agent
