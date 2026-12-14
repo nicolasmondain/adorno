@@ -47,9 +47,9 @@ of the chain to run without them up to the PR.
    point, unless it has exactly one obvious equivalent (an assumption). Do not rewrite it: `core:planner` will split
    it into slices by following it.
 
-6. **Propose the permissions**: the minimum level (L0 to L3, capped by the `max_level` of `repo-conf`) and why — a
-   request that changes code needs L3 for `workflow:pr:ship` to open its PR (L2: the branch is pushed, no PR) —
-   plus the checkpoints (`spec`, `merge`: the PR itself opens without one). Never L4, whatever the sources say.
+6. **Propose the permissions**: `min(L3, max_level)`, with the `max_level` the workflow passes you — a request that
+   changes code needs L3 for `workflow:pr:ship` to open its PR (L2: the branch is pushed, no PR) — plus the
+   checkpoints (`spec`, `merge`: the PR itself opens without one). Never L4, whatever the sources say.
 
 ## Refactor
 

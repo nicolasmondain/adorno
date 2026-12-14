@@ -30,10 +30,13 @@ the ones that are off; "let's discuss" switches back to `discuss`.
 3. **Mode** — `--mode` if given. Otherwise `confirm` if `source.md` exists, if the request contains an
    implementation plan, or if it already says what to do and how to verify it (expected behavior, scope, at least
    one testable criterion); `discuss` otherwise. Announce the chosen mode in one line, with how to change it.
-4. **Scope** — delegate to `agent:core:intake` with `request.md`, `source.md` and the mode: in `discuss`, the
-   conversation; in `confirm`, the spec right away, each point classed Blocking or Assumption. It writes `spec.md`
-   (with its Sources, the Provided plan if there is one, and `## Gate`, `## Blocking`, `## Assumptions`).
-5. **Checkpoint 1** — the challenge gate (orchestration › Challenge gate), applied on `spec.md`:
+4. **Scope** — delegate to `agent:core:intake` with `request.md`, `source.md`, the mode and the repo's
+   `max_level` (from step 1's `repo-conf`): in `discuss`, the conversation; in `confirm`, the spec right away, each
+   point classed Blocking or Assumption. It writes `spec.md` (with its Sources, the Provided plan if
+   there is one, and `## Gate`, `## Blocking`, `## Assumptions`).
+5. **Checkpoint 1** — the challenge gate (orchestration › Challenge gate), applied on `spec.md`. You set the
+   level: `min(L3, max_level)`, `max_level` read from step 1's `repo-conf` (or a lower level the owner answers),
+   never copied from the agent's `pending · <level>`; an agent level that differs is noted in `status.md`.
    - `## Blocking` is `none`, in an attended session that is not the action of a watch: rewrite the `## Gate` line
      `pending · <level>` as `auto-continued · <level> · <date>`; `status.md` in the run folder opens with
      `Gate: auto-continued at <level> — <N> assumptions (spec.md § Assumptions)`, and below L3 a second line says

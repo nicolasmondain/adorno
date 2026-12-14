@@ -25,8 +25,8 @@ Input: {{args}}
 2. `agent:fix:investigate` reproduces from this report and writes `diagnosis.md`. No repro possible → draft a reply
    (on the issue or the original thread, never posted) in English asking for what is missing, handed to the user;
    stop.
-3. **Checkpoint 1** — `workflow:spec:new` step 5 on `diagnosis.md` instead of `spec.md`, and `fix:investigate`
-   writes the answers and re-evaluates. Once passed, either way: `adorno-notion-sync start <.agent-run folder>
+3. **Checkpoint 1** — `workflow:spec:new` step 5 on `diagnosis.md` instead of `spec.md` (`max_level` from
+   `repo-conf owner/repo`), and `fix:investigate` writes the answers and re-evaluates. Once passed, either way: `adorno-notion-sync start <.agent-run folder>
    owner/repo` (the Notion page of the report gets the repo's `notion_spec.start` properties; nothing to do without a
    Notion page or without that setting).
 4. Branch `fix/<n>-<slug>` (no issue: `fix/<slug>`) from the base. **Before any change**, the bug on video: the
