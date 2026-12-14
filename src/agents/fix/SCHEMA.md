@@ -4,17 +4,20 @@
 
 ```mermaid
 flowchart TD
-  IN["Reported bug, issue or red CI of unknown cause"] --> R["Reproduce: command or test showing the bug"]
+  IN["Reported bug, issue or red CI of unknown cause, optional plan or fix"] --> R["Reproduce: command or test showing the bug"]
   R --> RQ{"Reproduced?"}
   RQ -->|"no"| MISS["State precisely what is missing to reproduce"]
   RQ -->|"yes"| ISO["Isolate: smallest case, read code path, git log -p, git blame"]
   ISO --> REG{"Recent regression?"}
   REG -->|"yes"| BIS["git bisect run on the repro command"]
-  REG -->|"no"| DG
-  BIS --> DG["Write diagnosis.md: symptom, repro, cause file:line, culprit commit, proposed fix with test, risks"]
+  REG -->|"no"| CH
+  BIS --> CH["Challenge a provided plan or fix against the cause; class each point Blocking or Assumption"]
+  CH --> DG["Write diagnosis.md: symptom, repro, cause file:line, culprit commit, proposed fix with test, risks, Gate, Blocking, Assumptions"]
   MISS --> DG
   DG --> OUT["L0: nothing modified, no commit"]
-  OUT --> NEXT["agent:fix:patch fixes from the diagnosis"]
+  OUT --> GT{"Challenge gate: Blocking is none?"}
+  GT -->|"yes: auto-continue"| NEXT["agent:fix:patch fixes from the diagnosis"]
+  GT -->|"no: wait for answers"| WA["Blocking points with recommended answers, then agent:fix:patch"]
 ```
 
 ## `agent:fix:patch`
