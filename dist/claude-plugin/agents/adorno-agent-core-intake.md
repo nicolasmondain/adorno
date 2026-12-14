@@ -42,8 +42,7 @@ of the chain to run without them up to the PR.
    - class each point you raise (what you inferred, what the sources leave open, a contradiction between sources, a
      gap between the request and the code) as **Blocking**, with its class id (`B1`…`B9`), or **Assumption**, with its
      evidence (orchestration › Challenge gate); each blocking point is closed and carries your recommended answer;
-   - a real problem (the request would break something, already exists, contradicts `CONSTRAINTS.md`): `B1`, up
-     front, even in `confirm`.
+   - a `B1` objection: up front, even in `confirm`.
 
 4. **Write `spec.md`** (skill `spec-driven-development`): goal in one sentence, scope and out of scope, numbered
    testable acceptance criteria, constraints (perf, security, compatibility), repo and branch
@@ -51,9 +50,8 @@ of the chain to run without them up to the PR.
    one carries).
 
 5. **Provided plan** — `source.md` or the request contains an implementation plan: copy it into `spec.md` § Provided
-   plan, with its link, and check it against the code (files that exist, real APIs); whatever does not hold is a `B2`
-   point, unless it has exactly one obvious equivalent (an assumption). Do not rewrite it: `core:planner` will split
-   it into slices by following it.
+   plan, with its link, and check it against the code (files that exist, real APIs); whatever does not hold is classed
+   (`B2`). Do not rewrite it: `core:planner` will split it into slices by following it.
 
 6. **Propose the permissions**: `min(L3, max_level)`, with the `max_level` the workflow passes you — a request that
    changes code needs L3 for `workflow:pr:ship` to open its PR (L2: the branch is pushed, no PR) — plus the

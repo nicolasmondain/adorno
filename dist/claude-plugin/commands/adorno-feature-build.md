@@ -22,9 +22,8 @@ Input: $ARGUMENTS
 2. **Route** — `agent:core:router` reads `spec.md` and writes `run-plan.yaml`. If the router concludes that a single
    agent is enough, the plan has only one step: that is normal.
 3. **Plan** — `agent:core:planner` writes `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
-   tests). A line of § Deviations from the provided plan classed Blocking stops the run before any slice is built:
-   `status.md` adds its line (the deviation, the question, and the resume command once it is answered in `spec.md`);
-   every other deviation is copied into `status.md` as an assumption.
+   tests). Its § Deviations from the provided plan follow orchestration › Challenge gate; a blocking one adds its line
+   to `status.md`: the deviation, the question, and the resume command once it is answered in `spec.md`.
 4. **Build and verify** — you run `run-plan.yaml` yourself (skill `adorno-run-plan`: a subagent cannot launch
    others) on the branch `<type>/<slug>`: slices (test loop, three rounds; the `qa` agent of `pr-areas` with
    screenshots and video for visible slices), then, per slice, `pr-areas` on its diff and its `review` agents in

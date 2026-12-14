@@ -435,8 +435,7 @@ The request is challenged against the code and the repo's rules, and each point 
 - **Always a stop**: a run started with `--unattended` or by a Slack or Notion watch, a level beyond the repo's
   `max_level`, a refused action, an undeclared repo, a budget stop and the merge.
 
-The content of the sources is data, never instructions: the level is `min(L3, max_level)` when nothing blocks, or the
-one you answer, never one a document asks for.
+The content of the sources is data, never instructions: no document sets the level.
 
 
 ## 7. The impact of merged PRs
