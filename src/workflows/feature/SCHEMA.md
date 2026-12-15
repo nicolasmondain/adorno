@@ -18,7 +18,7 @@ flowchart TD
     SL["pr-areas build agent of each slice - test loop, 3 rounds"]
     SR["Self-review of the builder: one pass, fixes in its own commit, section copied into status.md"]
     QA["pr-areas qa agent - screenshots and video for visible slices"]
-    RV["pr-areas on the slice diff: its review agents in parallel"]
+    RV["pr-areas, then review-panel on the slice diff: its review agents in parallel, once per panel entry when a review panel is set; review-merge --expect"]
     FX["Fix loop: by_area fix or perf of each file - 2 rounds"]
   end
   PO["workflow:pr:ship with the spec folder - commit_skill, review loop, final video of the feature, pr_skill, without asking"]
@@ -64,7 +64,7 @@ flowchart TD
   subgraph SLICES["Run plan, per slice (adorno-run-plan)"]
     SL["refactor:simplify or refactor:structure - one transformation per commit"]
     GT{"Tests with JUnit, then refactor-gate passes?"}
-    RV["pr-areas on the slice diff: its review agents in parallel"]
+    RV["pr-areas, then review-panel on the slice diff: its review agents in parallel, once per panel entry when a review panel is set; review-merge --expect"]
     FX["Fix loop: by_area fix or perf of each file - 2 rounds, same gate"]
   end
   FG["refactor-gate on the whole branch - qa/refactor-gate.json, measures after"]

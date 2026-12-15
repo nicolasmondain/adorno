@@ -51,11 +51,15 @@ flowchart TD
   E --> G["pr-status: PR of this branch?"]
   F -->|"no"| X["Nothing to ship: say so"]
   F -->|"yes"| G
-  G --> R["Agents of pr-areas `review` in parallel, agent:adorno checks code rules and the request (spec, issue)"]
-  R --> V{"Red or orange left?"}
+  G --> RP["pr-areas, then review-panel: one run per reviewer, per panel entry when a review panel is set"]
+  RP --> R["Reviewers in parallel into reviews/agent[@model].json (a failed run: one retry, then a failed marker), review-merge --expect, agent:adorno checks code rules and the request (spec, issue)"]
+  R --> CM{"complete: false?"}
+  CM -->|"yes"| MR["Not clean: draft, Missing review: first in the description and status.md"]
+  CM -->|"no"| V{"Red or orange left?"}
+  MR --> V
   V -->|"yes, under 2 rounds"| FX["pr-areas --files: by_area fix or perf of the file (nit, test: fallbacks), commit_skill commits"]
   FX --> SR["Self-review of the fixer: one pass, section copied into status.md"]
-  SR --> R
+  SR --> RP
   V -->|"no"| PF["Proof in qa/: tests.log always, screenshots and video if visible (qa agent); videos of the interface by workflow (Playwright, never a terminal; none if no screen reaches the path): fix and refactor before/after, feature final; checked by agent:adorno for secrets"]
   V -->|"cap reached"| DR["No PR yet: draft, open points first; PR open: not pushed; status.md"]
   PF -->|"complete"| OK["Clean: ready for review"]
@@ -86,8 +90,9 @@ flowchart TD
   F -->|"lint or full"| G["Local checks into checks.log"]
   F -->|"none"| H["Specialists in parallel"]
   G --> H
-  H --> I["reviews/agent.json"]
-  I --> J["review-merge: review.json"]
+  H --> HP["review-panel: runs per reviewer, per panel entry when a review panel is set"]
+  HP --> I["reviews/agent[@model].json, a failed run rerun once then a failed marker"]
+  I --> J["review-merge --expect: review.json (raised_by, runs, complete)"]
   J --> K["agent:adorno with --mode and --post: recheck, max 8 inline comments (situation 2)"]
   K -->|"consult requests"| L["Run specialists, recall adorno once"]
   L --> K

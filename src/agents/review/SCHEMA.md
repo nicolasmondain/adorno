@@ -11,7 +11,7 @@ flowchart TD
   E --> F["Security: per-resource authorization, no internal fields"]
   F --> G["Public docs: up to date, placeholders only"]
   G --> H{"Mode?"}
-  H -->|"review"| I["reviews/agent.json + verdict line"]
+  H -->|"review"| I["reviews/agent[@model].json (the file the input names) + verdict line"]
   H -->|"consultation"| J["JSON: right, partly, wrong, unclear with evidence"]
 ```
 
@@ -30,7 +30,7 @@ flowchart TD
   P -->|"yes"| Q["Question with the command to run, never blocker"]
   P -->|"no"| H{"Mode?"}
   Q --> H
-  H -->|"review"| I["reviews/agent.json + verdict line"]
+  H -->|"review"| I["reviews/agent[@model].json (the file the input names) + verdict line"]
   H -->|"consultation"| J["JSON: right, partly, wrong, unclear with evidence"]
 ```
 
@@ -54,7 +54,7 @@ flowchart TD
   E3 --> F
   E4 --> F
   E5 --> F
-  F --> G["reviews/agent.json, merged by strictest verdict"]
+  F --> G["reviews/agent[@model].json (the file the input names), merged by strictest verdict"]
 ```
 
 ## `agent:review:front`
@@ -71,7 +71,7 @@ flowchart TD
   P -->|"yes"| Q["Question with the command to run, never blocker"]
   P -->|"no"| H{"Mode?"}
   Q --> H
-  H -->|"review"| I["reviews/agent.json + verdict line"]
+  H -->|"review"| I["reviews/agent[@model].json (the file the input names) + verdict line"]
   H -->|"consultation"| J["JSON: right, partly, wrong, unclear with evidence"]
 ```
 
@@ -104,7 +104,7 @@ flowchart TD
   F --> G["Migrations: reversible, idempotent, batched, index first"]
   G --> H["New index: cost, duplicate prefix, ESR order"]
   H --> I{"Mode?"}
-  I -->|"review"| J["reviews/agent.json + verdict line"]
+  I -->|"review"| J["reviews/agent[@model].json (the file the input names) + verdict line"]
   I -->|"consultation"| K["JSON: right, partly, wrong, unclear with evidence"]
 ```
 
@@ -120,7 +120,7 @@ flowchart TD
   F --> G["Migrations: no long lock, expand then contract, index first"]
   G --> H["New index: cost, duplicate leading columns, order"]
   H --> I{"Mode?"}
-  I -->|"review"| J["reviews/agent.json + verdict line"]
+  I -->|"review"| J["reviews/agent[@model].json (the file the input names) + verdict line"]
   I -->|"consultation"| K["JSON: right, partly, wrong, unclear with evidence"]
 ```
 
@@ -137,7 +137,7 @@ flowchart TD
   A --> S["pr-shortcuts on the diff: shortcut: markers added"]
   S -->|"limit or trigger missing, or a known limit left unmarked"| G
   S -->|"limit and trigger named"| N["a decision, not a finding"]
-  F --> H["reviews/agent.json"]
+  F --> H["reviews/agent[@model].json (the file the input names)"]
   G --> H
   M["Audit mode: clone and optional scope"] --> AU["Apply skill ponytail-audit"]
   AU --> AO["audit.md: Must fix / Should fix / Nice to have, Verdict, Lean, Not checked"]
@@ -157,7 +157,7 @@ flowchart TD
   D -->|"no"| F{"Dependency added?"}
   E --> F
   F -->|"yes"| G["Maintained, licence, known vulnerabilities; whether it is needed → review:ponytail"]
-  F -->|"no"| H["reviews/agent.json"]
+  F -->|"no"| H["reviews/agent[@model].json (the file the input names)"]
   G --> H
 ```
 
@@ -172,5 +172,5 @@ flowchart TD
   E -->|"yes"| F["major"]
   E -->|"no"| G["Run the repo's test suite"]
   F --> G
-  G --> H["reviews/agent.json with tests: command, passed, failed"]
+  G --> H["reviews/agent[@model].json (the file the input names) with tests: command, passed, failed"]
 ```

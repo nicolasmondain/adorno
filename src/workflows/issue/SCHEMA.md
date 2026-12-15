@@ -20,7 +20,7 @@ flowchart TD
   NS["adorno-notion-sync start - Notion spec page properties"]
   BV["Branch fix/n-slug, before any change: qa agent records the bug - qa/journeys.md, qa/before-journey"]
   PT["pr-areas by_area fix (bug) or perf of the area - red test, fix, green suite"]
-  RV["workflow:pr:ship review loop: area reviewers + agent:adorno vs the diagnosis"]
+  RV["workflow:pr:ship review loop: area reviewers (a review panel when set) + agent:adorno vs the diagnosis"]
   BL{"red or orange?"}
   PO["Same journey on the last commit without the error - qa/after-journey; pr_skill with the run folder: PR ready for review once clean (draft at the cap), Fixes #N if issue"]
   PW["workflow:pr:watch"]

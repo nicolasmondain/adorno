@@ -73,14 +73,14 @@ other reviewers stay on `deep` (table in [Measuring](#measuring)). A test keeps 
 | Workflow | Session | Steps (agent → tier) |
 | --- | --- | --- |
 | `ci:red` | balanced | `ci:debug` → deep; the designated fixer → deep; `pr:ship` |
-| `feature:build` | balanced | `spec:new` (`intake` → frontier); `router` → fast; `planner` → frontier; `feat:*`, `test:e2e` → deep (3 rounds, the 3rd on frontier); reviewers → deep, except `review:api` and `review:tests` → balanced (2 rounds); `pr:ship`; `pr:watch` |
-| `feature:refactor` | balanced | `spec:new` (`intake` → frontier); `planner` → frontier; `test:unit` → deep (characterization); `refactor:simplify` / `refactor:structure` → deep (3 rounds per slice, gated by `refactor-gate`, a script); reviewers → deep, except `review:api` and `review:tests` → balanced (2 rounds); `pr:ship`; `pr:watch` |
+| `feature:build` | balanced | `spec:new` (`intake` → frontier); `router` → fast; `planner` → frontier; `feat:*`, `test:e2e` → deep (3 rounds, the 3rd on frontier); reviewers → deep, except `review:api` and `review:tests` → balanced (2 rounds; × the `review` panel when one is set); `pr:ship`; `pr:watch` |
+| `feature:refactor` | balanced | `spec:new` (`intake` → frontier); `planner` → frontier; `test:unit` → deep (characterization); `refactor:simplify` / `refactor:structure` → deep (3 rounds per slice, gated by `refactor-gate`, a script); reviewers → deep, except `review:api` and `review:tests` → balanced (2 rounds; × the `review` panel when one is set); `pr:ship`; `pr:watch` |
 | `issue:fix` | balanced | `fix:investigate` → frontier; `fix:patch` → deep; `pr:ship`; `pr:watch` |
 | `notion:assigned` | balanced | the session reads each document (it alone has the Notion connector); `router` → fast; `core:analyst` → deep, or the chosen workflow |
 | `pr:impact` | balanced | `review:impact` → deep, per PR in parallel; `adorno` → deep |
 | `pr:open` | balanced | `adorno` → deep (title and description) |
-| `pr:review` | balanced | the area's `review:*` → deep (`review:api`, `review:tests` → balanced), in parallel; `review-merge` (script); `adorno` → deep |
-| `pr:ship` | balanced | area reviewers → deep (`review:api`, `review:tests` → balanced); `adorno` → deep; fixers → deep (2 rounds, the 2nd on frontier) |
+| `pr:review` | balanced | the area's `review:*` → deep (`review:api`, `review:tests` → balanced), in parallel (× the `review` panel when one is set); `review-merge` (script); `adorno` → deep |
+| `pr:ship` | balanced | area reviewers → deep (`review:api`, `review:tests` → balanced; × the `review` panel when one is set); `adorno` → deep; fixers → deep (2 rounds, the 2nd on frontier) |
 | `pr:status` | fast, effort low | `pr-status` (script) |
 | `pr:watch` | balanced | `ci:red`, `review:received` (nested) |
 | `profile:learn` | deep | none: the session proposes, you validate each point |
@@ -104,6 +104,11 @@ cap: `run-budget` against `max_usd` ([setup › Permissions](setup.md#4-permissi
 Before changing a tier for good, take a real task with a check (a test that passes, a review that holds), run it on
 both models, and compare their `usage.json`. Keep a mix of models only if it beats the best single model on cost per
 finished task. Compare costs, not token totals: cache reads are most of the tokens and a small share of the bill.
+
+**Cost × panel.** A `review` panel (`review.panel` in `local/adorno.yaml`, [setup.md](setup.md#review-panel)) runs each
+reviewer it names once per entry: a panel of `deep, balanced` on `review:code` costs about one `deep` plus one `balanced`
+review of it instead of one, and `usage.json` shows the cost per model. Nothing here says a panel finds more than its
+best member: measure it with `bench/` before keeping one.
 
 **A tier per reviewer, with `bench/`.** Move one reviewer alone with `bench/run --agent-model agent:review:<x>=sonnet`
 and compare each reviewer on its own review before the merge with `bench/report --label b --against a`
@@ -180,6 +185,11 @@ clean cases 2/2, 0.82 USD (340k tokens in, 13k out, 3.1 min). No other tier was 
   `balanced` to a flash model, `review:api` and `review:tests` go to it, which `bench/` did not measure: map `balanced`
   to a model of equivalent level, or keep them on `deep` with `models.agents.<id>: deep`.
 
+- A panel entry is one of the four tiers, so one model per tier: the Agent tool of Claude Code takes only `haiku`,
+  `sonnet`, `opus` or `fable` per call. Codex and Gemini cannot choose a model per delegation: a panel reduces to one run
+  per reviewer on the session's model. Other models and providers in a panel are not supported yet.
+- `review-analysis models` attributes to an agent every model the run used for it; `raised_by` in `review.json` is the
+  precise source of who raised a point.
 - When a workflow runs inside another (rule 3), whether Claude Code applies the nested workflow's own `model:` is not
   verified. Assume the caller's session model.
 - The prompt cache belongs to the model that wrote it: a session that switches model (a workflow whose `model:`

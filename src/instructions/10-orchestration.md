@@ -201,5 +201,12 @@ A conflict is settled at the highest level and reported.
                "title": "…", "detail": "…", "fix": "…"}]}
 ```
 
+A review run on a given model (a review panel) adds `"model"` to the object; its file is `reviews/<agent-slug>@<model>.json`.
+A run that failed twice leaves `{"agent": "agent:review:code", "model": "opus", "failed": "<reason>"}` in its file, written
+by the session.
+
 Merge: an identical finding (same file, same line, same problem) appears only once, with the highest severity; the
-overall verdict is the strictest of the verdicts.
+overall verdict is the strictest of the verdicts. Each merged finding lists who raised it (`raised_by`: `agent@model`,
+the agent alone without a model): a signal of consensus, never a proof. With `review-merge --expect` (the runs
+`review-panel` planned), the output also carries `runs` (`ok`, `failed`, `missing`) and `complete`: false as long as an
+expected reviewer has no valid review on any of its models.

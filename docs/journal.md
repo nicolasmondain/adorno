@@ -14,7 +14,7 @@ A run opened by `run-begin` gets a journal, one event per line:
 | the run opening and closing, with how it ended (`done`, `draft`, `stopped`, `failed`, else `ended`) | `run-begin`, `run-end` |
 | each adorno script: its name, arguments, exit code, the level and action it asked for, a dry run | the script itself, as it exits |
 | each write that reached GitHub | the write scripts |
-| each review finding, as produced then as merged, and the merged verdict | `review-merge` |
+| each review finding, as produced then as merged (its reviewer is `agent@model` when the review names a model), and the merged verdict (its text counts the reviews received and the failed runs of a panel) | `review-merge` |
 | each refusal or question of the guard | the guard hook |
 | the steps of a run plan, the fix rounds, and each builder's self-review (its agent, how many points it fixed) | the session, with `run-mark` |
 | your prompts and the session's replies, each tool call, each question asked to you, each subagent starting and returning | Claude Code hooks, installed by `bin/kit install` |

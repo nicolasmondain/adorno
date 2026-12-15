@@ -11,15 +11,21 @@ flowchart TD
   P -->|"no"| SA["Delegate to the named agent with only its input"]
   PA --> RV
   SA --> RV{"Review step?"}
-  RV -->|"yes"| MG["Reviewers write reviews/agent.json, review-merge reviews/"]
+  RV -->|"yes"| RP["review-panel: one run per reviewer, per panel entry when a panel is set"]
+  RP --> RR["Reviewers in the same turn write reviews/agent[@model].json; a failed run is rerun once, then a failed marker"]
+  RR --> MG["review-merge --expect panel.json reviews/"]
   RV -->|"no"| LP{"Loop evaluator: tests?"}
-  MG --> VD{"Verdict"}
+  VD{"Verdict"}
   VD -->|"block"| ESC["Stop the loop, escalate"]
   VD -->|"fix"| BF{"run-budget before the round: non-zero exit?"}
   BF -->|"yes"| BS
   BF -->|"no"| FX["fix_with: same_agent fixes the findings, capped by max"]
+  MG --> CP{"complete: false?"}
+  CP -->|"yes"| MS["A reviewer has no valid review: not clean, Missing review in status.md"]
+  MS --> VD
+  CP -->|"no"| VD
   VD -->|"pass"| UP
-  FX --> MG
+  FX --> RP
   LP -->|"failing"| BL{"run-budget before the round: non-zero exit?"}
   BL -->|"yes"| BS
   BL -->|"no"| RT["Send failing test/lint output back, up to max"]
