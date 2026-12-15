@@ -1511,6 +1511,46 @@ expect_exit 2 "review-merge --expect a file that does not exist" -- "$S/review-m
 expect_exit 2 "review-merge --expect a file that is not a list of runs" -- "$S/review-merge" --expect "$TMP/reviews5/review-back.json" "$TMP/reviews5"
 expect_exit 2 "review-merge, an unknown flag" -- "$S/review-merge" --panel "$TMP/reviews5"
 expect_exit 2 "review-merge, two folders" -- "$S/review-merge" "$TMP/reviews5" "$TMP/reviews4"
+printf '%s\n' '[{"agent": "agent:review:code", "model": "opus", "file": "reviews/review-code@opus.json"},
+  {"agent": "agent:review:security", "model": "opus", "file": "reviews/review-security@opus.json"}]' >"$TMP/panel3.json"
+mkdir -p "$TMP/reviews6"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[]}' >"$TMP/reviews6/review-code@opus.json"
+printf '{"agent":"agent:review:security","verdict":"fix","findings":[{"severity":"major","file":"d.ts","line":4,"title":"Injection"}]}' >"$TMP/reviews6/zz.json"
+expect_exit 0 "review-merge --expect, a stray file declaring the agent of a missing run" -- "$S/review-merge" --expect "$TMP/panel3.json" "$TMP/reviews6"
+expect_jq "... does not stand in for it: missing, not complete; the stray ok, expected false, in the verdict" \
+  '.runs.missing == [{agent: "agent:review:security", model: "opus", file: "review-security@opus.json"}] and .complete == false
+   and any(.runs.ok[]; . == {agent: "agent:review:security", model: null, file: "zz.json", expected: false}) and .verdict == "fix"'
+mkdir -p "$TMP/reviews7"
+printf '{"agent":"agent:review:code","verdict":"pass","findings":[]}' >"$TMP/reviews7/review-code.json"
+jq '.[0:1]' "$TMP/panel3.json" >"$TMP/panel4.json"
+expect_exit 0 "review-merge --expect, the expected run missing, a valid file of its agent under the default name" -- "$S/review-merge" --expect "$TMP/panel4.json" "$TMP/reviews7"
+expect_jq "... not complete, the file ok but expected false" \
+  '.complete == false and .runs.missing == [{agent: "agent:review:code", model: "opus", file: "review-code@opus.json"}]
+   and .runs.ok == [{agent: "agent:review:code", model: null, file: "review-code.json", expected: false}]'
+mkdir -p "$TMP/reviews8"
+cp "$TMP/reviews6/review-code@opus.json" "$TMP/reviews8/"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[]}' >"$TMP/reviews8/review-security@opus.json"
+expect_exit 0 "review-merge --expect, an expected file declaring another agent" -- "$S/review-merge" --expect "$TMP/panel3.json" "$TMP/reviews8"
+expect_jq "... counts neither for its run nor for complete: missing, expected false" \
+  '.complete == false and .runs.missing == [{agent: "agent:review:security", model: "opus", file: "review-security@opus.json"}]
+   and any(.runs.ok[]; . == {agent: "agent:review:code", model: "opus", file: "review-security@opus.json", expected: false})'
+expect_exit 0 "review-merge, one reviewer on two models that disagree on a severity" -- "$S/review-merge" "$TMP/reviews3"
+expect_jq "... the highest kept, each model's severity in severities" \
+  '.findings[0].severity == "major"
+   and .findings[0].severities == {"agent:review:code@opus": "major", "agent:review:code@sonnet": "minor"}'
+printf '%s\n' '[{"agent": "agent:review:code", "model": "opus", "file": "reviews/review-code@opus.json"},
+  {"agent": "agent:review:code", "model": "opus", "file": "reviews/review-code@opus-2.json"}]' >"$TMP/panel5.json"
+mkdir -p "$TMP/reviews9"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"fix","findings":[{"severity":"major","file":"a.ts","line":3,"title":"Null"},{"severity":"minor","file":"b.ts","line":1,"title":"Name"}]}' >"$TMP/reviews9/review-code@opus.json"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[{"severity":"minor","file":"a.ts","line":3,"title":"Null"},{"severity":"minor","file":"b.ts","line":1,"title":"Name"}]}' >"$TMP/reviews9/review-code@opus-2.json"
+expect_exit 0 "review-merge --expect, one reviewer twice on the same model" -- "$S/review-merge" --expect "$TMP/panel5.json" "$TMP/reviews9"
+expect_jq "... the two runs told apart by their file tag; severities only where they disagree" \
+  '.complete == true
+   and ([.findings[] | select(.file == "a.ts")] == [{severity: "major", file: "a.ts", line: 3, title: "Null", agents: ["agent:review:code"],
+         raised_by: ["agent:review:code@opus", "agent:review:code@opus-2"],
+         severities: {"agent:review:code@opus": "major", "agent:review:code@opus-2": "minor"}}])
+   and ([.findings[] | select(.file == "b.ts")] == [{severity: "minor", file: "b.ts", line: 1, title: "Name", agents: ["agent:review:code"],
+         raised_by: ["agent:review:code@opus", "agent:review:code@opus-2"]}])'
 
 echo "review-analysis"
 RAFIX="$ROOT/tests/fixtures/review-analysis/run/pr-22223" PRD="$TMP/ra/pr-22223" AF="$KH/state/review-analyzed.json"
@@ -2615,8 +2655,11 @@ expect_jq "review-merge on a panel: the reviewer as agent@model, given or taken 
    and any(.[]; .type == "finding" and .stage == "merged" and .reviewer == "agent:review:code@opus, agent:review:code@sonnet")'
 expect_jq "... the verdict counts the runs once a marker exists or --expect is given, not before" \
   'any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "block (1 of 2 reviews, 1 failed): 1 blocker")
-   and any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "fix (3 of 5 reviews, 1 failed): 1 major, 1 minor")
+   and any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "fix (2 of 4 reviews, 1 failed, 1 unexpected): 1 major, 1 minor")
    and any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "fix (2 reviews): 1 major")'
+expect_jq "... an unexpected file counted apart, never as one of the panel's runs" \
+  'any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "fix (1 of 2 reviews, 0 failed, 1 unexpected): 1 major")
+   and any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "fix (2 of 2 reviews, 0 failed): 1 major, 1 minor")'
 expect_jq "... its call, with --expect" \
   'any(.[]; .type == "script.call" and .script == "review-merge" and .exit == 0 and .args == ["--expect", "'"$TMP"'/panel.json", "'"$TMP"'/reviews5"])'
 expect_jq "the guard's refusals, with the command and the reason" \

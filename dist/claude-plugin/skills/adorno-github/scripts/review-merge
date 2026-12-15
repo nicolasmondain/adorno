@@ -3,14 +3,17 @@
 # Merges the specialists' reviews (REVIEWS_DIR/*.json, format of the instructions: {agent, verdict, findings}, and an
 # optional `model`) the same way every time, so the session that orchestrates never has to read them all: one finding
 # per file, line and title (case and spacing ignored), the highest severity kept, the agents that raised it listed
-# (`agents`) and each agent with its model (`raised_by`: agent@model, or the agent alone without a model); the global
-# verdict is the most severe of the declared verdicts and of the one the findings imply (a blocker → block, a major →
-# fix), on the reviews received. A file {agent, model, failed: REASON} is a run that failed (written by the session
-# after its retry). --expect: review-panel's runs, matched by file name; a review without `model` takes its run's.
-# Prints {verdict, counts, findings, agents, invalid, runs: {ok, failed, missing}, complete} — `invalid` lists files
-# that are neither a review nor a failed marker (skipped, never guessed); `missing` the expected files with neither;
-# an ok file --expect did not list gets `expected: false`; `complete` is false as soon as an expected agent (else an
-# agent of a file present) has no valid review.
+# (`agents`) and each agent with its model (`raised_by`: agent@model, or the agent alone without a model; a panel's
+# second run on the same model by its file tag, agent@opus-2), and `severities` {raiser: severity} only when two
+# raisers with a model disagree; the global verdict is the most severe of the declared verdicts and of the one the
+# findings imply (a blocker → block, a major → fix), on the reviews received. A file {agent, model, failed: REASON} is
+# a run that failed (written by the session after its retry). --expect: review-panel's runs, matched by file name and
+# agent; a review without `model` takes its run's. Prints {verdict, counts, findings, agents, invalid,
+# runs: {ok, failed, missing}, complete} — `invalid` lists files that are neither a review nor a failed marker
+# (skipped, never guessed); `missing` the expected files with neither a matching review nor a marker; an ok file that
+# --expect did not list, or lists for another agent, gets `expected: false` (counted in the verdict, never for a run);
+# `complete` is false as soon as an expected agent has no matching valid review (without --expect: an agent of a file
+# present has no valid review).
 set -euo pipefail
 SELF="$(basename "$0")"
 die() { printf '%s: %s\n' "$SELF" "$1" >&2; exit "${2:-1}"; }
@@ -77,13 +80,23 @@ out="$(jq --argjson expect "$expect" '
   ($expect // [] | map(.file |= sub("^.*/"; ""))) as $exp
   | (map(if .kind != "invalid" and .model == null
          then .file as $f | .model = ([$exp[] | select(.file == $f) | .model][0]) else . end)) as $all
-  | [$all[] | select(.kind == "ok")] as $ok
+  | [$all[] | select(.kind == "ok")
+     # matched: the file is one --expect lists, by the agent it expects there; only those stand for a run of the panel
+     | .file as $f | ([$exp[] | select(.file == $f)][0]) as $e | ($e.agent == .agent) as $m
+     # a run of the panel twice on the same model (file tag opus-2) is told apart by its tag
+     | ([$f | capture("@(?<t>.+)\\.json$")][0].t) as $t
+     | . + {_matched: $m, _by: (if $m and $t != null and $t != $e.model then "\(.agent)@\($t)" else by end)}] as $ok
   | [$all[] | select(.kind == "failed")] as $failed
-  | [$ok[] | by as $b | .agent as $a | .review.findings[] | . + {agent: $a, _by: $b}] as $found
+  | [$ok[] | ._by as $b | .model as $m | .agent as $a | .review.findings[]
+     | . + {agent: $a, _by: $b, _model: $m}] as $found
+  # severities: the one of each raiser, only when two raisers that carry a model disagree (without model: unchanged)
   | ($found | group_by(key) | map(
-      (max_by(.severity | rank)) + {agents: (map(.agent) | unique), raised_by: (map(._by) | unique)}
-      | del(.agent, ._by))) as $merged
-  | [$ok[].file, $failed[].file] as $present
+      (group_by(._by) | map(max_by(.severity | rank))) as $per
+      | (max_by(.severity | rank)) + {agents: (map(.agent) | unique), raised_by: (map(._by) | unique)}
+      + (if ([$per[] | select(._model != null) | .severity] | unique | length) > 1
+         then {severities: ($per | map({key: ._by, value: .severity}) | from_entries)} else {} end)
+      | del(.agent, ._by, ._model))) as $merged
+  | [($ok[] | select($expect == null or ._matched) | .file), $failed[].file] as $present
   | { verdict: (([$ok[].review.verdict] + ($merged | map(implied)) + ["pass"]) | max_by(vrank)),
       counts: ($merged | group_by(.severity) | map({(.[0].severity): length}) | add // {}),
       findings: ($merged | sort_by([-(.severity | rank), (.file // ""), (.line // 0)])),
@@ -91,11 +104,11 @@ out="$(jq --argjson expect "$expect" '
       invalid: [$all[] | select(.kind == "invalid") | .file],
       runs: {
         ok: [$ok[] | {agent, model, file}
-             + (if $expect != null and (.file | IN($exp[].file) | not) then {expected: false} else {} end)],
+             + (if $expect != null and (._matched | not) then {expected: false} else {} end)],
         failed: [$failed[] | {agent, model, file, reason}],
         missing: [$exp[] | select(.file | IN($present[]) | not) | {agent, model, file}]},
-      complete: ((if $expect != null then [$exp[].agent] else [$ok[].agent, $failed[].agent] end | unique)
-                 - [$ok[].agent] == []) }' <<<"$files")"
+      complete: (if $expect != null then ([$exp[].agent] | unique) - [$ok[] | select(._matched) | .agent]
+                 else ([$ok[].agent, $failed[].agent] | unique) - [$ok[].agent] end == []) }' <<<"$files")"
 printf '%s\n' "$out"
 if journal_open; then  # the messages are built only for a run that records them
   journal_event finding "$(jq -c --argjson merged "$out" '
@@ -109,8 +122,11 @@ if journal_open; then  # the messages are built only for a run that records them
   # panel (--expect) or a failed run: "fix (5 of 6 reviews, 1 failed): …"
   journal_event message "$(jq -c --argjson panel "$([ "$expect" = null ] && echo false || echo true)" '
     [("blocker", "major", "minor", "question") as $s | select(.counts[$s]) | "\(.counts[$s]) \($s)"] as $c
-    | (.runs.ok | length) as $n | (.runs.failed | length) as $f | ($n + $f + (.runs.missing | length)) as $t
-    | (if $panel or $f > 0 then "\($n) of \($t) review\(if $t == 1 then "" else "s" end), \($f) failed"
+    | ([.runs.ok[] | select(.expected == false)] | length) as $u
+    | ((.runs.ok | length) - $u) as $n | (.runs.failed | length) as $f | ($n + $f + (.runs.missing | length)) as $t
+    | (if $panel or $f > 0
+       then "\($n) of \($t) review\(if $t == 1 then "" else "s" end), \($f) failed"
+            + (if $u > 0 then ", \($u) unexpected" else "" end)
        else "\($n) review\(if $n == 1 then "" else "s" end)" end) as $runs
     | {from: "scripts", to: "session", kind: "verdict",
        text: "\(.verdict) (\($runs)): \(if $c == [] then "no finding" else $c | join(", ") end)"}' <<<"$out")"
