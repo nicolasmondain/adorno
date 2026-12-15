@@ -41,7 +41,7 @@ ITEM = re.compile(r"^(?:-|[0-9]+\.)[ \t]+(.*)$")
 LEAD = re.compile(r"^\*\*(.+?)\*\*")
 SLUG_MAX = 60
 FALLBACK_WORDS = 6
-JOURNAL_FILES = ("events.jsonl", "enriched.jsonl")  # the two files of a run's journal, as bin/kit_serve.py reads them
+JOURNAL_FILES = ("events.jsonl", "enriched.jsonl")  # what the hooks and scripts wrote, what the transcripts added
 RUN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 READS = (("profile", re.compile(r"adorno-profile/references/([^/]+\.md)$")),
          ("voice", re.compile(r"adorno-voice/references/(voice\.md)$")),
@@ -79,10 +79,9 @@ def file_rules(path):
     return out
 
 
-def rules(directory=None):
-    """The profile's rules, or None when the folder does not exist."""
-    directory = directory or PROFILE
-    if not os.path.isdir(directory):
+def rules(directory):
+    """The profile's rules, or None when there is no folder (None included)."""
+    if not directory or not os.path.isdir(directory):
         return None
     out = []
     for name in sorted(os.listdir(directory)):
@@ -95,8 +94,8 @@ def rules(directory=None):
 # ── usage ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def run_folders(runs):
-    """{name: folder} of the runs with a journal, as bin/kit_serve.py selects them: a real folder (not `active`, the
-    grants; not a link) holding a regular events.jsonl."""
+    """{name: folder} of the runs with a journal: a real folder (not `active`, the grants; not a link) holding a regular
+    events.jsonl. The folder's name is the id: a request names a run, never a path. bin/kit_serve.py lists these too."""
     try:
         names = sorted(os.listdir(runs))
     except OSError:
@@ -171,20 +170,19 @@ def scan_run(folder):
             "loaded": loaded, "cited": {rule: sorted(agents) for rule, agents in cited.items()}}
 
 
-def memory_files(profile_dir=None, memory_dir=None):
-    """[{kind, name}] of the memory files on disk: the profile's references, voice.md next to them, and the Claude Code
-    auto-memory (`<project>/memory/*.md`, links not followed)."""
-    profile_dir = profile_dir or PROFILE
-    memory_dir = memory_dir or MEMORY
+def memory_files(profile_dir, memory_dir):
+    """[{kind, name, path}] of the memory files on disk: the profile's references, voice.md next to them, and the
+    Claude Code auto-memory (`<project>/memory/*.md`, links not followed). A folder that is None or absent has none."""
     out = []
-    if os.path.isdir(profile_dir):
-        out += [{"kind": "profile", "name": n} for n in sorted(os.listdir(profile_dir))
+    if profile_dir and os.path.isdir(profile_dir):
+        out += [{"kind": "profile", "name": n, "path": os.path.join(profile_dir, n)} for n in sorted(os.listdir(profile_dir))
                 if n.endswith(".md") and os.path.isfile(os.path.join(profile_dir, n))]
-    skills = os.path.dirname(os.path.dirname(os.path.abspath(profile_dir)))
-    if os.path.isfile(os.path.join(skills, "adorno-voice", "references", "voice.md")):
-        out.append({"kind": "voice", "name": "voice.md"})
+        voice = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(profile_dir))), "adorno-voice", "references",
+                             "voice.md")
+        if os.path.isfile(voice):
+            out.append({"kind": "voice", "name": "voice.md", "path": voice})
     try:
-        projects = sorted(os.listdir(memory_dir))
+        projects = sorted(os.listdir(memory_dir)) if memory_dir else []
     except OSError:
         projects = []
     for project in projects:
@@ -194,7 +192,7 @@ def memory_files(profile_dir=None, memory_dir=None):
         for n in sorted(os.listdir(folder)):
             path = os.path.join(folder, n)
             if n.endswith(".md") and os.path.isfile(path) and not os.path.islink(path):
-                out.append({"kind": "auto-memory", "name": f"{project}/{n}"})
+                out.append({"kind": "auto-memory", "name": f"{project}/{n}", "path": path})
     return out
 
 
@@ -229,6 +227,15 @@ def usage(scans, profile_rules, files):
     }
 
 
+def ready(candidates):
+    """The candidates worth proposing now, as `learn-list --ready` lists them (its jq is the other copy, kept equal by
+    tests/kit-serve.test.sh): pending, said explicitly or seen at least twice; explicit first, then most seen, equal
+    ones in the file's order."""
+    found = [c for c in candidates.values()
+             if c.get("status") == "pending" and (c.get("strength") == "explicit" or c.get("seen", 0) >= 2)]
+    return sorted(found, key=lambda c: (c.get("strength") != "explicit", -c.get("seen", 0)))
+
+
 # ── commands ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def emit(value):
@@ -259,14 +266,15 @@ def main(argv):
     if got is None:
         print(f"{script}: usage: {script} {' '.join(f'[{o} DIR]' for o in allowed)}", file=sys.stderr)
         return 2
-    found = rules(got.get("--dir"))
+    profile = got.get("--dir") or PROFILE
+    found = rules(profile)
     if argv[0] == "usage":
         scans = [scan_run(folder) for folder in run_folders(got.get("--runs") or RUNS).values()]
-        emit(usage(scans, found, memory_files(got.get("--dir"), got.get("--memory"))))
+        emit(usage(scans, found, memory_files(profile, got.get("--memory") or MEMORY)))
         return 0
     if found is None:
         emit([])
-        print(f"learn-rules: no profile at {got.get('--dir') or PROFILE}: set it up with the adorno-setup skill "
+        print(f"learn-rules: no profile at {profile}: set it up with the adorno-setup skill "
               "(mode profile)", file=sys.stderr)
         return 3
     emit(found)
