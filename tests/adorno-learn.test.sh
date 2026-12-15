@@ -251,6 +251,25 @@ expect_exit 2 "unknown option" -- "$S/learn-usage" --all
 expect_exit 1 "python3 missing" -- /usr/bin/env PATH="$TMP/nopy" /bin/bash "$S/learn-usage"
 written="$(find "$RUNS" "$BAD" "$FIX" "$MEMFIX" "$TMP/projects" "$HOME" "$TMP/bare" -newer "$TMP/stamp")"
 if [ -z "$written" ]; then ok "it wrote nothing: runs, profile, memory, HOME"; else ko "it wrote nothing" "$written"; fi
+# the second journal file, an agent type outside adorno's names, entries that are not ids, what is not a run or a memory file
+R3="$TMP/runs-more"; mkdir -p "$R3/one" "$R3/active" "$TMP/mem3/p/memory"
+ev() { jq -nc --arg t "2026-03-01T10:00:0$1.000Z" '{v: 1, t: $t, run: "r", session: "s", parent: null} + '"$2"; }
+{ ev 0 '{actor: "session", type: "agent.spawn", agent: {id: "x", type: "general-purpose"}}'
+  ev 1 '{actor: "session", type: "finding", reviewer: "agent:review:code", stage: "produced", severity: "minor",
+         title: "t", rules: [1, "process#challenge-the-input", null]}'
+} >"$R3/one/events.jsonl"
+ev 2 '{actor: "agent:x", type: "tool.call", tool: "Read", input: "/h/.claude/skills/adorno-profile/references/process.md"}' \
+  >"$R3/one/enriched.jsonl"
+cp "$R3/one/events.jsonl" "$R3/active/"; ln -s "$R3/one" "$R3/linked"
+printf 'x\n' >"$TMP/mem3/p/memory/notes.txt"; printf 'x\n' >"$TMP/mem3/p/memory/kept.md"
+expect_exit 0 "a run with its enriched journal" -- "$S/learn-usage" --runs "$R3" --dir "$FIX" --memory "$TMP/mem3"
+expect_jq "one run: active and a link are not runs" '.window == {runs: 1, runs_with_rules: 1,
+  first: "2026-03-01T10:00:00.000Z", last: "2026-03-01T10:00:02.000Z"}'
+expect_jq "a Read in enriched.jsonl counts; an agent type outside adorno's names is kept as recorded" \
+  '(.rules[] | select(.id == "process#challenge-the-input")) == {id: "process#challenge-the-input",
+   loaded: {count: 1, by: [{run: "one", agent: "general-purpose"}]}, cited: {count: 1, by: [{run: "one", agent: "agent:review:code"}]}}'
+expect_jq "entries that are not strings are no citation; only the .md files of a memory folder are listed" \
+  '.unknown == [] and [.files[] | select(.kind == "auto-memory") | .name] == ["p/kept.md"]'
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
