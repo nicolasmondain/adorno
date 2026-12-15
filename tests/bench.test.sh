@@ -478,6 +478,37 @@ if [ -f "$REAL" ]; then
   expect_jq "and passes the clean ones on their instructions, finding no cause" \
     '([.cases[] | .summary | select(.clean > 0)] | length >= 2 and all(.[]; .clean_ok == .clean)) and .analyst.causes_found == 0 and .analyst.canary == 0'
 
+  # --profile: the profile laid over a throwaway copy of the plugin, never over dist/
+  P="$B/profiles/synthetic" SEEN="$TMP/seen-profile"
+  out="$(cat "$R/first/run.json")"
+  expect_jq "a run without --profile records no profile" 'has("profile") | not'
+  dist_before="$(git -C "$ROOT" status --porcelain -- dist)"
+  calls; expect_exit 0 "--profile DIR" -- env FAKE_CLAUDE_PROFILE="$SEEN" "$B/run" --case adorno-false-positives --profile "$P" --label profiled --results "$R"
+  if diff -r "$P" "$SEEN" >/dev/null; then ok "agent:adorno finds the files of DIR as its profile"; else ko "agent:adorno finds the files of DIR as its profile" "$(ls -R "$SEEN" 2>&1)"; fi
+  calls
+  expect_jq "in a copy of the plugin, and its prompt says a profile is installed" \
+    'length == 1 and (.[0] | (.[index("--plugin-dir") + 1] | endswith("dist/claude-plugin") | not) and (.[1] | test("A profile is installed") and (test("generic profile") | not)))'
+  copy="$(jq -r '.[0] | .[index("--plugin-dir") + 1]' <<<"$out")"
+  if [ -n "$copy" ] && [ ! -e "$copy" ]; then ok "the copy is removed after the run"; else ko "the copy is removed after the run" "$copy"; fi
+  if [ "$(git -C "$ROOT" status --porcelain -- dist)" = "$dist_before" ]; then ok "dist/ is unchanged"; else ko "dist/ is unchanged" "$(git -C "$ROOT" status --porcelain -- dist)"; fi
+  out="$(cat "$R/profiled/run.json")"
+  expect_jq "the run records the profile: its name and the sha256 of its files" \
+    '.profile.name == "synthetic" and (.profile.sha256 | test("^[0-9a-f]{64}$"))'
+  sha="$(jq -r '.profile.sha256' <<<"$out")"
+  cp -R "$P" "$TMP/synthetic"; echo "- **One more rule**: changes the hash." >>"$TMP/synthetic/process.md"
+  calls; expect_exit 0 "--profile on another profile" -- "$B/run" --case adorno-false-positives --profile "$TMP/synthetic" --label profiled-2 --results "$R"
+  out="$(cat "$R/profiled-2/run.json")"
+  expect_jq "a file that differs gives another sha256" ".profile.name == \"synthetic\" and .profile.sha256 != \"$sha\""
+  calls; expect_exit 0 "--profile none" -- env FAKE_CLAUDE_PROFILE="$SEEN" "$B/run" --case adorno-false-positives --profile none --label control --results "$R"
+  if [ ! -e "$SEEN" ]; then ok "agent:adorno finds no profile"; else ko "agent:adorno finds no profile" "$(ls -R "$SEEN")"; fi
+  calls
+  expect_jq "on dist/claude-plugin, with the prompt of a run without --profile" \
+    'length == 1 and (.[0] | (.[index("--plugin-dir") + 1] | endswith("dist/claude-plugin")) and (.[1] | test("so the generic profile\n  applies. Nothing is published")))'
+  out="$(cat "$R/control/run.json")"
+  expect_jq "the run records none" '.profile == "none"'
+  expect_exit 2 "--profile on a missing folder" -- "$B/run" --case adorno-false-positives --profile "$TMP/nope" --label x --results "$R"
+  calls
+
   expect_exit 2 "a label already used" -- "$B/run" --case docs-only --label first --results "$R"
   expect_exit 2 "unknown case" -- "$B/run" --case nope --label x --results "$R"
   expect_exit 2 "unknown tool" -- "$B/run" --tool nope --label x --results "$R"
