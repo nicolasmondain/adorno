@@ -982,6 +982,8 @@ if [ -f "$REAL" ]; then
   expect_exit 2 "--panel inherit is a usage error" -- "$RP" acme/app --workflow workflow:pr:ship --panel inherit <"$TMP/rp-areas.json"
   expect_exit 2 "--panel huge too" -- "$RP" acme/app --workflow workflow:pr:ship --panel deep,huge <"$TMP/rp-areas.json"
   expect_exit 2 "--panel with an empty entry" -- "$RP" acme/app --workflow workflow:pr:ship --panel deep, <"$TMP/rp-areas.json"
+  expect_exit 2 "--panel without a value" -- "$RP" acme/app --workflow workflow:pr:ship --panel <"$TMP/rp-areas.json"
+  expect_exit 2 "an unknown flag" -- "$RP" acme/app --workflow workflow:pr:ship --model opus <"$TMP/rp-areas.json"
   expect_exit 2 "no --workflow" -- "$RP" acme/app <"$TMP/rp-areas.json"
   expect_exit 2 "a --workflow that is not a workflow id" -- "$RP" acme/app --workflow pr:ship <"$TMP/rp-areas.json"
   expect_exit 2 "empty stdin" -- "$RP" acme/app --workflow workflow:pr:ship </dev/null
