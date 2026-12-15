@@ -50,7 +50,6 @@ done
 known="[]"
 if jq -e 'any(.[].findings[]; has("rules"))' >/dev/null <<<"$ok"; then
   known="$("$(dirname "$0")/../../adorno-learn/scripts/learn-rules" 2>/dev/null | jq -c 'map(.id)' 2>/dev/null)" || known="[]"
-  [ -n "$known" ] || known="[]"
 fi
 # named: what a finding's rules hold, entry by entry; ids: the known ones among them, sorted, as {rules} or {}
 RULES='($known | map({(.): true}) | add // {}) as $k
