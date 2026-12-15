@@ -66,7 +66,7 @@ Input: $ARGUMENTS
       `test:` PR to merge first, then resume from step 2 (new baseline) with `/adorno-feature-refactor <run folder>`.
 5. **Ship** — the gate on the whole branch (same `--dir`, `--base` and `--baseline`, `--after` from the last
    commit) → `<run>/qa/refactor-gate.json`; the measures after, in `measures.md`; then
-   `workflow:pr:ship owner/repo <branch> <worktree> <run folder>`, as `workflow:feature:build` step 5: its step 5
+   `workflow:pr:ship owner/repo <branch> <worktree> <run folder> [--review-panel <value>]`, as `workflow:feature:build` step 5: its step 5
    records each journey of `qa/journeys.md` again on the last commit (`qa/after-<journey>.<ext>`, the same result as
    before) and puts each before/after pair in the PR.
 6. **Follow** — `workflow:pr:watch` until the PR is ready (checkpoint 2: the merge, by the user).

@@ -32,17 +32,19 @@ Input: {{args}}
    to `status.md`: the deviation, the question, and the resume command once it is answered in `spec.md`.
 4. **Build and verify** — you run `run-plan.yaml` yourself (skill `adorno-run-plan`: a subagent cannot launch
    others) on the branch `<type>/<slug>`: slices (test loop, three rounds; the `qa` agent of `pr-areas` with
-   screenshots and video for visible slices), then, per slice, `pr-areas` on its diff and its `review` agents in
-   parallel (fix loop, two rounds, each 🔴 or 🟠 to the `fix` or `perf` of its file's area). Each agent gets the `skills`
-   of its areas from `pr-areas`.
-5. **Ship** — `workflow:pr:ship owner/repo <branch> <worktree> <run folder>`, without asking: the repo's
+   screenshots and video for visible slices), then, per slice, `pr-areas` on its diff and its review runs in
+   parallel (fix loop, two rounds, each 🔴 or 🟠 to the `fix` or `perf` of its file's area): `review-panel` with
+   `--workflow workflow:feature:build` and the flag's value, the runs, retry, `failed` marker and `review-merge
+   --expect` as in `workflow:pr:ship` step 4 (no `review` key and no flag: one run per reviewer, as before). Each agent
+   gets the `skills` of its areas from `pr-areas`.
+5. **Ship** — `workflow:pr:ship owner/repo <branch> <worktree> <run folder> [--review-panel <value>]`, without asking: the repo's
    `commit_skill` commits what is left; the area reviewers and `agent:adorno` check the whole branch against the
    repo's rules and `spec.md`, and every 🔴 or 🟠 is fixed in the flow (two rounds); then its `pr_skill` (default
    `workflow:pr:open`) opens the PR **ready for review**, its description in your voice, with the final video of the
    feature (`qa/feature-<journey>.<ext>`, a journey per acceptance criterion, recorded on the last commit:
    `workflow:pr:ship` step 5; none → draft, unless no screen reaches the journey: `agent:test:e2e` § No interface).
-   Still a 🔴 or 🟠 at the cap: the PR goes out as draft, those points first, and `status.md` says what waits for
-   you.
+   Still a 🔴 or 🟠 at the cap, or a review missing after its retry (`complete: false`, `Missing review: <agent>
+   (<reason>)`): the PR goes out as draft, those points first, and `status.md` says what waits for you.
 6. **Follow** — `workflow:pr:watch` until the PR is ready (checkpoint 2: the merge, by the user).
 
 At every stop (blocking deviation, cap, missing permission, escalation to the spec): `status.md` says where and why,
