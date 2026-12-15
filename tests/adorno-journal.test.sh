@@ -32,6 +32,7 @@ lines() { wc -l <"$KH/runs/test-$1/events.jsonl" 2>/dev/null | tr -d ' '; }
 
 echo "schema"
 expect_exit 0 "the fixture journals are valid" -- valid "$FIX"/feature-build-*/events.jsonl "$FIX"/pr-review-*/*.jsonl
+expect_exit 0 "the memory fixture journals are valid: Reads of the owner's memory, findings that name rules" -- valid "$FIX"/memory-*/events.jsonl
 types="$(jq -r '.properties.type.enum[]' "$SCHEMA" | sort | tr '\n' ' ')"
 seen="$(jq -r .type "$FIX"/feature-build-*/events.jsonl | sort -u | tr '\n' ' ')"
 [ "$types" = "$seen" ] && ok "the fixture holds every event type" || ko "every type in the fixture" "schema: $types / fixture: $seen"

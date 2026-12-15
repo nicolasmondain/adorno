@@ -244,6 +244,24 @@ took="$(curl -s -o "$TMP/body" -w '%{time_total}' "$URL/api/runs/$G")"; out="$(c
 expect_jq "10 002 events, 10 000 segments or more" '(.events | length) == 10002 and (.time.segments | length) >= 10000 and ([.events[].u] | . == sort)'
 python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... read in ${took}s (the walk over the segments is linear)" || ko "a run with many gaps is slow to read" "${took}s"
 
+echo "a finding's rules"
+# the memory journals, in a runs folder of their own: the counts of the three journals above stay as they are
+MEM="$TMP/runs-memory"; M1=memory-20260201T100000-4000-1; M2=memory-20260202T090000-4001-1; mkdir -p "$MEM"
+cp -R "$FIX/$M1" "$FIX/$M2" "$MEM/"
+"${KIT[@]}" serve --port 0 --runs "$MEM" >"$TMP/url4" 2>"$TMP/serve4.err" & SERVERS="$SERVERS $!"
+URL="$(wait_url "$TMP/url4")"
+status 200 "/api/runs/$M1"
+expect_jq "a finding keeps the profile rules it names, at every stage; one that names none has no rules key" \
+  '[.events[] | select(.type == "finding") | [.d.stage, .d.rules]]
+     == [["produced", ["process#proof-before-merge"]], ["produced", null], ["merged", ["process#proof-before-merge"]], ["merged", null],
+         ["decided", ["engineering-scale#tenant-key-first", "process#proof-before-merge"]], ["decided", null]]
+   and ([.events[] | select(.type == "finding" and .d.rules == null) | .d | has("rules")] | any | not)'
+expect_jq "agent:adorno's decision reads as a decided finding" \
+  'any(.events[]; .type == "finding" and .from == "session" and .label == "major finding (decided): The new cursor has no test")'
+status 200 "/api/runs/$M2"
+expect_jq "an id the profile no longer has is shown as recorded" \
+  '[.events[] | select(.type == "finding" and .d.stage == "decided") | .d.rules] == [["personality#opinion-after-the-source", "process#retired-rule"]]'
+
 echo "read-only"
 [ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3")" ] \
   && ok "the server wrote nothing in the runs folder" || ko "the server wrote in the runs folder" "$(find "$RUNS" -newer "$TMP/stamp" | head -5)"

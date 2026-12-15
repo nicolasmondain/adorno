@@ -119,7 +119,7 @@ export function renderPanel(root, run, indices, handlers) {
     field("level asked", d.level), field("action", d.action), field("dry run", d.dry_run === undefined ? null : d.dry_run ? "yes" : "no"),
     field("decision", d.decision), field("reason", d.reason), field("command", d.command),
     field("question", d.question), field("answer", d.answer), field("answered by", d.by),
-    field("severity", d.severity), field("finding", d.title), field("stage", d.stage), field("reviewer", d.reviewer),
+    field("severity", d.severity), field("finding", d.title), field("stage", d.stage), field("reviewer", d.reviewer), field("rules", d.rules?.join(", ")),
     field("at", d.file && d.line ? `${d.file}:${d.line}` : null),
     field("target", d.target), field("url", d.url), field("kind", d.kind), field("source", d.source), field("stop reason", d.stop),
     field("thinking", d.thinking_tokens !== undefined || d.thinking_ms ? `${formatCount(d.thinking_tokens || 0)} tokens, ${formatDuration(d.thinking_ms || 0)}` : null),
