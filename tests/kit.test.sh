@@ -117,6 +117,27 @@ expect_jq "... max_usd merged from repos.yaml's defaults" \
 expect_exit 0 "conf of a repo with its own cap" -- "${KIT[@]}" conf acme/docs
 expect_jq "... its cap over the default, the other workflows kept" \
   '.max_usd["workflow:pr:review"] == 5 and .max_usd["workflow:review:requested"] == 30'
+bad "review that is not a mapping" $'  ghost/repo:\n    review: [deep]' "review must be a mapping"
+bad "an unknown key under review" $'  ghost/repo:\n    review: {models: [deep]}' "review: unknown key 'models'"
+bad "a review panel that is not a list" $'  ghost/repo:\n    review: {panel: deep}' "review.panel must be a list of tiers"
+bad "an unknown tier in a review panel" $'  ghost/repo:\n    review: {panel: [deep, huge]}' "review.panel: 'huge' is not a tier (tiers are fast, balanced, deep, frontier)"
+bad "inherit in a review panel" $'  ghost/repo:\n    review: {panel: [inherit]}' "review.panel: 'inherit' is not a tier"
+bad "review agents that are not a list" $'  ghost/repo:\n    review: {agents: agent:review:code}' "review.agents must be a list of review agents"
+bad "an unknown review agent" $'  ghost/repo:\n    review: {agents: [agent:review:nope]}' "review.agents names unknown agent 'agent:review:nope'"
+bad "a review agent outside the review family" $'  ghost/repo:\n    review: {agents: [agent:feat:back]}' "review.agents: 'agent:feat:back' is not a review agent"
+bad "agent:review:impact in review agents" $'  ghost/repo:\n    review: {agents: [agent:review:impact]}' "review.agents: 'agent:review:impact' is not a review agent"
+bad "review workflows that are not a mapping" $'  ghost/repo:\n    review: {workflows: [workflow:pr:ship]}' "review.workflows must be a mapping of workflow ids"
+bad "an unknown workflow under review" $'  ghost/repo:\n    review: {workflows: {workflow:pr:nope: {panel: [deep]}}}' "review.workflows: unknown workflow 'workflow:pr:nope'"
+bad "an unknown key under a review workflow" $'  ghost/repo:\n    review: {workflows: {workflow:pr:ship: {agents: []}}}' "review.workflows.workflow:pr:ship: unknown key 'agents' (known: panel)"
+bad "a review workflow entry that is not a mapping" $'  ghost/repo:\n    review: {workflows: {workflow:pr:ship: [deep]}}' "review.workflows.workflow:pr:ship must be a mapping"
+bad "an unknown tier in a workflow's review panel" $'  ghost/repo:\n    review: {workflows: {workflow:pr:ship: {panel: [inherit]}}}' "review.workflows.workflow:pr:ship.panel: 'inherit' is not a tier"
+printf 'owner: {name: T, github: t, language: fr}\ndefaults:\n  review:\n    panel: [deep, balanced]\n    workflows: {workflow:feature:build: {panel: [deep, balanced, frontier]}, workflow:pr:review: {panel: [fast]}}\npresets:\n  rv: {review: {agents: [agent:review:code]}}\nrepos:\n  ghost/repo:\n    use: [rv]\n    review: {workflows: {workflow:pr:review: {panel: []}}}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "review in defaults, a preset and a repo is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+expect_exit 0 "conf of a repo with a review panel" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/repo
+expect_jq "... review resolved: panel and agents kept, the repo's workflow list replaces the default one" \
+  '.review.panel == ["deep","balanced"] and .review.agents == ["agent:review:code"]
+   and .review.workflows["workflow:feature:build"].panel == ["deep","balanced","frontier"]
+   and .review.workflows["workflow:pr:review"].panel == []'
 bad "a negative price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: -1}' "prices.claude-x: numbers >= 0"
 bad "an incomplete price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: 1, output: 5}' "prices.claude-x: numbers >= 0"
 bad "an unknown tier" $'  ghost/repo:\n    models: {tiers: {claude: {huge: x}}}' "tiers are inherit, fast, balanced, deep, frontier"
