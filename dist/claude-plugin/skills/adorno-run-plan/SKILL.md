@@ -28,7 +28,7 @@ its input.
 4. **Reviews**: `review-panel` (`--workflow` = the run's workflow, `--areas` = pr-areas' output saved in the run
    folder, the flag's `--panel` if any; save its output as `panel.json`: the guard refuses `<`/`>` redirects) gives the
    runs `{agent, model, file, skills}`; start them in the same turn (`run-budget` before the batch), each with its
-   `model` (Agent tool; `null`: its own tier) and writing its `file` (no `review` key: one run per reviewer into
+   `model` (Agent tool; `null`: its own tier) and writing its `file` as `<run folder>/<file>`, absolute, never the bare `reviews/…` (no `review` key: one run per reviewer into
    `reviews/<agent>.json`, as before). A run that fails or leaves no valid review is rerun once on the same model;
    still failing → write `{"agent", "model", "failed": "<reason>"}` at its `file`. Merge with
    `adorno-github/scripts/review-merge --expect panel.json reviews/` and read only the merged result. A `block` stops

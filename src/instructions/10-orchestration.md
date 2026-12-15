@@ -207,6 +207,9 @@ by the session.
 
 Merge: an identical finding (same file, same line, same problem) appears only once, with the highest severity; the
 overall verdict is the strictest of the verdicts. Each merged finding lists who raised it (`raised_by`: `agent@model`,
-the agent alone without a model): a signal of consensus, never a proof. With `review-merge --expect` (the runs
-`review-panel` planned), the output also carries `runs` (`ok`, `failed`, `missing`) and `complete`: false as long as an
-expected reviewer has no valid review on any of its models.
+the agent alone without a model; a panel's second run on the same model by its file tag, `agent@opus-2`): a signal of
+consensus, never a proof. `severities` (`{raiser: severity}`) is added only when two raisers with a model disagree. With
+`review-merge --expect` (the runs `review-panel` planned), the output also carries `runs` (`ok`, `failed`, `missing`) and
+`complete`: false as long as an expected run has no valid review: a file counts for its run only if `--expect` lists it
+and it declares the expected agent; any other ok file stays in `runs.ok` with `expected: false` (in the verdict, never for
+`complete`).

@@ -41,7 +41,7 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    model, file, skills, ponytail}]`. Without a `review` key and without the flag: one run per agent in `review`,
    on its own tier, into `reviews/<agent>.json`, as before. All the runs in the same turn, in review mode, each with the
    workspace, `diffBase`, `untrusted` and `mine` (from `pr-workspace`), the description, the files of its area (all of them for `review:code`),
-   its `skills`, its output `file`, and the Agent tool's `model` set to the run's `model` (`null`: nothing passed).
+   its `skills`, its output `file` (as `<run folder>/<file>`, absolute, never the bare `reviews/…`), and the Agent tool's `model` set to the run's `model` (`null`: nothing passed).
    Codex and Gemini (no `model` per delegation): one run per agent on the session's model, one line in the report.
    `untrusted: true`: the panel changes models only, the code is still read, never run.
 7. **Merge** — a run that failed (Agent error, no file) or that `invalid` lists (malformed review) is rerun once on
