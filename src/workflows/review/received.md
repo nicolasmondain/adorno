@@ -1,6 +1,6 @@
 ---
 description: Goes over all your open PRs (or a single one) — every unanswered comment, thread or review summary is checked by the subject's specialist in a dedicated workspace, fixed if needed, then your agent replies in your voice and resolves. Modes report, draft (default), auto.
-args: "[owner/repo#N | owner/repo] [--mode report|draft|auto] [--all] [--unattended]"
+args: "[owner/repo#N | owner/repo] [--mode report|draft|auto] [--all] [--unattended] [--review-panel <t1,t2,…|off>]"
 roles: [fix, perf, review]
 uses:
   skills: [adorno-github, adorno-watch, adorno-profile, adorno-voice]
@@ -13,6 +13,8 @@ Input: {{args}} — with no argument: your open, ready PRs, and only those (`pr-
 `is:pr author:@me state:open archived:false draft:false sort:updated-desc`), in the registered repos.
 
 **Run** — before any write: `adorno-github/scripts/run-begin --workflow workflow:review:received --mode <mode> --level L3 --repo owner/repo [--repo …]` — once the PR list is known, one `--repo` per repo to process (a run only covers the repos it names); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
+
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`, `ci:red`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 **Who decides** — every item is ruled by `agent:adorno` from the specialists' evidence, whatever its severity or
 category: none is handed back to the owner, with or without `--unattended` (orchestration › Unattended runs). What

@@ -1,6 +1,6 @@
 ---
 description: Ends every workflow that touched code — commit (the repo's commit_skill), review and fix until no 🔴 or 🟠 is left and the change meets the request, its proof attached (test output, screenshots and videos of what a user sees, and the before/after or final videos that justify a fix, a refactor or a feature), then the PR (the repo's pr_skill) opened ready for review, or pushed and updated when it is already open. No confirmation and no permission prompt, within the run's level. Last step of feature:build, feature:refactor, issue:fix, ci:red, review:received and repo:onboard.
-argument-hint: <owner/repo> <branch> [worktree path] [.agent-run folder]
+argument-hint: <owner/repo> <branch> [worktree path] [.agent-run folder] [--review-panel <t1,t2,…|off>]
 model: sonnet
 ---
 
@@ -11,6 +11,8 @@ Input: $ARGUMENTS
 **Run** — reuse the caller's run: it needs L3 to open or update the PR (L2: commit and push, then stop and say the
 PR is beyond the run's level). Called alone: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:pr:ship --mode auto
 --level L3 --repo owner/repo`, then always `run-end <id> done | draft | stopped | failed`, even after a failure.
+
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on by the workflows that call this one, like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 Nothing here waits for a "yes": running the workflow that touched the code is the explicit request. What stops it is
 a refusal (exit 4 or 5 from a script, `deny` from the guard): report it, never work around it, never reword a refused

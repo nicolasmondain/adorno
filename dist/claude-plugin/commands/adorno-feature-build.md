@@ -1,6 +1,6 @@
 ---
 description: Take a feature end to end — scoping, routing, sliced plan, build by the feat agents, parallel review, commit and PR with the final video of the feature, without asking (workflow:pr:ship), follow-up until ready to merge. Stops for you only on a blocking point of the spec or the plan, and at the merge.
-argument-hint: <the request, Slack / Notion / GitHub links, a plan (a .md file, pasted, or a Notion link), or the .agent-run folder of a validated spec> [--mode discuss|confirm]
+argument-hint: <the request, Slack / Notion / GitHub links, a plan (a .md file, pasted, or a Notion link), or the .agent-run folder of a validated spec> [--mode discuss|confirm] [--review-panel <t1,t2,…|off>]
 model: sonnet
 ---
 
@@ -9,6 +9,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 Input: $ARGUMENTS
 
 **Run** — as soon as checkpoint 1 is passed, by auto-continue or by your answer (before it, everything is read-only): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:feature:build --mode auto --level <level of spec.md § Gate> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 1. **Scope** — without a validated spec, `workflow:spec:new $ARGUMENTS` first (checkpoint 1, conditional:
    orchestration › Challenge gate): an idea is discussed, a clear prompt, links or a plan (file, pasted, Notion) are

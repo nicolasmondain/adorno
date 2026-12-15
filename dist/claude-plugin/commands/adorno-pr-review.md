@@ -1,6 +1,6 @@
 ---
 description: Reviews a colleague's PR in a dedicated workspace — specialized reviewers chosen by the touched code areas (front, back, mongodb, api, security…), in parallel, then your agent who rechecks, slices and writes. By default, a pending review that you reread and submit yourself.
-argument-hint: <owner/repo#N> [--mode report|pending|auto] [--post blocking|all]
+argument-hint: <owner/repo#N> [--mode report|pending|auto] [--post blocking|all] [--review-panel <t1,t2,…|off>]
 model: sonnet
 ---
 
@@ -19,6 +19,8 @@ Input: $ARGUMENTS
 `--post` (default `all`: today's behavior; any value other than `blocking` or `all`: stop and say so): with
 `blocking`, only the 🔴 Adorno keeps become inline comments, and no 🔴 means nothing on GitHub (no pending review, no
 body-only review, never an approval); the mode is otherwise unchanged.
+
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on by the workflows that call this one, like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-workspace`), passed to `run-begin
 --dir`; when called by `review:requested`, a subfolder of its run.
