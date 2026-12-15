@@ -16,8 +16,11 @@ flowchart TD
   STA --> RD
   RD --> ONE["One line in the report: points ready to validate"]
   ONE --> WF["workflow:profile:learn (/adorno-profile-learn)"]
-  WF --> LD["scripts/learn-decide KEY accepted, rejected or later"]
+  WF --> BF["scripts/learn-list --ready --by-file: one diff per target file"]
+  BF --> LD["scripts/learn-decide KEY accepted, rejected or later"]
   LD --> PF["Owner-validated change applied to the profile"]
+  PF -->|"accepted"| LDL["learn-rules on the written file, then learn-decide KEY accepted --landed file#rule or file stem"]
+  LDL --> STA
   RV["workflow:profile:learn --review (quarterly)"] --> PG["scripts/learn-purge: weak signals over 90 days deleted, stale later listed"]
   PG --> STA
   PG --> WF

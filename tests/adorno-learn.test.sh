@@ -126,6 +126,64 @@ if grep -q 'missing dependency: python3' "$TMP/err"; then ok "python3 missing: s
 expect_exit 0 "the template profile parses" -- "$S/learn-rules" --dir "$ROOT/local.example/src/skills/adorno-profile/references"
 expect_jq "template: ids well formed and unique" \
   'length > 0 and all(.[].id; test("^[a-z0-9-]+#[a-z0-9-]+$")) and (map(.id) | unique | length) == length'
+
+echo "landed, by file"
+mkdir -p "$HOME/.adorno/learn"
+cand() {  # KEY TARGET STRENGTH SEEN STATUS
+  jq -n --arg k "$1" --arg t "$2" --arg sg "$3" --argjson n "$4" --arg st "$5" \
+    '{key: $k, kind: "process", target: $t, observation: "o", proposal: "p", strength: $sg, evidence: ["e"],
+      seen: $n, first: "2026-01-01T00:00:00Z", last: "2026-01-01T00:00:00Z", status: $st}'
+}
+{ cand said process.md#method explicit 1 pending; cand thrice engineering-scale.md inferred 3 pending
+  cand twice process.md inferred 2 pending; cand once process.md inferred 1 pending
+  cand tone voice.md inferred 2 pending; cand put-off process.md explicit 1 later
+} | jq -s 'map({(.key): .}) | add' >"$F"
+expect_exit 0 "ready list" -- "$S/learn-list" --ready
+ready="$out"
+expect_jq "ready, explicit first then most seen" '[.[].key] == ["said", "thrice", "twice", "tone"]'
+expect_exit 0 "ready, by file" -- "$S/learn-list" --ready --by-file
+expect_jq "one entry per file, without its #section, files in the order of their first point" \
+  '[.[] | [.file, [.points[].key]]] == [["process.md", ["said", "twice"]], ["engineering-scale.md", ["thrice"]],
+   ["voice.md", ["tone"]]]'
+if jq -en --argjson g "$out" --argjson r "$ready" '[$g[].points[]] | sort_by(.key) == ($r | sort_by(.key))' >/dev/null
+then ok "the points are the candidates of the ready list, whole"
+else ko "the points are the candidates of the ready list, whole" "$out"; fi
+expect_exit 0 "options in any order" -- "$S/learn-list" --by-file --ready
+expect_jq "same grouping" '[.[].file] == ["process.md", "engineering-scale.md", "voice.md"]'
+expect_exit 0 "pending, by file" -- "$S/learn-list" --by-file
+expect_jq "pending points grouped, later included" \
+  '[.[] | [.file, [.points[].key]]] == [["process.md", ["said", "put-off", "twice", "once"]],
+   ["engineering-scale.md", ["thrice"]], ["voice.md", ["tone"]]]'
+expect_exit 2 "unknown option" -- "$S/learn-list" --ready --by-target
+expect_exit 2 "two modes" -- "$S/learn-list" --ready --all
+cp "$F" "$TMP/before"
+expect_exit 2 "--landed with rejected" -- "$S/learn-decide" said rejected --landed process#challenge-the-input
+expect_exit 2 "--landed with later" -- "$S/learn-decide" said later "n" --landed process#challenge-the-input
+expect_exit 2 "--landed with a file name" -- "$S/learn-decide" said accepted --landed process.md#challenge-the-input
+expect_exit 2 "--landed with capitals" -- "$S/learn-decide" said accepted --landed Process#challenge
+expect_exit 2 "--landed with two sections" -- "$S/learn-decide" said accepted --landed process#a#b
+expect_exit 2 "--landed empty" -- "$S/learn-decide" said accepted --landed ""
+expect_exit 2 "--landed without a value" -- "$S/learn-decide" said accepted --landed
+expect_exit 2 "one positional argument too many" -- "$S/learn-decide" said accepted note extra
+if cmp -s "$F" "$TMP/before"; then ok "state untouched on every refusal"; else ko "state untouched on every refusal"; fi
+expect_exit 0 "accepted, with a note, landed on a rule" -- "$S/learn-decide" said accepted "kept short" \
+  --landed process#challenge-the-input
+expect_jq "printed with key, status, decided and landed" '(keys_unsorted == ["key", "status", "decided", "landed"])
+  and .key == "said" and .status == "accepted" and .landed == "process#challenge-the-input"'
+out="$(jq '.said' "$F")"
+expect_jq "stored: landed and the note" '.landed == "process#challenge-the-input" and .note == "kept short"
+  and .status == "accepted"'
+expect_exit 0 "landed before the note" -- "$S/learn-decide" tone accepted --landed voice "rewritten"
+expect_jq "a bare file stem is accepted" '.landed == "voice"'
+out="$(jq '.tone' "$F")"
+expect_jq "... and the note still read" '.note == "rewritten"'
+expect_exit 0 "accepted without --landed" -- "$S/learn-decide" twice accepted
+expect_jq "printed as before: key, status, decided" 'keys_unsorted == ["key", "status", "decided"]'
+out="$(jq '.twice' "$F")"
+expect_jq "stored as before: no landed key" 'has("landed") | not'
+expect_exit 0 "decided again without --landed" -- "$S/learn-decide" said later
+out="$(jq '.said' "$F")"
+expect_jq "a new decision drops the old landed" '(has("landed") | not) and .status == "later"'
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
