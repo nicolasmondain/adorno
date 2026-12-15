@@ -113,6 +113,10 @@ mkdir -p "$TMP/skills/adorno-profile"; cp -R "$FIX" "$TMP/skills/adorno-profile/
 "$TMP/skills/adorno-learn/scripts/learn-rules" >"$TMP/rules3" 2>/dev/null
 if [ -s "$TMP/rules1" ] && cmp -s "$TMP/rules1" "$TMP/rules3"; then ok "installed profile found as the sibling skill"
 else ko "installed profile found as the sibling skill"; fi
+mkdir -p "$TMP/symbols"; printf -- '- ✅ ❌\n- **✅**: a bold lead with no ASCII letter\n- ❌\n' >"$TMP/symbols/x.md"
+expect_exit 0 "items with no ASCII letter" -- "$S/learn-rules" --dir "$TMP/symbols"
+expect_jq "... still get a valid id; a lead that slugs to nothing falls back to the first words" \
+  '[.[] | [.id, .fallback]] == [["x#item", true], ["x#a-bold-lead-with-no", true], ["x#item-2", true]]'
 expect_exit 2 "--dir needs a folder" -- "$S/learn-rules" --dir
 expect_exit 2 "unknown option" -- "$S/learn-rules" --all
 expect_exit 2 "memory.py needs a command" -- python3 "$S/memory.py"

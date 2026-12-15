@@ -76,14 +76,13 @@ def emit(value):
 
 
 def main(argv):
-    usage = "usage: learn-rules [--dir DIR]"
     if not argv or argv[0] != "rules":
         print("memory.py: usage: memory.py rules [--dir DIR]", file=sys.stderr)
         return 2
     args, directory = argv[1:], None
     if args:
         if len(args) != 2 or args[0] != "--dir" or not args[1]:
-            print(f"learn-rules: {usage}", file=sys.stderr)
+            print("learn-rules: usage: learn-rules [--dir DIR]", file=sys.stderr)
             return 2
         directory = args[1]
     found = rules(directory)
