@@ -1696,6 +1696,39 @@ expect_exit 2 "a workspace that is not a git checkout" -- "$S/review-analysis" b
 expect_exit 2 "an unknown subcommand" -- "$S/review-analysis" nope
 rm -f "$AF"
 
+echo "review-analysis: agent:adorno's decisions in the journal"
+# decided NAME CMD…: a build in a report run; $out = the finding events it added to the suite's journal
+decided() {
+  local n; n="$(wc -l <"$JS")"
+  expect_exit 0 "$1" -- env ADORNO_DRY_RUN=1 "$2/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+  out="$(tail -n +"$((n + 1))" "$JS" | jq -cs '[.[] | select(.type == "finding")]')"
+}
+fresh; rm -f "$AF"
+decided "a build whose decisions name no rule" "$SK/adorno-github/scripts"
+cp "$PRD/analysis.json" "$TMP/ra-norules.json"
+expect_jq "... each decision not dropped is a finding decided by agent:adorno, with no rules" \
+  'length == 7 and all(.[]; .stage == "decided" and .reviewer == "agent:adorno" and (has("rules") | not))
+   and [.[].title] == ["Cursor ignores the sort key", "Page size is not bounded", "No test for an empty page", "Is the new index deployed before the code?", "Should the spinner stay on error?", "Why a fixed clock here?", "Error message echoes the raw cursor"]'
+expect_jq "... the decided severity, the finding's file and line (none when it has none)" \
+  '(.[0] | .severity == "major" and .file == "src/api/pages.ts" and .line == 42) and .[2].severity == "question"
+   and (.[3] | has("file") or has("line") | not)'
+cp "$ROOT/tests/fixtures/review-analysis/rules/review-decisions.json" "$PRD/review-decisions.json"
+jq '.findings[1].rules = ["process#challenge-the-input"]' "$RAFIX/review.json" >"$PRD/review.json"
+decided "a build whose decisions name profile rules" "$SK/adorno-github/scripts"
+cmp -s "$PRD/analysis.json" "$TMP/ra-norules.json" && ok "... analysis.json is the same bytes as without rules" \
+  || ko "... analysis.json changed with rules" "$(diff "$TMP/ra-norules.json" "$PRD/analysis.json")"
+expect_jq "... a decision's own known ids, an unknown id or a non-string entry left out" '.[0].rules == ["engineering-scale#tenant-key-first"]'
+expect_jq "... a decision that names none: the finding's" '.[1].rules == ["process#challenge-the-input"]'
+expect_jq "... rules that are not an array are ignored, never a fault" '.[2] | has("rules") | not'
+expect_jq "... Adorno's own finding, with its rules, file and line" \
+  '.[6] | .rules == ["process#proof-before-merge"] and .file == "src/api/pages.ts" and .line == 70'
+expect_jq "... a dropped decision is not recorded, whatever it names" 'length == 7'
+grep -qF "process#nope" "$TMP/err" && ok "... the ids left out are said on stderr" || ko "... the ids left out are said on stderr" "$(cat "$TMP/err")"
+expect_exit 0 "... and the journal is valid" -- python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$JS"
+decided "decisions that name rules, no profile installed" "$S"
+expect_jq "... no decided finding carries rules" 'length == 7 and all(.[]; has("rules") | not)'
+rm -f "$AF"
+
 echo "review-analysis models (after run-end)"
 RARUN="$ROOT/tests/fixtures/review-analysis/run" FLASH="deepseek/deepseek-v4.1-flash-1017" PRO="deepseek/deepseek-v4.1-pro-1017"
 python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RARUN/events.jsonl" >"$TMP/err" 2>&1 \

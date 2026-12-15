@@ -50,7 +50,9 @@ bad "a tier (Claude Code's hooks give the resolved model, never the kit's tier)"
 bad "a finding's rules as a string" '"type":"finding","severity":"minor","title":"t","stage":"produced","rules":"x"'
 bad "a finding's rules holding a number" '"type":"finding","severity":"minor","title":"t","stage":"produced","rules":[1]'
 bad "a finding's rule that is not an id" '"type":"finding","severity":"minor","title":"t","stage":"produced","rules":["Process#X"]'
-printf '%s\n' "$base,"'"type":"finding","severity":"minor","title":"t","stage":"merged","rules":["process#proof-before-merge"]}' >"$TMP/rules.jsonl"
+bad "a finding of an unknown stage" '"type":"finding","severity":"minor","title":"t","stage":"posted"'
+printf '%s\n' "$base,"'"type":"finding","severity":"minor","title":"t","stage":"merged","rules":["process#proof-before-merge"]}' \
+  "$base,"'"type":"finding","severity":"minor","title":"t","stage":"decided","reviewer":"agent:adorno","rules":["process#proof-before-merge"]}' >"$TMP/rules.jsonl"
 expect_exit 0 "a finding that names profile rules is valid" -- valid "$TMP/rules.jsonl"
 printf '%s\n' "${base/session\",\"parent/bot\",\"parent},\"type\":\"loop\",\"round\":1,\"cap\":2}" >"$TMP/bad.jsonl"
 expect_exit 1 "refused: an unknown actor" -- valid "$TMP/bad.jsonl"

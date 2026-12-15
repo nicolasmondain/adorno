@@ -71,7 +71,7 @@
 
     "reviewer": {"type": "string"},
     "severity": {"enum": ["blocker", "major", "minor", "question"]},
-    "stage": {"enum": ["produced", "merged"]},
+    "stage": {"enum": ["produced", "merged", "decided"]},
     "title": {"type": "string"},
     "file": {"type": "string"},
     "line": {"type": "integer", "minimum": 0},

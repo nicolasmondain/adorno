@@ -46,7 +46,7 @@ flowchart TD
     CW["ci-wait"]
     CF["ci-failed"]
     RM["review-merge (a finding's rules: the known ids of adorno-learn's learn-rules, others in unknown_rules)"]
-    RAN["review-analysis build, models (write only analysis.json and ~/.adorno/state, no GitHub call)"]
+    RAN["review-analysis build, models (write only analysis.json and ~/.adorno/state, no GitHub call; the decisions as decided findings in the journal)"]
   end
   subgraph L2["Push and CI, L2"]
     GP["git-push (branch without PR, never forced; --check: checks only)"]
