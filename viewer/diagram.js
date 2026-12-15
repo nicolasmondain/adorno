@@ -3,12 +3,10 @@
 // and marks too close to tell apart are drawn as one.
 
 import { el, svg } from "./dom.js";
-import { cursorAt, formatDuration, formatTokens, laneHeights, marksFor, tOf, uOf, upperBound } from "./model.js";
+import { CHAR_W, cursorAt, formatDuration, formatTokens, laneHeights, marksFor, tOf, uOf, upperBound } from "./model.js";
 
 const RULER = 24; // px above the lanes: the steps of the plan, the labels of the gaps
 const PAD = 12;   // px left and right of the drawing
-// px: a character of the labels' --size-small (12px) monospace font
-const CHAR_W = 7.2; // shortcut: an estimate of the text's width, measure it (getComputedTextLength) if tokens.css changes that font or size
 
 export class Diagram {
   // onSelect(indices): the events of the mark the reader clicked

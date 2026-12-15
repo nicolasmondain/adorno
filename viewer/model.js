@@ -8,6 +8,8 @@ export const LANE_H = 34;        // px, a lane's height outside the tokens view
 export const BUCKET = 8;         // px: marks of one lane closer than this are drawn as one
 export const NODE_BUDGET = 1500; // SVG nodes drawn for the marks of one diagram, whatever the run's size
 export const FULL_RUN_MS = 90000; // at 1×, no run takes longer than this to play
+// px: a character of the labels' --size-small (12px) monospace font
+export const CHAR_W = 7.2; // shortcut: an estimate of the text's width, measure it (getComputedTextLength) if tokens.css changes that font or size
 const TOKEN_KEYS = ["in", "out", "cache_read", "cache_write"];
 
 // First index of `sorted` whose key is greater than `value`.
