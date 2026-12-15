@@ -79,7 +79,8 @@ out="$(jq --argjson expect "$expect" '
   def by: if .model == null then .agent else "\(.agent)@\(.model)" end;
   ($expect // [] | map(.file |= sub("^.*/"; ""))) as $exp
   | (map(if .kind != "invalid" and .model == null
-         then .file as $f | .model = ([$exp[] | select(.file == $f) | .model][0]) else . end)) as $all
+         then .file as $f | .agent as $a | .model = ([$exp[] | select(.file == $f and .agent == $a) | .model][0])
+         else . end)) as $all
   | [$all[] | select(.kind == "ok")
      # matched: the file is one --expect lists, by the agent it expects there; only those stand for a run of the panel
      | .file as $f | ([$exp[] | select(.file == $f)][0]) as $e | ($e.agent == .agent) as $m

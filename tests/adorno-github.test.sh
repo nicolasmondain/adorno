@@ -1528,12 +1528,14 @@ expect_jq "... not complete, the file ok but expected false" \
   '.complete == false and .runs.missing == [{agent: "agent:review:code", model: "opus", file: "review-code@opus.json"}]
    and .runs.ok == [{agent: "agent:review:code", model: null, file: "review-code.json", expected: false}]'
 mkdir -p "$TMP/reviews8"
-cp "$TMP/reviews6/review-code@opus.json" "$TMP/reviews8/"
-printf '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[]}' >"$TMP/reviews8/review-security@opus.json"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[{"severity":"minor","file":"e.ts","line":1,"title":"Leak"}]}' >"$TMP/reviews8/review-code@opus.json"
+printf '{"agent":"agent:review:code","verdict":"fix","findings":[{"severity":"major","file":"e.ts","line":1,"title":"Leak"}]}' >"$TMP/reviews8/review-security@opus.json"
 expect_exit 0 "review-merge --expect, an expected file declaring another agent" -- "$S/review-merge" --expect "$TMP/panel3.json" "$TMP/reviews8"
 expect_jq "... counts neither for its run nor for complete: missing, expected false" \
   '.complete == false and .runs.missing == [{agent: "agent:review:security", model: "opus", file: "review-security@opus.json"}]
-   and any(.runs.ok[]; . == {agent: "agent:review:code", model: "opus", file: "review-security@opus.json", expected: false})'
+   and any(.runs.ok[]; . == {agent: "agent:review:code", model: null, file: "review-security@opus.json", expected: false})'
+expect_jq "... nor takes that run's model: its raiser stays apart from the real run's" \
+  '.findings[0].severity == "major" and .findings[0].raised_by == ["agent:review:code", "agent:review:code@opus"]'
 expect_exit 0 "review-merge, one reviewer on two models that disagree on a severity" -- "$S/review-merge" "$TMP/reviews3"
 expect_jq "... the highest kept, each model's severity in severities" \
   '.findings[0].severity == "major"
