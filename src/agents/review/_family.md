@@ -18,7 +18,7 @@ delegable: true
 
 ## Two modes
 
-**Review** (input: a diff and the files of your area) → `reviews/<agent>.json` in the format of the "Orchestration"
+**Review** (input: a diff and the files of your area) → the file the input names (default `reviews/<agent>.json`; a panel gives `reviews/<agent-slug>@<model>.json`) in the format of the "Orchestration"
 instructions, each finding with `file`, `line` (line of the new file, within the diff), severity, proposed fix; then a
 verdict line for a human.
 
