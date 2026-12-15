@@ -47,6 +47,11 @@ bad "a self-review without its count" '"type":"self-review","name":"agent:feat:b
 bad "a self-review with a negative count" '"type":"self-review","name":"agent:feat:back","fixed":-1'
 bad "a self-review without its agent" '"type":"self-review","fixed":1'
 bad "a tier (Claude Code's hooks give the resolved model, never the kit's tier)" '"type":"agent.spawn","agent":{"id":"a1"},"tool":"claude","tier":"deep"'
+bad "a finding's rules as a string" '"type":"finding","severity":"minor","title":"t","stage":"produced","rules":"x"'
+bad "a finding's rules holding a number" '"type":"finding","severity":"minor","title":"t","stage":"produced","rules":[1]'
+bad "a finding's rule that is not an id" '"type":"finding","severity":"minor","title":"t","stage":"produced","rules":["Process#X"]'
+printf '%s\n' "$base,"'"type":"finding","severity":"minor","title":"t","stage":"merged","rules":["process#proof-before-merge"]}' >"$TMP/rules.jsonl"
+expect_exit 0 "a finding that names profile rules is valid" -- valid "$TMP/rules.jsonl"
 printf '%s\n' "${base/session\",\"parent/bot\",\"parent},\"type\":\"loop\",\"round\":1,\"cap\":2}" >"$TMP/bad.jsonl"
 expect_exit 1 "refused: an unknown actor" -- valid "$TMP/bad.jsonl"
 printf '{"type": "object", "maxProperties": 3}' >"$TMP/schema.json"
@@ -123,6 +128,10 @@ out="$(tail -n 2 "$f" | head -n 1)"
 expect_jq "the rest of the command stays readable" '(.input | test("^curl -H .Authorization: \\[redacted:authorization\\]")) and (.input | test("example.test/x"))'
 python3 "$J" event model.turn '{"model":"m","tokens":{"in":1,"out":2,"cache_read":3,"cache_write":4},"thinking_tokens":5}' --session sess-a
 last 20260101T100000-1-1; expect_jq "counts are not secrets" '.tokens == {"in":1,"out":2,"cache_read":3,"cache_write":4} and .thinking_tokens == 5'
+python3 "$J" event finding '{"severity":"major","title":"t","stage":"produced","rules":["engineering-scale#tenant-key-first","process#no-secret-password-token"]}' --session sess-a
+last 20260101T100000-1-1
+expect_jq "a rule id that names a key, a secret, a password or a token is not one" \
+  '.rules == ["engineering-scale#tenant-key-first", "process#no-secret-password-token"]'
 python3 "$J" event model.turn "$(jq -n --arg r "$(printf 'y%.0s' $(seq 1 3000)) $GH" \
   '{model: "m", tokens: {in: 0, out: 0, cache_read: 0, cache_write: 0}, reasoning: $r, stop: $r}')" --session sess-a
 last 20260101T100000-1-1

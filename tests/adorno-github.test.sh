@@ -1399,6 +1399,43 @@ expect_exit 0 "review-merge without an open run, HOME unset" -- env -u HOME PATH
 grep -q 'stage: "produced"\|kind: "verdict"' "$TMP/jq.calls" && ko "review-merge built the journal's messages with no run open" || ok "... nor builds the journal's messages"
 rm -f "$TMP/spy/jq"
 
+echo "review-merge: the profile rules a finding names"
+"$S/review-merge" "$TMP/reviews" >"$TMP/merged.json" 2>"$TMP/err"
+cmp -s "$TMP/merged.json" "$ROOT/tests/fixtures/review-merge/expected-no-rules.json" && [ ! -s "$TMP/err" ] \
+  && ok "reviews without rules: the output of before, byte for byte" || ko "review-merge's output changed without rules" "$(diff "$TMP/merged.json" "$ROOT/tests/fixtures/review-merge/expected-no-rules.json")"
+# an installed tree: the scripts find the profile as a sibling skill, as they do once installed
+SK="$TMP/skills"; mkdir -p "$SK/adorno-profile"
+cp -R "$ROOT/src/skills/adorno-github" "$ROOT/src/skills/adorno-learn" "$ROOT/src/skills/adorno-journal" "$SK/"
+cp -R "$ROOT/tests/fixtures/memory/skills/adorno-profile/references" "$SK/adorno-profile/references"
+mkdir -p "$TMP/reviews-rules"
+printf '{"agent":"agent:review:code","verdict":"fix","findings":[{"severity":"major","file":"q.ts","line":9,"title":"Query without tenant","rules":["process#proof-before-merge","engineering-scale#tenant-key-first",1,"process#nope"]},{"severity":"minor","file":"q.ts","line":20,"title":"Loop of queries","rules":["engineering-scale#batch-never-per-item-i-o"]}]}' >"$TMP/reviews-rules/code.json"
+printf '{"agent":"agent:review:mongodb","verdict":"fix","findings":[{"severity":"minor","file":"q.ts","line":9,"title":"query without TENANT","rules":["process#challenge-the-input","engineering-scale#tenant-key-first","process#nope"]},{"severity":"minor","file":"q.ts","line":30,"title":"No index","rules":"process#nope"}]}' >"$TMP/reviews-rules/mongodb.json"
+printf '{"agent":"agent:review:tests","verdict":"pass","findings":[{"severity":"question","title":"Covered?","rules":[]}]}' >"$TMP/reviews-rules/tests.json"
+expect_exit 0 "review-merge, findings that name profile rules" -- "$SK/adorno-github/scripts/review-merge" "$TMP/reviews-rules"
+expect_jq "the same finding from two reviewers: the sorted union of their known ids" \
+  '(.findings[] | select(.line == 9) | .rules) == ["engineering-scale#tenant-key-first", "process#challenge-the-input", "process#proof-before-merge"]'
+expect_jq "an unknown id or a non-string entry: in no finding, listed once at the top" \
+  '.unknown_rules == [1, "process#nope"] and all(.findings[]; (.rules // []) | all(type == "string" and . != "process#nope"))'
+expect_jq "... the review stays valid" '.invalid == [] and .agents == ["agent:review:code", "agent:review:mongodb", "agent:review:tests"]'
+expect_jq "a finding with no known id carries no rules key" \
+  '(.findings[] | select(.line == 30) | has("rules")) == false and (.findings[] | select(.title == "Covered?") | has("rules")) == false'
+[ ! -s "$TMP/err" ] && ok "... and nothing on stderr" || ko "review-merge wrote to stderr for unknown ids" "$(cat "$TMP/err")"
+JS="$(jq -r 'select(.workflow == "workflow:test:suite") | .journal' "$KH"/runs/active/*.json)/events.jsonl"
+out="$(jq -cs '[.[] | select(.type == "finding" and .file == "q.ts")]' "$JS")"
+expect_jq "the journal: each finding as produced and as merged, with its known ids only" \
+  'any(.[]; .stage == "produced" and .reviewer == "agent:review:code" and .line == 9 and .rules == ["engineering-scale#tenant-key-first", "process#proof-before-merge"])
+   and any(.[]; .stage == "produced" and .reviewer == "agent:review:mongodb" and .line == 9 and .rules == ["engineering-scale#tenant-key-first", "process#challenge-the-input"])
+   and any(.[]; .stage == "merged" and .line == 9 and .rules == ["engineering-scale#tenant-key-first", "process#challenge-the-input", "process#proof-before-merge"])
+   and ([.[] | select(.line == 30)] | length == 2 and all(has("rules") | not))'
+expect_jq "... an id that names a key or a token reaches the journal unredacted" \
+  'any(.[]; .rules | index("engineering-scale#tenant-key-first"))'
+expect_exit 0 "... and the journal is valid" -- python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$JS"
+expect_exit 0 "review-merge, rules named and no profile installed" -- "$S/review-merge" "$TMP/reviews-rules"
+expect_jq "... every id is unknown: dropped from the findings, listed" \
+  '.unknown_rules == [1, "engineering-scale#batch-never-per-item-i-o", "engineering-scale#tenant-key-first", "process#challenge-the-input", "process#nope", "process#proof-before-merge"]
+   and all(.findings[]; has("rules") | not)'
+[ ! -s "$TMP/err" ] && ok "... and nothing on stderr" || ko "review-merge wrote to stderr without a profile" "$(cat "$TMP/err")"
+
 echo "review-analysis"
 RAFIX="$ROOT/tests/fixtures/review-analysis/run/pr-22223" PRD="$TMP/ra/pr-22223" AF="$KH/state/review-analyzed.json"
 fresh() { rm -rf "$PRD"; mkdir -p "$TMP/ra"; cp -R "$RAFIX" "$PRD"; }  # a clean copy of the PR's folder

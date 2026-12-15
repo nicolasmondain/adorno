@@ -1,0 +1,25 @@
+{
+  "verdict": "block",
+  "counts": {
+    "blocker": 1
+  },
+  "findings": [
+    {
+      "severity": "blocker",
+      "file": "a.ts",
+      "line": 3,
+      "title": " null  NOT handled",
+      "agents": [
+        "agent:review:back",
+        "agent:review:code"
+      ]
+    }
+  ],
+  "agents": [
+    "agent:review:back",
+    "agent:review:code"
+  ],
+  "invalid": [
+    "broken.json"
+  ]
+}

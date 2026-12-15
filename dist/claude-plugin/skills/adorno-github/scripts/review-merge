@@ -4,7 +4,9 @@
 # same way every time, so the session that orchestrates never has to read them all: one finding per file, line and
 # title (case and spacing ignored), the highest severity kept, the agents that raised it listed; the global verdict is
 # the most severe of the declared verdicts and of the one the findings imply (a blocker → block, a major → fix). Prints {verdict, counts, findings, agents, invalid} — `invalid` lists files that are not
-# valid reviews (they are skipped, never guessed).
+# valid reviews (they are skipped, never guessed). A finding's optional `rules` (ids of the owner's profile rules) become,
+# on the merged finding, the sorted union of the ids `learn-rules` lists; any other entry is dropped from the findings
+# and listed once in a top-level `unknown_rules` (the review stays valid). Both keys appear only when non-empty.
 set -euo pipefail
 SELF="$(basename "$0")"
 die() { printf '%s: %s\n' "$SELF" "$1" >&2; exit "${2:-1}"; }
@@ -43,25 +45,38 @@ for f in "$dir"/*.json; do
   fi
 done
 
-out="$(jq --argjson bad "$bad" '
+# The ids of the profile's rules (adorno-learn's learn-rules), read only when a finding names some: without a profile,
+# or without the skill, none is known and every named id is reported as unknown.
+known="[]"
+if jq -e 'any(.[].findings[]; has("rules"))' >/dev/null <<<"$ok"; then
+  known="$("$(dirname "$0")/../../adorno-learn/scripts/learn-rules" 2>/dev/null | jq -c 'map(.id)' 2>/dev/null)" || known="[]"
+  [ -n "$known" ] || known="[]"
+fi
+# named: what a finding's rules hold, entry by entry; ids: the known ones among them, sorted, as {rules} or {}
+RULES='($known | map({(.): true}) | add // {}) as $k
+  | def named: if has("rules") then (.rules | if type == "array" then .[] else . end) else empty end;
+    def ids(f): [f | select(type == "string" and $k[.])] | unique | if . == [] then {} else {rules: .} end;'
+out="$(jq --argjson bad "$bad" --argjson known "$known" "$RULES"'
   def rank: {"blocker": 3, "major": 2, "minor": 1, "question": 0}[.];
   def vrank: {"block": 2, "fix": 1, "pass": 0}[.];
   def implied: if .severity == "blocker" then "block" elif .severity == "major" then "fix" else "pass" end;
   def key: [(.file // ""), ((.line // 0) | tostring), (.title | ascii_downcase | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" "))];
   [ .[] | .agent as $a | .findings[] | . + {agent: $a} ] as $all
   | ($all | group_by(key) | map(
-      (max_by(.severity | rank)) + {agents: (map(.agent) | unique)}
+      (max_by(.severity | rank) | del(.rules)) + {agents: (map(.agent) | unique)} + ids(.[] | named)
       | del(.agent))) as $merged
+  | ([$all[] | named | select(type != "string" or ($k[.] | not))] | unique) as $unknown
   | { verdict: ((map(.verdict) + ($merged | map(implied)) + ["pass"]) | max_by(vrank)),
       counts: ($merged | group_by(.severity) | map({(.[0].severity): length}) | add // {}),
       findings: ($merged | sort_by([-(.severity | rank), (.file // ""), (.line // 0)])),
       agents: map(.agent),
-      invalid: $bad }' <<<"$ok")"
+      invalid: $bad }
+    + (if $unknown == [] then {} else {unknown_rules: $unknown} end)' <<<"$ok")"
 printf '%s\n' "$out"
 if journal_open; then  # the messages are built only for a run that records them
-  journal_event finding "$(jq -c --argjson merged "$out" '
+  journal_event finding "$(jq -c --argjson merged "$out" --argjson known "$known" "$RULES"'
     def own: {severity, title} + (if (.file | type) == "string" then {file} else {} end)
-      + (if (.line | type) == "number" then {line: (.line | floor)} else {} end);
+      + (if (.line | type) == "number" then {line: (.line | floor)} else {} end) + ids(named);
     [ .[] | .agent as $a | .findings[] | own + {stage: "produced", reviewer: $a} ]
     + [ $merged.findings[] | own + {stage: "merged", reviewer: (.agents | join(", "))} ]' <<<"$ok")"
   # the merged verdict, as the scripts hand it back to the session: "fix (3 reviews): 2 major, 1 minor"

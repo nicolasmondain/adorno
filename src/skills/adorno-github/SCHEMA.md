@@ -45,6 +45,7 @@ flowchart TD
     PDP["pr-deploys"]
     CW["ci-wait"]
     CF["ci-failed"]
+    RM["review-merge (a finding's rules: the known ids of adorno-learn's learn-rules, others in unknown_rules)"]
     RAN["review-analysis build, models (write only analysis.json and ~/.adorno/state, no GitHub call)"]
   end
   subgraph L2["Push and CI, L2"]
@@ -71,6 +72,7 @@ flowchart TD
   PFF --> RV
   RV --> PRP
   RV --> PRV
+  RV -->|"reviews/*.json"| RM
   PRV -->|"review-posted.json"| RAN
   RAN -.->|"analyzedHead"| PRR
   PRP --> PRS
