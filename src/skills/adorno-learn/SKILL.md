@@ -55,6 +55,18 @@ in the report — "Profile: 2 points ready to validate (`/adorno-profile-learn`)
 | `learn-list [--ready\|--all]` | pending candidates, most supported first; `--ready` = explicit or seen twice |
 | `learn-decide KEY accepted\|rejected\|later` | the owner's decision; a rejected key stays rejected |
 | `learn-purge` | deletes the weak signals (pending, inferred, seen once) not seen for 90 days; lists the stale `later` points, never deleted |
+| `learn-rules [--dir DIR]` | the profile's rules with their stable ids, `[{id, file, line, lead, fallback}]`; read-only; exit 3 and `[]` without a profile |
+
+## Rule ids
+
+`learn-rules` reads `adorno-profile/references/*.md` (the installed skill next to this one; `--dir` overrides it). A
+rule is a top-level list item (`- ` or `N. ` at column 0); nested bullets and continuation lines belong to it, a
+blockquote is not a rule. Its id is `<file stem>#<slug>`, the slug of its bold lead: accents folded (NFKD), lowercase,
+each run of other characters becomes one `-`, 60 characters at most (`**Tenant key first**` in `engineering-scale.md`
+→ `engineering-scale#tenant-key-first`). Without a bold lead, the slug of its first 6 words, marked `fallback: true`.
+The same id twice in one file takes `-2`, `-3` in document order. **Rewording a lead changes the id**: its past
+citations no longer match. `scripts/memory.py` is the only implementation of the rule; the profile's format does not
+change.
 
 `workflow:profile:learn --review` (quarterly) runs `learn-purge`, then rereads the whole profile for duplicates,
 contradictions and what to remove.

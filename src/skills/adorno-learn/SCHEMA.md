@@ -21,4 +21,7 @@ flowchart TD
   RV["workflow:profile:learn --review (quarterly)"] --> PG["scripts/learn-purge: weak signals over 90 days deleted, stale later listed"]
   PG --> STA
   PG --> WF
+  PRO["adorno-profile/references/*.md (or --dir)"] --> LR["scripts/learn-rules: top-level items, id file#slug of the bold lead, fallback: first 6 words"]
+  LR -->|"profile present"| IDS["JSON: id, file, line, lead, fallback"]
+  LR -->|"no folder"| NP["Exit 3, [] and one line: adorno-setup (mode profile)"]
 ```

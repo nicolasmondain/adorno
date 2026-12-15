@@ -77,6 +77,51 @@ rm -rf "$HOME/.adorno"
 expect_exit 0 "purge without state" -- "$S/learn-purge"
 expect_jq "empty report with cutoff" '.purged == [] and .stale_later == [] and (.cutoff | type) == "string"'
 if [ ! -e "$HOME/.adorno" ]; then ok "nothing created"; else ko "nothing created"; fi
+
+echo "rules"
+FIX="$ROOT/tests/fixtures/memory/skills/adorno-profile/references"
+cp -R "$FIX" "$TMP/profile-before"
+expect_exit 0 "rules of the fixture profile" -- "$S/learn-rules" --dir "$FIX"
+expect_jq "file then document order, accents folded, -2 on a duplicate lead, never a clash" '[.[].id] == [
+  "engineering-scale#tenant-key-first", "engineering-scale#batch-never-per-item-i-o",
+  "personality#opinion-after-the-source", "personality#reproduce-then-isolate-a-bug-without",
+  "process#challenge-the-input", "process#proof-before-merge", "process#challenge-the-input-2",
+  "process#challenge-the-input-2-2", "process#verifier-d-abord-la-source",
+  "process#a-very-long-lead-that-goes-on-and-on-well-past-the-sixty-cha"]'
+expect_jq "a bulleted rule: file, line, lead" '.[0] == {id: "engineering-scale#tenant-key-first",
+  file: "engineering-scale.md", line: 3, lead: "Tenant key first", fallback: false}'
+expect_jq "a numbered rule with a bold lead" '.[2].line == 5 and .[2].lead == "Opinion after the source"
+  and .[2].fallback == false'
+expect_jq "no bold lead: its first 6 words, marked fallback" '.[3] == {id: "personality#reproduce-then-isolate-a-bug-without",
+  file: "personality.md", line: 7, lead: "Reproduce, then isolate: a bug without", fallback: true}'
+expect_jq "nested bullets, continuation and blockquote lines are not rules" \
+  '[.[] | select(.file == "process.md") | .line] == [6, 9, 10, 11, 12, 13]'
+expect_jq "ids well formed and unique, slugs of 60 characters at most" \
+  'all(.[].id; test("^[a-z0-9-]+#[a-z0-9-]+$")) and (map(.id) | unique | length) == length
+   and all(.[].id; (split("#")[1] | length) <= 60)'
+"$S/learn-rules" --dir "$FIX" >"$TMP/rules1" 2>/dev/null
+"$S/learn-rules" --dir "$FIX" >"$TMP/rules2" 2>/dev/null
+if [ -s "$TMP/rules1" ] && cmp -s "$TMP/rules1" "$TMP/rules2"; then ok "two runs, same bytes"; else ko "two runs, same bytes"; fi
+if diff -r "$TMP/profile-before" "$FIX" >/dev/null; then ok "profile untouched"; else ko "profile untouched"; fi
+mkdir -p "$TMP/skills"; cp -R "$ROOT/src/skills/adorno-learn" "$TMP/skills/"
+expect_exit 3 "no profile installed next to the skill" -- "$TMP/skills/adorno-learn/scripts/learn-rules"
+expect_jq "no profile: an empty list" '. == []'
+if [ "$(wc -l <"$TMP/err")" -eq 1 ] && grep -q 'adorno-setup.*mode.*profile' "$TMP/err"; then
+  ok "no profile: one stderr line naming adorno-setup, mode profile"
+else ko "no profile: one stderr line naming adorno-setup, mode profile" "$(cat "$TMP/err")"; fi
+mkdir -p "$TMP/skills/adorno-profile"; cp -R "$FIX" "$TMP/skills/adorno-profile/references"
+"$TMP/skills/adorno-learn/scripts/learn-rules" >"$TMP/rules3" 2>/dev/null
+if [ -s "$TMP/rules1" ] && cmp -s "$TMP/rules1" "$TMP/rules3"; then ok "installed profile found as the sibling skill"
+else ko "installed profile found as the sibling skill"; fi
+expect_exit 2 "--dir needs a folder" -- "$S/learn-rules" --dir
+expect_exit 2 "unknown option" -- "$S/learn-rules" --all
+expect_exit 2 "memory.py needs a command" -- python3 "$S/memory.py"
+mkdir -p "$TMP/nopy"
+expect_exit 1 "python3 missing" -- /usr/bin/env PATH="$TMP/nopy" /bin/bash "$S/learn-rules"
+if grep -q 'missing dependency: python3' "$TMP/err"; then ok "python3 missing: said"; else ko "python3 missing: said"; fi
+expect_exit 0 "the template profile parses" -- "$S/learn-rules" --dir "$ROOT/local.example/src/skills/adorno-profile/references"
+expect_jq "template: ids well formed and unique" \
+  'length > 0 and all(.[].id; test("^[a-z0-9-]+#[a-z0-9-]+$")) and (map(.id) | unique | length) == length'
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
