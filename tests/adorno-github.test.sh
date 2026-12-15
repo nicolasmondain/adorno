@@ -935,6 +935,62 @@ if [ -f "$REAL" ]; then
 
   jq -e '.repos == {}' "$REAL" >/dev/null && ok "public registry has no repos" || ko "public registry has no repos"
   reg "$ROOT/tests/fixtures/repos.json"
+
+  echo "review-panel: the review runs, one per reviewer and panel entry"
+  RP="$S/review-panel"
+  printf '%s\n' '{"review": ["agent:review:code", "agent:review:ponytail", "agent:review:back"], "skills": ["typescript-pro"], "ponytail": "lite"}' >"$TMP/rp-areas.json"
+  expect_exit 0 "the fixture registry, without review: one run per reviewer" -- "$RP" acme/docs --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... model null, today's file, skills and ponytail from pr-areas" \
+    '. == [{agent: "agent:review:code", model: null, file: "reviews/review-code.json", skills: ["typescript-pro"], ponytail: "lite"},
+           {agent: "agent:review:ponytail", model: null, file: "reviews/review-ponytail.json", skills: ["typescript-pro"], ponytail: "lite"},
+           {agent: "agent:review:back", model: null, file: "reviews/review-back.json", skills: ["typescript-pro"], ponytail: "lite"}]'
+  expect_exit 3 "an undeclared repo" -- "$RP" nobody/repo --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  jq '.repos = {"acme/app": {}, "acme/one": {"review": {"agents": ["agent:review:code"]}},
+                "acme/mine": {"models": {"tiers": {"claude": {"deep": "claude-opus-5-5"}}}}}
+      | .defaults.review = {"panel": ["deep", "balanced"],
+                            "workflows": {"workflow:pr:review": {"panel": []}, "workflow:feature:build": {"panel": ["frontier"]}}}' \
+    "$REAL" >"$TMP/rp-panel.json"
+  jq '.repos = {"acme/app": {}}' "$REAL" >"$TMP/rp-none.json"
+  reg "$TMP/rp-none.json"
+  expect_exit 0 "the public defaults, no review key" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... one run per reviewer, model null" '(map(.file) == ["reviews/review-code.json", "reviews/review-ponytail.json", "reviews/review-back.json"]) and all(.[]; .model == null)'
+  reg "$TMP/rp-panel.json"
+  expect_exit 0 "a config panel [deep, balanced]" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... areas.always.review multiplied, in panel order; the area reviewer once, model null" \
+    'map([.agent, .model, .file]) == [["agent:review:code", "opus", "reviews/review-code@opus.json"],
+       ["agent:review:code", "sonnet", "reviews/review-code@sonnet.json"],
+       ["agent:review:ponytail", "opus", "reviews/review-ponytail@opus.json"],
+       ["agent:review:ponytail", "sonnet", "reviews/review-ponytail@sonnet.json"],
+       ["agent:review:back", null, "reviews/review-back.json"]]
+     and all(.[]; .skills == ["typescript-pro"] and .ponytail == "lite")'
+  expect_exit 0 "a workflow's own panel" -- "$RP" acme/app --workflow workflow:feature:build <"$TMP/rp-areas.json"
+  expect_jq "... wins over review.panel" '[.[] | select(.agent == "agent:review:code") | .model] == ["fable"]'
+  expect_exit 0 "a workflow's panel []" -- "$RP" acme/app --workflow workflow:pr:review <"$TMP/rp-areas.json"
+  expect_jq "... no panel" 'all(.[]; .model == null) and length == 3'
+  expect_exit 0 "--panel frontier" -- "$RP" acme/app --workflow workflow:feature:build --panel frontier,fast <"$TMP/rp-areas.json"
+  expect_jq "... wins over the config" '[.[] | select(.agent == "agent:review:code") | .file] == ["reviews/review-code@fable.json", "reviews/review-code@haiku.json"]'
+  expect_exit 0 "--panel off" -- "$RP" acme/app --workflow workflow:pr:ship --panel off <"$TMP/rp-areas.json"
+  expect_jq "... no panel" 'all(.[]; .model == null) and length == 3'
+  expect_exit 0 "--panel deep,deep" -- "$RP" acme/app --workflow workflow:pr:ship --panel deep,deep <"$TMP/rp-areas.json"
+  expect_jq "... two runs, two files" '[.[] | select(.agent == "agent:review:code") | [.model, .file]] == [["opus", "reviews/review-code@opus.json"], ["opus", "reviews/review-code@opus-2.json"]]'
+  expect_exit 0 "review.agents: [agent:review:code]" -- "$RP" acme/one --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... ponytail, outside review.agents, runs once with model null" \
+    '[.[] | select(.agent == "agent:review:ponytail") | [.model, .file]] == [[null, "reviews/review-ponytail.json"]]
+     and ([.[] | select(.agent == "agent:review:code")] | length) == 2'
+  expect_exit 0 "models.tiers.claude of the repo" -- "$RP" acme/mine --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... over the registry's tier map" '[.[] | select(.agent == "agent:review:code") | .model] == ["claude-opus-5-5", "sonnet"]'
+  expect_exit 2 "--panel inherit is a usage error" -- "$RP" acme/app --workflow workflow:pr:ship --panel inherit <"$TMP/rp-areas.json"
+  expect_exit 2 "--panel huge too" -- "$RP" acme/app --workflow workflow:pr:ship --panel deep,huge <"$TMP/rp-areas.json"
+  expect_exit 2 "--panel with an empty entry" -- "$RP" acme/app --workflow workflow:pr:ship --panel deep, <"$TMP/rp-areas.json"
+  expect_exit 2 "no --workflow" -- "$RP" acme/app <"$TMP/rp-areas.json"
+  expect_exit 2 "a --workflow that is not a workflow id" -- "$RP" acme/app --workflow pr:ship <"$TMP/rp-areas.json"
+  expect_exit 2 "empty stdin" -- "$RP" acme/app --workflow workflow:pr:ship </dev/null
+  expect_exit 2 "stdin without a review list" -- "$RP" acme/app --workflow workflow:pr:ship <<<'{"review": "agent:review:code"}'
+  jq 'del(.tiers)' "$TMP/rp-panel.json" >"$TMP/rp-stale.json"; reg "$TMP/rp-stale.json"
+  expect_exit 1 "a panel on a registry without tiers" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  grep -q "bin/kit install" "$TMP/err" && ok "... names bin/kit install" || ko "... names bin/kit install" "$(cat "$TMP/err")"
+  expect_exit 0 "... no panel there still works" -- "$RP" acme/app --workflow workflow:pr:ship --panel off <"$TMP/rp-areas.json"
+  reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"
 fi
@@ -2170,6 +2226,8 @@ guard_at allow "$C" "" "$S/run-usage collect --session s --since 2026-11-10T10:0
 guard_at allow "$C" "" "$S/pr-shortcuts .agent-run/x/branch.diff"
 guard_at allow "$C" "" "$S/run-budget 20261120T000000-1-1"
 guard_at allow "$C" "" "$S/refactor-gate acme/docs --base abc123 --baseline .agent-run/x/baseline.xml --after .agent-run/x/after.xml"
+guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --panel deep,balanced"
+guard_at allow "$C" "" "$S/review-merge .agent-run/x/reviews"
 guard_at pass "$C" "" "$TMP/fake/adorno-github/scripts/repo-conf"
 mkdir -p "$TMP/plugin"; cp -R "$ROOT/dist/claude-plugin/skills" "$TMP/plugin/skills"
 S_SRC="$S"; S="$TMP/plugin/skills/adorno-github/scripts"
@@ -2496,6 +2554,8 @@ expect_jq "what the guard lets through is not an event" \
   'all(.[] | select(.type == "guard"); .command != "git commit -m '"'"'push the fix'"'"'")'
 expect_jq "scripts that set their own exit trap are recorded too (pr-areas, with_lock in pr-workspace)" \
   'any(.[]; .type == "script.call" and .script == "pr-areas" and .exit == 0) and any(.[]; .type == "script.call" and .script == "pr-workspace" and .exit == 0)'
+expect_jq "review-panel: its call, with its flags" \
+  'any(.[]; .type == "script.call" and .script == "review-panel" and .exit == 0 and .args == ["acme/app", "--workflow", "workflow:pr:ship", "--panel", "deep,deep"])'
 n="$(count '.type == "github"')"
 "$S/pr-reply" acme/docs#42 T1 "$TMP/body.md" >/dev/null
 [ "$(count '.type == "github"')" = "$((n + 1))" ] && ok "the same reply, posted: one github event" || ko "no github event for a posted reply"

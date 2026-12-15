@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Usage: review-panel owner/repo --workflow ID [--panel TIER,TIER…|off] < pr-areas.json
+# The review runs of a change: every reviewer of pr-areas' `review`, once per entry of the panel when it is one of the
+# reviewers the panel multiplies, once otherwise. Panel: --panel, else the repo's review.workflows.<ID>.panel, else
+# review.panel, else none; `off` or [] = none. Multiplied: review.agents, else areas.always.review (only those pr-areas
+# selected). A tier becomes the Claude model of models.tiers.claude, else of the registry's tier map (bin/kit install).
+# Prints JSON [{agent, model, file, skills, ponytail}] in pr-areas' order: `model` null and file reviews/<slug>.json
+# for a single run (slug: the id without `agent:`, `:` → `-`), else reviews/<slug>@<model>.json, then -2, -3… for a
+# model met again. `skills` and `ponytail` are pr-areas' own.
+. "$(dirname "$0")/_lib.sh"
+
+usage="usage: review-panel owner/repo --workflow ID [--panel TIER,TIER…|off] < pr-areas.json"
+split_repo "${1:-}"; shift
+workflow="" panel_arg="" panel_given=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --workflow) [ $# -ge 2 ] || die "$usage" "$E_USAGE"; workflow="$2"; shift 2 ;;
+    --panel) [ $# -ge 2 ] || die "$usage" "$E_USAGE"; panel_arg="$2"; panel_given=1; shift 2 ;;
+    *) die "$usage" "$E_USAGE" ;;
+  esac
+done
+[[ "$workflow" =~ ^workflow:[a-z0-9]+:[a-z0-9-]+$ ]] || die "--workflow: a workflow id (workflow:<domain>:<action>), got '$workflow'" "$E_USAGE"
+areas="$(cat)"
+jq -e '(.review | type) == "array"' >/dev/null 2>&1 <<<"$areas" || die "stdin: pr-areas' JSON, with a review list" "$E_USAGE"
+conf="$(repo_conf "$REPO")"
+
+# the panel's tiers, one per line
+tiers=""
+if [ -n "$panel_given" ]; then
+  [[ "$panel_arg" =~ ^(off|[a-z]+(,[a-z]+)*)$ ]] || die "--panel: off or a comma list of tiers, got '$panel_arg'" "$E_USAGE"
+  [ "$panel_arg" = off ] || tiers="$(tr ',' '\n' <<<"$panel_arg")"
+else
+  tiers="$(jq -r --arg w "$workflow" '(.review.workflows[$w].panel // .review.panel // [])[]' <<<"$conf")"
+fi
+map="$(jq -c --argjson conf "$conf" '(.tiers.claude // {}) + ($conf.models.tiers.claude // {}) | del(.inherit)' "$REGISTRY")"
+models="[]"
+for t in $tiers; do
+  m="$(jq -r --arg t "$t" '.[$t] // empty' <<<"$map")"
+  if [ -z "$m" ]; then
+    jq -e '.tiers.claude' "$REGISTRY" >/dev/null \
+      || die "the registry has no tier map (installed before review panels): run bin/kit install"
+    die "panel: '$t' is not a tier (tiers: $(jq -r 'keys_unsorted | join(", ")' <<<"$map"))" "$E_USAGE"
+  fi
+  models="$(jq -c --arg m "$m" '. + [$m]' <<<"$models")"
+done
+
+jq --argjson conf "$conf" --argjson models "$models" '
+  ($conf.review.agents // $conf.areas.always.review // []) as $multi
+  # each panel entry: its model and its file tag, the model again with -2, -3… when the panel names it twice
+  | [$models | to_entries[] | .value as $m | .key as $i
+     | {model: $m, tag: ([$models[:$i][] | select(. == $m)] | length | if . == 0 then $m else "\($m)-\(. + 1)" end)}] as $runs
+  | .skills as $skills | .ponytail as $ponytail
+  | [.review[] as $a | ($a | sub("^agent:"; "") | gsub(":"; "-")) as $slug
+     | if ($runs | length) > 0 and ($multi | index([$a])) != null
+       then $runs[] | {agent: $a, model, file: "reviews/\($slug)@\(.tag).json"}
+       else {agent: $a, model: null, file: "reviews/\($slug).json"} end
+     | . + {skills: $skills, ponytail: $ponytail}]' <<<"$areas"

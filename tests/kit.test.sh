@@ -174,6 +174,16 @@ check "... with the layer's prices merged in alongside" 'jq -e ".prices[\"claude
 check "a personal registry has no implicit scope" 'jq -e "has(\"implicit\") | not" "$ADORNO_HOME/registry.json" >/dev/null'
 check "no personal registry inside the repo" '! grep -rq "janedoe" "$A/.claude/skills/adorno-github/repos.json"'
 check "... nor an implicit scope in its fallback registry" 'jq -e "has(\"implicit\") | not" "$A/.claude/skills/adorno-github/repos.json" >/dev/null'
+# the tier maps of adapters/targets.yaml, read with the kit's own python (review-panel turns a tier into a model with it)
+if [ "${KIT[0]##*/}" = uv ]; then YPY=("${KIT[0]}" run --quiet --with pyyaml python3); else YPY=("${KIT[0]}"); fi
+# shellcheck disable=SC2034  # TIERS_WANT is read by check's eval in the next checks
+TIERS_WANT="$("${YPY[@]}" -c 'import json, sys, yaml
+t = yaml.safe_load(open(sys.argv[1]))["targets"]
+print(json.dumps({k: v["models"] for k, v in t.items() if v.get("models")}))' "$ROOT/adapters/targets.yaml")"
+check "the registry carries the tier map of every tool that has one" \
+  'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w and (.tiers.claude.deep | type) == \"string\"" "$ADORNO_HOME/registry.json" >/dev/null'
+check "... so does the repo's fallback registry" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$A/.claude/skills/adorno-github/repos.json" >/dev/null'
+check "... and the built plugin's" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$ROOT/dist/claude-plugin/skills/adorno-github/repos.json" >/dev/null'
 check "SCHEMA.md is neither an item nor shipped" '[ -f "$ROOT/src/agents/review/SCHEMA.md" ] && [ -z "$(find "$A/.claude" "$A/.codex" -iname "schema.md" 2>/dev/null)" ]'
 check "your own rules and keys are kept" 'jq -e ".model == \"x\" and (.permissions.allow | index(\"Bash(make:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'
 check "the repo's and the default rules are added" 'jq -e "(.permissions.allow | index(\"Bash(npm test:*)\")) != null and (.permissions.deny | index(\"Bash(gh pr merge:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'
