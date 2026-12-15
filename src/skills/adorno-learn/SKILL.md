@@ -46,8 +46,9 @@ State: `~/.adorno/learn/candidates.json` (outside every repo).
 
 ## Propose
 
-At the end of a run (the last step of `agent:adorno`), `scripts/learn-list --ready`: anything ready gets **one line**
-in the report — "Profile: 2 points ready to validate (`/adorno-profile-learn`)". Never interrupt a task for it.
+At the end of a run (the last step of `agent:adorno`), **one line** closes the report — "Profile: 3 of your 42 rules
+applied · 2 points ready to validate (`/adorno-profile-learn`)": the rules `learn-rules` lists that the run's own
+output cites, then what `scripts/learn-list --ready` holds, if anything. Never interrupt a task for it.
 
 | Script | Does |
 | --- | --- |
@@ -56,6 +57,7 @@ in the report — "Profile: 2 points ready to validate (`/adorno-profile-learn`)
 | `learn-decide KEY accepted\|rejected\|later [NOTE] [--landed FILE#RULE\|FILE]` | the owner's decision; a rejected key stays rejected; `--landed` (accepted only) stores where the point was written: a rule id from `learn-rules`, or the stem of a file without rule ids (`voice`, `20-owner`) |
 | `learn-purge` | deletes the weak signals (pending, inferred, seen once) not seen for 90 days; lists the stale `later` points, never deleted |
 | `learn-rules [--dir DIR]` | the profile's rules with their stable ids, `[{id, file, line, lead, fallback}]`; read-only; exit 3 and `[]` without a profile |
+| `learn-usage [--runs DIR] [--dir DIR] [--memory DIR]` | what the run journals say of the memory (below); read-only; always exit 0: no journal, nothing counted; no profile, `profile: false` and no rule |
 
 ## Rule ids
 
@@ -70,3 +72,22 @@ change.
 
 `workflow:profile:learn --review` (quarterly) runs `learn-purge`, then rereads the whole profile for duplicates,
 contradictions and what to remove.
+
+## Usage
+
+`learn-usage` reads the run journals (`~/.adorno/runs`, or `--runs`), each once, as a stream, and prints
+`{profile, window: {runs, runs_with_rules, first, last}, bad_lines, rules: [{id, loaded, cited}], files: [{kind,
+name, loaded}], unknown, never_cited}`, where `loaded` and `cited` are `{count, by: [{run, agent}]}`, sorted.
+
+- **Loaded**, per file: a `Read` of `adorno-profile/references/<file>.md` (kind `profile`; each of its rules counts as
+  loaded), of `adorno-voice/references/voice.md` (`voice`), or of a file of `.claude/projects/<project>/memory/`
+  (`auto-memory`, named `<project>/<file>`; `--memory`, default `~/.claude/projects`). `files` lists those on disk;
+  a link under the memory folder is not followed.
+- **Cited**, per rule: a `finding` whose `rules` names its id. Both count once per run and agent, whatever the
+  number of reads or stages; the agent is its logical id (`agent:adorno`, `agent:review:code`), else the actor
+  (`session`).
+- `unknown`: ids cited that the profile does not have (a reworded lead, a removed rule). `never_cited`: the rules
+  nobody cited over the `window`, a flag to read with it (journals older than the `rules` field cite nothing), never a
+  reason to remove a rule. A line that does not parse is skipped and counted in `bad_lines`.
+
+It writes nothing: the profile, the auto-memory and the journals are read, never rewritten.

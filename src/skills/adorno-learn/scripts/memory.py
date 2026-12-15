@@ -1,17 +1,29 @@
 #!/usr/bin/env python3
-"""memory — the owner's memory as data: the profile's rules with stable ids (Python 3 standard library).
+"""memory — the owner's memory as data: the profile's rules with stable ids, and how the runs use them (Python 3
+standard library).
 
 Usage: memory.py rules [--dir DIR]
+       memory.py usage [--runs DIR] [--dir DIR] [--memory DIR]
   rules: every rule of the installed profile (`adorno-profile/references/*.md`, next to this skill; DIR overrides it),
   as a JSON array [{id, file, line, lead, fallback}], in file then document order.
+  usage: what the run journals (`--runs`, default ~/.adorno/runs) say of that memory: per rule, the runs and agents
+  that loaded its file and that cited it in a finding; per memory file (profile, voice, Claude Code auto-memory under
+  `--memory`, default ~/.claude/projects), the runs and agents that read it; the ids cited that the profile does not
+  have (`unknown`) and the rules nobody cited (`never_cited`), with the window they are counted over.
 
 A rule is a top-level list item (`- ` or `N. ` at column 0); nested bullets, continuation lines and blockquotes are
 not rules. Its id is `<file stem>#<slug>`, the slug of its bold lead (NFKD fold, lowercase, each run outside [a-z0-9]
 becomes one `-`, 60 characters at most); without a bold lead, the slug of its first 6 words, `fallback: true`. The same
 id twice in one file: `-2`, `-3` in document order (a suffix already taken is skipped). Rewording a lead changes the id.
 
-Reads, never writes. Exit 0, 2 (wrong usage), 3 (no profile folder: `[]` on stdout).
-The only implementation of the rule ids: `learn-rules` runs it.
+Loaded: a `Read` whose path ends with `adorno-profile/references/<file>.md` (that file and each of its rules),
+`adorno-voice/references/voice.md`, or lies in `.claude/projects/<project>/memory/`. Cited: a `finding` whose `rules`
+names the id. Each counts once per run and agent, whatever the number of reads or stages. A line that does not parse
+is skipped and counted (`bad_lines`).
+
+Reads, never writes; a link under the memory folder is not followed. Exit 0, 2 (wrong usage), 3 (rules: no profile
+folder, `[]` on stdout). The only implementation of the rule ids and of the usage: `learn-rules`, `learn-usage` and
+`bin/kit_serve.py` run it.
 """
 import json
 import os
@@ -23,10 +35,19 @@ sys.dont_write_bytecode = True  # no __pycache__ left in an installed skill
 
 HERE = os.path.dirname(os.path.abspath(__file__))  # not realpath: the profile is a sibling in the install, as `$0` sees it
 PROFILE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "adorno-profile", "references")
+RUNS = os.path.join(os.path.expanduser("~"), ".adorno", "runs")
+MEMORY = os.path.join(os.path.expanduser("~"), ".claude", "projects")
 ITEM = re.compile(r"^(?:-|[0-9]+\.)[ \t]+(.*)$")
 LEAD = re.compile(r"^\*\*(.+?)\*\*")
 SLUG_MAX = 60
 FALLBACK_WORDS = 6
+JOURNAL_FILES = ("events.jsonl", "enriched.jsonl")  # the two files of a run's journal, as bin/kit_serve.py reads them
+RUN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+READS = (("profile", re.compile(r"adorno-profile/references/([^/]+\.md)$")),
+         ("voice", re.compile(r"adorno-voice/references/(voice\.md)$")),
+         ("auto-memory", re.compile(r"\.claude/projects/([^/]+)/memory/([^/]+)$")))
+SPAWNED = re.compile(r"^adorno-agent-([a-z]+)-(.+)$")
+KINDS = ("profile", "voice", "auto-memory")
 
 
 def slug(text):
@@ -71,25 +92,182 @@ def rules(directory=None):
     return out
 
 
+# ── usage ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def run_folders(runs):
+    """{name: folder} of the runs with a journal, as bin/kit_serve.py selects them: a real folder (not `active`, the
+    grants; not a link) holding a regular events.jsonl."""
+    try:
+        names = sorted(os.listdir(runs))
+    except OSError:
+        return {}
+    found = {}
+    for name in names:
+        folder = os.path.join(runs, name)
+        journal = os.path.join(folder, JOURNAL_FILES[0])
+        if (RUN_NAME.match(name) and name != "active" and not os.path.islink(folder) and os.path.isdir(folder)
+                and os.path.isfile(journal) and not os.path.islink(journal)):
+            found[name] = folder
+    return found
+
+
+def agent_name(kind):
+    """The logical id of a spawned agent's recorded type: `adorno` → agent:adorno, `adorno-agent-<t>-<s>` →
+    agent:<t>:<s> (a plugin's leading `adorno:` dropped), any other type as recorded."""
+    kind = kind[len("adorno:"):] if kind.startswith("adorno:") else kind
+    if kind == "adorno":
+        return "agent:adorno"
+    m = SPAWNED.match(kind)
+    return f"agent:{m.group(1)}:{m.group(2)}" if m else kind
+
+
+def memory_read(path):
+    """(kind, name) of the memory file a Read path names, or None."""
+    for kind, pattern in READS:
+        m = pattern.search(path)
+        if m:
+            return kind, "/".join(m.groups())
+    return None
+
+
+def scan_run(folder):
+    """What one run's journal says of the memory, read once as a stream (no event kept): {run, first, last,
+    has_rules, bad_lines, loaded: {kind: {name: [agent]}}, cited: {id: [agent]}}. Pure: the same files give the same
+    value, so a caller may keep it while the journal does not change."""
+    types, reads, cited = {}, {}, {}
+    first = last = None
+    bad = 0
+    for name in JOURNAL_FILES:
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path) or os.path.islink(path):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    e = None
+                if not isinstance(e, dict) or not isinstance(e.get("t"), str) or not isinstance(e.get("type"), str):
+                    bad += 1
+                    continue
+                first = e["t"] if first is None or e["t"] < first else first
+                last = e["t"] if last is None or e["t"] > last else last
+                about = e.get("agent")
+                if isinstance(about, dict) and isinstance(about.get("id"), str) and isinstance(about.get("type"), str):
+                    types[f"agent:{about['id']}"] = about["type"]
+                if e["type"] == "tool.call" and e.get("tool") == "Read" and isinstance(e.get("input"), str):
+                    found = memory_read(e["input"])
+                    if found and isinstance(e.get("actor"), str):
+                        reads.setdefault(found, set()).add(e["actor"])
+                elif e["type"] == "finding" and isinstance(e.get("rules"), list) and isinstance(e.get("reviewer"), str):
+                    for rule in e["rules"]:
+                        if isinstance(rule, str):
+                            cited.setdefault(rule, set()).add(e["reviewer"])
+    loaded = {}
+    for (kind, name), actors in reads.items():  # actors named once the whole journal is read: a spawn may come late
+        agents = {agent_name(types[a]) if a in types else a for a in actors}
+        loaded.setdefault(kind, {})[name] = sorted(agents)
+    return {"run": os.path.basename(folder), "first": first, "last": last, "has_rules": bool(cited), "bad_lines": bad,
+            "loaded": loaded, "cited": {rule: sorted(agents) for rule, agents in cited.items()}}
+
+
+def memory_files(profile_dir=None, memory_dir=None):
+    """[{kind, name}] of the memory files on disk: the profile's references, voice.md next to them, and the Claude Code
+    auto-memory (`<project>/memory/*.md`, links not followed)."""
+    profile_dir = profile_dir or PROFILE
+    memory_dir = memory_dir or MEMORY
+    out = []
+    if os.path.isdir(profile_dir):
+        out += [{"kind": "profile", "name": n} for n in sorted(os.listdir(profile_dir))
+                if n.endswith(".md") and os.path.isfile(os.path.join(profile_dir, n))]
+    skills = os.path.dirname(os.path.dirname(os.path.abspath(profile_dir)))
+    if os.path.isfile(os.path.join(skills, "adorno-voice", "references", "voice.md")):
+        out.append({"kind": "voice", "name": "voice.md"})
+    try:
+        projects = sorted(os.listdir(memory_dir))
+    except OSError:
+        projects = []
+    for project in projects:
+        folder = os.path.join(memory_dir, project, "memory")
+        if os.path.islink(os.path.join(memory_dir, project)) or os.path.islink(folder) or not os.path.isdir(folder):
+            continue
+        for n in sorted(os.listdir(folder)):
+            path = os.path.join(folder, n)
+            if n.endswith(".md") and os.path.isfile(path) and not os.path.islink(path):
+                out.append({"kind": "auto-memory", "name": f"{project}/{n}"})
+    return out
+
+
+def counted(pairs):
+    by = sorted(pairs)
+    return {"count": len(by), "by": [{"run": run, "agent": agent} for run, agent in by]}
+
+
+def usage(scans, profile_rules, files):
+    """The usage report of the scans, for the rules (None: no profile) and the files on disk."""
+    loaded, cited = {}, {}
+    for s in scans:
+        for kind, names in s["loaded"].items():
+            for name, agents in names.items():
+                loaded.setdefault((kind, name), set()).update((s["run"], a) for a in agents)
+        for rule, agents in s["cited"].items():
+            cited.setdefault(rule, set()).update((s["run"], a) for a in agents)
+    known = [r["id"] for r in profile_rules or []]
+    firsts = [s["first"] for s in scans if s["first"]]
+    lasts = [s["last"] for s in scans if s["last"]]
+    return {
+        "profile": profile_rules is not None,
+        "window": {"runs": len(scans), "runs_with_rules": sum(1 for s in scans if s["has_rules"]),
+                   "first": min(firsts, default=None), "last": max(lasts, default=None)},
+        "bad_lines": sum(s["bad_lines"] for s in scans),
+        "rules": [{"id": r["id"], "loaded": counted(loaded.get(("profile", r["file"]), ())),
+                   "cited": counted(cited.get(r["id"], ()))} for r in profile_rules or []],
+        "files": [{"kind": f["kind"], "name": f["name"], "loaded": counted(loaded.get((f["kind"], f["name"]), ()))}
+                  for f in sorted(files, key=lambda f: (KINDS.index(f["kind"]), f["name"]))],
+        "unknown": sorted(set(cited) - set(known)),
+        "never_cited": [i for i in known if i not in cited],
+    }
+
+
+# ── commands ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
 def emit(value):
     sys.stdout.buffer.write((json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
+COMMANDS = {"rules": ("learn-rules", ("--dir",)), "usage": ("learn-usage", ("--runs", "--dir", "--memory"))}
+
+
+def options(allowed, args):
+    """{option: value} of `--opt VALUE` pairs, each allowed once with a value; None on wrong usage."""
+    got = {}
+    while args:
+        if len(args) < 2 or args[0] not in allowed or args[0] in got or not args[1]:
+            return None
+        got[args[0]] = args[1]
+        args = args[2:]
+    return got
+
+
 def main(argv):
-    if not argv or argv[0] != "rules":
-        print("memory.py: usage: memory.py rules [--dir DIR]", file=sys.stderr)
+    if not argv or argv[0] not in COMMANDS:
+        print("memory.py: usage: memory.py rules [--dir DIR] | usage [--runs DIR] [--dir DIR] [--memory DIR]",
+              file=sys.stderr)
         return 2
-    args, directory = argv[1:], None
-    if args:
-        if len(args) != 2 or args[0] != "--dir" or not args[1]:
-            print("learn-rules: usage: learn-rules [--dir DIR]", file=sys.stderr)
-            return 2
-        directory = args[1]
-    found = rules(directory)
+    script, allowed = COMMANDS[argv[0]]
+    got = options(allowed, argv[1:])
+    if got is None:
+        print(f"{script}: usage: {script} {' '.join(f'[{o} DIR]' for o in allowed)}", file=sys.stderr)
+        return 2
+    found = rules(got.get("--dir"))
+    if argv[0] == "usage":
+        scans = [scan_run(folder) for folder in run_folders(got.get("--runs") or RUNS).values()]
+        emit(usage(scans, found, memory_files(got.get("--dir"), got.get("--memory"))))
+        return 0
     if found is None:
         emit([])
-        print(f"learn-rules: no profile at {directory or PROFILE}: set it up with the adorno-setup skill (mode profile)",
-              file=sys.stderr)
+        print(f"learn-rules: no profile at {got.get('--dir') or PROFILE}: set it up with the adorno-setup skill "
+              "(mode profile)", file=sys.stderr)
         return 3
     emit(found)
     return 0

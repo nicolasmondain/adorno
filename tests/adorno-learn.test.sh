@@ -184,6 +184,73 @@ expect_jq "stored as before: no landed key" 'has("landed") | not'
 expect_exit 0 "decided again without --landed" -- "$S/learn-decide" said later
 out="$(jq '.said' "$F")"
 expect_jq "a new decision drops the old landed" '(has("landed") | not) and .status == "later"'
+
+echo "usage"
+# the synthetic journals of tests/fixtures/journal/memory-*: run 1 is a review (agent:review:code and agent:adorno),
+# run 2 a build (the session and agent:adorno, spawned as adorno:adorno); run 2 cites an id the profile does not have
+MEMFIX="$ROOT/tests/fixtures/memory"; M1=memory-20260201T100000-4000-1; M2=memory-20260202T090000-4001-1
+RUNS="$TMP/runs"; BAD="$TMP/runs-bad"; mkdir -p "$RUNS" "$BAD"
+cp -R "$ROOT/tests/fixtures/journal/$M1" "$ROOT/tests/fixtures/journal/$M2" "$RUNS/"
+cp -R "$RUNS/$M1" "$RUNS/$M2" "$BAD/"; printf '{"v":1,"t":\n' >>"$BAD/$M2/events.jsonl"
+cp -R "$MEMFIX/projects" "$TMP/projects"
+ln -s "$TMP/projects/-synthetic-app" "$TMP/projects/-linked"
+ln -s "$TMP/projects/-synthetic-app/memory/feedback.md" "$TMP/projects/-synthetic-lib/memory/linked.md"
+mkdir -p "$TMP/bare"; cp -R "$ROOT/src/skills/adorno-learn" "$TMP/bare/"
+touch "$TMP/stamp"
+usage() { "$S/learn-usage" --runs "$1" --dir "$FIX" --memory "$TMP/projects"; }
+expect_exit 0 "usage of the memory journals" -- usage "$RUNS"
+expect_jq "the window: two runs, both with rules, first and last instant" '.profile == true and .bad_lines == 0
+  and .window == {runs: 2, runs_with_rules: 2, first: "2026-02-01T10:00:00.000Z", last: "2026-02-02T09:00:25.000Z"}'
+expect_jq "every rule, in learn-rules order" '[.rules[].id] == [
+  "engineering-scale#tenant-key-first", "engineering-scale#batch-never-per-item-i-o",
+  "personality#opinion-after-the-source", "personality#reproduce-then-isolate-a-bug-without",
+  "process#challenge-the-input", "process#proof-before-merge", "process#challenge-the-input-2",
+  "process#challenge-the-input-2-2", "process#verifier-d-abord-la-source",
+  "process#a-very-long-lead-that-goes-on-and-on-well-past-the-sixty-cha"]'
+expect_jq "a Read of a profile file loads each of its rules, once per run and agent (read twice: once)" \
+  '(.rules[] | select(.id == "process#challenge-the-input") | .loaded) == {count: 2, by: [
+     {run: "memory-20260201T100000-4000-1", agent: "agent:adorno"},
+     {run: "memory-20260201T100000-4000-1", agent: "agent:review:code"}]}'
+expect_jq "agents named by their logical id: adorno:adorno is agent:adorno, the main session is session" \
+  '(.rules[] | select(.id == "personality#reproduce-then-isolate-a-bug-without") | .loaded) == {count: 2, by: [
+     {run: "memory-20260202T090000-4001-1", agent: "agent:adorno"}, {run: "memory-20260202T090000-4001-1", agent: "session"}]}'
+expect_jq "a finding with rules cites once per run and agent across its stages" \
+  '(.rules[] | select(.id == "process#proof-before-merge") | .cited) == {count: 2, by: [
+     {run: "memory-20260201T100000-4000-1", agent: "agent:adorno"},
+     {run: "memory-20260201T100000-4000-1", agent: "agent:review:code"}]}
+   and (.rules[] | select(.id == "personality#opinion-after-the-source") | .cited) == {count: 2, by: [
+     {run: "memory-20260202T090000-4001-1", agent: "agent:adorno"},
+     {run: "memory-20260202T090000-4001-1", agent: "agent:review:api"}]}
+   and (.rules[] | select(.id == "engineering-scale#tenant-key-first") | .cited.by)
+     == [{run: "memory-20260201T100000-4000-1", agent: "agent:adorno"}]'
+expect_jq "an id the profile does not have is unknown; the rules nobody cited are flagged, in learn-rules order" \
+  '.unknown == ["process#retired-rule"] and .never_cited == ["engineering-scale#batch-never-per-item-i-o",
+   "personality#reproduce-then-isolate-a-bug-without", "process#challenge-the-input", "process#challenge-the-input-2",
+   "process#challenge-the-input-2-2", "process#verifier-d-abord-la-source",
+   "process#a-very-long-lead-that-goes-on-and-on-well-past-the-sixty-cha"]'
+expect_jq "memory files: profile, voice, auto-memory; a Read of another file counts nowhere; links not followed" \
+  '[.files[] | [.kind, .name, .loaded.count]] == [["profile", "engineering-scale.md", 1], ["profile", "personality.md", 2],
+   ["profile", "process.md", 2], ["voice", "voice.md", 1], ["auto-memory", "-synthetic-app/MEMORY.md", 1],
+   ["auto-memory", "-synthetic-app/feedback.md", 1], ["auto-memory", "-synthetic-lib/MEMORY.md", 0]]
+   and .files[4].loaded.by == [{run: "memory-20260201T100000-4000-1", agent: "agent:adorno"}]'
+usage "$RUNS" >"$TMP/usage1" 2>/dev/null; usage "$RUNS" >"$TMP/usage2" 2>/dev/null
+if [ -s "$TMP/usage1" ] && cmp -s "$TMP/usage1" "$TMP/usage2"; then ok "two runs, same bytes"; else ko "two runs, same bytes"; fi
+expect_exit 0 "a damaged line" -- usage "$BAD"
+expect_jq "... is skipped and counted, never fatal" '.bad_lines == 1'
+if jq -en --argjson a "$out" --slurpfile b "$TMP/usage1" '($a | del(.bad_lines)) == ($b[0] | del(.bad_lines))' >/dev/null
+then ok "... the rest reads the same"; else ko "... the rest reads the same" "$out"; fi
+expect_exit 0 "no profile" -- "$S/learn-usage" --runs "$RUNS" --dir "$TMP/none" --memory "$TMP/none"
+expect_jq "no profile: no rule, no file, every cited id unknown" '.profile == false and .rules == [] and .files == []
+  and .never_cited == [] and .unknown == ["engineering-scale#tenant-key-first", "personality#opinion-after-the-source",
+  "process#proof-before-merge", "process#retired-rule"] and .window.runs == 2'
+expect_exit 0 "nothing installed, no journal: the defaults under HOME" -- "$TMP/bare/adorno-learn/scripts/learn-usage"
+expect_jq "... empty lists" '. == {profile: false, window: {runs: 0, runs_with_rules: 0, first: null, last: null},
+  bad_lines: 0, rules: [], files: [], unknown: [], never_cited: []}'
+expect_exit 2 "--runs needs a folder" -- "$S/learn-usage" --runs
+expect_exit 2 "unknown option" -- "$S/learn-usage" --all
+expect_exit 1 "python3 missing" -- /usr/bin/env PATH="$TMP/nopy" /bin/bash "$S/learn-usage"
+written="$(find "$RUNS" "$BAD" "$FIX" "$MEMFIX" "$TMP/projects" "$HOME" "$TMP/bare" -newer "$TMP/stamp")"
+if [ -z "$written" ]; then ok "it wrote nothing: runs, profile, memory, HOME"; else ko "it wrote nothing" "$written"; fi
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -14,7 +14,7 @@ flowchart TD
   LN --> STA["State: ~/.adorno/learn/candidates.json"]
   END1["End of a run (last step of agent:adorno)"] --> RD["scripts/learn-list --ready"]
   STA --> RD
-  RD --> ONE["One line in the report: points ready to validate"]
+  RD --> ONE["One line in the report: N of your M rules applied (learn-rules), points ready to validate"]
   ONE --> WF["workflow:profile:learn (/adorno-profile-learn)"]
   WF --> BF["scripts/learn-list --ready --by-file: one diff per target file"]
   BF --> LD["scripts/learn-decide KEY accepted, rejected or later"]
@@ -27,4 +27,8 @@ flowchart TD
   PRO["adorno-profile/references/*.md (or --dir)"] --> LR["scripts/learn-rules: top-level items, id file#slug of the bold lead, fallback: first 6 words"]
   LR -->|"profile present"| IDS["JSON: id, file, line, lead, fallback"]
   LR -->|"no folder"| NP["Exit 3, [] and one line: adorno-setup (mode profile)"]
+  JR["Run journals ~/.adorno/runs (or --runs), each read once"] --> LU["scripts/learn-usage"]
+  PRO --> LU
+  AM["Auto-memory ~/.claude/projects/*/memory (or --memory), links not followed"] --> LU
+  LU --> US["JSON: window, rules loaded and cited by run and agent, files loaded, unknown, never_cited (flag only)"]
 ```
