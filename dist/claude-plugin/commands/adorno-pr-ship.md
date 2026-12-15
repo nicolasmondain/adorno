@@ -35,7 +35,7 @@ command.
      run-begin> [--panel <the flag's value>] --areas <run>/areas.json`, its output saved as `<run>/panel.json` →
      the review runs, `[{agent, model, file, skills, ponytail}]`. Without a `review` key in the repo's config and
      without the flag, that is one run per `review` agent of `pr-areas`, on its own tier, into `reviews/<agent>.json`:
-     nothing changes. All the runs in the same turn, read-only, each reviewer given its `file` (its output) as `<run folder>/<file>`, absolute, never the bare `reviews/…` and its
+     nothing changes. All the runs in the same turn, read-only, each reviewer given its `file` (its output) as `<run folder>/<file>` (absolute, never the bare `reviews/…`) and its
      `skills`, and the Agent tool's `model` set to the run's `model` (`null`: the agent's own tier, nothing passed).
      On Codex and Gemini (no `model` per delegation) the panel reduces to one run per reviewer on the session's
      model: one line in the report. A run that fails (Agent error, no file) or that `review-merge` lists in `invalid`

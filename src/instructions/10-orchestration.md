@@ -210,6 +210,6 @@ overall verdict is the strictest of the verdicts. Each merged finding lists who 
 the agent alone without a model; a panel's second run on the same model by its file tag, `agent@opus-2`): a signal of
 consensus, never a proof. `severities` (`{raiser: severity}`) is added only when two raisers with a model disagree. With
 `review-merge --expect` (the runs `review-panel` planned), the output also carries `runs` (`ok`, `failed`, `missing`) and
-`complete`: false as long as an expected run has no valid review: a file counts for its run only if `--expect` lists it
-and it declares the expected agent; any other ok file stays in `runs.ok` with `expected: false` (in the verdict, never for
+`complete`: false as long as an expected agent has no valid review on any of its runs: a file counts only if `--expect` lists it
+and it declares the agent expected there; any other ok file stays in `runs.ok` with `expected: false` (in the verdict, never for
 `complete`).
