@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-# Usage: review-panel owner/repo --workflow ID [--panel TIER,TIER…|off] < pr-areas.json
+# Usage: review-panel owner/repo --workflow ID [--panel TIER,TIER…|off] [--areas FILE] (or < pr-areas.json)
 # The review runs of a change: every reviewer of pr-areas' `review`, once per entry of the panel when it is one of the
 # reviewers the panel multiplies, once otherwise. Panel: --panel, else the repo's review.workflows.<ID>.panel, else
 # review.panel, else none; `off` or [] = none. Multiplied: review.agents, else areas.always.review (only those pr-areas
 # selected). A tier becomes the Claude model of models.tiers.claude, else of the registry's tier map (bin/kit install).
 # Prints JSON [{agent, model, file, skills, ponytail}] in pr-areas' order: `model` null and file reviews/<slug>.json
 # for a single run (slug: the id without `agent:`, `:` → `-`), else reviews/<slug>@<model>.json, then -2, -3… for a
-# model met again. `skills` and `ponytail` are pr-areas' own.
+# model met again. `skills` and `ponytail` are pr-areas' own. pr-areas' JSON: --areas FILE, else stdin (a run's
+# guard reads a file argument, never a `<` redirect).
 . "$(dirname "$0")/_lib.sh"
 
-usage="usage: review-panel owner/repo --workflow ID [--panel TIER,TIER…|off] < pr-areas.json"
+usage="usage: review-panel owner/repo --workflow ID [--panel TIER,TIER…|off] [--areas FILE] (or < pr-areas.json)"
 split_repo "${1:-}"; shift
-workflow="" panel_arg="" panel_given=""
+workflow="" panel_arg="" panel_given="" areas_file=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --workflow) [ $# -ge 2 ] || die "$usage" "$E_USAGE"; workflow="$2"; shift 2 ;;
     --panel) [ $# -ge 2 ] || die "$usage" "$E_USAGE"; panel_arg="$2"; panel_given=1; shift 2 ;;
+    --areas) [ $# -ge 2 ] || die "$usage" "$E_USAGE"; areas_file="$2"; shift 2 ;;
     *) die "$usage" "$E_USAGE" ;;
   esac
 done
 [[ "$workflow" =~ ^workflow:[a-z0-9]+:[a-z0-9-]+$ ]] || die "--workflow: a workflow id (workflow:<domain>:<action>), got '$workflow'" "$E_USAGE"
-areas="$(cat)"
-jq -e '(.review | type) == "array"' >/dev/null 2>&1 <<<"$areas" || die "stdin: pr-areas' JSON, with a review list" "$E_USAGE"
+[ -z "$areas_file" ] || [ -f "$areas_file" ] || die "--areas: no file '$areas_file'" "$E_USAGE"
+areas="$(cat ${areas_file:+"$areas_file"})"
+jq -e '(.review | type) == "array"' >/dev/null 2>&1 <<<"$areas" || die "${areas_file:-stdin}: pr-areas' JSON, with a review list" "$E_USAGE"
 conf="$(repo_conf "$REPO")"
 
 # the panel's tiers, one per line
