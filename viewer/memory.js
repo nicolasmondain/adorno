@@ -32,8 +32,8 @@ export function around(graph, id) {
   };
 }
 
-function table(className, heads, rows) {
-  return el("table", { class: className },
+function table(heads, rows) {
+  return el("table", { class: "listing" },
     el("thead", {}, el("tr", {}, ...heads.map((t) => el("th", { text: t, scope: "col" })))),
     el("tbody", {}, ...rows));
 }
@@ -117,22 +117,22 @@ export function renderMemory(root, memory) {
         el("h3", { id: "memory-rules", text: "Rules, most used first" }),
         !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." })
           : rules.length === 0 ? el("p", { class: "empty", text: "The profile holds no rule." })
-            : table("listing", ["rule", "cited", "loaded", "came from"], rows),
+            : table(["rule", "cited", "loaded", "came from"], rows),
         memory.unknown.length ? el("p", { class: "note" }, "Cited, but no longer in the profile (a reworded lead changes its id): ",
           ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
-      rules.length ? el("section", { class: "graph-of", id: "memory-graph", "aria-labelledby": "memory-graph-title" },
+      rules.length ? el("section", { id: "memory-graph", "aria-labelledby": "memory-graph-title" },
         el("h3", { id: "memory-graph-title", text: "Where the rule comes from, who cited it" }), caption, graph, more) : null),
     el("section", { "aria-labelledby": "memory-queue" },
       el("h3", { id: "memory-queue", text: "Ready to validate" }),
       el("p", {}, "These points wait for your decision in a session: ", el("code", { text: queue.command }), "."),
       queue.items.length === 0 ? el("p", { class: "empty", text: "No point is ready." })
-        : table("listing", ["point", "target", "proposal", "seen"], queue.items.map((c) => el("tr", { "data-key": c.key },
+        : table(["point", "target", "proposal", "seen"], queue.items.map((c) => el("tr", { "data-key": c.key },
           el("td", {}, el("code", { text: c.key })), el("td", { text: c.target }), el("td", { text: c.proposal }),
           el("td", {}, `${c.seen}× · ${c.strength}`, el("br"), el("small", { text: (c.evidence || []).join(", ") })))))),
     el("section", { "aria-labelledby": "memory-files" },
       el("h3", { id: "memory-files", text: "Memory files" }),
       memory.files.length === 0 ? el("p", { class: "empty", text: "No profile, voice or auto-memory file found." })
-        : table("listing", ["kind", "file", "size", "changed", "loaded"], memory.files.map((f) => el("tr", { "data-kind": f.kind },
+        : table(["kind", "file", "size", "changed", "loaded"], memory.files.map((f) => el("tr", { "data-kind": f.kind },
           el("td", { text: f.kind }), el("td", {}, el("code", { text: f.name })), el("td", { text: `${formatCount(f.size)} B` }),
           el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))));
   if (rules.length) select(rules[0].id);
