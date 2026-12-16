@@ -1200,6 +1200,7 @@ report "a run with a profile case" --label profile-with
 has "gives the profile cases their own section" "## agent:adorno with a profile"
 has "names the profile of the run" 'Profile of profile-with: `synthetic` (sha256 0123456789ab).'
 has "one line per profile case" '| `fixed-profile` | 100% | 100% | 1/1 |'
+has "and one over all of them" '| all | 100% | 100% | 1/1 |'
 if [ "$(grep -c '`fixed-profile`' <<<"$out")" = 1 ]; then ok "and leaves them out of the table of the other cases of kind adorno"; else ko "and leaves them out of the table of the other cases of kind adorno" "$(grep '`fixed-profile`' <<<"$out")"; fi
 report "a run without --profile" --label profiled
 has "says it was given none" 'Profile of profiled: not given (a run without `--profile`).'
