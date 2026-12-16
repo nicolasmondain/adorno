@@ -208,13 +208,16 @@ expect_jq "every rule, in learn-rules order" '[.rules[].id] == [
   "process#challenge-the-input", "process#proof-before-merge", "process#challenge-the-input-2",
   "process#challenge-the-input-2-2", "process#verifier-d-abord-la-source",
   "process#a-very-long-lead-that-goes-on-and-on-well-past-the-sixty-cha"]'
-expect_jq "a Read of a profile file loads each of its rules, once per run and agent (read twice: once)" \
-  '(.rules[] | select(.id == "process#challenge-the-input") | .loaded) == {count: 2, by: [
+expect_jq "a Read of a profile file loads it and each of its rules, once per run and agent (read twice: once); who, on the file only" \
+  '(.files[] | select(.name == "process.md") | .loaded) == {count: 2, by: [
      {run: "memory-20260201T100000-4000-1", agent: "agent:adorno"},
-     {run: "memory-20260201T100000-4000-1", agent: "agent:review:code"}]}'
+     {run: "memory-20260201T100000-4000-1", agent: "agent:review:code"}]}
+   and (.rules[] | select(.id == "process#challenge-the-input") | .loaded) == {count: 2}
+   and all(.rules[]; .loaded | keys == ["count"])'
 expect_jq "agents named by their logical id: adorno:adorno is agent:adorno, the main session is session" \
-  '(.rules[] | select(.id == "personality#reproduce-then-isolate-a-bug-without") | .loaded) == {count: 2, by: [
-     {run: "memory-20260202T090000-4001-1", agent: "agent:adorno"}, {run: "memory-20260202T090000-4001-1", agent: "session"}]}'
+  '(.files[] | select(.name == "personality.md") | .loaded) == {count: 2, by: [
+     {run: "memory-20260202T090000-4001-1", agent: "agent:adorno"}, {run: "memory-20260202T090000-4001-1", agent: "session"}]}
+   and (.rules[] | select(.id == "personality#reproduce-then-isolate-a-bug-without") | .loaded) == {count: 2}'
 expect_jq "a finding with rules cites once per run and agent across its stages" \
   '(.rules[] | select(.id == "process#proof-before-merge") | .cited) == {count: 2, by: [
      {run: "memory-20260201T100000-4000-1", agent: "agent:adorno"},
@@ -273,7 +276,8 @@ expect_jq "one run: active and a link are not runs" '.window == {runs: 1, runs_w
   first: "2026-03-01T10:00:00.000Z", last: "2026-03-01T10:00:02.000Z"}'
 expect_jq "a Read in enriched.jsonl counts; an agent type outside adorno's names is kept as recorded" \
   '(.rules[] | select(.id == "process#challenge-the-input")) == {id: "process#challenge-the-input",
-   loaded: {count: 1, by: [{run: "one", agent: "general-purpose"}]}, cited: {count: 1, by: [{run: "one", agent: "agent:review:code"}]}}'
+   loaded: {count: 1}, cited: {count: 1, by: [{run: "one", agent: "agent:review:code"}]}}
+   and (.files[] | select(.name == "process.md") | .loaded.by) == [{run: "one", agent: "general-purpose"}]'
 expect_jq "entries that are not strings are no citation; only the .md files of a memory folder are listed" \
   '.unknown == [] and [.files[] | select(.kind == "auto-memory") | .name] == ["p/kept.md"]'
 echo

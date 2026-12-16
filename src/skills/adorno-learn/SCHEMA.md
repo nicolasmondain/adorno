@@ -30,5 +30,5 @@ flowchart TD
   JR["Run journals ~/.adorno/runs (or --runs), each read once"] --> LU["scripts/learn-usage"]
   PRO --> LU
   AM["Auto-memory ~/.claude/projects/*/memory (or --memory), links not followed"] --> LU
-  LU --> US["JSON: window, rules loaded and cited by run and agent, files loaded, unknown, never_cited (flag only)"]
+  LU --> US["JSON: window, rules loaded (count) and cited by run and agent, files loaded by run and agent, unknown, never_cited (flag only)"]
 ```

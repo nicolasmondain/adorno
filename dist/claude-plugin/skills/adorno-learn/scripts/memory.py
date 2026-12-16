@@ -6,8 +6,8 @@ Usage: memory.py rules [--dir DIR]
        memory.py usage [--runs DIR] [--dir DIR] [--memory DIR]
   rules: every rule of the installed profile (`adorno-profile/references/*.md`, next to this skill; DIR overrides it),
   as a JSON array [{id, file, line, lead, fallback}], in file then document order.
-  usage: what the run journals (`--runs`, default ~/.adorno/runs) say of that memory: per rule, the runs and agents
-  that loaded its file and that cited it in a finding; per memory file (profile, voice, Claude Code auto-memory under
+  usage: what the run journals (`--runs`, default ~/.adorno/runs) say of that memory: per rule, how many runs and
+  agents loaded its file and which cited it in a finding; per memory file (profile, voice, Claude Code auto-memory under
   `--memory`, default ~/.claude/projects), the runs and agents that read it; the ids cited that the profile does not
   have (`unknown`) and the rules nobody cited (`never_cited`), with the window they are counted over.
 
@@ -219,7 +219,8 @@ def usage(scans, profile_rules, files):
         "window": {"runs": len(scans), "runs_with_rules": sum(1 for s in scans if s["has_rules"]),
                    "first": min(firsts, default=None), "last": max(lasts, default=None)},
         "bad_lines": sum(s["bad_lines"] for s in scans),
-        "rules": [{"id": r["id"], "loaded": counted(loaded.get(("profile", r["file"]), ())),
+        # a rule's loads are its file's: who loaded it is on files[] only, not copied into each rule
+        "rules": [{"id": r["id"], "loaded": {"count": len(loaded.get(("profile", r["file"]), ()))},
                    "cited": counted(cited.get(r["id"], ()))} for r in profile_rules or []],
         "files": [{"kind": f["kind"], "name": f["name"], "loaded": counted(loaded.get((f["kind"], f["name"]), ()))}
                   for f in sorted(files, key=lambda f: (KINDS.index(f["kind"]), f["name"]))],
