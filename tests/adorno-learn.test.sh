@@ -187,7 +187,8 @@ expect_jq "a new decision drops the old landed" '(has("landed") | not) and .stat
 
 echo "usage"
 # the synthetic journals of tests/fixtures/journal/memory-*: run 1 is a review (agent:review:code and agent:adorno),
-# run 2 a build (the session and agent:adorno, spawned as adorno:adorno); run 2 cites an id the profile does not have
+# run 2 a build (the session and agent:adorno, spawned as adorno:adorno); run 2 cites an id the profile does not have,
+# and its merged finding names two reviewers in one string, as review-merge writes it
 MEMFIX="$ROOT/tests/fixtures/memory"; M1=memory-20260201T100000-4000-1; M2=memory-20260202T090000-4001-1
 RUNS="$TMP/runs"; BAD="$TMP/runs-bad"; mkdir -p "$RUNS" "$BAD"
 cp -R "$ROOT/tests/fixtures/journal/$M1" "$ROOT/tests/fixtures/journal/$M2" "$RUNS/"
@@ -223,6 +224,8 @@ expect_jq "a finding with rules cites once per run and agent across its stages" 
      {run: "memory-20260202T090000-4001-1", agent: "agent:review:api"}]}
    and (.rules[] | select(.id == "engineering-scale#tenant-key-first") | .cited.by)
      == [{run: "memory-20260201T100000-4000-1", agent: "agent:adorno"}]'
+expect_jq "a merged finding cites nothing: the agents credited are the ones that produced or decided it" \
+  '[.rules[].cited.by[].agent] | unique == ["agent:adorno", "agent:review:api", "agent:review:code"]'
 expect_jq "an id the profile does not have is unknown; the rules nobody cited are flagged, in learn-rules order" \
   '.unknown == ["process#retired-rule"] and .never_cited == ["engineering-scale#batch-never-per-item-i-o",
    "personality#reproduce-then-isolate-a-bug-without", "process#challenge-the-input", "process#challenge-the-input-2",
@@ -243,6 +246,9 @@ expect_exit 0 "no profile" -- "$S/learn-usage" --runs "$RUNS" --dir "$TMP/none" 
 expect_jq "no profile: no rule, no file, every cited id unknown" '.profile == false and .rules == [] and .files == []
   and .never_cited == [] and .unknown == ["engineering-scale#tenant-key-first", "personality#opinion-after-the-source",
   "process#proof-before-merge", "process#retired-rule"] and .window.runs == 2'
+expect_exit 0 "a profile, no journal" -- "$S/learn-usage" --runs "$TMP/none" --dir "$FIX" --memory "$TMP/none"
+expect_jq "... every rule listed, none flagged never cited: nothing was counted" \
+  '.profile and (.rules | length) == 10 and .window.runs == 0 and .never_cited == []'
 expect_exit 0 "nothing installed, no journal: the defaults under HOME" -- "$TMP/bare/adorno-learn/scripts/learn-usage"
 expect_jq "... empty lists" '. == {profile: false, window: {runs: 0, runs_with_rules: 0, first: null, last: null},
   bad_lines: 0, rules: [], files: [], unknown: [], never_cited: []}'

@@ -17,9 +17,11 @@ becomes one `-`, 60 characters at most); without a bold lead, the slug of its fi
 id twice in one file: `-2`, `-3` in document order (a suffix already taken is skipped). Rewording a lead changes the id.
 
 Loaded: a `Read` whose path ends with `adorno-profile/references/<file>.md` (that file and each of its rules),
-`adorno-voice/references/voice.md`, or lies in `.claude/projects/<project>/memory/`. Cited: a `finding` whose `rules`
-names the id. Each counts once per run and agent, whatever the number of reads or stages. A line that does not parse
-is skipped and counted (`bad_lines`).
+`adorno-voice/references/voice.md`, or lies in `.claude/projects/<project>/memory/` (whatever `--memory` lists: it
+sets the files listed, not the reads counted). Cited: a `produced` or `decided` finding whose `rules` names the id (a
+`merged` one names its reviewers joined, no agent). Each counts once per run and agent, whatever the number of reads or
+stages. No journal: `never_cited` is empty, nothing was counted. A line that does not parse is skipped and counted
+(`bad_lines`).
 
 Reads, never writes; a link under the memory folder is not followed. Exit 0, 2 (wrong usage), 3 (rules: no profile
 folder, `[]` on stdout). The only implementation of the rule ids and of the usage: `learn-rules`, `learn-usage` and
@@ -30,8 +32,6 @@ import os
 import re
 import sys
 import unicodedata
-
-sys.dont_write_bytecode = True  # no __pycache__ left in an installed skill
 
 HERE = os.path.dirname(os.path.abspath(__file__))  # not realpath: the profile is a sibling in the install, as `$0` sees it
 PROFILE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "adorno-profile", "references")
@@ -158,7 +158,8 @@ def scan_run(folder):
                     found = memory_read(e["input"])
                     if found and isinstance(e.get("actor"), str):
                         reads.setdefault(found, set()).add(e["actor"])
-                elif e["type"] == "finding" and isinstance(e.get("rules"), list) and isinstance(e.get("reviewer"), str):
+                elif (e["type"] == "finding" and e.get("stage") != "merged"  # merged: the reviewers joined, no agent
+                      and isinstance(e.get("rules"), list) and isinstance(e.get("reviewer"), str)):
                     for rule in e["rules"]:
                         if isinstance(rule, str):
                             cited.setdefault(rule, set()).add(e["reviewer"])
@@ -223,7 +224,7 @@ def usage(scans, profile_rules, files):
         "files": [{"kind": f["kind"], "name": f["name"], "loaded": counted(loaded.get((f["kind"], f["name"]), ()))}
                   for f in sorted(files, key=lambda f: (KINDS.index(f["kind"]), f["name"]))],
         "unknown": sorted(set(cited) - set(known)),
-        "never_cited": [i for i in known if i not in cited],
+        "never_cited": [i for i in known if i not in cited] if scans else [],  # no journal: nothing was counted
     }
 
 

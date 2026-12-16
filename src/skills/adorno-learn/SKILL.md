@@ -82,12 +82,14 @@ name, loaded}], unknown, never_cited}`, where `loaded` and `cited` are `{count, 
 - **Loaded**, per file: a `Read` of `adorno-profile/references/<file>.md` (kind `profile`; each of its rules counts as
   loaded), of `adorno-voice/references/voice.md` (`voice`), or of a file of `.claude/projects/<project>/memory/`
   (`auto-memory`, named `<project>/<file>`; `--memory`, default `~/.claude/projects`). `files` lists those on disk;
-  a link under the memory folder is not followed.
-- **Cited**, per rule: a `finding` whose `rules` names its id. Both count once per run and agent, whatever the
-  number of reads or stages; the agent is its logical id (`agent:adorno`, `agent:review:code`), else the actor
-  (`session`).
+  a link under the memory folder is not followed. `--memory` only changes the files listed: a read counts as
+  auto-memory only under a `.claude/projects/<project>/memory/` path.
+- **Cited**, per rule: a `produced` or `decided` finding whose `rules` names its id (a `merged` one names its
+  reviewers joined, no agent). Both count once per run and agent, whatever the number of reads or stages; the agent
+  is its logical id (`agent:adorno`, `agent:review:code`), else the actor (`session`).
 - `unknown`: ids cited that the profile does not have (a reworded lead, a removed rule). `never_cited`: the rules
-  nobody cited over the `window`, a flag to read with it (journals older than the `rules` field cite nothing), never a
-  reason to remove a rule. A line that does not parse is skipped and counted in `bad_lines`.
+  nobody cited over the `window` (empty without a journal: nothing was counted), a flag to read with it (journals
+  older than the `rules` field cite nothing), never a reason to remove a rule. A line that does not parse is skipped
+  and counted in `bad_lines`.
 
 It writes nothing: the profile, the auto-memory and the journals are read, never rewritten.
