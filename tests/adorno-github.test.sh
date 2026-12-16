@@ -1047,7 +1047,8 @@ if [ -x "$RR" ]; then
           "leaky": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "GH_TOKEN"},
           "loose": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api"},
           "keyonly": {"cli": "claude", "model": "m", "token_env": "OPENROUTER_API_KEY"},
-          "odd": {"cli": "gemini", "model": "m"}}' \
+          "odd": {"cli": "gemini", "model": "m"},
+          "anthkey": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "ANTHROPIC_API_KEY"}}' \
     "$ROOT/tests/fixtures/repos.json" >"$TMP/rr-reg.json"
   reg "$TMP/rr-reg.json"
   W="$TMP/rr-wt"; mkdir -p "$W"
@@ -1260,6 +1261,12 @@ if [ -x "$RR" ]; then
   expect_jq "... restricted, no Bash, no setting file of the worktree" \
     '(index(["--tools", "Read,Grep,Glob"]) != null) and (index(["--allowedTools", "Read,Grep,Glob"]) != null)
      and (index("--restricted") != null) and (index("--setting-sources") == null) and all(.[]; split(",") | any(. == "Bash") | not)'
+
+  rc_case
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "token_env: ANTHROPIC_API_KEY" -- env ANTHROPIC_API_KEY="$RC_TOKEN" PATH="$TMP/rr-bin:$PATH" "$RR" anthkey agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... its value reaches the CLI as the token, not as the API key" ".token == \"$RC_TOKEN\" and .api_key == \"\""
 
   rc_case
   expect_exit 0 "claude absent from PATH" -- env OPENROUTER_API_KEY="$RC_TOKEN" PATH="$TMP/rr-nocodex:/usr/bin:/bin" "$RR" "${RCA[@]}"

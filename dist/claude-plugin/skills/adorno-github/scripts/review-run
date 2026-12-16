@@ -121,9 +121,11 @@ fi
 # claude_env — in the CLI's subshell only: the worktree, the endpoint and its token (never an argument: env(1) would
 # put it in argv); the caller's own Anthropic credentials never go to another host
 claude_env() {
+  # the token read before the unset: token_env may name ANTHROPIC_API_KEY itself
+  local t=""; [ -z "$token_env" ] || t="${!token_env}"
   cd "$dir" || exit 1
   if [ -n "$base_url" ]; then unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; export ANTHROPIC_BASE_URL="$base_url"; fi
-  [ -z "$token_env" ] || export ANTHROPIC_AUTH_TOKEN="${!token_env}"
+  [ -z "$token_env" ] || export ANTHROPIC_AUTH_TOKEN="$t"
 }
 # tree PID -> the PIDs below it, deepest first
 tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do tree "$c"; echo "$c"; done; }
