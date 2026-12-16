@@ -1261,11 +1261,25 @@ else
 fi
 
 echo "qa-check"
-# a stub ffprobe at the end of PATH: the structure checks run on a machine without one (a real ffprobe comes first)
-mkdir -p "$TMP/qa-stub"; printf '#!/bin/sh\necho "ffprobe version 0-stub"\n' >"$TMP/qa-stub/ffprobe"; chmod +x "$TMP/qa-stub/ffprobe"
-qa() { env PATH="$PATH:$TMP/qa-stub" "$S/qa-check" "$@"; }
+# Videos are generated with ffmpeg. Without it, a stub ffprobe first on PATH reads any file as 3 s: the checks that do
+# not depend on the media still run, the ones that do are skipped with one line.
+qa_path="$PATH" qa_media=true
+if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+  qa_media=false; qa_path="$TMP/qa-stub:$PATH"; mkdir -p "$TMP/qa-stub"
+  printf '#!/bin/sh\ncase "$1" in -version) echo "ffprobe version 0-stub" ;; *) echo 3.000000 ;; esac\n' >"$TMP/qa-stub/ffprobe"
+  chmod +x "$TMP/qa-stub/ffprobe"
+fi
+qa() { env PATH="$qa_path" "$S/qa-check" "$@"; }
 qa_run() {  # qa_run CASE — sets QR to a run folder whose qa/ is a copy of tests/fixtures/qa/CASE
   QR="$TMP/qa/$1"; rm -rf "$QR"; mkdir -p "$QR"; cp -R "$ROOT/tests/fixtures/qa/$1" "$QR/qa"
+}
+# qa_video FILE SECONDS [stream] — a test video; `stream` writes it to a pipe, so it has no duration in its header,
+# like Playwright's WebM
+qa_video() {
+  if ! $qa_media; then printf 'stub video\n' >"$1"
+  elif [ "${3:-}" = stream ]; then ffmpeg -v error -f lavfi -i "testsrc=duration=$2:size=320x240:rate=10" -c:v mpeg4 -f matroska - >"$1"
+  else ffmpeg -v error -y -f lavfi -i "testsrc=duration=$2:size=320x240:rate=10" -c:v mpeg4 -f mp4 "$1"
+  fi
 }
 gaps='[.gaps[] | [.kind, .journey // null, .moment // null]] | sort'
 expect_exit 2 "no argument is a usage error" -- qa
@@ -1309,7 +1323,7 @@ expect_exit 1 "No interface lines without proof: or without a reason" -- qa "$QR
 expect_jq "... no-interface-no-tests and no-interface-no-reason, per journey" \
   "$gaps"' == [["no-interface-no-reason", "job-run", null], ["no-interface-no-tests", "api-call", null], ["no-interface-no-tests", "cli-run", null]]'
 
-qa_run build; printf 'not a video yet\n' >"$QR/qa/feature-checkout.webm"
+qa_run build; qa_video "$QR/qa/feature-checkout.webm" 3 stream
 expect_exit 1 "feature:build: a journey without its feature row" -- qa "$QR" --workflow workflow:feature:build --head abc1234
 expect_jq "... recording-missing for that journey only (the No interface one needs none)" \
   '[.gaps[] | select(.kind == "recording-missing") | [.journey, .moment]] == [["cart", "feature"]]'
@@ -1336,6 +1350,49 @@ expect_jq "... journey-malformed for the id, a line out of order, a line missing
    == [["Bad_Id", "id Bad_Id is not kebab-case"], ["late-steps", "Expected: where Steps: was expected"],
        ["no-data", "Steps: where Data: was expected"], ["no-expected", "missing Expected:"]]'
 expect_jq "... and tests-log-missing" '[.gaps[] | select(.kind == "tests-log-missing")] | length == 1'
+
+qa_fix() {  # a complete fix run: before (no header duration) and after, 3 s each, after at the head
+  qa_run fix; qa_video "$QR/qa/before-checkout.webm" 3 stream; qa_video "$QR/qa/after-checkout.mp4" 3
+}
+qa_fix
+expect_exit 0 "issue:fix: before and after, 2 s or more, after at the head" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... ok, each recording with its file, size, duration and sha" \
+  '.ok == true and .gaps == [] and (.journeys[0].recordings | keys == ["after", "before"]
+   and all(.[]; (keys == ["bytes", "duration_s", "file", "sha"]) and .bytes > 0 and .duration_s >= 2))
+   and .journeys[0].recordings.after == (.journeys[0].recordings.after + {file: "after-checkout.mp4", sha: "abc1234"})'
+expect_exit 0 "a full head sha matches a row's short one" -- qa "$QR" --workflow workflow:issue:fix --head abc1234def567890
+expect_exit 1 "a head under 7 characters matches no row" -- qa "$QR" --workflow workflow:issue:fix --head abc
+expect_exit 1 "another head: the after row is stale" -- qa "$QR" --workflow workflow:issue:fix --head def5678
+expect_jq "... recording-stale for after only (a before row is never stale)" \
+  "($gaps)"' == [["recording-stale", "checkout", "after"]] and (.gaps[0].detail | test("abc1234") and test("def5678"))'
+rm "$QR/qa/after-checkout.mp4"
+expect_exit 1 "no after- recording" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... recording-missing" "$gaps"' == [["recording-missing", "checkout", "after"]]'
+: >"$QR/qa/after-checkout.mp4"
+expect_exit 1 "a 0-byte recording" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... recording-empty" "($gaps)"' == [["recording-empty", "checkout", "after"]] and .journeys[0].recordings.after.bytes == 0'
+qa_fix; qa_video "$QR/qa/extra.webm" 3; printf 'png\n' >"$QR/qa/step-1.png"
+expect_exit 1 "a video in qa/ with no row" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... recording-unlisted for the video only, not the step screenshot" \
+  '[.gaps[] | [.kind, .file]] == [["recording-unlisted", "extra.webm"]]'
+sed 's/after-checkout.mp4/step-1.png/' "$ROOT/tests/fixtures/qa/fix/qa.md" >"$QR/qa/qa.md"
+expect_exit 1 "a row naming a screenshot, not a video" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... row-malformed, and its video now unlisted" \
+  '[.gaps[] | .kind] | sort == ["recording-missing", "recording-unlisted", "recording-unlisted", "row-malformed"]'
+if $qa_media; then
+  qa_fix; printf 'not a video\n' >"$QR/qa/after-checkout.mp4"
+  expect_exit 1 "a recording ffprobe cannot read" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+  expect_jq "... recording-empty, no duration" \
+    "($gaps)"' == [["recording-empty", "checkout", "after"]] and .journeys[0].recordings.after.duration_s == null'
+  qa_fix; qa_video "$QR/qa/after-checkout.mp4" 1
+  expect_exit 1 "a 1 s recording" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+  expect_jq "... recording-short" "$gaps"' == [["recording-short", "checkout", "after"]]'
+  qa_fix; qa_video "$QR/qa/before-checkout.webm" 1 stream
+  expect_exit 1 "a 1 s recording with no header duration (read from its last frame)" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+  expect_jq "... recording-short" "$gaps"' == [["recording-short", "checkout", "before"]]'
+else
+  echo "  skip media checks: no ffmpeg on PATH"
+fi
 [ "$(grep -c 'Proof missing:\|No interface:' "$S/qa-check")" -ge 2 ] && ok "qa-check spells the Proof missing: and No interface: markers" \
   || ko "qa-check spells the Proof missing: and No interface: markers"
 

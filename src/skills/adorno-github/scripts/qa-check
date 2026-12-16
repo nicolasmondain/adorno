@@ -1,28 +1,35 @@
 #!/usr/bin/env bash
 # Usage: qa-check RUN_DIR --workflow ID --head SHA
 # Read-only check of the proof gathered in RUN_DIR/qa/ (workflow:pr:ship step 5, agent:test:e2e § Journeys):
-# qa/tests.log, the journeys of qa/journeys.md, the rows of qa/qa.md and its `No interface:` lines. ffprobe must be on
-# PATH. Writes nothing: workflow:pr:ship redirects stdout to qa/qa-check.json and turns each gap into a
-# `Proof missing: <kind> <journey> <moment>` line.
+# qa/tests.log, the journeys of qa/journeys.md, the rows of qa/qa.md and its `No interface:` lines, the videos of qa/
+# (read with ffprobe, which must be on PATH). Writes nothing: workflow:pr:ship redirects stdout to qa/qa-check.json and
+# turns each gap into a `Proof missing: <kind> <journey> <moment>` line.
 # qa/journeys.md (absent: no journey): `## <id>` (kebab-case), then the lines `Criterion:`, `Data:`, `Steps:` followed by
 # a numbered list, `Expected:`, in that order.
 # qa/qa.md: one table, header `| journey | moment | sha | file | expected | observed | assertions | console errors |`,
-# a row per recording (moment before | after | feature, file a name in qa/, assertions `n/m passed`, console errors an
-# integer), and `No interface: <journey> — <why>; proof: <tests>` lines: such a journey needs no recording.
+# a row per recording (moment before | after | feature, file the name of a video in qa/: .webm, .mp4 or .mov, assertions
+# `n/m passed`, console errors an integer; screenshots of qa/ have no row), and
+# `No interface: <journey> — <why>; proof: <tests>` lines: such a journey needs no recording.
 # Recordings a workflow needs per journey: issue:fix and feature:refactor before + after, feature:build feature, any
 # other none (ID with or without its `workflow:` prefix).
 # Gap kinds (the one list: workflow:pr:ship quotes it):
 #   tests-log-missing       qa/tests.log missing or empty
 #   recording-missing       a journey without a moment its workflow needs: no valid row, or its file not in qa/
-#   row-malformed           a qa.md row: not 8 cells, a moment or journey unknown, a file outside qa/, assertions not
-#                           `n/m passed`, console errors not an integer; exit 2 when qa.md has no table and no
-#                           `No interface:` line (a run older than this format), or a table with another header
+#   recording-empty         a row's video is 0 bytes or ffprobe cannot read it
+#   recording-short         a row's video lasts less than 2 s
+#   recording-stale         an after or feature row whose sha is not --head (one may be a prefix of the other, 7 chars
+#                           or more); a before row never is
+#   recording-unlisted      a video in qa/ that no qa.md row names
+#   row-malformed           a qa.md row: not 8 cells, a moment or journey unknown, a file not a video in qa/,
+#                           assertions not `n/m passed`, console errors not an integer; exit 2 when qa.md has no
+#                           table and no `No interface:` line (a run older than this format), or a table with another header
 #   journey-malformed       a journey whose id is not kebab-case, or whose lines are missing or out of order
 #   no-interface-no-reason  a `No interface:` line without its why
 #   no-interface-no-tests   a `No interface:` line without `proof:` and its tests
 #   cannot-check            exit 2: bad usage, RUN_DIR, its qa/ or qa/qa.md missing, ffprobe not on PATH
-# Prints JSON {ok, depth: "standard", workflow, head, journeys: [{id, criterion, recordings: {<moment>: {file, sha}}}],
-# no_interface: [{journey, why, tests}], uncovered_criteria: [], gaps: [{kind, journey?, moment?, file?, detail}],
+# Prints JSON {ok, depth: "standard", workflow, head,
+# journeys: [{id, criterion, recordings: {<moment>: {file, bytes, duration_s, sha}}}], no_interface: [{journey, why, tests}],
+# uncovered_criteria: [], gaps: [{kind, journey?, moment?, file?, detail}],
 # tool: "ffprobe <version>"}, on exit 2 too (its one gap says why). Exit 0 complete, 1 gaps listed, 2 nothing checked.
 . "$(dirname "$0")/_lib.sh"
 
@@ -69,12 +76,36 @@ log_ok=false
 [ ! -s "$qa/tests.log" ] || log_ok=true
 # shortcut: a file name holding a newline is not listed, so it reads as missing; upgrade if a recording ever has one
 files="$(for f in "$qa"/*; do [ ! -f "$f" ] || printf '%s\n' "${f##*/}"; done)"
+videos='webm|mp4|mov'
+# seconds FILE — its duration from the container header, else from its last video packet (Playwright's WebM has no
+# duration in its header); nothing when ffprobe cannot read it
+seconds() {
+  local d
+  d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" 2>/dev/null)" || return 0
+  case "$d" in ""|N/A) ;; *) printf '%s' "$d"; return 0 ;; esac
+  # shortcut: the last packet's start is one frame short of the end; upgrade if a recording near 2 s reads short
+  ffprobe -v error -select_streams v:0 -show_entries packet=pts_time -of csv=p=0 "$1" 2>/dev/null \
+    | awk '/^[0-9.]+$/ { t = $0 } END { printf "%s", t }' || true
+}
+# one `name<TAB>bytes<TAB>seconds` line per video of qa/ (seconds empty when unreadable; a 0-byte file is not probed)
+# shortcut: a file name holding a tab reads as another name; upgrade with the newline shortcut above
+media="$(for f in "$qa"/*; do
+  [ -f "$f" ] && [[ "${f##*/}" =~ \.($videos)$ ]] || continue
+  b="$(wc -c <"$f" | tr -d ' ')"
+  printf '%s\t%s\t%s\n' "${f##*/}" "$b" "$([ "$b" = 0 ] || seconds "$f")"
+done)"
 
 out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files" --argjson log "$log_ok" \
+  --arg media "$media" --arg videos "$videos" \
   --arg wf "$workflow" --arg head "$head" --arg depth "$depth" --arg tool "$tool" '
   def tr: sub("^\\s+"; "") | sub("\\s+$"; "");
   def lines: split("\n") | map(sub("\r$"; ""));
+  # same sha: one a prefix of the other, both 7 characters or more (a short sha in qa.md, a full --head)
+  def same($a; $b): ($a | length) >= 7 and ($b | length) >= 7 and ($a | startswith($b) or ($b | startswith($a)));
   ($files | split("\n") | map(select(length > 0))) as $present
+  | ($media | split("\n") | map(select(length > 0) | split("\t")
+      | {key: .[0], value: {bytes: (.[1] | tonumber), duration_s: (if .[2] == "" then null else .[2] | tonumber end)}})
+     | from_entries) as $m
   # journeys.md: stage counts the lines seen in order (Criterion: 1, Data: 2, Steps: 3, a step 4, Expected: 5);
   # $next[stage] is the line expected after it
   | ["Criterion:", "Data:", "Steps:", "a numbered step after Steps:", "Expected:"] as $next
@@ -101,7 +132,8 @@ out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files
            | .problems = if (.c | length) != 8 then ["\(.c | length) cells, want 8"] else [
                (if (.c[0] | IN($ids[])) then empty else "journey \(.c[0]) is not in journeys.md" end),
                (if (.c[1] | IN("before", "after", "feature")) then empty else "moment \(.c[1]) is not before, after or feature" end),
-               (if (.c[3] | test("^[^/]+$")) then empty else "file \(.c[3]) is not a name in qa/" end),
+               (if (.c[3] | test("^[^/]+\\.(\($videos))$")) then empty
+                else "file \(.c[3]) is not the name of a video (\($videos | gsub("\\|"; ", "))) in qa/" end),
                (if (.c[6] | test("^[0-9]+/[0-9]+ passed$")) then empty else "assertions \(.c[6]) is not n/m passed" end),
                (if (.c[7] | test("^[0-9]+$")) then empty else "console errors \(.c[7]) is not an integer" end)] end)) as $rows
   | ($rows | map(select(.problems == []) | {journey: .c[0], moment: .c[1], sha: .c[2], file: .c[3]})) as $valid
@@ -113,7 +145,9 @@ out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files
   | ({"issue:fix": ["before", "after"], "feature:refactor": ["before", "after"], "feature:build": ["feature"]}
      [$wf | sub("^workflow:"; "")] // []) as $need
   | ($js | map({id, criterion, recordings: (.id as $id
-      | [$valid[] | select(.journey == $id) | {key: .moment, value: {file, sha}}] | from_entries)})) as $out
+      | [$valid[] | select(.journey == $id)
+         | {key: .moment, value: {file, bytes: $m[.file].bytes, duration_s: $m[.file].duration_s, sha}}]
+      | from_entries)})) as $out
   | [ (if $log then empty else {kind: "tests-log-missing", detail: "qa/tests.log is missing or empty"} end),
       ($js[] | ([(if (.id | test("^[a-z0-9]+(-[a-z0-9]+)*$")) then empty else "id \(.id) is not kebab-case" end),
                  (.bad // empty),
@@ -129,7 +163,17 @@ out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files
        | if $r[.] == null then {kind: "recording-missing", journey: $id, moment: ., detail: "no valid qa.md row"}
          elif ($r[.].file | IN($present[]) | not)
          then {kind: "recording-missing", journey: $id, moment: ., file: $r[.].file, detail: "\($r[.].file) is not in qa/"}
-         else empty end) ] as $gaps
+         else empty end),
+      ($valid[] | $m[.file] as $f | select($f != null)
+       | if $f.bytes == 0 then {kind: "recording-empty", journey, moment, file, detail: "\(.file) is 0 bytes"}
+         elif $f.duration_s == null then {kind: "recording-empty", journey, moment, file, detail: "ffprobe cannot read \(.file)"}
+         elif $f.duration_s < 2
+         then {kind: "recording-short", journey, moment, file, detail: "\(.file) lasts \($f.duration_s) s, want 2 s or more"}
+         else empty end),
+      ($valid[] | select(.moment != "before" and (same(.sha; $head) | not))
+       | {kind: "recording-stale", journey, moment, file, detail: "\(.file) was recorded at \(.sha), the head is \($head)"}),
+      ([$rows[].c[3]] as $named | $m | keys[] | select(IN($named[]) | not)
+       | {kind: "recording-unlisted", file: ., detail: "\(.) is in qa/ with no qa.md row"}) ] as $gaps
   | {ok: ($gaps == []), depth: $depth, workflow: $wf, head: $head, journeys: $out, no_interface: $ni,
      uncovered_criteria: [], gaps: $gaps, tool: $tool}')"
 printf '%s\n' "$out"
