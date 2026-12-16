@@ -27,9 +27,13 @@ its input.
    Say in `status.md` which round ran on which model.
 4. **Reviews**: `review-panel` (`--workflow` = the run's workflow, `--areas` = pr-areas' output saved in the run
    folder, the flag's `--panel` if any; save its output as `panel.json`: the guard refuses `<`/`>` redirects) gives the
-   runs `{agent, model, file, skills}`; start them in the same turn (`run-budget` before the batch), each with its
+   runs `{agent, model, file, skills}` (+ `runner` for a runner of `models.runners`); start them in the same turn (`run-budget` before the batch), each with its
    `model` (Agent tool; `null`: its own tier) and writing its `file` as `<run folder>/<file>`, absolute, never the bare `reviews/…` (no `review` key: one run per reviewer into
-   `reviews/<agent>.json`, as before). A run that fails or leaves no valid review is rerun once on the same model;
+   `reviews/<agent>.json`, as before). A run with `runner` starts in that same turn, in the background, through
+   `adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <brief file> --repo owner/repo --dir <worktree>
+   --base <base> [--spec <run folder>/spec.md]`, one literal program per call (`review-run` retries itself and writes the
+   review or the `failed` marker; never rerun it; no file → write the marker). The diff leaves for the runner's
+   provider: said once in `status.md`, with the runners' cost (`runs.ok[].cost_usd`, outside `run-budget`). A native run that fails or leaves no valid review is rerun once on the same model;
    still failing → write `{"agent", "model", "failed": "<reason>"}` at its `file`. Merge with
    `adorno-github/scripts/review-merge --expect panel.json reviews/` and read only the merged result. A `block` stops
    the loop and goes up; `complete: false` is said in `status.md` and goes up too (the ship step makes the PR a draft).

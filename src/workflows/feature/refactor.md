@@ -13,7 +13,7 @@ Input: {{args}}
 
 **Run** — as in `workflow:feature:build`, with `--workflow workflow:feature:refactor`.
 
-`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 1. **Scope** — as `workflow:feature:build` step 1 (checkpoint 1): `workflow:spec:new {{args}}`, where
    `agent:core:intake` writes the refactor shape (§ Why, § Perimeter, § Invariants, § Measures, branch

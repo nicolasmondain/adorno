@@ -10,7 +10,7 @@ Input: $ARGUMENTS
 
 **Run** — as soon as checkpoint 1 is passed (before it, everything is read-only): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:issue:fix --mode auto --level <level of diagnosis.md § Gate> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
 
-`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 1. **What is reported**, in a new `.agent-run/` folder: write the request as given in `request.md` (skill
    `adorno-inputs` § 1: with your file tool), then `${CLAUDE_PLUGIN_ROOT}/skills/adorno-inputs/scripts/input-refs < <folder>/request.md >

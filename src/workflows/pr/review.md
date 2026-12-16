@@ -22,7 +22,7 @@ Input: {{args}}
 `blocking`, only the 🔴 Adorno keeps become inline comments, and no 🔴 means nothing on GitHub (no pending review, no
 body-only review, never an approval); the mode is otherwise unchanged.
 
-`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on by the workflows that call this one, like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on by the workflows that call this one, like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-workspace`), passed to `run-begin
 --dir`; when called by `review:requested`, a subfolder of its run.
@@ -40,14 +40,20 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
 6. **Specialists in parallel** — save `pr-areas`' output with your file tool as `areas.json` in the run folder (the
    guard refuses `<` and `>` redirects), then `review-panel owner/repo --workflow <the run's workflow, as given to
    run-begin> [--panel <the flag's value>] --areas areas.json`, its output saved as `panel.json`: the runs, `[{agent,
-   model, file, skills, ponytail}]`. Without a `review` key and without the flag: one run per agent in `review`,
+   model, file, skills, ponytail}]` (`runner` too on a run of a runner of `models.runners`). Without a `review` key and without the flag: one run per agent in `review`,
    on its own tier, into `reviews/<agent>.json`, as before. All the runs in the same turn, in review mode, each with the
    workspace, `diffBase`, `untrusted` and `mine` (from `pr-workspace`), the description, the files of its area (all of them for `review:code`),
    its `skills`, its output `file` (as `<run folder>/<file>`, absolute, never the bare `reviews/…`), and the Agent tool's `model` set to the run's `model` (`null`: nothing passed).
    Codex and Gemini (no `model` per delegation): one run per agent on the session's model, one line in the report.
+   A run with a `runner` key is not an Agent call: start it in the same turn, in the background, through
+   `adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <brief file> --repo owner/repo --dir
+   <workspace> --base <diffBase> [--untrusted]` (the brief file is what a native reviewer gets; `--untrusted` from
+   `pr-workspace`; a codex runner has no tool-less mode: it comes back as an `untrusted` marker), one literal program
+   per call. The diff and the agent's instructions leave for the runner's provider: say it once in the report, with
+   the `review-panel` stderr line when it dropped runners (`models.external: false`).
    `untrusted: true`: the panel changes models only, the code is still read, never run.
 7. **Merge** — a run that failed (Agent error, no file) or that `invalid` lists (malformed review) is rerun once on
-   the same model; still failing → you write `{"agent", "model", "failed": "<reason>"}` at its `file` with your file
+   the same model (a runner run: never, `review-run` retried already; no file → you write the marker); still failing → you write `{"agent", "model", "failed": "<reason>"}` at its `file` with your file
    tool. Then `adorno-github/scripts/review-merge --expect panel.json reviews/`, its output saved as `review.json`:
    always the same merge (duplicates, highest severity, most severe verdict, `raised_by`); do not read each review
    yourself, only `review.json`. `complete: false` (an expected reviewer has no valid review): no effect on GitHub
@@ -85,7 +91,7 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
     and load it when found. Found → one call, `{"path": "<analysis from build's output>"}`; it returns the stored
     key, or a refusal naming the field: quoted in the report, the file not edited, the call not retried. Found in
     neither → skipped (no tool). Never call a tool that is not available.
-12. **Report** — scope, a `Panel:` line when a panel ran (models, points per model, failed runs and their reason), one line per point (severity, `file:line`, problem, consequence, source), verdict,
+12. **Report** — scope, a `Panel:` line when a panel ran (models, points per model, failed runs and their reason, the runners' cost: the sum of `runs.ok[].cost_usd`, outside `run-budget`'s cap), one line per point (severity, `file:line`, problem, consequence, source), verdict,
     review agents and areas, dropped points and why, review link.
     With `--post blocking`, the kept points that were not posted (🟠, 🟡, ❓), marked as such.
     The `analysis.json` path and its hand-off: stored (the key), skipped (no tool), or refused (the tool's message).

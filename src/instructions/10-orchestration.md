@@ -205,6 +205,8 @@ A conflict is settled at the highest level and reported.
 does not list is dropped and reported by `review-merge`, never a fault.
 
 A review run on a given model (a review panel) adds `"model"` to the object; its file is `reviews/<agent-slug>@<model>.json`.
+On a runner of `models.runners` (`review-run`), `model` is the runner's name, and the review may carry `usage` and
+`cost_usd`, which `review-merge` repeats in `runs.ok[]`; the script itself writes its `failed` marker.
 A run that failed twice leaves `{"agent": "agent:review:code", "model": "opus", "failed": "<reason>"}` in its file, written
 by the session.
 

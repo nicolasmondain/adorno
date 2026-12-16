@@ -57,6 +57,12 @@ expect_exit 1 "an undeclared repo" -- "${KIT[@]}" conf nobody/repo
 check "kit list | head: no traceback" '! grep -q Traceback "$TMP/err"'
 check "no workflow puts the request in input-refs' command line" '! grep -rn --exclude=input-refs "input-refs [\"'\''\$]" "$ROOT/src"'
 check "the challenge gate's grid lives in one file under src/" '[ "$(grep -rl "No admissible default" "$ROOT/src" | wc -l)" -eq 1 ]'
+for f in workflows/pr/ship.md workflows/pr/review.md skills/adorno-run-plan/SKILL.md; do
+  check "$f starts runner runs through review-run" 'grep -q "scripts/review-run" "$ROOT/src/$f"'
+done
+for f in ci/red feature/build feature/refactor issue/fix review/received review/requested pr/review pr/ship; do
+  check "workflows/$f.md: --review-panel names the runners" 'grep -q "^\`--review-panel.*runners of \`models.runners\`" "$ROOT/src/workflows/$f.md"'
+done
 
 bad() {  # bad NAME YAML-APPENDED — the layer with YAML appended must fail check with a message
   mkdir -p "$TMP/bad"

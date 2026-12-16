@@ -15,7 +15,7 @@ Input: {{args}}
 PR is beyond the run's level). Called alone: `adorno-github/scripts/run-begin --workflow workflow:pr:ship --mode auto
 --level L3 --repo owner/repo`, then always `run-end <id> done | draft | stopped | failed`, even after a failure.
 
-`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on by the workflows that call this one, like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on by the workflows that call this one, like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 Nothing here waits for a "yes": running the workflow that touched the code is the explicit request. What stops it is
 a refusal (exit 4 or 5 from a script, `deny` from the guard): report it, never work around it, never reword a refused
@@ -36,13 +36,22 @@ command.
    - `pr-areas owner/repo` on that diff, its output saved with your file tool as `<run>/areas.json` (the guard
      refuses `<` and `>` redirects), then `review-panel owner/repo --workflow <the run's workflow, as given to
      run-begin> [--panel <the flag's value>] --areas <run>/areas.json`, its output saved as `<run>/panel.json` →
-     the review runs, `[{agent, model, file, skills, ponytail}]`. Without a `review` key in the repo's config and
+     the review runs, `[{agent, model, file, skills, ponytail}]` (`runner` too on a run of a runner of `models.runners`). Without a `review` key in the repo's config and
      without the flag, that is one run per `review` agent of `pr-areas`, on its own tier, into `reviews/<agent>.json`:
      nothing changes. All the runs in the same turn, read-only, each reviewer given its `file` (its output) as `<run folder>/<file>` (absolute, never the bare `reviews/…`) and its
      `skills`, and the Agent tool's `model` set to the run's `model` (`null`: the agent's own tier, nothing passed).
      On Codex and Gemini (no `model` per delegation) the panel reduces to one run per reviewer on the session's
-     model: one line in the report. A run that fails (Agent error, no file) or that `review-merge` lists in `invalid`
-     is rerun **once**, on the same model; still failing → you write `{"agent", "model", "failed": "<reason>"}` at
+     model: one line in the report. A run with a `runner` key (a Codex or a Claude-compatible endpoint) is not an Agent
+     call: start it in the same turn, in the background, through `adorno-github/scripts/review-run <model> <agent>
+     <run folder>/<file> <brief file> --repo owner/repo --dir <worktree> --base <diffBase> [--spec <run>/spec.md]
+     [--untrusted]` (`<model>` is the runner's name; the brief file, written with your file tool, is what you give a
+     native reviewer: scope, files of the area, `skills` names; `--untrusted` when `pr-workspace` says `untrusted:
+     true`), one literal program per call, after `run-budget`. `review-run` already retries once and writes the review
+     or the `failed` marker itself: never rerun it; a call refused (exit non-zero) or that left no file → you write
+     the marker at its `file`. A runner never asks for approval (read-only, no prompt). The diff, the spec and the
+     agent's instructions leave for the runner's provider: say it once in the report (the runners' names), with the
+     `review-panel` stderr line when it dropped runners (`models.external: false`). A run that fails (Agent error, no file) or that `review-merge` lists in `invalid`
+     is rerun **once**, on the same model (a runner run: never, see above); still failing → you write `{"agent", "model", "failed": "<reason>"}` at
      its `file` with your file tool and go on. Then `review-merge --expect <run>/panel.json <run>/reviews`, its
      output saved as `<run>/review.json` → the verdict, `raised_by`, `runs`, `complete`;
      then `agent:adorno` (situation 1) rechecks the findings and judges as the owner: the repo's rules and `context`, the
