@@ -583,8 +583,8 @@ GH_VALUED = {"create": {"-t", "--title", "-F", "--body-file", "-b", "--body", "-
 # (opening a run, and its level, is the owner's call), nor the scripts that send data to a destination given as an
 # argument (llm-run --base-url; review-run's runner comes from local/ only) or write local/.
 ALLOWED_SCRIPTS = {"repo-conf", "repo-skill", "run-check", "run-budget", "run-end", "run-mark", "run-usage", "pr-status",
-                   "pr-areas", "pr-shortcuts", "review-panel", "review-run", "review-merge", "refactor-gate", "pr-diff",
-                   "pr-feedback-fetch", "issue-fetch", "ci-wait", "ci-failed", "pr-workspace", "git-push", "pr-push",
+                   "pr-areas", "pr-shortcuts", "review-panel", "review-run", "review-merge", "refactor-gate", "qa-check",
+                   "pr-diff", "pr-feedback-fetch", "issue-fetch", "ci-wait", "ci-failed", "pr-workspace", "git-push", "pr-push",
                    "pr-open", "pr-edit", "pr-ready"}
 
 

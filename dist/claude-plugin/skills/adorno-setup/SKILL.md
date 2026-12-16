@@ -108,7 +108,7 @@ Goal: the workflows know this repo — or a whole set of repos — and act withi
    folder), propose a `workspaces:` entry (`repos: ["owner/*"]` and/or `paths: ["~/code/<folder>"]`) with the shared
    settings in a `presets:` block, and keep only what differs under `repos:`.
 3. **Detect, then ask** — from the repo, not from memory:
-   - commands `test`, `lint`, `typecheck` (package scripts, Makefile, CI workflow), `base` (default branch);
+   - commands `test`, `lint`, `typecheck`, `e2e` (package scripts, Makefile, CI workflow), `base` (default branch);
    - stack presets (`repos.yaml` › `presets`, see `agent:chore:repo` › Propose): `use: [node, mongodb]`,
      `use: [python, sql]`… on the workspace only when all its repos share the stack, otherwise on each repo (`use:`
      adds up across layers: a repo cannot remove a preset its workspace calls); none fits → no `use:`, and say the

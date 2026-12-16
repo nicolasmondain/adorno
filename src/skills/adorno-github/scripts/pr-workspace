@@ -139,6 +139,6 @@ jq -n --arg repo "$REPO" --argjson num "$NUM" --arg dir "$dir" --arg mode "$mode
     changedFiles: $changed, author: $author, mine: ($author == $me),
     crossRepository: $info.isCrossRepository, state: $info.state,
     untrusted: $info.isCrossRepository,
-    commands: ($conf | {install, test, lint, typecheck, review_checks}
+    commands: ($conf | {install, test, lint, typecheck, e2e, review_checks}
       | if $info.isCrossRepository then .review_checks = "none" else . end)
   }'

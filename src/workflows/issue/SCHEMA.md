@@ -18,11 +18,11 @@ flowchart TD
   US["Unattended or watch: real stop point, item skipped, reason at the top of the report"]
   RB["run-begin --mode auto --level of diagnosis.md Gate"]
   NS["adorno-notion-sync start - Notion spec page properties"]
-  BV["Branch fix/n-slug, before any change: qa agent records the bug - qa/journeys.md, qa/before-journey"]
+  BV["Branch fix/n-slug, before any change: qa agent records the bug - qa/journeys.md, qa/before-journey (repo e2e: committed spec marked expected-to-fail, run against the before worktree; smoke: nothing; no screen: No interface line)"]
   PT["pr-areas by_area fix (bug) or perf of the area - red test, fix, green suite"]
   RV["workflow:pr:ship review loop: area reviewers (a review panel when set) + agent:adorno vs the diagnosis"]
   BL{"red or orange?"}
-  PO["Same journey on the last commit without the error - qa/after-journey; pr_skill with the run folder: PR ready for review once clean (draft at the cap), Fixes #N if issue"]
+  PO["Same journey on the last commit without the error - qa/after-journey (repo e2e: the spec unmarked, green); qa-check; pr_skill with the run folder: PR ready for review once clean and the proof complete (draft at the cap or Proof missing), Fixes #N if issue"]
   PW["workflow:pr:watch"]
   RE["run-end id - always"]
   IN --> SRC

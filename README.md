@@ -42,7 +42,7 @@ Adorno follows a change from the request to the merge, then measures its impact 
   checked by the specialist of the subject, fixed if needed, then Adorno decides and replies, as drafts by default.
 - **From a request to a ready PR.** `workflow:spec:new` turns an idea, a prompt, a Slack thread, a Notion page or an
   issue into a spec. `workflow:feature:build`, `workflow:issue:fix` and `workflow:feature:refactor` take it to a PR:
-  plan in slices, agents per commit type, tests, QA with screenshots and videos, review.
+  plan in slices, agents per commit type, tests, QA with screenshots and videos (depth smoke, standard or deep, set at intake; the repo's committed e2e test is the proof when it has a suite), review.
   `workflow:pr:open` passes the review gate on your branch (no unresolved 🔴 or 🟠), then describes the PR in your voice.
 - **Until the merge, and after.** `workflow:ci:red` diagnoses a red CI, reruns it once if flaky, otherwise fixes it.
   `workflow:pr:watch` loops on red CI and new comments until "ready to merge", `workflow:pr:status` gives the state of
@@ -143,6 +143,8 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) >= 0.4.19 (`brew install uv`; `b
 provides), authenticated `gh` >= 2.99.0 (an older one only loses `--attach`),
 `jq` >= 1.7, `python3` >= 3.9 on PATH, `git`.
 `bin/kit doctor` checks the versions and says how to install what is missing.
+Optional, `bin/kit doctor` only warns: `ffprobe` lets `qa-check` verify the video proof (without it the PR goes draft),
+`playwright-cli` lets `agent:test:e2e` record exploratory journeys (without it, `webapp-testing` is used).
 
 Windows: not supported natively (bash scripts, hooks that run `python3`); under WSL 2 it is the Linux path.
 CI covers Ubuntu and macOS, not WSL itself.
@@ -222,7 +224,7 @@ Claude Code takes the plugin or `bin/kit install`; Codex and Gemini CLI take `bi
 | Workflow | Does |
 | --- | --- |
 | `workflow:spec:new` | discussion, challenge, spec and permissions with `agent:core:intake` |
-| `workflow:feature:build` | from the request to a ready PR: spec, plan in slices, agents per commit type, QA with screenshots, review, PR, follow-up; you merge |
+| `workflow:feature:build` | from the request to a ready PR: spec, plan in slices, agents per commit type, QA by depth (smoke / standard / deep) with a committed e2e test as proof when the repo has a suite, review, PR, follow-up; you merge |
 | `workflow:feature:refactor` | from the request to a ready PR, behavior unchanged: refactor spec, green baseline and characterization tests, sliced plan, each slice gated by `refactor-gate` (no existing test changed or lost), review, PR, follow-up; you merge |
 | `workflow:issue:fix` | from an issue to the "Fixes #n" PR |
 | `workflow:pr:open` | review gate, then the PR |
