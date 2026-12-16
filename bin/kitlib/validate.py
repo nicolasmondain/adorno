@@ -9,7 +9,7 @@ import shutil
 import subprocess
 
 from kitlib import ctx
-from kitlib.paths import (ACTIONS, CLAUDE_RULES, EFFORTS, LEGACY_LOCAL, LEVELS, NAME_RE, PONYTAIL_LEVELS,
+from kitlib.paths import (ACTIONS, CLAUDE_RULES, EFFORTS, LEGACY_LOCAL, LEVELS, NAME_RE, PONYTAIL_LEVELS, QA_DEPTHS,
                           PRICE_KEYS, ROOT, SECRET_ENV_RE, SRC, TIERS, VENDOR)
 from kitlib.util import as_list, license_files, load_yaml, rel, warn
 from kitlib.registry import local_conf, local_on, registry
@@ -88,12 +88,13 @@ def validate(cfg: Config, items: dict[str, dict[str, Item]]) -> list[str]:
 # agent roles of an area, and the agent families each may come from (single place)
 ROLE_FAMILIES = {"build": ("feat", "test", "docs", "chore"), "fix": ("fix", "test", "refactor", "ci", "docs", "chore"),
                  "perf": ("perf",), "review": ("review",), "qa": ("test",)}
-AREA_KEYS = {"paths", "content", *ROLE_FAMILIES, "skills", "sub"}
+AREA_KEYS = {"paths", "content", *ROLE_FAMILIES, "skills", "sub", "e2e"}
 # a repo's own skill in an area list: checked on shape only, the kit has no checkout of the repo
 REPO_SKILL_RE = re.compile(r"/[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?")
 # the families a fallback may come from: a nit is a fix, a missing test a test, a perf point a perf agent, or a fixer
-# with the perf skill (the neutral default: perf agents are stack-specific)
-FALLBACK_FAMILIES = {"nit": ROLE_FAMILIES["fix"], "test": ("test",), "perf": ROLE_FAMILIES["perf"] + ("fix",)}
+# with the perf skill (the neutral default: perf agents are stack-specific), a QA pass a test agent
+FALLBACK_FAMILIES = {"nit": ROLE_FAMILIES["fix"], "test": ("test",), "perf": ROLE_FAMILIES["perf"] + ("fix",),
+                     "qa": ROLE_FAMILIES["qa"]}
 AREA_REVIEWERS_MSG = ("`area_reviewers` is replaced by `areas.<area>.review`: run the adorno-setup skill (mode repo) "
                       "to migrate; `bin/kit migrate areas` prints the conversion")
 # agents merged into another one: old id -> the id that took over its checks (`bin/kit migrate agents`)
@@ -281,6 +282,8 @@ def validate_areas(conf: dict, where: str, scope: str, agent_ids: set, skill_nam
             errors.append(f"{where}: {path}.paths must be a list of strings")
         if a.get("content") is not None:
             regex(f"{path}.content", a["content"])
+        if a.get("e2e") is not None and not isinstance(a["e2e"], str):
+            errors.append(f"{where}: {path}.e2e must be a string")
         for r in (*ROLE_FAMILIES, "skills"):
             if r in keys:
                 role(f"{path}.{r}", a, r)
@@ -613,6 +616,8 @@ def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: se
             errors.append(f"{where}: {scope}.max_level must be one of {', '.join(LEVELS)}")
         if conf.get("ponytail") is not None and conf["ponytail"] not in PONYTAIL_LEVELS:
             errors.append(f"{where}: {scope}.ponytail must be one of {', '.join(PONYTAIL_LEVELS)}")
+        if conf.get("qa_depth") is not None and conf["qa_depth"] not in QA_DEPTHS:
+            errors.append(f"{where}: {scope}.qa_depth must be one of {', '.join(QA_DEPTHS)}")
         for key in ("context", "vision"):
             if conf.get(key) is not None and not (isinstance(conf[key], list)
                                                   and all(isinstance(x, str) for x in conf[key])):

@@ -69,6 +69,7 @@ echo "validation"
 bad "unknown preset" $'  ghost/repo:\n    use: [nope]' "unknown preset 'nope'"
 bad "bad level" $'  ghost/repo:\n    max_level: L9' "max_level must be one of"
 bad "bad ponytail level" $'  ghost/repo:\n    ponytail: max' "ponytail must be one of"
+bad "bad qa_depth" $'  ghost/repo:\n    qa_depth: max' "qa_depth must be one of"
 OKP="$TMP/okp"; mkdir -p "$OKP"
 for level in lite ultra; do
   printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    ponytail: %s\n' "$level" >"$OKP/adorno.yaml"
@@ -377,6 +378,10 @@ bad "an unknown fallback" $'  ghost/repo:\n    fallbacks: {lint: "agent:fix:patc
 bad "a fallback from the wrong family" $'  ghost/repo:\n    fallbacks: {perf: {agent: "agent:test:unit"}}' "fallbacks.perf.agent: 'agent:test:unit' is not a perf/fix agent"
 bad "a test fallback from another family" $'  ghost/repo:\n    fallbacks: {test: "agent:fix:patch"}' "fallbacks.test: 'agent:fix:patch' is not a test agent"
 bad "a nit fallback from another family" $'  ghost/repo:\n    fallbacks: {nit: "agent:perf:nodejs"}' "fallbacks.nit: 'agent:perf:nodejs' is not a fix/test/refactor/ci/docs/chore agent"
+bad "a qa fallback from another family" $'  ghost/repo:\n    fallbacks: {qa: "agent:fix:patch"}' "fallbacks.qa: 'agent:fix:patch' is not a test agent"
+bad "an area e2e that is not a string" $'  ghost/repo:\n    areas: {front: {e2e: 3}}' "areas.front.e2e must be a string"
+printf '%s\n' 'owner: {name: T, github: t, language: fr}' 'repos:' '  ghost/repo:' '    qa_depth: deep' '    areas: {front: {e2e: "e2e/checkout*"}}' >"$OKR/adorno.yaml"
+expect_exit 0 "qa_depth: deep and a string areas.front.e2e are accepted" -- env ADORNO_LOCAL="$OKR" "${KIT[@]}" check
 bad "area_reviewers is refused with the migration hint" $'  ghost/repo:\n    area_reviewers: {docs: ["agent:review:security"]}' "bin/kit migrate areas"
 OKL="$TMP/okl"; mkdir -p "$OKL"
 printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    areas: {back: {review: ["-agent:review:tests"]}}\n' >"$OKL/adorno.yaml"

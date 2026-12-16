@@ -742,7 +742,7 @@ rm -f "$AF"
 echo "pr-areas (public default rules from repos.yaml)"
 REAL="$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"
 if [ -f "$REAL" ]; then
-  jq '.repos = {"acme/app": {"use": ["node", "mongodb"]}, "acme/bare": {}, "acme/leak": {"areas": {"back": {"sub": {"n": {"review": ["-agent:review:tests", "agent:review:code"], "skills": ["-typescript-pro"]}}}, "newa": {"review": ["-agent:review:api", "agent:review:code"]}}}, "acme/docs": {"ponytail": "ultra", "areas": {"back": {"review": ["-agent:review:tests", "agent:review:security"]}}}}' "$REAL" >"$TMP/areas-repos.json"
+  jq '.repos = {"acme/app": {"use": ["node", "mongodb"]}, "acme/bare": {}, "acme/leak": {"areas": {"back": {"sub": {"n": {"review": ["-agent:review:tests", "agent:review:code"], "skills": ["-typescript-pro"]}}}, "newa": {"review": ["-agent:review:api", "agent:review:code"]}}}, "acme/e2e": {"areas": {"front": {"e2e": "e2e/checkout*"}}}, "acme/docs": {"ponytail": "ultra", "areas": {"back": {"review": ["-agent:review:tests", "agent:review:security"]}}}}' "$REAL" >"$TMP/areas-repos.json"
   reg "$TMP/areas-repos.json"
   expect_exit 0 "classifies a diff" -- "$S/pr-areas" acme/app "$ROOT/tests/fixtures/sample.diff"
   expect_jq "front by extension, with typescript" '.areas.front == ["client/app.tsx"] and .areas.typescript == ["client/app.tsx"] and (.skills | index("typescript-pro"))'
@@ -809,6 +809,10 @@ if [ -f "$REAL" ]; then
   expect_exit 0 "docs only" -- "$S/pr-areas" acme/app --files docs/guide.md
   expect_jq "perf falls back to the fallback agent and its skills" \
     '.perf == "agent:fix:patch" and (.skills | index("performance-optimization")) and .by_area.docs.perf == null and .fallbacks.perf.agent == "agent:fix:patch" and (.fallbacks.perf.skills | index("performance-optimization")) and .build == "agent:docs:write"'
+  expect_jq "no qa area: qa falls back to fallbacks.qa, returned in fallbacks" \
+    '.qa == "agent:test:e2e" and .fallbacks.qa == "agent:test:e2e" and .by_area.docs.qa == null and .by_area.docs.e2e == null'
+  expect_exit 0 "a repo naming the e2e specs of its front area" -- "$S/pr-areas" acme/e2e --files client/a.tsx
+  expect_jq "by_area carries the area's e2e pattern" '.by_area.front.e2e == "e2e/checkout*" and .by_area.typescript.e2e == null'
   echo "pr-areas: overrides across layers, ranking and sub-area inheritance"
   jq '.workspaces = {"ovr-ws": {"repos": ["ovr/layers"], "areas": {"back": {"review": ["agent:review:extra"], "skills": ["extra-skill"]}}}}
     | .repos = {"ovr/single": {"areas": {"back": {"build": "agent:feat:custom"}, "front": {"skills": ["-frontend-ui-engineering"]}}},
@@ -2186,6 +2190,7 @@ export FAKE_ORIGIN="$O" FAKE_HEAD_SHA="$headsha"
 expect_exit 0 "creates the workspace" -- "$S/pr-workspace" acme/docs#42
 expect_jq "detached at the PR head, diff base = merge-base" \
   ".headSha == \"$headsha\" and .diffBase == \"$basesha\" and .changedFiles == 1 and .mine"
+expect_jq "commands carry the repo's e2e command (null when unset)" '.commands | has("e2e") and .e2e == null'
 ws="$(jq -r .dir <<<"$out")"
 [ "$(git -C "$ws" rev-parse HEAD)" = "$headsha" ] && ok "workspace HEAD is the PR head" || ko "workspace HEAD is the PR head"
 case "$ws" in "$KH/workspaces/acme__docs/pr-42") ok "lives under the kit home" ;; *) ko "lives under the kit home" "$ws" ;; esac
