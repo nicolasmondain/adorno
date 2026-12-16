@@ -157,12 +157,15 @@ export function needsYou(runs, now) {
   ].filter((need) => need.runs.length);
 }
 
-// The home's search (spec A10): a run holds the query, case aside, in its id, workflow, a repo, an agent's name or
-// its PR (owner/repo#N, or the PR's url).
+// A workflow's name as a row shows it: workflow:feature:build reads feature:build.
+export const shortName = (workflow) => (workflow || "").replace(/^workflow:/, "");
+
+// The home's search (spec A10): a run holds the query, case aside, in its id, workflow (as shortName shows it), a
+// repo, an agent's name or its PR (owner/repo#N, or the PR's url).
 export function holds(run, query) {
   const q = query.trim().toLowerCase();
   const pr = run.pr ? [`${run.pr.repo}#${run.pr.number}`, run.pr.url] : [];
-  return [run.id, run.workflow, ...run.repos, ...run.agent_names, ...pr].some((text) => (text || "").toLowerCase().includes(q));
+  return [run.id, shortName(run.workflow), ...run.repos, ...run.agent_names, ...pr].some((text) => (text || "").toLowerCase().includes(q));
 }
 
 // Today's figures (spec criterion 7, no price: A2). stopped holds the failed runs; done, every other ended run (draft,

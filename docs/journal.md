@@ -107,7 +107,8 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
     runs and counts the rest.
   - **Today**: runs, done / stopped / open, the median duration of the ended ones, tokens out.
   - **Search**, focused by ⌘K or Ctrl+K from any view: a run holds the text, case aside, in its id, workflow, repo,
-    an agent's name or its PR (`owner/repo#N`, or the URL). While a search is on, every day opens.
+    an agent's name or its PR (`owner/repo#N`, or the URL). While a search is on, the days that hold a match open
+    until 200 rows are drawn; the day the bound cuts has a button that draws the rest, the days after it stay folded.
   - **Workflow chips**, most frequent first, each with its count of runs; `all` clears the choice.
   - **Runs by day**, today's open, each day foldable. A run's state reads `live` (open, last event under an hour old)
     or `silent` (as above), else its outcome; a silent run's duration bar is dashed.

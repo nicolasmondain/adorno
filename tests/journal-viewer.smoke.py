@@ -180,30 +180,48 @@ def main(argv):
                 { repo: 'acme/api', number: 42, url: 'https://github.com/acme/api/pull/42' })];
             const box = document.createElement('div');
             const view = { workflow: '', query: '', days: {} };
-            return ['BUILD-1', 'pr:review', 'acme/app', 'review-code', 'acme/api#42', 'github.com/acme/api/pull/42', 'acme/'].map((q) => {
+            return ['BUILD-1', 'pr:review', 'acme/app', 'review-code', 'acme/api#42', 'github.com/acme/api/pull/42', 'acme/', 'workflow'].map((q) => {
               view.query = q;
               renderHome(box, runs, Date.now(), view);
               return [...box.querySelectorAll('tr[data-run]')].map((r) => r.dataset.run).join(' ');
             });
         }""")
-        check("the search reads a run's id (any case), workflow, repo, agent name and PR (owner/repo#N or its url)",
+        check("the search reads a run's id (any case), workflow as the row shows it, repo, agent name and PR (owner/repo#N or its url)",
               searched == ["feature-build-1", "pr-review-2", "feature-build-1", "pr-review-2", "pr-review-2", "pr-review-2",
-                           "feature-build-1 pr-review-2"], str(searched))
+                           "feature-build-1 pr-review-2", ""], str(searched))
+        page.fill("#search", "   ")
+        check("a query of spaces is no query: no count, the days as they were",
+              page.locator("#runs .search .count").text_content() == ""
+              and page.locator("tr[data-run]").count() == int(days[0][2].split()[0]), str(page.locator("tr[data-run]").count()))
+        page.fill("#search", "")
         for i in range(1, len(days)):   # every day open again, for what follows
             toggles.nth(i).click()
         bounded = page.evaluate("""async () => {
             const { renderHome } = await import('/home.js');
             const noon = new Date();
             noon.setHours(12, 0, 0, 0);
-            const runs = Array.from({ length: 1200 }, (_, i) => ({ id: `r${i}`, workflow: `workflow:w${i % 5}`, repos: ['acme/app'],
+            const runs = Array.from({ length: 1200 }, (_, i) => ({ id: `r${i}`, workflow: `workflow:w${i % 5}`, repos: ['acme/app'], agent_names: [],
               start: new Date(noon - Math.floor(i / 40) * 86400000 - (i % 40) * 1000).toISOString(), duration_ms: 1000,
               outcome: 'done', agents: 1, tokens: { in: 0, out: 10, cache_read: 0, cache_write: 0 }, bad_lines: 0, guard_denied: 0,
               last: null, pr: null }));
             const box = document.createElement('div');
-            renderHome(box, runs, Date.now(), { workflow: '', days: {} });
-            return [box.querySelectorAll('.day').length, box.querySelectorAll('tr[data-run]').length];
+            const drawn = (query, some = runs) => {
+              renderHome(box, some, Date.now(), { workflow: '', query, days: {} });
+              return [box.querySelectorAll('.day-toggle[aria-expanded=true]').length, box.querySelectorAll('tr[data-run]').length,
+                      [...box.querySelectorAll('.more')].map((b) => b.textContent).join(' ')];
+            };
+            const all = [drawn(''), box.querySelectorAll('.day').length];
+            const everyRun = drawn('acme');
+            const oneDay = drawn('acme', runs.map((r) => ({ ...r, start: new Date(noon).toISOString() })).slice(0, 250));
+            box.querySelector('.more').click();
+            return [all, everyRun, oneDay, box.querySelectorAll('tr[data-run]').length,
+                    box.querySelectorAll('.more').length];
         }""")
-        check("1200 runs over 30 days: only today's 40 rows are in the page", bounded == [30, 40], str(bounded))
+        check("1200 runs over 30 days: only today's 40 rows are in the page", bounded[0] == [[1, 40, ""], 30], str(bounded))
+        check("... a query every run holds draws 200 rows, the days past them collapsed",
+              bounded[1] == [5, 200, ""], str(bounded))
+        check("... and a day cut by that bound says so, its button drawing the whole day",
+              bounded[2] == [1, 200, "Show all 250 runs of this day"] and bounded[3:] == [250, 0], str(bounded))
         told = page.evaluate("""async () => {
             const { liveness } = await import('/model.js');
             const now = Date.parse('2026-12-16T12:00:00Z');

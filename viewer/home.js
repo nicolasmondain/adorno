@@ -3,9 +3,9 @@
 // a list of thousands of runs stays light.
 
 import { el } from "./dom.js";
-import { byDay, dayLabel, dayOf, formatCount, formatDuration, holds, liveness, needsYou, todayKpis } from "./model.js";
+import { byDay, dayLabel, dayOf, formatCount, formatDuration, holds, liveness, needsYou, shortName, todayKpis } from "./model.js";
 
-const shortName = (workflow) => (workflow || "").replace(/^workflow:/, "");
+const FOUND_ROWS = 200; // rows a query draws across days, so one that every run holds keeps the page light
 
 // A bar for a share of the day's largest value, then its text. dashed: a silent run's duration.
 function measure(value, max, text, dashed = false) {
@@ -78,9 +78,10 @@ function band(runs, now) {
 }
 
 // One day: its toggle, and its rows only while it is open (view.days[day] keeps what the reader chose). While a
-// query is set, every day shown holds a match and opens, without touching view.days: clearing the query gives the
-// days back as the reader left them. The bars compare the runs of that day.
-function day({ day: key, runs }, now, view) {
+// query is set, every day shown holds a match and opens with its first `limit` rows (none: it stays collapsed), a
+// button drawing the rest, without touching view.days: clearing the query gives the days back as the reader left
+// them. The bars compare the runs of that day.
+function day({ day: key, runs }, now, view, limit = runs.length) {
   const id = `day-${key || "none"}`;
   const body = el("tbody");
   const table = el("table", { class: "home-runs", id },
@@ -89,19 +90,20 @@ function day({ day: key, runs }, now, view) {
     body);
   const toggle = el("button", { class: "day-toggle", "data-day": key, "aria-controls": id },
     dayLabel(key, now), " ", el("span", { class: "count", text: `${runs.length} run${runs.length === 1 ? "" : "s"}` }));
-  const show = (open) => {
+  const show = (open, rows = runs.length) => {
     if (!view.query) view.days[key] = open;
     toggle.setAttribute("aria-expanded", String(open));
     table.hidden = !open;
     if (!open) return body.replaceChildren();
     const max = runs.reduce((m, r) => ({ duration: Math.max(m.duration, r.duration_ms), out: Math.max(m.out, r.tokens.out || 0) }),
       { duration: 0, out: 0 });
-    body.replaceChildren(...runs.map((run) => row(run, now, max)));
+    const more = el("button", { class: "more", text: `Show all ${runs.length} runs of this day`, on: { click: () => { show(true); body.rows[rows].querySelector("a").focus(); } } });
+    body.replaceChildren(...runs.slice(0, rows).map((run) => row(run, now, max)),
+      rows < runs.length ? el("tr", {}, el("td", { colspan: 7 }, more)) : null);
   };
   toggle.addEventListener("click", () => show(toggle.getAttribute("aria-expanded") !== "true"));
-  // shortcut: a query opens every day it matches, so one matching most runs puts them all in the page; cap the rows per
-  // day if a journal folder grows to thousands of runs
-  show(view.query ? true : view.days[key] ?? key === dayOf(now));
+  if (view.query) show(limit > 0, limit);
+  else show(view.days[key] ?? key === dayOf(now));
   return el("section", { class: "day" }, el("h2", {}, toggle), table);
 }
 
@@ -119,9 +121,14 @@ export function renderHome(root, runs, now, view) {
   const list = () => {
     const shown = runs.filter((run) => (!view.workflow || run.workflow === view.workflow) && (!view.query || holds(run, view.query)));
     found.textContent = view.query ? `${shown.length} of ${runs.length} runs` : "";
+    let left = FOUND_ROWS;
     days.replaceChildren(...(view.query && !shown.length
       ? [el("p", { class: "empty", text: "No run's id, workflow, repo, agent or PR holds that text." })]
-      : byDay(shown).map((d) => day(d, now, view))));
+      : byDay(shown).map((d) => {
+        const limit = Math.min(left, d.runs.length);
+        left -= limit;
+        return day(d, now, view, limit);
+      })));
   };
   list();
   root.replaceChildren(
@@ -129,7 +136,7 @@ export function renderHome(root, runs, now, view) {
     el("div", { class: "search", role: "search" },
       el("input", { type: "search", id: "search", value: view.query || null, autocomplete: "off",
         placeholder: "Find a run, a PR, an agent, a repo…", "aria-label": "Find a run, a PR, an agent, a repo",
-        "aria-keyshortcuts": "Control+K Meta+K", on: { input: (e) => { view.query = e.target.value; list(); } } }),
+        "aria-keyshortcuts": "Control+K Meta+K", on: { input: (e) => { view.query = e.target.value.trim(); list(); } } }),
       el("kbd", { "aria-hidden": "true", text: "⌘K" }), found),
     el("div", { class: "chips", role: "group", "aria-label": "Workflow" },
       chip("", "all", runs.length),
