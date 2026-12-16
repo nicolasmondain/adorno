@@ -65,7 +65,7 @@ flowchart TD
   E2 --> PF["Proof in qa/: tests.log always; from standard, journeys recorded by workflow (Playwright, never a terminal; none if no screen reaches the path): fix and refactor before/after, feature final; deep adds states, roles, -mobile journeys, axe in observed"]
   V -->|"cap reached"| DR["No PR yet: draft, open points first; PR open: not pushed; status.md"]
   PF --> QC["qa-check (issue:fix, feature:build, feature:refactor or visible change; --spec when the run has spec.md or diagnosis.md) into qa/qa-check.json"]
-  QC --> AD["agent:adorno: No interface claims, frames at scene changes into qa/verdict.md, secrets"]
+  QC --> AD["agent:adorno: No interface claims, frames at scene changes into qa/verdict.md, deep: -mobile twin and axe; secrets on 1 frame per second of the whole video"]
   AD -->|"exit 0 and no refused"| OK["Clean: ready for review"]
   AD -->|"gap, exit 2 (video check unavailable), refused or e2e red: Proof missing"| DR
   OK --> P{"PR open?"}

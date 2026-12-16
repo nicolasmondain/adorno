@@ -122,10 +122,14 @@ command.
      (`agent:adorno` situation 1, Proof check: its key frames taken at scene changes and the step screenshots against
      the journey's `Expected:` and the row's `observed`), its verdicts in `qa/verdict.md`: a `refused` row, or at
      depth `deep` an `after` or `feature` row without its `axe:` result, is `Proof missing: video <moment>
-     <journey>`, and so is a video of which no frame can be extracted. It also looks at every screenshot, those key
-     frames and the lines of `tests.log` quoted in the description: a token, a key, a password, an email or a name of
-     a real person, production data → that file is deleted from `qa/` and never attached (redo it on clean data, or
-     count it missing);
+     <journey>`, and so is a video of which no frame can be extracted; at depth `deep`, a journey (not itself
+     `-mobile`, not under `No interface:`) without its `<journey>-mobile` journey and rows is `Proof missing: video
+     <moment> <journey>-mobile`. It also looks at every screenshot, the lines of `tests.log` quoted in the
+     description and, for secrets, one frame per second over the whole of every video (`ffmpeg -i qa/<file> -vf
+     fps=1 qa/frames/<file>/secrets-%03d.png`; the scene-change frames and their cap of 30 are for the proof check
+     only): a token, a key, a password, an email or a name of a real person, production data → that file is deleted
+     from `qa/` and never attached (redo it on clean data, or count it missing). A video not checked for secrets over
+     its whole length is never attached and counts as `Proof missing: video <moment> <journey>`;
    - still missing (no `tests.log`, a visible change without clean media, or a `Proof missing:` line above) → the PR
      goes out or stays **draft**, its `Proof missing: <what>` lines first in its description and in `status.md`. A
      proof is never invented, nor taken from another commit than the one it stands for (the last commit; a `before-`:

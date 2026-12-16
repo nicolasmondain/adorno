@@ -70,7 +70,10 @@ Read, don't assume:
    so when it has more; fewer than 2 (a still page): the step screenshots carry it. A `before-` must show the error; an `after-` must not show it (a fix) or must end like its
    `before-` (a refactor); a `feature-` must show its criterion. One row per recording in `qa/verdict.md`
    (`| journey | moment | verdict | why |`, `verdict` `shown` or `refused`, `why` the frame or screenshot that
-   decides); a `refused` row is `Proof missing: video <moment> <journey>`. The `No interface:` and secrets checks
+   decides); a `refused` row is `Proof missing: video <moment> <journey>`. At depth `deep`, a journey (not itself
+   `-mobile`, not under `No interface:`) without its `<journey>-mobile` journey and rows is `Proof missing: video
+   <moment> <journey>-mobile`, as a row without its `axe:` result is. These frames and their cap are for this check
+   only: the secrets check reads one frame per second over the whole video. The `No interface:` and secrets checks
    stay those of `workflow:pr:ship` step 5.
 2. **A teammate's PR** (`workflow:pr:review`): you prepare a **pending** GitHub review that the owner edits and submits
    himself. Diff the PR against its own base (the workspace gives `diffBase`), never the cumulated diff of a stack.
