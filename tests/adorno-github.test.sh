@@ -1155,6 +1155,9 @@ if [ -x "$RR" ]; then
   expect_exit 2 "no --repo" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --dir "$W" --base "$RR_BASE"
   expect_exit 2 "a missing brief" -- rr astra agent:review:code "$RRF" "$TMP/none.md" --repo acme/app --dir "$W" --base "$RR_BASE"
   expect_exit 2 "a base git cannot diff" -- rr "${RRA[@]:0:8}" --base nope
+  expect_exit 2 "a --timeout that is not seconds" -- rr "${RRA[@]}" --timeout 0
+  expect_exit 2 "an unknown flag" -- rr "${RRA[@]}" --sandbox workspace-write
+  expect_exit 2 "an OUT_JSON in no folder" -- rr astra agent:review:code "$TMP/none/r.json" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
   expect_exit 2 "a claude runner: not supported yet" -- rr deepseek agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
   expect_exit 3 "an undeclared repo" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo nobody/repo --dir "$W" --base "$RR_BASE"
   expect_exit 4 "models.external: false" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/closed --dir "$W" --base "$RR_BASE"
