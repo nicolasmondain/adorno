@@ -20,7 +20,7 @@ ko() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; [ -z "${2:-}" ] || printf 
 
 echo "the viewer's files"
 V="$ROOT/viewer"
-for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js; do
+for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js theme.js; do
   [ -s "$V/$f" ] && ok "viewer/$f" || ko "viewer/$f is missing"
 done
 [ -s "$V/memory.js" ] && ok "viewer/memory.js, the memory view" || ko "viewer/memory.js is missing"
@@ -32,7 +32,7 @@ found="$(grep -n -E 'https?://' "$V"/*.html "$V"/*.css "$V"/*.js | grep -v 'www.
 [ -z "$found" ] && ok "nothing is loaded from elsewhere" || ko "an outside address in the viewer" "$found"
 found="$(grep -n -E 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(' "$V"/*.js || true)"
 [ -z "$found" ] && ok "what a journal holds is never parsed as markup" || ko "markup built from text" "$found"
-found="$(grep -n -E '<script(>| [^>]*[^c]>)|<style|\son[a-z]+=|\sstyle=' "$V"/index.html | grep -v 'src="app.js"' || true)"
+found="$(grep -n -E '<script(>| [^>]*[^c]>)|<style|\son[a-z]+=|\sstyle=' "$V"/index.html | grep -v -E 'src="(app|theme)\.js"' || true)"
 [ -z "$found" ] && ok "no inline script nor style: the content policy holds" || ko "inline script or style" "$found"
 
 echo "the journals"

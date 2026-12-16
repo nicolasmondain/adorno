@@ -7,8 +7,8 @@
 Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN STOPPED_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
 LIVE_RUN and SILENT_RUN are open runs dated from now, STOPPED_RUN a run stopped today (tests/fixtures/journal/gen-recent.py).
-Two more screenshots go next to the first: the home as viewer-home.png, the text log with a focused row as
-viewer-log-focus.png.
+Three more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
+viewer-home-light.png, the text log with a focused row as viewer-log-focus.png.
 Exit: 0 every check passed, 1 a check failed, 77 no browser to run them in (tests/journal-viewer.test.sh says so).
 The one place where the Playwright version is pinned; the test runs it with `uv run --offline`, so nothing is
 downloaded behind your back.
@@ -598,7 +598,7 @@ def main(argv):
         contrast.keyboard.press("l")
         current = contrast.locator("#log li[aria-current] > button")
         found = retried(lambda: expect(current).to_have_count(1))
-        check("in forced colours, where a shadow is not drawn, the current row of the text log keeps a mark",
+        check("in forced colours, where the tint is replaced, the current row of the text log keeps a mark",
               found[0] and current.evaluate("(b) => getComputedStyle(b).outlineStyle") != "none", found[1])
         small = watch(browser.new_page(viewport={"width": 480, "height": 800}))
         small.goto(f"{base}/#run={run_id}")
@@ -607,6 +607,60 @@ def main(argv):
         check("... and the page never scrolls sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+
+        print("the theme, the icon")
+        themed = watch(browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme="light"))
+        themed.goto(base + "/")
+        themed.wait_for_selector("#runs .need")
+        toggle = themed.locator("#theme")
+
+        def colours():
+            """The computed colours the reader reads, as [r, g, b]: page, card, body text, soft text, accent, signal."""
+            return themed.evaluate("""() => {
+                const c = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop].match(/\\d+/g).slice(0, 3).map(Number);
+                return { bg: c('body', 'backgroundColor'), card: c('.need', 'backgroundColor'), ink: c('body', 'color'),
+                         soft: c('.kpis dt', 'color'), accent: c('#to-runs', 'color'), signal: c('.need-count', 'color') };
+            }""")
+
+        def ratio(a, b):
+            lum = lambda rgb: sum(w * (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4)
+                                  for w, v in zip((0.2126, 0.7152, 0.0722), (x / 255 for x in rgb)))
+            hi, lo = sorted((lum(a), lum(b)), reverse=True)
+            return (hi + 0.05) / (lo + 0.05)
+
+        def readable(c):
+            got = {f"{t} on {g}": round(ratio(c[t], c[g]), 2) for t in ("ink", "soft", "accent", "signal") for g in ("bg", "card")}
+            return all(v >= 4.5 for v in got.values()), str(got)
+
+        dark = colours()
+        check("with nothing stored the page is dark, even when the system asks for light",
+              themed.evaluate("document.documentElement.dataset.theme") is None and dark["bg"] == [20, 20, 19]
+              and toggle.get_attribute("aria-pressed") == "false", str(dark["bg"]))
+        check("dark: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(dark))
+        check("the signal is not the accent", dark["signal"] != dark["accent"])
+        logo = themed.locator("header.top > img.logo")
+        check("the header opens on the adorno icon, with a text alternative, loaded from this server",
+              themed.locator("header.top > :first-child").evaluate("(e) => e.matches('img.logo')")
+              and (logo.get_attribute("alt") or "").strip() != "" and logo.get_attribute("src") == "icon.svg"
+              and logo.evaluate("(i) => i.complete && i.naturalWidth > 0"))
+        check("... and it is the page's icon too", themed.evaluate(
+            "[...document.querySelectorAll('link[rel=icon]')].map((l) => l.href)") == [base + "/icon.svg"])
+        toggle.focus()
+        themed.keyboard.press("Enter")
+        light = colours()
+        check("the theme button turns the page light by keyboard, and says it is pressed",
+              themed.evaluate("document.documentElement.dataset.theme") == "light" and light["bg"] == [250, 249, 245]
+              and toggle.get_attribute("aria-pressed") == "true", str(light["bg"]))
+        check("light: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(light))
+        themed.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home-light.png"), full_page=True)
+        themed.reload()
+        themed.wait_for_selector("#runs .need")
+        check("the choice survives a reload", colours()["bg"] == [250, 249, 245] and toggle.get_attribute("aria-pressed") == "true")
+        toggle.focus()
+        themed.keyboard.press("Space")
+        themed.reload()
+        themed.wait_for_selector("#runs .need")
+        check("... and so does going back to dark", colours()["bg"] == [20, 20, 19] and toggle.get_attribute("aria-pressed") == "false")
 
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))

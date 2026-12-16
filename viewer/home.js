@@ -23,8 +23,8 @@ function row(run, now, max) {
     el("td", {}, el("time", { datetime: run.start, text: run.start ? new Date(run.start).toTimeString().slice(0, 5) : "" })),
     el("td", { class: "measure" }, ...measure(run.duration_ms, max.duration, formatDuration(run.duration_ms), state === "silent")),
     el("td", {}, el("span", { class: `badge ${run.outcome === "open" ? "open" : ""}`, text: state }),
-      run.guard_denied ? el("span", { class: "badge open guard", title: "guard refusals", text: `${run.guard_denied} refused` }) : null,
-      run.bad_lines ? el("span", { class: "badge open", text: `${run.bad_lines} unreadable` }) : null),
+      run.guard_denied ? el("span", { class: "badge signal guard", title: "guard refusals", text: `${run.guard_denied} refused` }) : null,
+      run.bad_lines ? el("span", { class: "badge signal", text: `${run.bad_lines} unreadable` }) : null),
     el("td", { text: String(run.agents) }),
     el("td", { class: "measure" }, ...measure(out, max.out, formatCount(out))));
 }
