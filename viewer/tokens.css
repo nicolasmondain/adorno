@@ -12,7 +12,7 @@
   --ink: #faf9f5;         /* 17.5:1 on --bg */
   --ink-soft: #a89e8e;    /* 7.0:1 on --bg, 6.6:1 on --surface */
   --line: #2b2825;        /* 1 px rules */
-  --line-strong: #4d473f; /* a control's edge */
+  --line-strong: #756c60; /* a control's edge: 3.6:1 on --bg, 3.4:1 on --surface (WCAG 1.4.11) */
   --accent: #d97757;      /* suit-grad 55 %: 5.9:1 on --bg, 5.6:1 on --surface */
   --on-accent: #141413;   /* 5.9:1 on --accent */
   --accent-tint: color-mix(in srgb, var(--accent) 18%, transparent); /* a current row: --ink-soft still passes 4.5:1 */
@@ -42,7 +42,7 @@
   --ink: #141413;         /* 17.5:1 on --bg */
   --ink-soft: #5e574e;    /* 6.8:1 on --bg, 7.1:1 on --surface */
   --line: #e5dfd3;
-  --line-strong: #cfc6b6;
+  --line-strong: #8c8272; /* 3.6:1 on --bg, 3.8:1 on --surface */
   --accent: #9e482e;      /* the jacket's shade (#B85A3D gives 4.4:1 here): 5.8:1 on --bg, 6.1:1 on --surface */
   --on-accent: #faf9f5;   /* 5.8:1 on --accent */
   --signal: #b3123b;      /* 6.5:1 on --bg, 6.9:1 on --surface */

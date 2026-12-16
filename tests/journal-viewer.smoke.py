@@ -700,11 +700,17 @@ def main(argv):
         toggle = themed.locator("#theme")
 
         def colours():
-            """The computed colours the reader reads, as [r, g, b]: page, card, body text, soft text, accent, signal."""
+            """The computed colours the reader reads, as [r, g, b]: page, card, body text, soft text, accent, signal; and
+            what marks a control: the search field's edge, the chosen chip, the focus ring."""
             return themed.evaluate("""() => {
                 const c = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop].match(/\\d+/g).slice(0, 3).map(Number);
+                const field = document.querySelector('#search');
+                field.focus();
+                const ring = c('#search', 'outlineColor');
+                field.blur();
                 return { bg: c('body', 'backgroundColor'), card: c('.need', 'backgroundColor'), ink: c('body', 'color'),
-                         soft: c('.kpis dt', 'color'), accent: c('#to-runs', 'color'), signal: c('.need-count', 'color') };
+                         soft: c('.kpis dt', 'color'), accent: c('#to-runs', 'color'), signal: c('.need-count', 'color'),
+                         edge: c('#search', 'borderTopColor'), chip: c('.chip[aria-pressed=true]', 'backgroundColor'), ring };
             }""")
 
         def ratio(a, b):
@@ -717,11 +723,16 @@ def main(argv):
             got = {f"{t} on {g}": round(ratio(c[t], c[g]), 2) for t in ("ink", "soft", "accent", "signal") for g in ("bg", "card")}
             return all(v >= 4.5 for v in got.values()), str(got)
 
+        def marked(c):   # WCAG 1.4.11: what tells a control apart passes 3:1 against what is next to it
+            got = {f"{t} on {g}": round(ratio(c[t], c[g]), 2) for t in ("edge", "chip", "ring") for g in ("bg", "card")}
+            return all(v >= 3 for v in got.values()), str(got)
+
         dark = colours()
         check("with nothing stored the page is dark, even when the system asks for light",
               themed.evaluate("document.documentElement.dataset.theme") is None and dark["bg"] == [20, 20, 19]
               and toggle.get_attribute("aria-pressed") == "false", str(dark["bg"]))
         check("dark: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(dark))
+        check("dark: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(dark))
         check("the signal is not the accent", dark["signal"] != dark["accent"])
         logo = themed.locator("header.top > img.logo")
         check("the header opens on the adorno icon, with a text alternative, loaded from this server",
@@ -737,6 +748,7 @@ def main(argv):
               themed.evaluate("document.documentElement.dataset.theme") == "light" and light["bg"] == [250, 249, 245]
               and toggle.get_attribute("aria-pressed") == "true", str(light["bg"]))
         check("light: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(light))
+        check("light: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(light))
         themed.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home-light.png"), full_page=True)
         themed.reload()
         themed.wait_for_selector("#runs .need")
