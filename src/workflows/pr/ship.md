@@ -64,16 +64,38 @@ command.
      open → those commits are not pushed (reviewers would see known 🔴 or 🟠 land on it). Either way `status.md` says
      what waits for the owner. 🟡 and ❓ never hold it: they go in the description.
 5. **Proof** — every PR carries its proof, gathered in the run's `qa/` (the `.agent-run` folder given, else
-   `.agent-run/<date>-<branch slug>/`, never committed):
+   `.agent-run/<date>-<branch slug>/`, never committed), as deep as the `depth:` of the `## QA` of the run's `spec.md`
+   or `diagnosis.md` asks (none: `standard`). The depth only rises: a 🔴 or 🟠 of step 4 from `agent:review:front` or
+   on a file of the `front` area is the deep signal of review, so the session rewrites `depth: deep`, adds that signal
+   under `signals:` and says so in `status.md`. What it holds, in order:
+   - **what each depth requires**:
+     - `smoke` (nothing a user sees changes): `qa/tests.log` only, no journey;
+     - `standard`: plus a journey per acceptance criterion, its nominal path, with the recordings of its workflow
+       (the visual justification below);
+     - `deep`: plus the error and empty states and each role as journeys of their own; each journey again at a
+       mobile viewport, as a journey `<journey>-mobile` of `qa/journeys.md` with the same `Criterion:` and steps, its
+       `Data:` naming the 390x844 viewport it is recorded at (in place of 1280x800), its own recordings and rows;
+       `console errors` 0 on every `after` and `feature` row; an axe pass per journey on the last commit, its result
+       in the `observed` cell of that journey's `after` or `feature` row (`axe: <n> violations`, then their rule
+       ids); and the full e2e suite (below);
    - always: the raw output of the tests, lint and typecheck run on the last commit → `qa/tests.log` (kept in the
      run: `gh` attaches only images and videos, and a PR body stops at 65,536 characters);
-   - a visible change (`pr-areas` gives an area with a `qa` agent, or the request changes what a user sees) without
-     a screenshot or a video in `qa/` → that `qa` agent (null: `fallbacks.qa`) on the branch, with its area's
+   - the repo has an `e2e` command (`repo-conf` › `e2e`), depth above `smoke`: the `qa` agent of `pr-areas` (its
+     top-level `qa`) runs the impacted specs on the last commit, video on, raw output → `qa/e2e.log`, before any
+     recording (a fix commit here would make them stale). The impacted specs, the union of: (a) for each touched area
+     whose `by_area.<a>.e2e` is set, the specs that pattern selects (a path glob, or a runner pattern such as
+     Playwright's `--grep`); (b) the spec files the diff touches (the `e2e` area of `pr-areas`). An empty selection,
+     or depth `deep` → the full suite; never `--only-changed`. A red spec → the `fix` of its area (`pr-areas --files
+     <spec>`), as for a failing hook in step 2: two rounds at most, each fix reviewed like a round of step 4; still red
+     → `Proof missing: e2e <spec>`;
+   - a visible change (a touched area with a `qa` agent, `by_area.<a>.qa`, or the request changes what a user sees)
+     without a screenshot or a video in `qa/` → that `qa` agent (null: `fallbacks.qa`) on the branch, with its area's
      `skills`, on local or seeded data only: a journey per acceptance criterion it can show, its media in `qa/`;
-   - **the visual justification**, on top of the proof, by the run's workflow (as given to `run-begin`). Each journey
-     is written once in `qa/journeys.md` (`agent:test:e2e` § Journeys: id, the user path step by step, its seeded
-     data, what is expected), so that every recording of it replays the same path; it is recorded by the `qa` agent
-     of its area (null: `fallbacks.qa`) in the interface (`agent:test:e2e` § No interface):
+   - **the visual justification**, on top of the proof, by the run's workflow (as given to `run-begin`), from depth
+     `standard`. Each journey is written once in `qa/journeys.md` (`agent:test:e2e` § Journeys: id, the user path
+     step by step, its seeded data, what is expected), so that every recording of it replays the same path; it is
+     recorded by the `qa` agent of its area (null: `fallbacks.qa`) in the interface (`agent:test:e2e` § No
+     interface):
      - `workflow:issue:fix`: `qa/before-<journey>.<ext>`, the bug on the base, recorded before the fix
        (`workflow:issue:fix` step 4), then `qa/after-<journey>.<ext>`, the same journey on the last commit, without
        the error;
@@ -86,18 +108,29 @@ command.
        `origin/<base>` for a fix, `baseline/sha` for a refactor), never on the branch, and a bug that recording does
        not show stays missing;
      - other workflows: none required;
+   - **`qa-check`**, once the recordings are in `qa/` and before `agent:adorno`'s pass, on a run of
+     `workflow:issue:fix`, `workflow:feature:build` or `workflow:feature:refactor`, or with a visible change:
+     `adorno-github/scripts/qa-check <run folder> --workflow <the run's workflow, as given to run-begin> --head <sha of
+     the last commit> [--spec <spec.md or diagnosis.md>] > <run folder>/qa/qa-check.json`. `--spec` only when the run
+     has a visible change or depth `smoke`: a run without an interface proves its criteria by its `No interface:`
+     lines, which `--spec` would count uncovered. Exit 0 → complete; exit 1 → each of its `gaps` is a
+     `Proof missing: <kind> <journey> <moment>` line (a gap without `journey` or `moment`: its `detail` in their
+     place; the kinds are listed once, in `qa-check`'s header); exit 2 → `Proof missing: video check unavailable (<detail>)`, the `detail`
+     of its one gap, never a silent pass. Any other run: `tests.log` is its proof, no `qa-check`;
    - **before anything goes out**, `agent:adorno` checks each `No interface:` line of `qa.md` against the diff and
      the request: a visible change, or a screen that reaches the path (`agent:test:e2e` § No interface) → the claim
-     is refused and counts as `Proof missing: video <before|after|feature> <journey>`. It also looks at every
-     screenshot, the key frames of every video and the lines of `tests.log` quoted in the description: a token, a key,
-     a password, an email or a name of a real person, production data → that file is deleted from `qa/` and never
-     attached (redo it on clean data, or count it missing). A video it cannot inspect (no frames extracted, e.g.
-     `ffmpeg -i x.webm -vf fps=1 qa/frames/%03d.png`) counts as missing too;
-   - still missing (no `tests.log`, a visible change without clean media, or a recording of the visual justification,
-     a journey marked `No interface` aside: `Proof missing: video <before|after|feature> <journey>`) → the PR goes out
-     or stays **draft**, `Proof missing: <what>` first in its description and in `status.md`. A proof is never
-     invented, nor taken from another commit than the one it stands for (the last commit; a `before-`: the code before
-     the change);
+     is refused and counts as `Proof missing: video <before|after|feature> <journey>`. It judges each recording
+     (`agent:adorno` situation 1, Proof check: its key frames taken at scene changes and the step screenshots against
+     the journey's `Expected:` and the row's `observed`), its verdicts in `qa/verdict.md`: a `refused` row, or at
+     depth `deep` an `after` or `feature` row without its `axe:` result, is `Proof missing: video <moment>
+     <journey>`, and so is a video of which no frame can be extracted. It also looks at every screenshot, those key
+     frames and the lines of `tests.log` quoted in the description: a token, a key, a password, an email or a name of
+     a real person, production data → that file is deleted from `qa/` and never attached (redo it on clean data, or
+     count it missing);
+   - still missing (no `tests.log`, a visible change without clean media, or a `Proof missing:` line above) → the PR
+     goes out or stays **draft**, its `Proof missing: <what>` lines first in its description and in `status.md`. A
+     proof is never invented, nor taken from another commit than the one it stands for (the last commit; a `before-`:
+     the code before the change);
    - a run with `qa/refactor-gate.json` (`workflow:feature:refactor`): after the last fix round, the tests again in
      the baseline's format and `refactor-gate --dir <worktree>` with the `base` of that JSON and the run's `baseline/` report, its
      answer rewritten there; a refusal or an exit 2 (nothing proven) is a proof missing (draft, `Proof missing:
