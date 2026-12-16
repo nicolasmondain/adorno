@@ -1,0 +1,35 @@
+diff --git a/server/lib/invoices.test.ts b/server/lib/invoices.test.ts
+index b92dcef..764dffd 100644
+--- a/server/lib/invoices.test.ts
++++ b/server/lib/invoices.test.ts
+@@ -1,7 +1,16 @@
+ import assert from 'node:assert/strict';
+ import { test } from 'node:test';
+-import { lineTotal } from './invoices.ts';
++import { invoiceTotal, lineTotal } from './invoices.ts';
+ 
+ test('lineTotal is the quantity times the unit price', () => {
+   assert.equal(lineTotal({ description: 'Seat', quantity: 3, unitPriceCents: 1200 }), 3600);
+ });
++
++test('invoiceTotal sums the lines, and is 0 for an invoice with no line', () => {
++  const lines = [
++    { description: 'Seat', quantity: 3, unitPriceCents: 1200 },
++    { description: 'Support', quantity: 1, unitPriceCents: 5000 },
++  ];
++  assert.equal(invoiceTotal(lines), 8600);
++  assert.equal(invoiceTotal([]), 0);
++});
+diff --git a/server/lib/invoices.ts b/server/lib/invoices.ts
+index 97b41f7..6553871 100644
+--- a/server/lib/invoices.ts
++++ b/server/lib/invoices.ts
+@@ -7,3 +7,8 @@ export interface InvoiceLine {
+ export function lineTotal(line: InvoiceLine): number {
+   return line.quantity * line.unitPriceCents;
+ }
++
++export function invoiceTotal(lines: InvoiceLine[]): number {
++  const data = lines.map(lineTotal);
++  return data.reduce((sum, value) => sum + value, 0);
++}

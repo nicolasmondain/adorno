@@ -30,6 +30,8 @@ the price of its own calls: only the "Per reviewer" table of its report measures
 --profile DIR lays the files of DIR over skills/adorno-profile/references/ of a throwaway copy of dist/claude-plugin
 (dist/ is never written), every agent runs on that copy, and the agent:adorno prompt says a profile is installed.
 --profile none is the control arm: a run as without the option, recorded as such.
+A profile case (kind `adorno`, `"profile": true`) expects the synthetic profile of bench/profiles/: a run that passes
+no --profile and names no --case leaves the profile cases out, and names them on stderr.
 
 Results go to RESULTS/<label>/ (bench/results by default, ignored by git):
   run.json                     the run: tool, model, prompts (sha, dirty), cost, what the budget skipped, the case
@@ -446,11 +448,17 @@ def main():
     for case_id in cases:
         if not (args.cases / case_id / "case.json").is_file():
             die(f"unknown case: {case_id}", 2)
-    kinds = {c: json.loads((args.cases / c / "case.json").read_text()).get("kind", "review") for c in cases}
+    specs = {c: json.loads((args.cases / c / "case.json").read_text()) for c in cases}
+    kinds = {c: specs[c].get("kind", "review") for c in cases}
     if args.kind:
         cases = [c for c in cases if kinds[c] == args.kind]
         if not cases:
             die(f"no case of kind {args.kind} to run", 2)
+    if args.profile is None and not args.case:  # a profile case's expectations hold under the synthetic profile only
+        left_out = [c for c in cases if specs[c].get("profile")]
+        cases = [c for c in cases if c not in left_out]
+        if left_out:
+            print(f"run: without --profile, leaves out the profile cases {', '.join(left_out)}", file=sys.stderr)
     if not PLUGIN.is_dir() or not INSTRUCTIONS.is_file():
         die("dist/ is missing: run bin/kit build")
     args.agent_models = {}

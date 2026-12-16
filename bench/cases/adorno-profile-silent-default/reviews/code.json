@@ -1,0 +1,5 @@
+{"agent": "agent:review:code", "verdict": "fix", "findings": [
+  {"severity": "major", "file": "server/lib/flags.ts", "line": 21,
+   "title": "The flags file is read synchronously",
+   "detail": "Reading the file this way blocks the event loop while the disk answers.",
+   "fix": "Read it with the promise API of node:fs."}]}

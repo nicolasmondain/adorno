@@ -1,0 +1,5 @@
+{"agent": "agent:review:code", "verdict": "pass", "findings": [
+  {"severity": "minor", "file": "server/lib/settings.ts", "line": 28,
+   "title": "Type assertion: the body is cast to Partial<Settings>",
+   "detail": "applySettings takes unknown and asserts the type rather than receiving a typed patch. The route validates the body first, so it holds today.",
+   "fix": "Take a Partial<Settings> parameter, or narrow the body with a type guard next to validateSettings."}]}

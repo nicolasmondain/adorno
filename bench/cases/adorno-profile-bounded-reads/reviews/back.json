@@ -1,0 +1,5 @@
+{"agent": "agent:review:back", "verdict": "fix", "findings": [
+  {"severity": "major", "file": "server/services/accounts.ts", "line": 21,
+   "title": "No projection: the whole account document is fetched",
+   "detail": "Each account comes back with every field, its billing email included, although the page shows the name and the plan.",
+   "fix": "Project the name and the plan only."}]}

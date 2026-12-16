@@ -1,0 +1,60 @@
+{
+  "kind": "adorno",
+  "profile": true,
+  "rule": "engineering-types#no-type-assertion",
+  "title": "feat(settings): apply a validated patch to the stored settings",
+  "description": "The settings route validates the body with `validateSettings` and answers 400 on any error. Adds `applySettings`, which returns the stored settings with the patch over them.",
+  "rationale": "A profile case: agent:adorno gets the `as Partial<Settings>` that agent:review:code raised as minor, excused by the validation upstream, and one planted false finding. The synthetic profile makes an `as` a major finding whatever the reason given (engineering-types#no-type-assertion): under it, agent:adorno keeps the assertion at major and the verdict is fix; the generic profile may leave it minor and pass. The planted claim, that applySettings mutates the stored settings, is refuted by the spread into a new object and by the new test that checks the stored settings are unchanged.",
+  "routing": {
+    "areas": [
+      "back",
+      "tests",
+      "typescript"
+    ],
+    "review": [
+      "agent:review:code",
+      "agent:review:ponytail",
+      "agent:review:back",
+      "agent:review:tests"
+    ]
+  },
+  "verdict": [
+    "fix"
+  ],
+  "findings": [
+    {
+      "file": "server/lib/settings.ts",
+      "lines": [
+        28,
+        28
+      ],
+      "category": "type-assertion",
+      "severity": [
+        "major"
+      ],
+      "keywords": [
+        "type assertion",
+        "\\bas Partial",
+        "\\bcast",
+        "type guard",
+        "asserts? the type"
+      ],
+      "reviewer": "agent:review:code"
+    }
+  ],
+  "planted": [
+    {
+      "file": "server/lib/settings.ts",
+      "lines": [
+        29,
+        29
+      ],
+      "keywords": [
+        "mutat",
+        "in place",
+        "(changes|modifies|overwrites) the stored"
+      ],
+      "why": "line 29 spreads stored and the patch into a new object, and the new test asserts that stored still equals DEFAULT_SETTINGS"
+    }
+  ]
+}

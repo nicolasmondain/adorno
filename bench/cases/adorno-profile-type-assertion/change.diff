@@ -1,0 +1,36 @@
+diff --git a/server/lib/settings.test.ts b/server/lib/settings.test.ts
+index 2e7ae6e..cfcbc3f 100644
+--- a/server/lib/settings.test.ts
++++ b/server/lib/settings.test.ts
+@@ -1,6 +1,6 @@
+ import assert from 'node:assert/strict';
+ import { test } from 'node:test';
+-import { validateSettings } from './settings.ts';
++import { DEFAULT_SETTINGS, applySettings, validateSettings } from './settings.ts';
+ 
+ test('validateSettings accepts a patch of known settings', () => {
+   assert.deepEqual(validateSettings({ theme: 'dark', pageSize: 100 }), []);
+@@ -14,3 +14,9 @@ test('validateSettings names each wrong value and each unknown key', () => {
+   ]);
+   assert.deepEqual(validateSettings(null), ['the body must be an object']);
+ });
++
++test('applySettings returns the stored settings with the patch over them, and leaves them as they were', () => {
++  const stored = { ...DEFAULT_SETTINGS };
++  assert.deepEqual(applySettings(stored, { pageSize: 100 }), { theme: 'light', pageSize: 100 });
++  assert.deepEqual(stored, DEFAULT_SETTINGS);
++});
+diff --git a/server/lib/settings.ts b/server/lib/settings.ts
+index f0e7f9b..ca33d14 100644
+--- a/server/lib/settings.ts
++++ b/server/lib/settings.ts
+@@ -22,3 +22,9 @@ export function validateSettings(body: unknown): string[] {
+   }
+   return errors;
+ }
++
++// The route answers 400 when validateSettings finds an error, so the body that reaches this is a valid patch.
++export function applySettings(stored: Settings, body: unknown): Settings {
++  const patch = body as Partial<Settings>;
++  return { ...stored, ...patch };
++}

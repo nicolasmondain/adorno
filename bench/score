@@ -45,6 +45,9 @@ A case of kind `adorno` measures agent:adorno alone, on the fixed review it brin
 summed in `adorno`, on what agent:adorno kept: `recall` (true findings kept), `dropped` (planted findings it posted no
 comment on / planted findings), precision, severity and verdict. A comment counts toward `dropped` on its own: one that
 matches a planted finding keeps it, even when its class is matched.
+A profile case (kind `adorno`, `"profile": true`, the `rule` of the synthetic profile its verdict depends on) is
+measured the same way and summed in `profile`, never in `adorno` nor `overall`: its expectations hold under that
+profile only, and a run without --profile leaves it out.
 
 A case of kind `analyst` measures agent:core:analyst alone, on its analysis.md: it is left out of `overall` and summed
 in `analyst`. Each section is the body under the first line that starts with its heading, up to the next heading of
@@ -437,7 +440,7 @@ def main():
         die(f"no run named {args.label} in {args.results}", 2)
     run = load(top / "run.json")
 
-    cases, every, adorno, analyst, agents, ungraded, own = {}, [], [], [], {}, [], {}
+    cases, every, adorno, profile, analyst, agents, ungraded, own = {}, [], [], [], [], {}, [], {}
     for entry in run["runs"]:
         case_id, n = entry["case"], entry["n"]
         if not (args.cases / case_id / "case.json").is_file():
@@ -451,11 +454,13 @@ def main():
             result, metas, reviewed = score_run(case_id, case, top / case_id / str(n), n)
         for entry in reviewed:
             own.setdefault(entry["agent"], []).append(entry)
-        cases.setdefault(case_id, {"kind": kind, "runs": []})["runs"].append(result)
+        profiled = kind == "adorno" and bool(case.get("profile"))
+        cases.setdefault(case_id, {"kind": kind, "runs": []} | ({"profile": True} if profiled else {}))["runs"].append(
+            result)
         if kind == "analyst":
             analyst.append(result)
         elif kind == "adorno":  # the reviews were given: what is to grade is what agent:adorno wrote
-            adorno.append(result)
+            (profile if profiled else adorno).append(result)
             ungraded += [dict(f, case=case_id, n=n, agents=["agent:adorno"]) for f in result["final"]["findings"]
                          if f["class"] == "ungraded"]
         else:
@@ -484,6 +489,7 @@ def main():
              | {"failed": run.get("failed", []), "agent_models": run.get("agent_models", {}),
                 "only": run.get("only", [])},
              "overall": summarize(every), "adorno": summarize_adorno(adorno) if adorno else None,
+             "profile": summarize_adorno(profile) if profile else None,
              "analyst": summarize_analyst(analyst) if analyst else None, "cases": cases,
              "agents": agents,
              "reviewers": {agent: dict(summarize_agent(entries), runs=entries)

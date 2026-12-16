@@ -170,6 +170,20 @@ else
   ko "adorno-false-positives: one planted finding lies outside the change's hunks, the others inside" "outside: '$got'"
 fi
 if [ "$adorno_cases" -ge 2 ]; then ok "cases of kind adorno are there ($adorno_cases)"; else ko "cases of kind adorno are there" "$adorno_cases"; fi
+# profile cases: of kind adorno, each names the rule of the synthetic profile its verdict depends on
+RULES="$("$ROOT/src/skills/adorno-learn/scripts/learn-rules" --dir "$B/profiles/synthetic" | jq -c 'map(.id)')"
+profile_cases=0 profile_ids=""
+for dir in "$B"/cases/*/; do
+  dir="${dir%/}"; id="$(basename "$dir")"
+  jq -e 'has("profile") or has("rule")' "$dir/case.json" >/dev/null || continue
+  profile_cases=$((profile_cases + 1)); profile_ids="$profile_ids${profile_ids:+, }$id"
+  if jq -e --argjson rules "$RULES" '.kind == "adorno" and .profile == true and (.rule as $r | $rules | index($r) != null)' "$dir/case.json" >/dev/null; then
+    ok "$id: a profile case of kind adorno, on a rule of the synthetic profile"
+  else
+    ko "$id: a profile case of kind adorno, on a rule of the synthetic profile" "$(jq -c '{kind, profile, rule}' "$dir/case.json") among $RULES"
+  fi
+done
+if [ "$profile_cases" -ge 4 ] && [ "$profile_cases" -le 6 ]; then ok "4 to 6 profile cases are there ($profile_cases)"; else ko "4 to 6 profile cases are there" "$profile_cases"; fi
 if python3 - "$B/cases" 2>"$TMP/err" <<'PY'
 import json, pathlib, re, sys
 for path in sorted(pathlib.Path(sys.argv[1]).glob("*/case.json")):
@@ -509,6 +523,28 @@ if [ -f "$REAL" ]; then
   expect_exit 2 "--profile on a missing folder" -- "$B/run" --case adorno-false-positives --profile "$TMP/nope" --label x --results "$R"
   calls
 
+  # the profile cases: left out of a run that passes no --profile and names no case
+  expect_exit 0 "a run of kind adorno without --profile" -- "$B/run" --kind adorno --label no-profile --results "$R"
+  if grep -qF "run: without --profile, leaves out the profile cases $profile_ids" "$TMP/err"; then
+    ok "names the profile cases it leaves out"
+  else
+    ko "names the profile cases it leaves out" "$(cat "$TMP/err")"
+  fi
+  out="$(cat "$R/no-profile/run.json")"
+  expect_jq "and runs the other cases of kind adorno" \
+    "(\"$profile_ids\" | split(\", \")) as \$p | (.cases | length) == $((adorno_cases - profile_cases)) and all(.cases[]; . as \$c | \$p | index(\$c) == null)"
+  calls
+  expect_jq "one agent:adorno pass each" "length == $((adorno_cases - profile_cases))"
+  expect_exit 0 "a run of kind adorno with --profile none" -- "$B/run" --kind adorno --profile none --label profile-none --results "$R"
+  if ! grep -q "leaves out" "$TMP/err"; then ok "leaves out no case"; else ko "leaves out no case" "$(cat "$TMP/err")"; fi
+  out="$(cat "$R/profile-none/run.json")"
+  expect_jq "and runs the profile cases too" "(.cases | length) == $adorno_cases"
+  first_profile="${profile_ids%%,*}"
+  expect_exit 0 "a profile case named with --case, without --profile" -- "$B/run" --case "$first_profile" --label profile-named --results "$R"
+  out="$(cat "$R/profile-named/run.json")"
+  expect_jq "runs it" ".cases == [\"$first_profile\"] and (.runs | length) == 1"
+  calls
+
   expect_exit 2 "a label already used" -- "$B/run" --case docs-only --label first --results "$R"
   expect_exit 2 "unknown case" -- "$B/run" --case nope --label x --results "$R"
   expect_exit 2 "unknown tool" -- "$B/run" --tool nope --label x --results "$R"
@@ -733,6 +769,21 @@ expect_jq "drops less" '.cases.fixed.summary.dropped.mean == 0 and .adorno.dropp
 adorno_run adorno-extra "$N1,{\"path\":\"z.ts\",\"line\":2,\"body\":\"nitpick (non-blocking): naming.\"}"
 score adorno-extra "a comment of agent:adorno that matches nothing"
 expect_jq "is listed to grade, as agent:adorno's" '.ungraded | length == 1 and .[0].case == "fixed" and .[0].file == "z.ts" and .[0].agents == ["agent:adorno"]'
+out="$(cat "$R/adorno/score.json")"
+expect_jq "a run with no profile case has no profile score" '.profile == null and (.cases.fixed | has("profile") | not)'
+# a profile case: `fixed` again, marked as one; agent:adorno keeps the true finding and both planted ones
+mkdir -p "$SC/fixed-profile"
+jq '.profile = true | .rule = "process#naming-stays-minor"' "$SC/fixed/case.json" >"$SC/fixed-profile/case.json"
+adorno_run profiled "$N1,$POST_T"
+result profiled fixed-profile 1 "$(review block "$FOUND" "$TENANT" "$PROJ")" "{\"body\":\"\",\"comments\":[$N1,$POST_T,$POST_P]}"
+close profiled "fixed:1 fixed-clean:1 defect:1 fixed:2 fixed:3 fixed-profile:1"
+score profiled "cases of kind adorno, one of them a profile case"
+expect_jq "the profile case is summed under profile" \
+  '.profile | .runs == 1 and .reviewed == 1 and .found == 1 and .expected == 1 and .planted == 2 and .planted_kept == 2 and .dropped.mean == 0 and .verdict_ok == 0'
+expect_jq "and its case says it is one" '.cases["fixed-profile"] | .kind == "adorno" and .profile == true'
+out="$(jq -s '.' "$R/adorno/score.json" "$R/profiled/score.json")"
+expect_jq "apart from adorno and overall, which stay those of the run without it" \
+  '.[0].adorno == .[1].adorno and .[0].overall == .[1].overall'
 
 # the real cases of kind adorno, scored with the scorer's own rule: a planted claim counts as kept even when the same
 # comment also matches the true finding, and a true comment that names what the planted claims deny is not one
