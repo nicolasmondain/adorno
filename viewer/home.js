@@ -29,8 +29,6 @@ function row(run, now, max) {
     el("td", { class: "measure" }, ...measure(out, max.out, formatCount(out))));
 }
 
-const LINKED = 5; // shortcut: a card links its first 5 runs and counts the rest, link them all once search (slice 1.4) can list a card's runs
-
 // A card of the strip: its count and what it stands for, a hint, then a link to each run (nothing in it acts on a
 // run: the server is read only, spec A3).
 const NEEDS = {
@@ -52,10 +50,9 @@ function card({ kind, runs }) {
   return el("li", { class: "need", "data-need": kind },
     el("h3", {}, el("span", { class: "need-count", text: String(count) }), " ", text),
     hint ? el("p", { class: "hint", text: hint }) : null,
-    el("ul", {}, ...runs.slice(0, LINKED).map((run) => el("li", {},
+    el("ul", {}, ...runs.map((run) => el("li", {},
       el("a", { href: `#run=${encodeURIComponent(run.id)}`, title: run.id, text: shortName(run.workflow) || run.id }),
-      " ", el("small", { text: detail(run) })))),
-    runs.length > LINKED ? el("p", { class: "hint", text: `and ${runs.length - LINKED} more` }) : null);
+      " ", el("small", { text: detail(run) })))));
 }
 
 function strip(runs, now) {

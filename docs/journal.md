@@ -103,8 +103,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
 - **The home** (`Runs`), top to bottom:
   - **Needs you**: a card per kind of run that waits for you, none shown when nothing does: runs stopped or failed
     that started today or yesterday; open runs silent (no event for over an hour and no token spent), with the way
-    out (`run-end <id> stopped`, or resume the workflow); the guard's refusals today. A card links its first five
-    runs and counts the rest.
+    out (`run-end <id> stopped`, or resume the workflow); the guard's refusals today. A card links each of its runs.
   - **Today**: runs, done / stopped / open, the median duration of the ended ones, tokens out.
   - **Search**, focused by ⌘K or Ctrl+K from any view: a run holds the text, case aside, in its id, workflow, repo,
     an agent's name or its PR (`owner/repo#N`, or the URL). While a search is on, the days that hold a match open

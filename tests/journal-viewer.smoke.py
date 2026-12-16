@@ -292,10 +292,10 @@ def main(argv):
             const box = document.createElement('div');
             renderHome(box, Array.from({ length: 7 }, (_, i) => run(`s${i}`, 'stopped', at(0))), now, { workflow: '', days: {} });
             const card = box.querySelector('.need');
-            return [kinds, card.querySelector('.need-count').textContent, card.querySelectorAll('a').length, card.lastChild.textContent];
+            return [kinds, card.querySelector('.need-count').textContent, card.querySelectorAll('a').length];
         }""")
-        check("stopped or failed today or yesterday, not before; refusals of today only; a card links 5 runs and counts the rest",
-              needs == [[["stopped", ["a", "b"]], ["guard", ["d"]]], "7", 5, "and 2 more"], str(needs))
+        check("stopped or failed today or yesterday, not before; refusals of today only; a card links every one of its runs",
+              needs == [[["stopped", ["a", "b"]], ["guard", ["d"]]], "7", 7], str(needs))
         band = page.locator(".kpis")
         figures = dict(zip(band.locator("dt").all_text_contents(), band.locator("dd").all_text_contents()))
         outcome = lambda *o: sum(1 for r in today if r["outcome"] in o)
