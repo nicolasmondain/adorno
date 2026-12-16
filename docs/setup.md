@@ -661,14 +661,14 @@ repos:
 that is neither a tier nor a runner. The review of a runner is `reviews/<agent>@<runner>.json`, `raised_by` shows
 `agent@<runner>`, and a runner that fails twice is a `failed` marker like any other run (`Missing review:` on the PR).
 
-- **What leaves the machine.** `review-run` sends the runner's provider the diff of the change, the `spec.md` of the run,
-  the agent's instructions, the session's brief, and whatever the CLI reads while it reviews: a `claude` runner, the
-  worktree and adorno's skills folder only (your profile included when the agent reads it); a `codex` runner, any file
-  your user can read. OpenAI for a `codex` runner, the host of `base_url` for a `claude` runner. The report says it once. `models.external:
-  false` on a repo drops its runners from the panel (one line on stderr) and `review-run` refuses to run (exit 4), as
-  for routes: nothing leaves it. On a PR from a fork (`untrusted`), a `codex` runner does not start (it cannot be made
-  tool-less: `untrusted` marker). Every `claude` runner runs `--restricted`: `Read`, `Grep` and `Glob` only, no
-  `Bash`, none of your settings nor the worktree's (so none of its hooks).
+- **What leaves the machine.** `review-run` sends the runner's provider (OpenAI for a `codex` runner, the host of
+  `base_url` for a `claude` runner) the diff of the change, the `spec.md` of the run, the agent's instructions, the
+  session's brief, and whatever the CLI reads while it reviews: a `claude` runner, the worktree and adorno's skills
+  folder only (your profile included when the agent reads it); a `codex` runner, any file your user can read. The
+  report says it once. `models.external: false` on a repo drops its runners from the panel (one line on stderr) and
+  `review-run` refuses to run (exit 4), as for routes: nothing leaves it. On a PR from a fork (`untrusted`), a `codex`
+  runner does not start (it cannot be made tool-less: `untrusted` marker). Every `claude` runner runs `--restricted`:
+  `Read`, `Grep` and `Glob` only, no `Bash`, none of your settings nor the worktree's (so none of its hooks).
 - **Never asks for approval.** A runner never stops on a prompt, so a run unattended is not blocked by one:
   `codex -a never exec -s read-only --ignore-user-config --ignore-rules` (a command the sandbox refuses fails back to
   the model; none of your `config.toml`: its MCP servers, plugins and trusted projects stay off) and
@@ -677,21 +677,6 @@ that is neither a tier nor a runner. The review of a runner is `reviews/<agent>@
 - **The token** stays in the shell profile (`export EXAMPLE_API_KEY=…`), reaches the CLI through its environment only
   (never argv, a file, a log or the journal), and a `claude` runner with a `base_url` does not receive your own
   `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. A declared and unset variable is a `token_env not set` marker.
-- **The permission.** `review-run` sends data out, so the guard does not let it through by itself (unlike
-  `review-merge`): in an unattended run, without a rule, every runner call is refused, and the PR goes out draft with
-  `Missing review:`. Allow it per repo, in `local/adorno.yaml` (written into the repo's `.claude/settings.local.json`
-  at install):
-
-  ```yaml
-  repos:
-    acme/payments:
-      permissions:
-        claude:
-          allow: ["Bash(*/adorno-github/scripts/review-run *)"]
-  ```
-
-  The pattern must match the path the session calls (the workflows write `adorno-github/scripts/review-run`, under
-  your install's skills folder): check it once with a runner run before leaving a schedule alone.
 - **Cost.** A `claude` runner reports `cost_usd` (the endpoint's price): the `Panel:` line sums it. It is outside
   `run-budget`'s cap, which counts the session's own transcripts. A `codex` runner reports no cost.
 

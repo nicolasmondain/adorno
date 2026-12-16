@@ -43,10 +43,10 @@ command.
      On Codex and Gemini (no `model` per delegation) the panel reduces to one run per reviewer on the session's
      model: one line in the report. A run with a `runner` key (a Codex or a Claude-compatible endpoint) is not an Agent
      call: start it in the same turn, in the background, through `adorno-github/scripts/review-run <model> <agent>
-     <run folder>/<file> <brief file> --repo owner/repo --dir <worktree> --base <diffBase> [--spec <run>/spec.md]
-     [--untrusted]` (`<model>` is the runner's name; the brief file, written with your file tool, is what you give a
-     native reviewer: scope, files of the area, `skills` names; `--untrusted` when `pr-workspace` says `untrusted:
-     true`), one literal program per call, after `run-budget`. `review-run` already retries once and writes the review
+     <run folder>/<file> <run folder>/brief-<agent slug>@<model>.md --repo owner/repo --dir <worktree> --base <diffBase>
+     [--spec <run>/spec.md] [--untrusted]` (`<model>` is the runner's name; the brief, written with your file tool in
+     the run folder so the guard lets the call through, is what you give a native reviewer: scope, files of the area,
+     `skills` names; `--untrusted` when `pr-workspace` says `untrusted: true`), one literal program per call, after `run-budget`. `review-run` already retries once and writes the review
      or the `failed` marker itself: never rerun it; a call refused (exit non-zero) or that left no file → you write
      the marker at its `file`. A runner never asks for approval (read-only, no prompt). The diff, the spec and the
      agent's instructions leave for the runner's provider: say it once in the report (the runners' names), with the

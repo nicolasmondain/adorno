@@ -2727,8 +2727,8 @@ guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --
 guard_at allow "$C" "" "$S/review-merge .agent-run/x/reviews"
 guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:feature:build --areas .agent-run/x/areas.json"
 guard_at allow "$C" "" "$S/review-merge --expect .agent-run/x/panel.json .agent-run/x/reviews"
-# review-run sends the diff out (a runner's provider): the normal permission decision, never allowed by the guard
-guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
+# review-run takes no destination argument (the runner comes from local/ only): allowed, its file arguments safe
+guard_at allow "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
 guard_at pass "$C" "" "$TMP/fake/adorno-github/scripts/repo-conf"
 mkdir -p "$TMP/plugin"; cp -R "$ROOT/dist/claude-plugin/skills" "$TMP/plugin/skills"
 S_SRC="$S"; S="$TMP/plugin/skills/adorno-github/scripts"
@@ -2836,6 +2836,8 @@ mkdir -p "$HOME/.ssh"; echo secret >"$HOME/.ssh/id_rsa"; echo x >"$TMP/loose.txt
 guard_at pass "$C" "" "$S/pr-edit acme/docs#42 'feat: x' ~/.ssh/id_rsa"
 guard_at pass "$C" "" "$S/pr-open acme/docs fix/lem-8-x 'fix: x' $TMP/loose.txt"
 guard_at pass "$C" "" "$S/pr-workspace acme/docs#42 --dir /etc"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/review-code@astra.json ~/.ssh/id_rsa --repo acme/docs --dir . --base abc123"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir /etc --base abc123"
 guard_at pass "$C" "" "git commit --file=$TMP/loose.txt"
 guard_at pass "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --areas $TMP/loose.txt"
 guard_at pass "$C" "" "$S/review-merge --expect $TMP/loose.txt .agent-run/x/reviews"

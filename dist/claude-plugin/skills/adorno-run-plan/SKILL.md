@@ -30,8 +30,9 @@ its input.
    runs `{agent, model, file, skills}` (+ `runner` for a runner of `models.runners`); start them in the same turn (`run-budget` before the batch), each with its
    `model` (Agent tool; `null`: its own tier) and writing its `file` as `<run folder>/<file>`, absolute, never the bare `reviews/…` (no `review` key: one run per reviewer into
    `reviews/<agent>.json`, as before). A run with `runner` starts in that same turn, in the background, through
-   `adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <brief file> --repo owner/repo --dir <worktree>
-   --base <base> [--spec <run folder>/spec.md]`, one literal program per call (`review-run` retries itself and writes the
+   `adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <run folder>/brief-<agent slug>@<model>.md
+   --repo owner/repo --dir <worktree> --base <base> [--spec <run folder>/spec.md]` (the brief in the run folder, so the
+   guard lets the call through), one literal program per call (`review-run` retries itself and writes the
    review or the `failed` marker; never rerun it; no file → write the marker). The diff leaves for the runner's
    provider: said once in `status.md`, with the runners' cost (`runs.ok[].cost_usd`, outside `run-budget`). A native run that fails or leaves no valid review is rerun once on the same model;
    still failing → write `{"agent", "model", "failed": "<reason>"}` at its `file`. Merge with

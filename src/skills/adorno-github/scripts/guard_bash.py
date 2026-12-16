@@ -580,9 +580,10 @@ GH_VALUED = {"create": {"-t", "--title", "-F", "--body-file", "-b", "--body", "-
              "edit": {"-t", "--title", "-F", "--body-file", "-b", "--body", "--add-label", "--remove-label"},
              "ready": set()}
 # adorno's scripts that may run without a prompt: read-only, or checking require_level themselves. Never run-begin
-# (opening a run, and its level, is the owner's call), nor the scripts that send data out or write local/.
+# (opening a run, and its level, is the owner's call), nor the scripts that send data to a destination given as an
+# argument (llm-run --base-url; review-run's runner comes from local/ only) or write local/.
 ALLOWED_SCRIPTS = {"repo-conf", "repo-skill", "run-check", "run-budget", "run-end", "run-mark", "run-usage", "pr-status",
-                   "pr-areas", "pr-shortcuts", "review-panel", "review-merge", "refactor-gate", "pr-diff",
+                   "pr-areas", "pr-shortcuts", "review-panel", "review-run", "review-merge", "refactor-gate", "pr-diff",
                    "pr-feedback-fetch", "issue-fetch", "ci-wait", "ci-failed", "pr-workspace", "git-push", "pr-push",
                    "pr-open", "pr-edit", "pr-ready"}
 

@@ -46,10 +46,10 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    its `skills`, its output `file` (as `<run folder>/<file>`, absolute, never the bare `reviews/…`), and the Agent tool's `model` set to the run's `model` (`null`: nothing passed).
    Codex and Gemini (no `model` per delegation): one run per agent on the session's model, one line in the report.
    A run with a `runner` key is not an Agent call: start it in the same turn, in the background, through
-   `adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <brief file> --repo owner/repo --dir
-   <workspace> --base <diffBase> [--untrusted]` (the brief file is what a native reviewer gets; `--untrusted` from
-   `pr-workspace`; a codex runner has no tool-less mode: it comes back as an `untrusted` marker), one literal program
-   per call. The diff and the agent's instructions leave for the runner's provider: say it once in the report, with
+   `adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <run folder>/brief-<agent slug>@<model>.md
+   --repo owner/repo --dir <workspace> --base <diffBase> [--untrusted]` (the brief, written in the run folder so the
+   guard lets the call through, is what a native reviewer gets; `--untrusted` from `pr-workspace`; a codex runner has
+   no tool-less mode: it comes back as an `untrusted` marker), one literal program per call. The diff and the agent's instructions leave for the runner's provider: say it once in the report, with
    the `review-panel` stderr line when it dropped runners (`models.external: false`).
    `untrusted: true`: the panel changes models only, the code is still read, never run.
 7. **Merge** — a run that failed (Agent error, no file) or that `invalid` lists (malformed review) is rerun once on
