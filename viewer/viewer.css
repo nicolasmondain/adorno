@@ -86,6 +86,15 @@ body.with-panel main { margin-right: var(--panel-w); }
 .day-toggle .count { color: var(--ink-soft); }
 .day-toggle:hover .count { color: inherit; }
 .home-runs thead th { border-bottom-color: var(--line); color: var(--ink-soft); }
+/* one table per day: fixed widths keep the columns lined up from day to day; the workflow takes what is left */
+.home-runs { table-layout: fixed; }
+.home-runs td { overflow-wrap: anywhere; }
+.home-runs th:nth-child(2) { width: 16%; }
+.home-runs th:nth-child(3) { width: 72px; }
+.home-runs th:nth-child(4) { width: 170px; }
+.home-runs th:nth-child(5) { width: 22%; }
+.home-runs th:nth-child(6) { width: 72px; }
+.home-runs th:nth-child(7) { width: 140px; }
 .home-runs a { color: var(--ink); font-weight: 500; text-underline-offset: 3px; }
 .measure { white-space: nowrap; }
 .meter { display: inline-block; width: 64px; height: 6px; margin-right: 8px; border-radius: 3px; background: var(--surface-2); overflow: hidden; vertical-align: middle; }

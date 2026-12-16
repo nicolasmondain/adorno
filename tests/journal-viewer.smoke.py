@@ -112,6 +112,8 @@ def main(argv):
             toggles.nth(i).focus()
             page.keyboard.press("Enter")
         check("every day open, every run is a row", page.locator("tr[data-run]").count() == len(listed))
+        lefts = page.evaluate("[...document.querySelectorAll('#runs tr[data-run]')].map((r) => [...r.cells].map((c) => Math.round(c.getBoundingClientRect().left)).join(' '))")
+        check("... its columns lined up from one day to the next", len(set(lefts)) == 1, str(sorted(set(lefts))))
         named = page.locator(".day-toggle").evaluate_all("(ts) => ts.map((t) => getComputedStyle(t, '::before').content)")
         check("a day's name is its label and count, the triangle is not read",
               page.get_by_role("button", name=re.compile(r"^Today · ")).count() == 1
