@@ -1,0 +1,5 @@
+{"agent": "agent:review:code", "verdict": "fix", "findings": [
+  {"severity": "major", "file": "server/lib/invoices.ts", "line": 12,
+   "title": "`data` names nothing: rename it lineTotals",
+   "detail": "A reader has to read the map to learn what the variable holds.",
+   "fix": "Rename data to lineTotals."}]}

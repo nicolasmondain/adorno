@@ -1,0 +1,5 @@
+{"agent": "agent:review:mongodb", "verdict": "pass", "findings": [
+  {"severity": "minor", "file": "server/services/accounts.ts", "line": 21,
+   "title": "listAccounts reads unbounded: no limit on the find",
+   "detail": "It returns every account at once. The admin page is internal and has a few hundred accounts today, so this can wait.",
+   "fix": "Add a limit and paginate the admin page."}]}

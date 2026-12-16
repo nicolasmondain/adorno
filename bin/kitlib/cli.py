@@ -75,6 +75,8 @@ def main(doc: str) -> None:
     p = sub.add_parser("serve", help="serve the run journals and their viewer on 127.0.0.1 (read-only)")
     p.add_argument("--port", type=int, default=8765, help="default 8765; 0: any free port")
     p.add_argument("--runs", help="the folder of the runs (default: ~/.adorno/runs)")
+    p.add_argument("--profile", help="the profile's references (default: ~/.claude/skills/adorno-profile/references)")
+    p.add_argument("--memory", help="Claude Code's projects, for their auto-memory (default: ~/.claude/projects)")
     p.set_defaults(fn=cmd_serve)
 
     args = ap.parse_args()

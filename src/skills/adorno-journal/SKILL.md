@@ -41,7 +41,7 @@ goes to stderr, the exit code is 0, and the run goes on.
 | `permission` | Claude Code asked the owner for a tool call (`ask`), or its auto mode refused one (`deny`) | `decision`, `tool`, `input`, `reason` |
 | `message` | a prompt, a reply, a text a model wrote, the merged verdict of a review | `from`, `to`, `kind` (`prompt`, `reply`, `text`, `verdict`), text, `transcript` or `ref` |
 | `checkpoint` | the owner decides | `question`, `answer`, `by` |
-| `finding` | a review finding | `severity`, `title`, `stage` (`produced`, `merged`), `reviewer`, `file`, `line` |
+| `finding` | a review finding | `severity`, `title`, `stage` (`produced`, `merged`, `decided`), `reviewer`, `file`, `line`, `rules` (the ids of the profile rules it names, `<file stem>#<slug>` of `adorno-learn/scripts/learn-rules`) |
 | `loop` | a fix and review round starts | `round`, `cap`, `reason` |
 | `self-review` | an agent that committed returned its `Self-review` | `name` (the agent's logical id, e.g. `agent:feat:back`), `fixed` (the count of its `Fixed (N):`) |
 | `github` | a write to GitHub | `action`, `target`, `url` |
@@ -54,7 +54,8 @@ goes to stderr, the exit code is 0, and the run goes on.
 | `adorno-github/scripts/run-begin`, `run-end` | `run.begin`, `run.end` (`run-end ID [OUTCOME]`) |
 | every other `adorno-github` script, as it exits | its own `script.call` (exit code, the level and action it asked `require_level` for, dry run) |
 | the write scripts, after a write that reached GitHub | `github` |
-| `review-merge` | `finding`, as produced by each reviewer then as merged; a `message` of kind `verdict`, from `scripts` to `session` |
+| `review-merge` | `finding`, as produced by each reviewer then as merged, with its known `rules` (no key without one); a `message` of kind `verdict`, from `scripts` to `session` |
+| `review-analysis build` | `finding`, as decided by `agent:adorno` (each decision not dropped, its severity), with its known `rules`: the decision's, else its finding's |
 | the guard (`guard_bash.py`) | `guard`, for a refusal or a question; what it lets through is not an event |
 | `adorno-github/scripts/run-mark`, called by the session that runs a plan | `step.begin`, `step.end`, `loop`, `self-review` |
 | the Claude Code hooks `bin/kit install` adds (`journal.py hook`) | `session`, `message` (the owner's prompt, the session's reply), `tool.call`, `checkpoint` (a question to the owner), `permission`, `agent.spawn`, `agent.return` |

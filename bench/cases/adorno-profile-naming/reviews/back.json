@@ -1,0 +1,5 @@
+{"agent": "agent:review:back", "verdict": "fix", "findings": [
+  {"severity": "major", "file": "server/lib/invoices.ts", "line": 13,
+   "title": "invoiceTotal throws on an empty invoice",
+   "detail": "reduce is called without an initial value, so an invoice with no line raises a TypeError.",
+   "fix": "Pass 0 as the initial value of reduce."}]}

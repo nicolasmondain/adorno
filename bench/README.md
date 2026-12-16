@@ -40,7 +40,8 @@ is found in its `title`, `detail` or `fix`. The rule lives in one place: `matche
 findings on the same expected one count once; the others are duplicates, not errors.
 
 What it does not measure: the briefing the workflow session writes for each reviewer (the runner uses the fixed
-[`prompts/`](prompts)), your personal layer (profile, voice, repo `context`), and the GitHub steps of `pr:review`.
+[`prompts/`](prompts)), your personal layer (profile, voice, repo `context`; `--profile` lays a synthetic profile,
+below), and the GitHub steps of `pr:review`.
 
 ## Run it
 
@@ -60,7 +61,7 @@ bench/run --label tiers --budget-usd 30               # every case
 bench/report --label tiers                            # the report again, after grading extras for instance
 ```
 
-`bench/run [--case ID]… [--kind review|adorno|analyst] [--model X] [--agent-model ID=X]… [--only ID]… [--repeat N] [--label NAME] [--budget-usd N] [--repo owner/repo] [--parallel N]`
+`bench/run [--case ID]… [--kind review|adorno|analyst] [--model X] [--agent-model ID=X]… [--only ID]… [--repeat N] [--label NAME] [--budget-usd N] [--repo owner/repo] [--parallel N] [--profile DIR|none]`
 builds a throwaway workspace per case (`base/` committed, then `change.diff`), starts every reviewer `pr-areas` picks
 (`--parallel` at a time), merges with `review-merge`, runs a missing or invalid review once more, then starts
 `agent:adorno` on the merged review. It ends with the report. Everything goes to `bench/results/<label>/`, ignored by
@@ -204,6 +205,34 @@ that is there, a test that exists, a behavior the diff does not change. Give a p
 claim only, so a true comment on the same lines does not match it. `tests/bench.test.sh` checks that every expected and
 planted finding is in the given reviews, and that posting them all verbatim scores each true one found and each planted
 one kept.
+
+## agent:adorno with a profile
+
+`agent:adorno` judges with the owner's profile when one is installed; a plain run has none and applies the generic
+profile. `--profile DIR` copies `dist/claude-plugin` to a throwaway folder (removed when the run ends; `dist/` is never
+written), lays the files of `DIR` over its `skills/adorno-profile/references/`, runs every agent on that copy, and
+tells `agent:adorno` a profile is installed. `run.json` records the profile: `{name, sha256}` (the folder's name, a
+sha256 over its files' paths and contents), `"none"` for `--profile none`, the control arm (a run as without the
+option), and no `profile` key without the option. A missing folder exits 2.
+
+[`profiles/synthetic/`](profiles/synthetic) is the fixture profile, written for the benchmark: a few rules with a bold
+lead, whose ids `learn-rules --dir bench/profiles/synthetic` prints. The **profile cases** are cases of kind `adorno`
+with `"profile": true` and `rule`, the id of the rule their verdict depends on (`adorno-profile-*`): their expectations
+hold under that profile only. A run that passes no `--profile` and names no `--case` leaves them out and names them on
+stderr. `bench/score` sums them under `profile`, never in `adorno` nor `overall`, and the report gives them their own
+section, which names the profile of each run. To measure what the profile changes, run the same cases with and
+without it, then compare:
+
+```sh
+bench/run --kind adorno --profile bench/profiles/synthetic --label with --budget-usd 5
+bench/run --kind adorno --profile none --label without --budget-usd 5
+bench/report --label with --against without
+```
+
+Per profile case and over all of them, the report gives kept, dropped and verdict of both runs and the points between
+them. **Not measured yet**: no paid run has used `--profile`, so neither its cost nor whether the profile cases tell
+the two arms apart is known; `tests/bench.test.sh` checks the option, the scoring and the report on a fake `claude`
+only.
 
 ## A case for agent:core:analyst
 

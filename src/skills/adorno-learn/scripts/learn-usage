@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Usage: learn-usage [--runs DIR] [--dir DIR] [--memory DIR]
+# What the run journals (~/.adorno/runs, or --runs) say of the owner's memory: per profile rule (--dir as for
+# learn-rules), the runs and agents that loaded it and cited it; per memory file (profile, voice, Claude Code
+# auto-memory under ~/.claude/projects or --memory), the runs and agents that read it; `unknown` and `never_cited`
+# with their window. Reads, never writes; no journal or no profile is exit 0 with empty lists. The computation lives
+# in memory.py, next to this script.
+set -euo pipefail
+command -v python3 >/dev/null 2>&1 || { echo "learn-usage: missing dependency: python3" >&2; exit 1; }
+exec python3 "$(dirname "$0")/memory.py" usage "$@"

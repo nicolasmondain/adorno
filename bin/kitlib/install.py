@@ -769,4 +769,7 @@ def cmd_update(args) -> None:
 def cmd_serve(args) -> None:
     """`kit serve`: the local server of the run journals and their viewer (bin/kit_serve.py, standard library)."""
     import kit_serve
-    sys.exit(kit_serve.serve(args.port, args.runs or str(kit_home() / "runs"), str(ROOT / "viewer")))
+    claude = Path.home() / ".claude"   # the global install's folders (adapters/targets.yaml › claude)
+    sys.exit(kit_serve.serve(args.port, args.runs or str(kit_home() / "runs"), str(ROOT / "viewer"),
+                             profile=args.profile or str(claude / "skills" / "adorno-profile" / "references"),
+                             memory=args.memory or str(claude / "projects")))

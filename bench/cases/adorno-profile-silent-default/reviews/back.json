@@ -1,0 +1,5 @@
+{"agent": "agent:review:back", "verdict": "fix", "findings": [
+  {"severity": "major", "file": "server/lib/flags.ts", "line": 22,
+   "title": "Swallowed error: loadFlags returns {} without logging why",
+   "detail": "A flags file with a typo or wrong permissions starts the app with every flag off, and nothing says so.",
+   "fix": "Log the error with the path before falling back to no flag, or fail on anything other than a missing file."}]}

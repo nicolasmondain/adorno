@@ -21,7 +21,7 @@ flowchart TD
   O --> R["review-notes.md report and verdict"]
   O --> P["review-final.json for pr-review-submit, pending, max 8 inline"]
   O --> RP["replies/item.md, with commit SHA when fixed"]
-  R --> L["Learn: adorno-learn learn-note, learn-list --ready"]
+  R --> L["Learn: adorno-learn learn-note; one Profile line: N of M rules applied (learn-rules), points ready (learn-list --ready), or /adorno-setup profile"]
   P --> L
   RP --> L
   L --> M{"Mode auto?"}

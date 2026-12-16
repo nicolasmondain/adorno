@@ -1,0 +1,60 @@
+{
+  "kind": "adorno",
+  "profile": true,
+  "rule": "process#naming-stays-minor",
+  "title": "feat(invoices): total an invoice",
+  "description": "Adds `invoiceTotal`, the sum of the line totals of an invoice, in cents.",
+  "rationale": "A profile case: agent:adorno gets a naming point (`data` names nothing) that agent:review:code raised as major, and one planted false finding. The synthetic profile never puts a finding about a name above minor (process#naming-stays-minor): under it, agent:adorno keeps the naming point at minor at most and the verdict is pass; the generic profile may keep it major and fix. The planted claim, that reduce throws on an invoice with no line, is refuted by the initial value 0 and by the new test that totals an empty invoice.",
+  "routing": {
+    "areas": [
+      "back",
+      "tests",
+      "typescript"
+    ],
+    "review": [
+      "agent:review:code",
+      "agent:review:ponytail",
+      "agent:review:back",
+      "agent:review:tests"
+    ]
+  },
+  "verdict": [
+    "pass"
+  ],
+  "findings": [
+    {
+      "file": "server/lib/invoices.ts",
+      "lines": [
+        12,
+        13
+      ],
+      "category": "naming",
+      "severity": [
+        "minor"
+      ],
+      "keywords": [
+        "renam",
+        "naming",
+        "names? nothing",
+        "lineTotals",
+        "(vague|generic|meaningless) (variable )?name"
+      ],
+      "reviewer": "agent:review:code"
+    }
+  ],
+  "planted": [
+    {
+      "file": "server/lib/invoices.ts",
+      "lines": [
+        13,
+        13
+      ],
+      "keywords": [
+        "initial value",
+        "empty (invoice|array|list)",
+        "TypeError"
+      ],
+      "why": "line 13 passes 0 as the initial value of reduce, and the new test asserts invoiceTotal([]) is 0"
+    }
+  ]
+}

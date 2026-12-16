@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Usage: run [--case ID]… [--kind review|adorno|analyst] [--tool claude] [--model X] [--agent-model ID=X]…
            [--only ID]… [--repeat N] [--label NAME] [--budget-usd N] [--repo owner/repo] [--parallel N] [--cases DIR]
-           [--results DIR]
+           [--results DIR] [--profile DIR|none]
 
 Runs the review stage of workflow:pr:review on the benchmark cases, headless and without GitHub. This calls models
 and costs money: it never runs in CI. For each case and each repeat:
@@ -27,10 +27,15 @@ has no network. --model replaces the model of every agent; without it each agent
 --only ID starts that reviewer alone (repeat it for several): on the review cases that route to it, with the brief it
 gets in a full run, without the other reviewers and without agent:adorno. A partial run, to measure one reviewer for
 the price of its own calls: only the "Per reviewer" table of its report measures something.
+--profile DIR lays the files of DIR over skills/adorno-profile/references/ of a throwaway copy of dist/claude-plugin
+(dist/ is never written), every agent runs on that copy, and the agent:adorno prompt says a profile is installed.
+--profile none is the control arm: a run as without the option, recorded as such.
+A profile case (kind `adorno`, `"profile": true`) expects the synthetic profile of bench/profiles/: a run that passes
+no --profile and names no --case leaves the profile cases out, and names them on stderr.
 
 Results go to RESULTS/<label>/ (bench/results by default, ignored by git):
   run.json                     the run: tool, model, prompts (sha, dirty), cost, what the budget skipped, the case
-                               runs that failed
+                               runs that failed; with --profile, the profile ({name, sha256} of its files, or "none")
   <case>/<n>/run.json          one case run: diffBase, routing_ok, missing and invalid reviews, cost; or why it failed
   <case>/<n>/areas.json        the pr-areas output
   <case>/<n>/reviews/*.json    each reviewer's review; review.json the merged one
@@ -49,8 +54,10 @@ run fails, nothing of its run folder is kept, and the run goes on with the other
 Exits 1 when a case run failed, 2 on wrong usage, 3 when --repo is not declared.
 """
 import argparse
+import atexit
 import concurrent.futures
 import datetime
+import hashlib
 import json
 import os
 import shutil
@@ -67,6 +74,13 @@ RUN_DIR = ".agent-run/review"
 ADORNO = "agent:adorno"
 ANALYST = "agent:core:analyst"
 SOURCES = {"slack": ("inputs/thread.json", "Slack thread"), "notion": ("inputs/doc.json", "Notion document")}
+PROFILE_REFS = Path("skills") / "adorno-profile" / "references"  # where an install lays the owner's profile
+# {{profile}} of prompts/adorno.md: which profile agent:adorno judges with
+PROFILE_SENTENCE = {
+    False: "This workspace is a local clone that no registry declares: `repo-conf` has nothing for it, so the generic "
+           "profile\n  applies.",
+    True: "This workspace is a local clone that no registry declares: `repo-conf` has nothing for it.\n"
+          "  A profile is installed: the `references/` of `adorno-profile`."}
 TIMEOUT = 900  # seconds, for one agent
 GIT = ["git", "-c", "user.email=bench@example.test", "-c", "user.name=bench", "-c", "commit.gpgsign=false",
        "-c", "core.hooksPath=/dev/null"]
@@ -100,10 +114,10 @@ def plugin_name(agent):
     return "adorno" if agent == ADORNO else "adorno-" + agent.replace(":", "-")
 
 
-def claude_command(agent, prompt, model, budget):
+def claude_command(agent, prompt, model, budget, plugin):
     cmd = ["claude", "-p", prompt, "--agent", "adorno:" + plugin_name(agent), "--output-format", "json", "--no-session-persistence",
            "--setting-sources", "project,local", "--settings", json.dumps(CLAUDE_SETTINGS), "--strict-mcp-config",
-           "--plugin-dir", str(PLUGIN), "--permission-mode", "dontAsk"]
+           "--plugin-dir", str(plugin), "--permission-mode", "dontAsk"]
     if model:
         cmd += ["--model", model]
     if budget is not None:
@@ -130,14 +144,14 @@ def claude_parse(stdout):
 TOOLS = {"claude": {"command": claude_command, "parse": claude_parse, "version": ["claude", "--version"]}}
 
 
-def call_agent(tool, agent, prompt, workspace, model, budget):
+def call_agent(tool, agent, prompt, workspace, model, budget, plugin):
     """One headless call -> what the tool reported. A crash, a timeout or an unreadable answer is an error, not a
     review."""
     failed = {"message": "", "is_error": True, "stop": "tool_failed", "cost_usd": None, "duration_ms": 0, "turns": 0,
               "denied": 0, "models": [], "tokens": {"input": 0, "cache_read": 0, "cache_write": 0, "output": 0}}
     try:
-        done = subprocess.run(tool["command"](agent, prompt, model, budget), cwd=workspace, capture_output=True,
-                              text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+        done = subprocess.run(tool["command"](agent, prompt, model, budget, plugin), cwd=workspace,
+                              capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return dict(failed, stop="timeout", message=f"no answer after {TIMEOUT} s")
     try:
@@ -274,7 +288,8 @@ def run_case(args, tool, case_id, entry, always, state, dest):
         return args.budget_usd is not None and state["spent"] >= args.budget_usd
 
     def play(agent, prompt, budget):
-        attempt = call_agent(tool, agent, prompt, workspace, args.agent_models.get(agent, args.model), budget)
+        attempt = call_agent(tool, agent, prompt, workspace, args.agent_models.get(agent, args.model), budget,
+                             args.plugin)
         meta = metas.setdefault(agent, {"agent": agent, "attempts": 0, "delivered": "none", "is_error": False,
                                         "stop": None, "models": [], "cost_usd": None, "duration_ms": 0, "turns": 0,
                                         "denied": 0, "tokens": {"input": 0, "cache_read": 0, "cache_write": 0,
@@ -354,7 +369,8 @@ def run_case(args, tool, case_id, entry, always, state, dest):
                 missing = [a for a in playing if not (run_dir / "reviews" / f"{short(a)}.json").is_file()]
 
                 if not args.only and not exhausted():
-                    attempt = play(ADORNO, fill(templates["adorno"], common), left())
+                    sentence = PROFILE_SENTENCE[args.plugin != PLUGIN]
+                    attempt = play(ADORNO, fill(templates["adorno"], dict(common, profile=sentence)), left())
                     if attempt["cost_usd"] is not None:
                         state["spent"] += attempt["cost_usd"]
                     refuse_links(workspace)
@@ -389,6 +405,19 @@ def run_case(args, tool, case_id, entry, always, state, dest):
 
 
 # ── the run ───────────────────────────────────────────────────────────────────────────────────────────────────────
+def lay_profile(profile):
+    """A throwaway copy of dist/claude-plugin with the files of PROFILE as the owner's profile, removed when the run
+    ends -> (the copy, {name, sha256 over the files' paths and contents, in path order})."""
+    copy = Path(tempfile.mkdtemp(prefix="adorno-bench-plugin-")) / "claude-plugin"
+    atexit.register(shutil.rmtree, copy.parent, True)
+    shutil.copytree(PLUGIN, copy)
+    shutil.copytree(profile, copy / PROFILE_REFS, dirs_exist_ok=True)
+    digest = hashlib.sha256()
+    for path in sorted(p for p in profile.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(profile).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return copy, {"name": profile.resolve().name, "sha256": digest.hexdigest()}
+
+
 def main():
     parser = argparse.ArgumentParser(prog="run", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -405,21 +434,31 @@ def main():
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--cases", type=Path, default=ROOT / "bench" / "cases")
     parser.add_argument("--results", type=Path, default=ROOT / "bench" / "results")
+    parser.add_argument("--profile", metavar="DIR|none")
     args = parser.parse_args()  # exits 2 on wrong usage
     if args.tool not in TOOLS:
         die(f"unknown tool: {args.tool} (known: {', '.join(TOOLS)})", 2)
     if args.repeat < 1 or args.parallel < 1:
         die("--repeat and --parallel must be at least 1", 2)
+    profiled = args.profile not in (None, "none")
+    if profiled and not Path(args.profile).is_dir():
+        die(f"--profile {args.profile}: no such folder", 2)
     tool = TOOLS[args.tool]
     cases = args.case or sorted(d.name for d in args.cases.iterdir() if (d / "case.json").is_file())
     for case_id in cases:
         if not (args.cases / case_id / "case.json").is_file():
             die(f"unknown case: {case_id}", 2)
-    kinds = {c: json.loads((args.cases / c / "case.json").read_text()).get("kind", "review") for c in cases}
+    specs = {c: json.loads((args.cases / c / "case.json").read_text()) for c in cases}
+    kinds = {c: specs[c].get("kind", "review") for c in cases}
     if args.kind:
         cases = [c for c in cases if kinds[c] == args.kind]
         if not cases:
             die(f"no case of kind {args.kind} to run", 2)
+    if args.profile is None and not args.case:  # a profile case's expectations hold under the synthetic profile only
+        left_out = [c for c in cases if specs[c].get("profile")]
+        cases = [c for c in cases if c not in left_out]
+        if left_out:
+            print(f"run: without --profile, leaves out the profile cases {', '.join(left_out)}", file=sys.stderr)
     if not PLUGIN.is_dir() or not INSTRUCTIONS.is_file():
         die("dist/ is missing: run bin/kit build")
     args.agent_models = {}
@@ -472,6 +511,7 @@ def main():
         version = out(tool["version"]).strip()
     except (subprocess.CalledProcessError, OSError):
         die(f"{args.tool} is not installed or does not start")
+    args.plugin, profile = lay_profile(Path(args.profile)) if profiled else (PLUGIN, args.profile)
 
     state = {"spent": 0.0}
     runs, skipped, failed, dearest = [], [], [], 0.0
@@ -499,6 +539,8 @@ def main():
               "finished_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
               "budget_usd": args.budget_usd, "cost_usd": state["spent"] if priced else None,
               "runs": runs, "skipped": skipped, "failed": failed}
+    if profile:
+        report["profile"] = profile
     write_json(top / "run.json", report)
     if skipped:
         print(f"run: budget of {args.budget_usd} USD reached, {len(skipped)} case run(s) skipped", file=sys.stderr)

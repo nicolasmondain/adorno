@@ -198,18 +198,21 @@ A conflict is settled at the highest level and reported.
 ```json
 {"agent": "agent:review:code", "verdict": "pass | fix | block",
  "findings": [{"severity": "blocker | major | minor | question", "file": "src/a.ts", "line": 12,
-               "title": "…", "detail": "…", "fix": "…"}]}
+               "title": "…", "detail": "…", "fix": "…", "rules": ["process#…"]}]}
 ```
+
+`rules` is optional: the ids of the owner's profile rules the finding applies, as `learn-rules` lists them; an id it
+does not list is dropped and reported by `review-merge`, never a fault.
 
 A review run on a given model (a review panel) adds `"model"` to the object; its file is `reviews/<agent-slug>@<model>.json`.
 A run that failed twice leaves `{"agent": "agent:review:code", "model": "opus", "failed": "<reason>"}` in its file, written
 by the session.
 
-Merge: an identical finding (same file, same line, same problem) appears only once, with the highest severity; the
-overall verdict is the strictest of the verdicts. Each merged finding lists who raised it (`raised_by`: `agent@model`,
-the agent alone without a model; a panel's second run on the same model by its file tag, `agent@opus-2`): a signal of
-consensus, never a proof. `severities` (`{raiser: severity}`) is added only when two raisers with a model disagree. With
-`review-merge --expect` (the runs `review-panel` planned), the output also carries `runs` (`ok`, `failed`, `missing`) and
-`complete`: false as long as an expected agent has no valid review on any of its runs: a file counts only if `--expect` lists it
-and it declares the agent expected there; any other ok file stays in `runs.ok` with `expected: false` (in the verdict, never for
-`complete`).
+Merge: an identical finding (same file, same line, same problem) appears only once, with the highest severity and the
+union of its `rules`; the overall verdict is the strictest of the verdicts. Each merged finding lists who raised it
+(`raised_by`: `agent@model`, the agent alone without a model; a panel's second run on the same model by its file tag,
+`agent@opus-2`): a signal of consensus, never a proof. `severities` (`{raiser: severity}`) is added only when two
+raisers with a model disagree. With `review-merge --expect` (the runs `review-panel` planned), the output also carries
+`runs` (`ok`, `failed`, `missing`) and `complete`: false as long as an expected agent has no valid review on any of its
+runs: a file counts only if `--expect` lists it and it declares the agent expected there; any other ok file stays in
+`runs.ok` with `expected: false` (in the verdict, never for `complete`).

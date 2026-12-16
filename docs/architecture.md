@@ -42,7 +42,7 @@ called per repo with `use:`, and overridable per repo ([setup](setup.md#areas-an
 ## Skills
 
 `adorno-setup`, `adorno-profile`, `adorno-voice`, `adorno-learn` (the profile that learns from your
-corrections), `adorno-github` (`gh` scripts tested without network, runs and permissions), `adorno-watch` (settings and
+corrections, lists its rules with stable ids and counts which ones the runs cite), `adorno-github` (`gh` scripts tested without network, runs and permissions), `adorno-watch` (settings and
 memory of the Slack and Notion watches), `adorno-notion-sync` (the properties of the Notion spec page at each step,
 from your repo config), `adorno-llm` (a task sent to an OpenAI-compatible model),
 `adorno-run-plan` (run a plan from the session), `adorno-journal` (the journal of every run: who did what, with which
@@ -72,7 +72,7 @@ src/
   workflows/<domain>/   <action>.md → workflow:<domain>:<action>
   skills/               adorno-* (setup, profile, voice, learn, github, watch, llm, run-plan, journal, commit)
   **/SCHEMA.md          → mermaid diagram of a family, domain or skill (not an item, not shipped to dist/)
-viewer/                 the run journal's viewer, served by bin/kit serve (a tool of this repo, not shipped to dist/)
+viewer/                 the run journal's viewer and the memory view, served by bin/kit serve (a tool of this repo, not shipped to dist/)
 repos.yaml              default public settings (code areas and their agents and skills, permissions)
 local.example/          template of your personal layer
 vendor/                 imported skills and agents (kit import), pinned in kit.lock

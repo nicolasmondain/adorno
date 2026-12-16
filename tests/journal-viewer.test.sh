@@ -23,6 +23,7 @@ V="$ROOT/viewer"
 for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js; do
   [ -s "$V/$f" ] && ok "viewer/$f" || ko "viewer/$f is missing"
 done
+[ -s "$V/memory.js" ] && ok "viewer/memory.js, the memory view" || ko "viewer/memory.js is missing"
 found="$(grep -n -E '#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(' "$V"/viewer.css "$V"/*.js "$V"/index.html | grep -v 'location.hash' || true)"
 [ -z "$found" ] && ok "colours are written in tokens.css only" || ko "a colour outside tokens.css" "$found"
 found="$(grep -n -E "font-family|font:" "$V"/viewer.css | grep -v 'var(--font' | grep -v 'font: inherit' || true)"
@@ -43,17 +44,25 @@ for d in "$F1" "$F2" "$F3"; do
   cp -R "$FIX/$d" "$RUNS/$d"
   for f in "$RUNS/$d"/*.jsonl; do sed -e "s|__RUNS__|$RUNS|g" -e "s|__ROOT__|$TMP|g" "$f" >"$f.tmp" && mv "$f.tmp" "$f"; done
 done
+# the memory view's data: two journals citing profile rules, the candidates next to the runs folder (as in ~/.adorno),
+# the fixture profile (its voice next to it) and auto-memory, read in place: the server writes nothing
+MEMFIX="$ROOT/tests/fixtures/memory"
+cp -R "$FIX"/memory-20260201T100000-4000-1 "$FIX"/memory-20260202T090000-4001-1 "$RUNS/"
+mkdir -p "$TMP/learn" && cp "$MEMFIX/learn/candidates.json" "$TMP/learn/"
 python3 "$FIX/gen-large.py" 10000 >"$RUNS/$LARGE/events.jsonl"
 [ "$(wc -l <"$RUNS/$LARGE/events.jsonl")" -gt 9000 ] && ok "a large synthetic journal (thousands of events, 30 agents)" || ko "large journal"
 python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RUNS/$LARGE/events.jsonl" >"$TMP/invalid" 2>&1 \
   && ok "... valid against the schema" || ko "the large journal is not valid" "$(head -3 "$TMP/invalid")"
 
-"${KIT[@]}" serve --port 0 --runs "$RUNS" >"$TMP/url" 2>"$TMP/serve.err" & SERVER=$!
+"${KIT[@]}" serve --port 0 --runs "$RUNS" --profile "$MEMFIX/skills/adorno-profile/references" --memory "$MEMFIX/projects" \
+  >"$TMP/url" 2>"$TMP/serve.err" & SERVER=$!
 tries=0; until [ -s "$TMP/url" ] || [ "$tries" -ge 300 ]; do tries=$((tries + 1)); sleep 0.1; done
 URL="$(head -n 1 "$TMP/url" | sed 's|/$||')"
 [ -n "$URL" ] && ok "kit serve serves the viewer" || ko "kit serve did not start" "$(cat "$TMP/serve.err")"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/")" = 200 ] && [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/app.js")" = 200 ] \
   && ok "the page and its scripts are there" || ko "the viewer is not served"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/memory.js")" = 200 ] && [ "$(curl -s "$URL/api/memory" | jq '.profile and (.rules | length) > 0')" = true ] \
+  && ok "the memory view and the fixture profile are served" || ko "the memory view or its data is not served"
 start="$(python3 -c 'import time; print(int(time.time() * 1000))')"
 curl -s "$URL/api/runs/$LARGE" -o "$TMP/large.json"
 took=$(( $(python3 -c 'import time; print(int(time.time() * 1000))') - start ))
