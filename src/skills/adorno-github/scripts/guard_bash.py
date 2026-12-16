@@ -816,6 +816,11 @@ def allowable(command, cwd):
         elif adorno_script(ws[0], here):
             if not safe_paths(args, here):
                 return None
+            # review-run writes its OUT_JSON (3rd positional), which need not exist yet: in the run folder too
+            if os.path.basename(os.path.realpath(os.path.join(here, os.path.expanduser(ws[0])))) == "review-run":
+                parsed = options(args, {"--untrusted"}, {"--repo", "--dir", "--base", "--spec", "--timeout"}, here)
+                if parsed is None or len(parsed[0]) < 3 or not safe_file(parsed[0][2], here):
+                    return None
             wanted = True
         elif prog == "git" and ws[0] == "git":
             where, i = here, 0

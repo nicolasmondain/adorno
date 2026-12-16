@@ -1167,6 +1167,8 @@ if [ -x "$RR" ]; then
   expect_exit 2 "no --repo" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --dir "$W" --base "$RR_BASE"
   expect_exit 2 "a missing brief" -- rr astra agent:review:code "$RRF" "$TMP/none.md" --repo acme/app --dir "$W" --base "$RR_BASE"
   expect_exit 2 "a base git cannot diff" -- rr "${RRA[@]:0:8}" --base nope
+  expect_exit 2 "a --base that is an option (git diff would read --output=)" -- rr "${RRA[@]:0:8}" --base "--output=$TMP/rr-pwn"
+  [ ! -e "$TMP/rr-pwn...HEAD" ] && ok "... git writes no file" || ko "... git writes no file"
   expect_exit 2 "a --timeout that is not seconds" -- rr "${RRA[@]}" --timeout 0
   expect_exit 2 "an unknown flag" -- rr "${RRA[@]}" --sandbox workspace-write
   expect_exit 2 "an OUT_JSON in no folder" -- rr astra agent:review:code "$TMP/none/r.json" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
@@ -2838,6 +2840,10 @@ guard_at pass "$C" "" "$S/pr-open acme/docs fix/lem-8-x 'fix: x' $TMP/loose.txt"
 guard_at pass "$C" "" "$S/pr-workspace acme/docs#42 --dir /etc"
 guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/review-code@astra.json ~/.ssh/id_rsa --repo acme/docs --dir . --base abc123"
 guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir /etc --base abc123"
+# review-run writes OUT_JSON: checked even when it does not exist yet, in the run folder like the brief
+guard_at pass "$C" "" "$S/review-run astra agent:review:code ~/x.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code /tmp/other/x.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
+guard_at pass "$C" "" "$S/review-run astra --base abc123 agent:review:code --untrusted ~/x.json .agent-run/x/brief.md --repo acme/docs --dir ."
 guard_at pass "$C" "" "git commit --file=$TMP/loose.txt"
 guard_at pass "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --areas $TMP/loose.txt"
 guard_at pass "$C" "" "$S/review-merge --expect $TMP/loose.txt .agent-run/x/reviews"

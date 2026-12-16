@@ -22,9 +22,9 @@
 # of the CLI is retried once; missing cli, token_env not set and untrusted are not (--untrusted on a codex runner: no
 # CLI starts, it cannot be made tool-less). Past --timeout, the CLI and its children are killed. Prints {file, failed?}.
 # ADORNO_DRY_RUN=1: prints {dryRun, runner, cli, argv, prompt_bytes}, starts nothing, writes nothing.
-# Exit 0 a file was written (or a dry run); 2 usage (unknown runner or agent, a missing file or option, a --base git
-# cannot diff); 3 undeclared repo; 4 models.external false, a token_env that names no model key variable, or a
-# base_url without token_env (or the reverse). Nothing is written on a non-zero exit.
+# Exit 0 a file was written (or a dry run); 2 usage (unknown runner or agent, a missing file or option, a --base
+# that is not a commit or git cannot diff); 3 undeclared repo; 4 models.external false, a token_env that names no model
+# key variable, or a base_url without token_env (or the reverse). Nothing is written on a non-zero exit.
 . "$(dirname "$0")/_lib.sh"
 
 usage="usage: review-run RUNNER AGENT OUT_JSON BRIEF_FILE --repo owner/repo --dir WORKTREE --base REF [--spec FILE] [--untrusted] [--timeout SECONDS]"
@@ -48,6 +48,9 @@ done
 [ -d "$(dirname "$out")" ] || die "OUT_JSON: no folder for '$out'" "$E_USAGE"
 [ -f "$brief" ] || die "BRIEF_FILE: no file '$brief'" "$E_USAGE"
 [ -d "$dir" ] || die "--dir: no folder '$dir'" "$E_USAGE"
+# a commit, never an option: `--base --output=x` would make git diff write x
+[[ "$base" != -* ]] && git -C "$dir" rev-parse --verify --quiet "$base^{commit}" >/dev/null \
+  || die "--base: not a commit '$base'" "$E_USAGE"
 # a fork's workspace carries pr-workspace's marker: untrusted even when the session forgets --untrusted
 [ ! -f "$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null)/adorno-untrusted" ] || untrusted=1
 [ -z "$spec" ] || [ -f "$spec" ] || die "--spec: no file '$spec'" "$E_USAGE"
