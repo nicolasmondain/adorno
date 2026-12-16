@@ -1440,6 +1440,10 @@ expect_exit 1 "review-merge, a profile learn-rules cannot read: fails, never rea
 grep -q "learn-rules failed (exit 1): .*decode" "$TMP/err" && ok "... learn-rules, its exit code and its error on stderr" \
   || ko "review-merge does not name the learn-rules failure" "$(cat "$TMP/err")"
 rm "$SK/adorno-profile/references/broken.md"
+mkdir -p "$TMP/no-learn"; cp -R "$ROOT/src/skills/adorno-github" "$TMP/no-learn/"
+expect_exit 0 "review-merge, rules named and no adorno-learn skill installed" -- "$TMP/no-learn/adorno-github/scripts/review-merge" "$TMP/reviews-rules"
+expect_jq "... every id is unknown, as without a profile" '(.unknown_rules | length) == 6 and all(.findings[]; has("rules") | not)'
+[ ! -s "$TMP/err" ] && ok "... and nothing on stderr" || ko "review-merge wrote to stderr without adorno-learn" "$(cat "$TMP/err")"
 
 echo "review-analysis"
 RAFIX="$ROOT/tests/fixtures/review-analysis/run/pr-22223" PRD="$TMP/ra/pr-22223" AF="$KH/state/review-analyzed.json"
