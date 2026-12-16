@@ -322,13 +322,18 @@ expect_exit 0 "workspace settings alone" -- "$S/notion-step" plan start "$RD" ac
 expect_jq "... apply" '.properties.Lifecycle == "Planned" and .properties.Owner == "workspace"'
 expect_exit 0 "a repo without notion_spec" -- "$S/notion-step" plan start "$RD" other/thing
 expect_jq "... is skipped" '.skip | test("sets no notion_spec.start")'
-expect_exit 0 "a step the repo does not set" -- "$S/notion-step" plan pr_opened "$RD" acme/app
-expect_jq "... is skipped" '.skip | test("notion_spec.pr_opened")'
-expect_exit 2 "{{pr_url}} needs --pr-url" -- "$S/notion-step" plan pr_opened "$RD" acme/docs
+expect_exit 0 "pr_opened on a repo that sets no properties for it" -- "$S/notion-step" plan pr_opened "$RD" acme/app --pr-url https://github.com/acme/app/pull/4
+expect_jq "... still comments the PR link" '.properties == {} and .comment == "PR opened: https://github.com/acme/app/pull/4"'
+expect_exit 2 "pr_opened needs --pr-url" -- "$S/notion-step" plan pr_opened "$RD" acme/docs
 expect_exit 2 "--pr-url without a value" -- "$S/notion-step" plan pr_opened "$RD" acme/docs --pr-url
 expect_exit 2 "--pr-url that is not a PR URL" -- "$S/notion-step" plan pr_opened "$RD" acme/docs --pr-url "https://evil.example/x"
 expect_exit 0 "plan pr_opened" -- "$S/notion-step" plan pr_opened "$RD" acme/docs --pr-url https://github.com/acme/docs/pull/9
-expect_jq "... PR url filled" '.properties == {Lifecycle: "In Code Review", PR: "https://github.com/acme/docs/pull/9"}'
+expect_jq "... PR url filled, PR link commented" '.properties == {Lifecycle: "In Code Review", PR: "https://github.com/acme/docs/pull/9"}
+  and .comment == "PR opened: https://github.com/acme/docs/pull/9"'
+expect_exit 0 "done records pr_opened" -- "$S/notion-step" "done" pr_opened "$RD"
+expect_jq "... with its comment" '.comment == "PR opened: https://github.com/acme/docs/pull/9"'
+expect_exit 0 "start has no comment" -- "$S/notion-step" plan start "$RD" acme/docs
+expect_jq "..." 'has("comment") | not'
 expect_exit 2 "unknown step" -- "$S/notion-step" plan merged "$RD" acme/docs
 expect_exit 2 "missing run folder" -- "$S/notion-step" plan start "$TMP/nope" acme/docs
 expect_exit 3 "undeclared repo" -- "$S/notion-step" plan start "$RD" nobody/repo

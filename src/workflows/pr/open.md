@@ -74,5 +74,6 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
    step 3 rule, and call again; one
    `--attach` per screenshot or video, 50 at most): registry reviewers without the author.
 5. With an `.agent-run` folder: `adorno-notion-sync pr_opened <folder> owner/repo --pr-url <PR URL>` (the Notion page
-   used as the spec gets the repo's `notion_spec.pr_opened` properties; a Notion failure is reported, the PR stays).
+   used as the spec gets the repo's `notion_spec.pr_opened` properties and a comment with the PR link; nothing without
+   a Notion page in the request or a Notion connector; a Notion failure is reported, the PR stays).
 6. Return the PR URL, ready or draft, and suggest `workflow:pr:watch owner/repo#N`.
