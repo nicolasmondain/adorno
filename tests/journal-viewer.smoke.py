@@ -804,6 +804,12 @@ def main(argv):
         themed.reload()
         themed.wait_for_selector("#runs .need")
         check("... and so does going back to dark", colours()["bg"] == [20, 20, 19] and toggle.get_attribute("aria-pressed") == "false")
+        themed.evaluate("localStorage.setItem('adorno-viewer-theme', 'banana')")
+        themed.reload()
+        themed.wait_for_selector("#runs .need")
+        check("a stored value that is not 'light' gives the dark theme, the button not pressed",
+              themed.evaluate("document.documentElement.dataset.theme") is None and colours()["bg"] == [20, 20, 19]
+              and toggle.get_attribute("aria-pressed") == "false", str(colours()["bg"]))
 
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))
