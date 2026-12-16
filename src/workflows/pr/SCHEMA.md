@@ -61,7 +61,7 @@ flowchart TD
   FX --> SR["Self-review of the fixer: one pass, section copied into status.md"]
   SR --> RP
   V -->|"no"| DP["Depth from spec QA (smoke, standard, deep); a red or orange front finding raises it to deep, said in status.md"]
-  DP --> E2["Repo has e2e: impacted specs (areas e2e, then spec files touched; full if empty or deep) into qa/e2e.log; red spec: fix of its area, 2 rounds"]
+  DP --> E2["Repo has e2e: impacted specs (areas e2e, then spec files touched; full if empty or deep) into qa/e2e.log; red spec: fix of its area, 2 rounds; a fail or skip mark added on the branch: Proof missing"]
   E2 --> PF["Proof in qa/: tests.log always; from standard, journeys recorded by workflow (Playwright, never a terminal; none if no screen reaches the path): fix and refactor before/after, feature final; deep adds states, roles, -mobile journeys, axe in observed"]
   V -->|"cap reached"| DR["No PR yet: draft, open points first; PR open: not pushed; status.md"]
   PF --> QC["qa-check (issue:fix, feature:build, feature:refactor or visible change; --spec when the run has spec.md or diagnosis.md) into qa/qa-check.json"]

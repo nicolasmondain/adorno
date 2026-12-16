@@ -85,8 +85,11 @@ command.
      or depth `deep` → the full suite; never `--only-changed`. A red spec → the `fix` of its area (`pr-areas --files
      <spec>`), as for a failing hook in step 2: two rounds at most, each fix reviewed like a round of step 4; still red
      → `Proof missing: e2e <spec>`. A round never adds an expected-to-fail or skip mark to the red spec (Playwright
-     `test.fail`, `test.skip`, `test.fixme`; the test family's rule to mark a bug does not apply here): a spec marked
-     that way in the round is `Proof missing: e2e <spec>` too;
+     `test.fail`, `test.skip`, `test.fixme`, or the runner's equivalent; the test family's rule to mark a bug does
+     not apply here), and the whole branch is read, not the round: an e2e spec that `git diff origin/<base>...HEAD`
+     leaves with such a mark the base did not have is `Proof missing: e2e <spec>` too, whichever step added it
+     (`workflow:issue:fix`'s own temporary mark is removed by its second `test(e2e)` commit before ship, so the net
+     diff does not flag it);
    - a visible change (a touched area with a `qa` agent, `by_area.<a>.qa`, or the request changes what a user sees)
      without a screenshot or a video in `qa/` → that `qa` agent (null: `fallbacks.qa`) on the branch, with its area's
      `skills`, on local or seeded data only: a journey per acceptance criterion it can show, its media in `qa/`;
@@ -131,9 +134,10 @@ command.
      from `qa/` and never attached (redo it on clean data, or count it missing). A video not checked for secrets over
      its whole length is never attached and counts as `Proof missing: video <moment> <journey>`;
    - still missing (no `tests.log`, a visible change without clean media, or a `Proof missing:` line above) → the PR
-     goes out or stays **draft**, its `Proof missing: <what>` lines first in its description and in `status.md`. A
-     proof is never invented, nor taken from another commit than the one it stands for (the last commit; a `before-`:
-     the code before the change);
+     goes out or stays **draft**, its `Proof missing: <what>` lines first in its description and in `status.md`,
+     under a `## Proof` heading that each pass of this step rewrites as a whole (a line from an earlier pass never
+     survives a proof redone). A proof is never invented, nor taken from another commit than the one it stands for
+     (the last commit; a `before-`: the code before the change);
    - a run with `qa/refactor-gate.json` (`workflow:feature:refactor`): after the last fix round, the tests again in
      the baseline's format and `refactor-gate --dir <worktree>` with the `base` of that JSON and the run's `baseline/` report, its
      answer rewritten there; a refusal or an exit 2 (nothing proven) is a proof missing (draft, `Proof missing:

@@ -22,8 +22,9 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
 2. **The verdict** of the review loop (`workflow:pr:ship` step 4, in the run's `reviews/`) and **the proof** (step 5,
    the run's `qa/`), read from its files: complete when `qa/tests.log` is there, `qa/qa-check.json` reads `ok: true`
    and `agent:adorno`'s `qa/verdict.md` has no `refused` row, and step 5 left no `Proof missing:` line in the run's
-   `status.md`. A run step 5 runs no `qa-check` on (another workflow than `issue:fix`, `feature:build` and
-   `feature:refactor`, no visible change) needs no `qa/qa-check.json` nor `qa/verdict.md`;
+   `status.md` (its `## Proof` block, rewritten by its last pass). A run step 5 runs no `qa-check` on (another
+   workflow than `issue:fix`, `feature:build` and `feature:refactor`, no visible change) needs no `qa/qa-check.json`
+   nor `qa/verdict.md`;
    any other run without `qa/qa-check.json` is not (`Proof missing: video check unavailable (no qa/qa-check.json)`). Clean and the proof complete → the PR goes out ready for review; a 🔴 or 🟠 still open after
    the cap, or a proof missing → as draft, its description opened by the `Proof missing: <what>` lines of step 5
    (`status.md`; a gap of `qa-check.json` is `Proof missing: <kind> <journey> <moment>`), then those 🔴 and 🟠.
