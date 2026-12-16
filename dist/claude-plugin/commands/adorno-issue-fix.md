@@ -31,7 +31,7 @@ Input: $ARGUMENTS
    (the Notion page of the report gets the repo's `notion_spec.start` properties; nothing to do without a Notion
    page or without that setting).
 4. Branch `fix/<n>-<slug>` (no issue: `fix/<slug>`) from the base. **Before any change**, the bug on video: the
-   `qa` agent of the diagnosis's area (`pr-areas` `by_area.<a>.qa`, null: `agent:test:e2e`) writes the user path of
+   `qa` agent of the diagnosis's area (`pr-areas` `by_area.<a>.qa`, null: `fallbacks.qa`) writes the user path of
    the repro of `diagnosis.md` in `<.agent-run folder>/qa/journeys.md` and records it on the branch as it is, in the
    screen that shows the bug → `qa/before-<journey>.<ext>`, the error visible in it. A bug no screen reaches: no
    video (`agent:test:e2e` § No interface), the red test is its proof. A bug that recording does not show:

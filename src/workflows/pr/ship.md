@@ -68,12 +68,12 @@ command.
    - always: the raw output of the tests, lint and typecheck run on the last commit → `qa/tests.log` (kept in the
      run: `gh` attaches only images and videos, and a PR body stops at 65,536 characters);
    - a visible change (`pr-areas` gives an area with a `qa` agent, or the request changes what a user sees) without
-     a screenshot or a video in `qa/` → that `qa` agent (`agent:test:e2e` by default) on the branch, with its area's
+     a screenshot or a video in `qa/` → that `qa` agent (null: `fallbacks.qa`) on the branch, with its area's
      `skills`, on local or seeded data only: a journey per acceptance criterion it can show, its media in `qa/`;
    - **the visual justification**, on top of the proof, by the run's workflow (as given to `run-begin`). Each journey
      is written once in `qa/journeys.md` (`agent:test:e2e` § Journeys: id, the user path step by step, its seeded
      data, what is expected), so that every recording of it replays the same path; it is recorded by the `qa` agent
-     of its area (`agent:test:e2e` by default) in the interface (`agent:test:e2e` § No interface):
+     of its area (null: `fallbacks.qa`) in the interface (`agent:test:e2e` § No interface):
      - `workflow:issue:fix`: `qa/before-<journey>.<ext>`, the bug on the base, recorded before the fix
        (`workflow:issue:fix` step 4), then `qa/after-<journey>.<ext>`, the same journey on the last commit, without
        the error;
