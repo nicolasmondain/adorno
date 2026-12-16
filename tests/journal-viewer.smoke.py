@@ -120,6 +120,25 @@ def main(argv):
         check("every day open, every run is a row", page.locator("tr[data-run]").count() == len(listed))
         lefts = page.evaluate("[...document.querySelectorAll('#runs tr[data-run]')].map((r) => [...r.cells].map((c) => Math.round(c.getBoundingClientRect().left)).join(' '))")
         check("... its columns lined up from one day to the next", len(set(lefts)) == 1, str(sorted(set(lefts))))
+        # between the phone and the desk: a row still names its workflow on one line, whichever layout draws it (a run
+        # with no workflow shows its id, which a table's column may wrap)
+        for width in (760, 800, 961):   # 961: the narrowest window that still draws the table
+            page.set_viewport_size({"width": width, "height": 800})
+            rows = page.evaluate("""[...document.querySelectorAll('#runs tr[data-run]')].map((r) => {
+              const cell = r.cells[0], link = cell.querySelector('a');
+              return { named: link.textContent !== link.title, cell: Math.round(cell.getBoundingClientRect().width), link: Math.round(link.getBoundingClientRect().width), lines: link.getClientRects().length,
+                       row: Math.round(r.getBoundingClientRect().height), table: getComputedStyle(cell).display === 'table-cell',
+                       lefts: [...r.cells].map((c) => Math.round(c.getBoundingClientRect().left)).join(' ') };
+            })""")
+            named = [r for r in rows if r["named"]]
+            worst = [max(named, key=lambda r: r["lines"]), min(named, key=lambda r: r["cell"] - r["link"]), max(named, key=lambda r: r["row"])]
+            check(f"at {width} px a workflow's link to its run is on one line, in a cell wide enough for it, the row at most 60 px tall",
+                  len(named) >= 5 and all(r["lines"] == 1 and r["cell"] >= r["link"] and r["row"] <= 60 for r in named), str(worst))
+            check(f"... and at {width} px a row drawn as a table leaves its workflow 120 px, lined up from day to day",
+                  any(r["table"] for r in rows) == (width > 960) and all(not r["table"] or r["cell"] >= 120 for r in rows) and len({r["lefts"] for r in rows if r["table"]}) <= 1, str(worst[1]))
+            check(f"... and at {width} px the page never scrolls sideways",
+                  page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        page.set_viewport_size({"width": 1280, "height": 800})
         named = page.locator(".day-toggle").evaluate_all("(ts) => ts.map((t) => getComputedStyle(t, '::before').content)")
         check("a day's name is its label and count, the triangle is not read",
               page.get_by_role("button", name=re.compile(r"^Today · ")).count() == 1
