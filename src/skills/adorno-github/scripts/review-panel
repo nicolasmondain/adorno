@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Usage: review-panel owner/repo --workflow ID [--panel TIER,TIER…|off] [--areas FILE] (or < pr-areas.json)
+# Usage: review-panel owner/repo --workflow ID [--panel ENTRY,ENTRY…|off] [--areas FILE] (or < pr-areas.json)
 # The review runs of a change: every reviewer of pr-areas' `review`, once per entry of the panel when it is one of the
 # reviewers the panel multiplies, once otherwise. Panel: --panel, else the repo's review.workflows.<ID>.panel, else
 # review.panel, else none; `off` or [] = none. Multiplied: review.agents, else areas.always.review (only those pr-areas
-# selected). A tier becomes the Claude model of models.tiers.claude, else of the registry's tier map (bin/kit install).
-# Prints JSON [{agent, model, file, skills, ponytail}] in pr-areas' order: `model` null and file reviews/<slug>.json
-# for a single run (slug: the id without `agent:`, `:` → `-`), else reviews/<slug>@<model>.json, then -2, -3… for a
-# model met again. `skills` and `ponytail` are pr-areas' own. pr-areas' JSON: --areas FILE, else stdin (a run's
-# guard reads a file argument, never a `<` redirect).
+# selected). An entry is a tier, which becomes the Claude model of models.tiers.claude, else of the registry's tier map
+# (bin/kit install); else a runner of the repo's models.runners: `model` is its name and `runner` its entry ({cli,
+# model, base_url?, token_env?}). models.external false: runner entries dropped, one line on stderr.
+# Prints JSON [{agent, model, runner?, file, skills, ponytail}] in pr-areas' order: `model` null and file
+# reviews/<slug>.json for a single run (slug: the id without `agent:`, `:` → `-`), else reviews/<slug>@<model>.json,
+# then -2, -3… for a model met again. `skills` and `ponytail` are pr-areas' own. pr-areas' JSON: --areas FILE, else
+# stdin (a run's guard reads a file argument, never a `<` redirect).
 . "$(dirname "$0")/_lib.sh"
 
-usage="usage: review-panel owner/repo --workflow ID [--panel TIER,TIER…|off] [--areas FILE] (or < pr-areas.json)"
+usage="usage: review-panel owner/repo --workflow ID [--panel ENTRY,ENTRY…|off] [--areas FILE] (or < pr-areas.json)"
 split_repo "${1:-}"; shift
 workflow="" panel_arg="" panel_given="" areas_file=""
 while [ $# -gt 0 ]; do
@@ -27,34 +29,46 @@ areas="$(cat ${areas_file:+"$areas_file"})"
 jq -e '(.review | type) == "array"' >/dev/null 2>&1 <<<"$areas" || die "${areas_file:-stdin}: pr-areas' JSON, with a review list" "$E_USAGE"
 conf="$(repo_conf "$REPO")"
 
-# the panel's tiers, one per line
-tiers=""
+# the panel's entries (tiers or runners), one per line
+entries=""
 if [ -n "$panel_given" ]; then
-  [[ "$panel_arg" =~ ^(off|[a-z]+(,[a-z]+)*)$ ]] || die "--panel: off or a comma list of tiers, got '$panel_arg'" "$E_USAGE"
-  [ "$panel_arg" = off ] || tiers="$(tr ',' '\n' <<<"$panel_arg")"
+  [[ "$panel_arg" =~ ^(off|[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*)$ ]] \
+    || die "--panel: off or a comma list of tiers or runners, got '$panel_arg'" "$E_USAGE"
+  [ "$panel_arg" = off ] || entries="$(tr ',' '\n' <<<"$panel_arg")"
 else
-  tiers="$(jq -r --arg w "$workflow" '(.review.workflows[$w].panel // .review.panel // [])[]' <<<"$conf")"
+  entries="$(jq -r --arg w "$workflow" '(.review.workflows[$w].panel // .review.panel // [])[]' <<<"$conf")"
 fi
 map="$(jq -c --argjson conf "$conf" '(.tiers.claude // {}) + ($conf.models.tiers.claude // {}) | del(.inherit)' "$REGISTRY")"
-models="[]"
-for t in $tiers; do
+runners="$(jq -c '.models.runners // {}' <<<"$conf")"
+external="$(jq -r '.models.external != false' <<<"$conf")"
+models="[]" dropped=""
+for t in $entries; do
   m="$(jq -r --arg t "$t" '.[$t] // empty' <<<"$map")"
-  if [ -z "$m" ]; then
+  if [ -n "$m" ]; then
+    models="$(jq -c --arg m "$m" '. + [{model: $m}]' <<<"$models")"
+  elif jq -e --arg t "$t" 'has($t)' >/dev/null <<<"$runners"; then
+    if [ "$external" = true ]; then
+      models="$(jq -c --arg t "$t" --argjson r "$runners" \
+        '. + [{model: $t, runner: ($r[$t] | {cli, model, base_url, token_env} | with_entries(select(.value != null)))}]' <<<"$models")"
+    else
+      dropped="${dropped:+$dropped, }$t"
+    fi
+  else
     jq -e '.tiers.claude' "$REGISTRY" >/dev/null \
       || die "the registry has no tier map (installed before review panels): run bin/kit install"
-    die "panel: '$t' is not a tier (tiers: $(jq -r 'keys_unsorted | join(", ")' <<<"$map"))" "$E_USAGE"
+    die "panel: '$t' is neither a tier (tiers: $(jq -r 'keys_unsorted | join(", ")' <<<"$map")) nor a runner (runners: $(jq -r 'keys_unsorted | join(", ")' <<<"$runners"))" "$E_USAGE"
   fi
-  models="$(jq -c --arg m "$m" '. + [$m]' <<<"$models")"
 done
+[ -z "$dropped" ] || echo "review-panel: models.external is false for $REPO: runners dropped: $dropped" >&2
 
 jq --argjson conf "$conf" --argjson models "$models" '
   ($conf.review.agents // $conf.areas.always.review // []) as $multi
   # each panel entry: its model and its file tag, the model again with -2, -3… when the panel names it twice
-  | [$models | to_entries[] | .value as $m | .key as $i
-     | {model: $m, tag: ([$models[:$i][] | select(. == $m)] | length | if . == 0 then $m else "\($m)-\(. + 1)" end)}] as $runs
+  | [$models | to_entries[] | .value.model as $m | .key as $i
+     | .value + {tag: ([$models[:$i][] | select(.model == $m)] | length | if . == 0 then $m else "\($m)-\(. + 1)" end)}] as $runs
   | .skills as $skills | .ponytail as $ponytail
   | [.review[] as $a | ($a | sub("^agent:"; "") | gsub(":"; "-")) as $slug
      | if ($runs | length) > 0 and ($multi | index([$a])) != null
-       then $runs[] | {agent: $a, model, file: "reviews/\($slug)@\(.tag).json"}
+       then $runs[] | {agent: $a, model} + (if .runner then {runner} else {} end) + {file: "reviews/\($slug)@\(.tag).json"}
        else {agent: $a, model: null, file: "reviews/\($slug).json"} end
      | . + {skills: $skills, ponytail: $ponytail}]' <<<"$areas"

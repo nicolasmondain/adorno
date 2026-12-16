@@ -997,6 +997,41 @@ if [ -f "$REAL" ]; then
   expect_exit 1 "a panel on a registry without tiers" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
   grep -q "bin/kit install" "$TMP/err" && ok "... names bin/kit install" || ko "... names bin/kit install" "$(cat "$TMP/err")"
   expect_exit 0 "... no panel there still works" -- "$RP" acme/app --workflow workflow:pr:ship --panel off <"$TMP/rp-areas.json"
+  echo "review-panel: runners of models.runners"
+  jq '.repos = {"acme/app": {}, "acme/closed": {"models": {"external": false}},
+                "acme/closedonly": {"models": {"external": false}, "review": {"panel": ["astra", "deepseek"]}}}
+      | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"},
+          "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
+                       "token_env": "OPENROUTER_API_KEY"}}
+      | .defaults.review = {"panel": ["astra", "frontier", "deepseek"]}' "$REAL" >"$TMP/rp-runners.json"
+  reg "$TMP/rp-runners.json"
+  expect_exit 0 "a panel [astra, frontier, deepseek]" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... three runs in panel order, runner on the runner runs only, base_url and token_env on deepseek only" \
+    '[.[] | select(.agent == "agent:review:code")] as $c
+     | ($c | map([.model, .file])) == [["astra", "reviews/review-code@astra.json"], ["fable", "reviews/review-code@fable.json"],
+                                        ["deepseek", "reviews/review-code@deepseek.json"]]
+       and $c[0].runner == {cli: "codex", model: "gpt-6.2-astra"} and ($c[1] | has("runner") | not)
+       and $c[2].runner == {cli: "claude", model: "@preset/dev-deepseek", base_url: "https://llm.example/api", token_env: "OPENROUTER_API_KEY"}
+       and ($c[0] | keys_unsorted) == ["agent", "model", "runner", "file", "skills", "ponytail"]'
+  printf '%s\n' "$out" >"$TMP/rp-runners-panel.json"
+  mkdir -p "$TMP/rp-runners-reviews"
+  expect_exit 0 "review-merge --expect takes a panel with runners" -- "$S/review-merge" --expect "$TMP/rp-runners-panel.json" "$TMP/rp-runners-reviews"
+  expect_jq "... every run expected, none invalid" '(.runs.missing | length) == 7 and .invalid == []'
+  expect_exit 0 "--panel astra,astra" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra,astra <"$TMP/rp-areas.json"
+  expect_jq "... @astra then @astra-2" '[.[] | select(.agent == "agent:review:code") | .file] == ["reviews/review-code@astra.json", "reviews/review-code@astra-2.json"]'
+  expect_exit 0 "--panel astra over the config panel" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra <"$TMP/rp-areas.json"
+  expect_jq "... one runner run per multiplied reviewer" '[.[] | select(.agent == "agent:review:code") | .model] == ["astra"]'
+  expect_exit 2 "an entry that is neither a tier nor a runner" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra,ghost <"$TMP/rp-areas.json"
+  grep -q "tiers: .*runners: astra, deepseek" "$TMP/err" && ok "... names both lists" || ko "... names both lists" "$(cat "$TMP/err")"
+  expect_exit 0 "models.external: false" -- "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... only the tier run left" '[.[] | select(.agent == "agent:review:code") | .model] == ["fable"] and all(.[]; has("runner") | not)'
+  grep -qx "review-panel: models.external is false for acme/closed: runners dropped: astra, deepseek" "$TMP/err" \
+    && ok "... one stderr line names the dropped runners" || ko "... one stderr line names the dropped runners" "$(cat "$TMP/err")"
+  expect_exit 0 "models.external: false, a runners-only panel" -- "$RP" acme/closedonly --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no panel: one run per reviewer, model null" 'all(.[]; .model == null) and length == 3'
+  jq 'del(.tiers)' "$TMP/rp-runners.json" >"$TMP/rp-runners-stale.json"; reg "$TMP/rp-runners-stale.json"
+  expect_exit 0 "a runners-only panel on a registry without tiers" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra,deepseek <"$TMP/rp-areas.json"
+  expect_jq "... no tier needed" '[.[] | select(.agent == "agent:review:code") | .model] == ["astra", "deepseek"]'
   reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"
