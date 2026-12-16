@@ -295,6 +295,14 @@ def main(argv):
         }""")
         check("with no stopped run of today or yesterday, no silent run and no refusal today, the strip says so in a sentence",
               quiet == [0, "Needs youNothing needs you: no run stopped today or yesterday, none silent, no guard refusal today."], str(quiet))
+        empty = page.evaluate("""async () => {
+            const { renderHome } = await import('/home.js');
+            const box = document.createElement('div');
+            renderHome(box, [], Date.now(), { workflow: '', query: '', days: {} });
+            return [box.querySelectorAll('.needs, .kpis, .day').length, box.querySelector('.chip').textContent, box.querySelector('.empty')?.textContent];
+        }""")
+        check("with no run at all, the home has no strip, no band and no day, only a sentence saying where journals come from",
+              empty == [0, "all 0", "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs."], str(empty))
         needs = page.evaluate("""async () => {
             const { needsYou } = await import('/model.js');
             const { renderHome } = await import('/home.js');
