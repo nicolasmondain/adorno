@@ -1043,7 +1043,9 @@ if [ -x "$RR" ]; then
   jq '.repos += {"acme/app": {}, "acme/closed": {"models": {"external": false}}}
       | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"},
           "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
-                       "token_env": "OPENROUTER_API_KEY"}}' "$ROOT/tests/fixtures/repos.json" >"$TMP/rr-reg.json"
+                       "token_env": "OPENROUTER_API_KEY"},
+          "leaky": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "GH_TOKEN"}}' \
+    "$ROOT/tests/fixtures/repos.json" >"$TMP/rr-reg.json"
   reg "$TMP/rr-reg.json"
   W="$TMP/rr-wt"; mkdir -p "$W"
   git -C "$W" init -q; echo a >"$W/a.txt"; git -C "$W" add a.txt; git -C "$W" commit -qm "chore: base"
@@ -1158,10 +1160,116 @@ if [ -x "$RR" ]; then
   expect_exit 2 "a --timeout that is not seconds" -- rr "${RRA[@]}" --timeout 0
   expect_exit 2 "an unknown flag" -- rr "${RRA[@]}" --sandbox workspace-write
   expect_exit 2 "an OUT_JSON in no folder" -- rr astra agent:review:code "$TMP/none/r.json" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
-  expect_exit 2 "a claude runner: not supported yet" -- rr deepseek agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
   expect_exit 3 "an undeclared repo" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo nobody/repo --dir "$W" --base "$RR_BASE"
   expect_exit 4 "models.external: false" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/closed --dir "$W" --base "$RR_BASE"
   [ -z "$(ls "$TMP/rr-out")" ] && [ "$(calls)" = 0 ] && ok "... no file, no call on any refusal" || ko "... no file, no call on any refusal" "$(ls "$TMP/rr-out")"
+
+  echo "review-run: a review on a claude runner (fake claude)"
+  ln -s "$ROOT/tests/fake-claude-runner" "$TMP/rr-bin/claude"
+  export FAKE_CLAUDE_DIR="$TMP/rr-claude" FAKE_CLAUDE_LOG="$TMP/rr-claude.log"
+  RC_TOKEN="rr-fake-token-$RANDOM$RANDOM"  # a known value: it must reach the fake's environment, and nothing else
+  rc_case() { rm -rf "$FAKE_CLAUDE_DIR" "$FAKE_CLAUDE_LOG" "$TMP/rr-out"/*; mkdir -p "$FAKE_CLAUDE_DIR"; : >"$FAKE_CLAUDE_LOG"; }
+  rc() { OPENROUTER_API_KEY="$RC_TOKEN" ANTHROPIC_API_KEY=rr-caller-own-key PATH="$TMP/rr-bin:$PATH" "$RR" "$@"; }
+  ccalls() { wc -l <"$FAKE_CLAUDE_LOG" | tr -d ' '; }
+  envelope() { jq "$1" "$ROOT/tests/fixtures/bench/claude-result.json"; }  # envelope FILTER: the captured one, changed
+  RCF="$TMP/rr-out/review-code@deepseek.json"
+  RCA=(deepseek agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE")
+  RC_REVIEW='{"agent": "agent:review:other", "verdict": "fix", "findings": [{"severity": "major", "file": "a.txt", "line": 2, "title": "t"}]}'
+
+  rc_case
+  envelope ".result = $(jq -Rs . <<<"$RC_REVIEW")" >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "a review: exit 0" -- rc "${RCA[@]}" --spec "$TMP/rr-spec.md"
+  printf '%s\n%s\n' "$out" "$(cat "$TMP/err")" >"$TMP/rc-printed"
+  out="$(cat "$RCF")"
+  expect_jq "... model the runner's name, usage and cost_usd from the envelope" \
+    '. == {agent: "agent:review:code", model: "deepseek", verdict: "fix",
+           findings: [{severity: "major", file: "a.txt", line: 2, title: "t"}],
+           usage: {model: "claude-haiku-5-5", input: 1554, output: 1902, cache_read: 49887, cache_write: 18571},
+           cost_usd: 0.00531947}'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... the CLI's environment: the runner's base_url, the token of token_env, not the caller's own key, in the worktree" \
+    ".base_url == \"https://llm.example/api\" and .token == \"$RC_TOKEN\" and .api_key == \"\" and .pwd == \"$W\""
+  case "$(cat "$FAKE_CLAUDE_DIR/stdin")" in *RR_BRIEF_TEXT*RR_SPEC_TEXT*+RR_DIFF_LINE*'"verdict": "pass | fix | block"'*)
+    ok "... the prompt on stdin" ;; *) ko "... the prompt on stdin" ;; esac
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... argv: -p, json envelope, dontAsk, the model, the repo's settings, Bash in the sandbox" \
+    '.[0] == "-p" and (index(["--output-format", "json"]) != null) and (index(["--permission-mode", "dontAsk"]) != null)
+     and (index(["--model", "@preset/dev-deepseek"]) != null) and (index(["--setting-sources", "project,local"]) != null)
+     and (index(["--tools", "Bash,Read,Grep,Glob"]) != null) and (index(["--allowedTools", "Bash,Read,Grep,Glob"]) != null)
+     and (.[index("--settings") + 1] | fromjson | .sandbox.enabled == true and .sandbox.allowUnsandboxedCommands == false)'
+  expect_jq "... never the prompt, a bypass nor an edit tool" \
+    'all(.[]; test("RR_BRIEF_TEXT|RR_DIFF_LINE|bypassPermissions|dangerously|Edit|Write") | not)'
+  JD_RC="$(jq -r 'select(.workflow == "workflow:test:suite") | .journal' "$KH"/runs/active/*.json)"
+  grep -q '"script": *"review-run"' "$JD_RC/events.jsonl" && ok "... the journal records the call" || ko "... the journal records the call"
+  leaked="$(grep -rlF "$RC_TOKEN" "$FAKE_CLAUDE_LOG" "$TMP/rc-printed" "$RCF" "$JD_RC" || true)"
+  [ -z "$leaked" ] && ok "... the token in no argv, output, review file nor journal" || ko "... the token in no argv, output, review file nor journal" "$leaked"
+
+  rc_case
+  envelope '.is_error = true | .result = "API Error: 429 {\"error\":{\"type\":\"rate_limit_error\"}}" | .api_error_status = 429' >"$FAKE_CLAUDE_DIR/1.envelope"
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "an is_error rate limit, then the retry answers" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... a review" '.verdict == "pass" and .cost_usd == 0.00531947 and (has("failed") | not)'
+  [ "$(ccalls)" = 2 ] && ok "... two calls" || ko "... two calls" "$(ccalls)"
+
+  rc_case
+  envelope '.is_error = true | .result = "API Error: prompt is too long: 1204331 tokens > 1000000 maximum context"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "a prompt past the context, twice" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... marker tokens" '. == {agent: "agent:review:code", model: "deepseek", failed: "tokens"}'
+  [ "$(ccalls)" = 2 ] && ok "... exactly two calls" || ko "... exactly two calls" "$(ccalls)"
+  rc_case
+  printf 'Error: connect ECONNREFUSED llm.example\n' >"$FAKE_CLAUDE_DIR/fail"
+  expect_exit 0 "a CLI that fails without an envelope, twice" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... marker error: its first line" '.failed == "error: Error: connect ECONNREFUSED llm.example"'
+
+  rc_case
+  envelope '.result = "Looks fine to me."' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "prose twice" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... marker invalid json, no cost kept" '. == {agent: "agent:review:code", model: "deepseek", failed: "invalid json"}'
+  [ "$(ccalls)" = 2 ] && ok "... retried once" || ko "... retried once" "$(ccalls)"
+
+  rc_case
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}" | del(.total_cost_usd, .modelUsage)' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "an endpoint that reports no cost" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... no usage, no cost_usd" '. == {agent: "agent:review:code", model: "deepseek", verdict: "pass", findings: []}'
+
+  rc_case
+  expect_exit 0 "token_env not set" -- env -u OPENROUTER_API_KEY PATH="$TMP/rr-bin:$PATH" "$RR" "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... the marker" '. == {agent: "agent:review:code", model: "deepseek", failed: "token_env not set"}'
+  grep -q 'OPENROUTER_API_KEY is not set' "$TMP/err" && ok "... stderr names the variable" || ko "... stderr names the variable" "$(cat "$TMP/err")"
+  [ "$(ccalls)" = 0 ] && ok "... no call" || ko "... no call" "$(ccalls)"
+
+  rc_case
+  GH_TOKEN=rr-gh expect_exit 4 "a token_env that names no model key variable" -- rc leaky agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... no file, no call" || ko "... no file, no call"
+
+  rc_case
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "--untrusted: the claude runner still runs" -- rc "${RCA[@]}" --untrusted
+  out="$(cat "$RCF")"; expect_jq "... a review" '.verdict == "pass"'
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... restricted, no Bash, no setting file of the worktree" \
+    '(index(["--tools", "Read,Grep,Glob"]) != null) and (index(["--allowedTools", "Read,Grep,Glob"]) != null)
+     and (index("--restricted") != null) and (index("--setting-sources") == null) and all(.[]; split(",") | any(. == "Bash") | not)'
+
+  rc_case
+  expect_exit 0 "claude absent from PATH" -- env OPENROUTER_API_KEY="$RC_TOKEN" PATH="$TMP/rr-nocodex:/usr/bin:/bin" "$RR" "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... marker missing cli" '.failed == "missing cli"'
+
+  rc_case
+  expect_exit 0 "ADORNO_DRY_RUN=1" -- env ADORNO_DRY_RUN=1 OPENROUTER_API_KEY="$RC_TOKEN" PATH="$TMP/rr-bin:$PATH" "$RR" "${RCA[@]}"
+  expect_jq "... prints the command, without the token" ".argv[0:2] == [\"claude\", \"-p\"] and (tostring | contains(\"$RC_TOKEN\") | not)"
+  [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... writes nothing, starts nothing" || ko "... writes nothing, starts nothing"
+
+  echo "review-merge: a runner's cost"
+  rm -rf "$TMP/rm-cost"; mkdir -p "$TMP/rm-cost"
+  printf '%s\n' '{"agent": "agent:review:code", "model": "astra", "verdict": "fix", "findings": [{"severity": "major", "file": "a.txt", "line": 2, "title": "t"}], "usage": {"model": "gpt-6.2-astra", "input": 10, "output": 5}, "cost_usd": 0.12}' >"$TMP/rm-cost/review-code@astra.json"
+  printf '%s\n' '{"agent": "agent:review:code", "model": "opus", "verdict": "fix", "findings": [{"severity": "major", "file": "a.txt", "line": 2, "title": "t"}]}' >"$TMP/rm-cost/review-code@opus.json"
+  expect_exit 0 "a runner's review next to a native one" -- "$S/review-merge" "$TMP/rm-cost"
+  expect_jq "... raised_by names the runner, cost_usd on the runner's run only" \
+    '.findings[0].raised_by == ["agent:review:code@astra", "agent:review:code@opus"] and .invalid == []
+     and .runs.ok == [{agent: "agent:review:code", model: "astra", file: "review-code@astra.json", cost_usd: 0.12},
+                      {agent: "agent:review:code", model: "opus", file: "review-code@opus.json"}]'
+  unset FAKE_CLAUDE_DIR FAKE_CLAUDE_LOG
 
   fmt() { awk '/^```json$/ { p = 1; next } p && /^```$/ { exit } p' "$1"; }
   [ -n "$(fmt "$ROOT/src/instructions/10-orchestration.md")" ] \
