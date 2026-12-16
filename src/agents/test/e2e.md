@@ -43,6 +43,9 @@ Expected: <what the screen shows at the end>
 - One file per journey and moment, a video (`.webm`, `.mp4` or `.mov`): `qa/before-<journey>.<ext>`,
   `qa/after-<journey>.<ext>`, `qa/feature-<journey>.<ext>`. A bug's `before-` is recorded until the error shows on
   screen (the message, the wrong value, the stack in the console pane).
+- At depth `deep` (`workflow:pr:ship` step 5): each journey has a `<journey>-mobile` twin, the same `Criterion:` and
+  `Steps:`, its `Data:` naming the 390x844 viewport, recorded on its own; and the axe pass of a journey on the last
+  commit goes in the `observed` cell of its `after` or `feature` row: `axe: <n> violations`, then their rule ids.
 - `qa.md` holds facts, never a verdict: one row per recording (the step screenshots get none), under this header:
 
 ```md
@@ -77,11 +80,12 @@ Expected: <what the screen shows at the end>
 
 #### Exploratory recordings
 
-- With `playwright-cli` (`references/video-recording.md`): `resize 1280 800` before `video-start <file> --cursor`, the
-  same viewport for a journey's `before-` and `after-`; `video-show-actions`; one `video-chapter "<step>"` before each
-  step of `Steps:`; in a `before-`, the error stays on screen at least 2 s before `video-stop`.
-- With `webapp-testing`: the context's viewport at 1280x800 and the same 2 s on the error; it has no cursor, chapters
-  or action callouts.
+- With `playwright-cli` (`references/video-recording.md`): `resize 1280 800` (a `-mobile` journey: `resize 390 844`)
+  before `video-start <file> --cursor`, the same viewport for a journey's `before-` and `after-`;
+  `video-show-actions`; one `video-chapter "<step>"` before each step of `Steps:`; in a `before-`, the error stays on
+  screen at least 2 s before `video-stop`.
+- With `webapp-testing`: the context's viewport at 1280x800 (a `-mobile` journey: 390x844) and the same 2 s on the
+  error; it has no cursor, chapters or action callouts.
 
 ### No interface
 
