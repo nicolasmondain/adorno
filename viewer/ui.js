@@ -7,7 +7,8 @@ import { compareRows, formatClock, formatCount, formatDuration, formatTokens, vi
 const LOG_CHUNK = 200; // rows of the text log added per tick, so a long run never freezes the page
 
 // The runs a run can be compared with (the home is home.js), one row each. onOpen(id), onCompare(id).
-// shortcut: every run is listed, not narrowed; reuse the home's search here when a journal folder outgrows a screenful
+// shortcut: every run is listed, not narrowed, though a folder of a thousand runs outgrows a screenful; narrow it with
+// holds() in PR 2 (feat/viewer-run-lanes), where comparison moves to Lanes
 export function renderPicker(root, runs, compareWith, handlers) {
   root.replaceChildren(
     el("table", { class: "runs" },
