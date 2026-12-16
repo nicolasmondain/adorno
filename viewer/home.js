@@ -1,9 +1,9 @@
 // The home: what needs the owner, today's figures, then the runs by local day (today open, earlier days collapsed
-// with their count), narrowed by the workflow chips. Only the rows of an open day are in the page, so a list of
-// thousands of runs stays light.
+// with their count), narrowed by the search and the workflow chips. Only the rows of an open day are in the page, so
+// a list of thousands of runs stays light.
 
 import { el } from "./dom.js";
-import { byDay, dayLabel, dayOf, formatCount, formatDuration, liveness, needsYou, todayKpis } from "./model.js";
+import { byDay, dayLabel, dayOf, formatCount, formatDuration, holds, liveness, needsYou, todayKpis } from "./model.js";
 
 const shortName = (workflow) => (workflow || "").replace(/^workflow:/, "");
 
@@ -77,8 +77,9 @@ function band(runs, now) {
     figure("tokens out", formatCount(k.out)));
 }
 
-// One day: its toggle, and its rows only while it is open (view.days[day] keeps what the reader chose). The bars
-// compare the runs of that day.
+// One day: its toggle, and its rows only while it is open (view.days[day] keeps what the reader chose). While a
+// query is set, every day shown holds a match and opens, without touching view.days: clearing the query gives the
+// days back as the reader left them. The bars compare the runs of that day.
 function day({ day: key, runs }, now, view) {
   const id = `day-${key || "none"}`;
   const body = el("tbody");
@@ -89,7 +90,7 @@ function day({ day: key, runs }, now, view) {
   const toggle = el("button", { class: "day-toggle", "data-day": key, "aria-controls": id },
     dayLabel(key, now), " ", el("span", { class: "count", text: `${runs.length} run${runs.length === 1 ? "" : "s"}` }));
   const show = (open) => {
-    view.days[key] = open;
+    if (!view.query) view.days[key] = open;
     toggle.setAttribute("aria-expanded", String(open));
     table.hidden = !open;
     if (!open) return body.replaceChildren();
@@ -98,25 +99,42 @@ function day({ day: key, runs }, now, view) {
     body.replaceChildren(...runs.map((run) => row(run, now, max)));
   };
   toggle.addEventListener("click", () => show(toggle.getAttribute("aria-expanded") !== "true"));
-  show(view.days[key] ?? key === dayOf(now));
+  // shortcut: a query opens every day it matches, so one matching most runs puts them all in the page; cap the rows per
+  // day if a journal folder grows to thousands of runs
+  show(view.query ? true : view.days[key] ?? key === dayOf(now));
   return el("section", { class: "day" }, el("h2", {}, toggle), table);
 }
 
-// runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, days}, kept by the caller across renders.
+// runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, query, days}, kept by the caller across renders.
+// Typing redraws the days only, so the field keeps its focus and caret.
 export function renderHome(root, runs, now, view) {
   const counts = new Map();
   for (const run of runs) counts.set(run.workflow, (counts.get(run.workflow) || 0) + 1);
-  const shown = view.workflow ? runs.filter((run) => run.workflow === view.workflow) : runs;
   const chip = (workflow, label, count) => el("button", {
     class: "chip", "data-workflow": workflow, "aria-pressed": String(view.workflow === workflow),
     on: { click: () => { view.workflow = workflow; renderHome(root, runs, now, view); root.querySelector(`.chip[data-workflow="${CSS.escape(workflow)}"]`).focus(); } },
   }, label, " ", el("span", { class: "count", text: String(count) }));
+  const days = el("div");
+  const found = el("output", { class: "count", for: "search" });
+  const list = () => {
+    const shown = runs.filter((run) => (!view.workflow || run.workflow === view.workflow) && (!view.query || holds(run, view.query)));
+    found.textContent = view.query ? `${shown.length} of ${runs.length} runs` : "";
+    days.replaceChildren(...(view.query && !shown.length
+      ? [el("p", { class: "empty", text: "No run's id, workflow, repo, agent or PR holds that text." })]
+      : byDay(shown).map((d) => day(d, now, view))));
+  };
+  list();
   root.replaceChildren(
     ...(runs.length ? [strip(runs, now), band(runs, now)] : []),
+    el("div", { class: "search", role: "search" },
+      el("input", { type: "search", id: "search", value: view.query || null, autocomplete: "off",
+        placeholder: "Find a run, a PR, an agent, a repo…", "aria-label": "Find a run, a PR, an agent, a repo",
+        "aria-keyshortcuts": "Control+K Meta+K", on: { input: (e) => { view.query = e.target.value; list(); } } }),
+      el("kbd", { "aria-hidden": "true", text: "⌘K" }), found),
     el("div", { class: "chips", role: "group", "aria-label": "Workflow" },
       chip("", "all", runs.length),
       ...[...counts].filter(([w]) => w).sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, shortName(w), n))),
     runs.length === 0
       ? el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." })
-      : el("div", {}, ...byDay(shown).map((d) => day(d, now, view))));
+      : days);
 }

@@ -1,4 +1,4 @@
-// Everything around the diagram: the list of runs to compare with and its filters, the text log, the detail panel,
+// Everything around the diagram: the list of runs to compare with, the text log, the detail panel,
 // the comparison table. Each function fills an element from data and calls back; none keeps state.
 
 import { el } from "./dom.js";
@@ -6,51 +6,23 @@ import { compareRows, formatClock, formatCount, formatDuration, formatTokens, vi
 
 const LOG_CHUNK = 200; // rows of the text log added per tick, so a long run never freezes the page
 
-function option(value, label, selected) {
-  return el("option", { value, text: label, selected: selected || null });
-}
-
-function choices(label, key, values, filters, onChange) {
-  return el("label", {}, el("span", { text: label }),
-    el("select", { "data-filter": key, on: { change: (e) => onChange(key, e.target.value) } },
-      option("", "all", !filters[key]), ...values.map((v) => option(v, v, filters[key] === v))));
-}
-
-export function matches(run, filters) {
-  return (!filters.workflow || run.workflow === filters.workflow)
-    && (!filters.repo || run.repos.includes(filters.repo))
-    && (!filters.outcome || run.outcome === filters.outcome)
-    && (!filters.date || (run.start || "").startsWith(filters.date));
-}
-
-// The runs a run can be compared with (the home is home.js): filters, then one row per run. onOpen(id),
-// onCompare(id), onFilter(key, value).
-export function renderPicker(root, runs, filters, compareWith, handlers) {
-  const unique = (values) => [...new Set(values.filter(Boolean))].sort();
-  const shown = runs.filter((run) => matches(run, filters));
+// The runs a run can be compared with (the home is home.js), one row each. onOpen(id), onCompare(id).
+// shortcut: every run is listed, not narrowed; reuse the home's search here when a journal folder outgrows a screenful
+export function renderPicker(root, runs, compareWith, handlers) {
   root.replaceChildren(
-    el("div", { class: "filters" },
-      choices("workflow", "workflow", unique(runs.map((r) => r.workflow)), filters, handlers.onFilter),
-      choices("repo", "repo", unique(runs.flatMap((r) => r.repos)), filters, handlers.onFilter),
-      choices("outcome", "outcome", unique(runs.map((r) => r.outcome)), filters, handlers.onFilter),
-      el("label", {}, el("span", { text: "day" }),
-        el("input", { type: "date", value: filters.date || null, "data-filter": "date", on: { change: (e) => handlers.onFilter("date", e.target.value) } })),
-      el("span", { class: "count", text: `${shown.length} of ${runs.length} runs` })),
-    shown.length === 0
-      ? el("p", { class: "empty", text: runs.length ? "No run matches these filters." : "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." })
-      : el("table", { class: "runs" },
-        el("thead", {}, el("tr", {}, ...["run", "repos", "started", "lasted", "outcome", "agents", "tokens", ""].map((t) => el("th", { text: t, scope: "col" })))),
-        el("tbody", {}, ...shown.map((run) => el("tr", { "data-run": run.id },
-          el("td", {}, el("button", { class: "open", text: run.workflow || run.id, title: run.id, on: { click: () => handlers.onOpen(run.id) } })),
-          el("td", { text: run.repos.join(", ") }),
-          el("td", { text: (run.start || "").replace("T", " ").slice(0, 16) }),
-          el("td", { text: formatDuration(run.duration_ms) }),
-          el("td", {}, el("span", { class: `badge ${run.outcome === "open" ? "open" : ""}`, text: run.outcome }),
-            run.bad_lines ? el("span", { class: "badge open", text: `${run.bad_lines} unreadable` }) : null),
-          el("td", { text: String(run.agents) }),
-          el("td", { text: formatTokens(run.tokens) }),
-          el("td", {}, compareWith && compareWith !== run.id
-            ? el("button", { class: "compare", text: "compare", on: { click: () => handlers.onCompare(run.id) } }) : null))))));
+    el("table", { class: "runs" },
+      el("thead", {}, el("tr", {}, ...["run", "repos", "started", "lasted", "outcome", "agents", "tokens", ""].map((t) => el("th", { text: t, scope: "col" })))),
+      el("tbody", {}, ...runs.map((run) => el("tr", { "data-run": run.id },
+        el("td", {}, el("button", { class: "open", text: run.workflow || run.id, title: run.id, on: { click: () => handlers.onOpen(run.id) } })),
+        el("td", { text: run.repos.join(", ") }),
+        el("td", { text: (run.start || "").replace("T", " ").slice(0, 16) }),
+        el("td", { text: formatDuration(run.duration_ms) }),
+        el("td", {}, el("span", { class: `badge ${run.outcome === "open" ? "open" : ""}`, text: run.outcome }),
+          run.bad_lines ? el("span", { class: "badge open", text: `${run.bad_lines} unreadable` }) : null),
+        el("td", { text: String(run.agents) }),
+        el("td", { text: formatTokens(run.tokens) }),
+        el("td", {}, compareWith && compareWith !== run.id
+          ? el("button", { class: "compare", text: "compare", on: { click: () => handlers.onCompare(run.id) } }) : null))))));
 }
 
 // The same events as the diagram, as text: one row per event, a button that opens its detail. Returns the rows by
@@ -174,5 +146,5 @@ export const KEYS = [
   ["Space", "play or pause"], ["← →", "previous or next event"], ["Home End", "start, end"], ["< >", "slower, faster"],
   ["+ − 0", "zoom in, out, fit"], ["1 2 3 4", "views: everything, agents only, tokens, workflow"],
   ["[ ]", "previous or next step or round"], ["Enter", "detail of the current event"], ["Esc", "close the detail"],
-  ["L", "diagram or text log"], ["R", "reload the run"], ["?", "this help"],
+  ["L", "diagram or text log"], ["R", "reload the run"], ["⌘K Ctrl+K", "find a run, on the home"], ["?", "this help"],
 ];

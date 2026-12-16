@@ -70,6 +70,11 @@ body.with-panel main { margin-right: var(--panel-w); }
 .kpis div { display: flex; align-items: baseline; gap: 8px; }
 .kpis dt { color: var(--ink-soft); }
 .kpis dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
+.search { display: flex; align-items: center; gap: 8px; margin-bottom: var(--gap); }
+.search input { flex: 0 1 420px; min-width: 0; padding: 6px 10px; background: var(--surface); border: var(--rule) solid var(--line-strong); border-radius: var(--radius-small); }
+.search input::placeholder { color: var(--ink-soft); opacity: 1; }
+.search kbd { font-family: var(--font-mono); font-size: var(--size-small); color: var(--ink-soft); border: var(--rule) solid var(--line); border-radius: var(--radius-small); padding: 0 6px; }
+.search .count { color: var(--ink-soft); }
 .chip { border-radius: 999px; }
 .chip[aria-pressed="true"] .count { color: inherit; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--gap); }
@@ -89,10 +94,7 @@ body.with-panel main { margin-right: var(--panel-w); }
 .meter.dashed { background: none; }
 .meter.dashed > span { background: none; border-top: var(--rule-heavy) dashed var(--ink-soft); }
 
-/* the runs to compare with */
-.filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--gap); margin-bottom: var(--gap); }
-.filters label, .bar label { display: flex; align-items: center; gap: 6px; }
-.filters .count { margin-left: auto; color: var(--ink-soft); }
+.bar label { display: flex; align-items: center; gap: 6px; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: var(--rule) solid var(--line); vertical-align: baseline; }
 thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500; color: var(--ink-soft); }

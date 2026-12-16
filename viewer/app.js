@@ -16,8 +16,8 @@ const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead a
 const state = {
   runs: [],        // the list (GET /api/runs)
   now: 0,          // its `now`, in ms: what live, silent and today are told against
-  home: { workflow: "", days: {} }, // the home's chip and the days the reader opened or closed
-  filters: {},     // of the "compare with" list
+  home: { workflow: "", query: "", days: {} }, // the home's chip, its search and the days the reader opened or closed
+  find: false,     // ⌘K away from the home: focus the search once the home is drawn
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
   diagrams: [],
   prefix: null,    // token prefix sums of the first run
@@ -70,14 +70,9 @@ function nav(current) {
 
 // The list a run is compared with.
 function picker() {
-  renderPicker($("picker"), state.runs, state.filters, state.open[0]?.id, {
+  renderPicker($("picker"), state.runs, state.open[0]?.id, {
     onOpen: (id) => go([id]),
     onCompare: (id) => go([state.open[0].id, id]),
-    onFilter: (key, value) => {
-      state.filters[key] = value;
-      picker();
-      $("picker").querySelector(`[data-filter="${key}"]`)?.focus();
-    },
   });
 }
 
@@ -123,6 +118,8 @@ async function route() {
     $("picker").hidden = true;
     $("runs").hidden = false;
     renderHome($("runs"), state.runs, state.now, state.home);
+    if (state.find) $("search").focus();
+    state.find = false;
     return;
   }
   try {
@@ -356,6 +353,15 @@ function setSpeed(speed) {
 }
 
 function keyboard(event) {
+  // ⌘K / Ctrl+K: the home's search, from any view
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if ($("runs").hidden) {
+      state.find = true;
+      go([]);
+    } else $("search").focus();
+    return;
+  }
   const typing = event.target.closest("input, select, textarea, dialog");
   if (event.key === "Escape") {
     closePanel();

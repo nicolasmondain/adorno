@@ -157,6 +157,14 @@ export function needsYou(runs, now) {
   ].filter((need) => need.runs.length);
 }
 
+// The home's search (spec A10): a run holds the query, case aside, in its id, workflow, a repo, an agent's name or
+// its PR (owner/repo#N, or the PR's url).
+export function holds(run, query) {
+  const q = query.trim().toLowerCase();
+  const pr = run.pr ? [`${run.pr.repo}#${run.pr.number}`, run.pr.url] : [];
+  return [run.id, run.workflow, ...run.repos, ...run.agent_names, ...pr].some((text) => (text || "").toLowerCase().includes(q));
+}
+
 // Today's figures (spec criterion 7, no price: A2). stopped holds the failed runs; done, every other ended run (draft,
 // ended); the median duration is the ended runs' (an open run's is still growing), null when none has ended.
 export function todayKpis(runs, now) {

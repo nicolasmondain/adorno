@@ -136,6 +136,61 @@ def main(argv):
         page.focus('.chip[data-workflow=""]')
         page.keyboard.press("Enter")
         check("... and the chip 'all' gives every run back", page.locator("tr[data-run]").count() == len(listed))
+
+        print("the search")
+        def holds(r, q):
+            pr = [f'{r["pr"]["repo"]}#{r["pr"]["number"]}', r["pr"]["url"]] if r["pr"] else []
+            return any(q.lower() in (t or "").lower() for t in [r["id"], r["workflow"], *r["repos"], *r["agent_names"], *pr])
+        for i in range(1, len(days)):   # every earlier day closed again, as on arrival
+            toggles.nth(i).click()
+        page.keyboard.press("Control+k")
+        check("Ctrl+K puts the focus in the search field", page.evaluate("document.activeElement.id") == "search")
+        page.keyboard.press("Meta+k")
+        check("... and so does ⌘K", page.evaluate("document.activeElement.id") == "search")
+        other = next(r for r in listed if r["id"] == other_id)
+        repo = next(x for r in listed for x in r["repos"] if sum(holds(o, x) for o in listed) < len(listed))
+        agent = next(a for r in listed for a in r["agent_names"] if sum(holds(o, a) for o in listed) < len(listed))
+        for kind, query in (("run id", other_id), ("workflow", other["workflow"].replace("workflow:", "")), ("repo", repo), ("agent name", agent)):
+            page.fill("#search", "")
+            page.keyboard.type(query)
+            want = sum(1 for r in listed if holds(r, query))
+            check(f"typing a {kind} narrows the rows to the runs that hold it, their days open ({query})",
+                  0 < want < len(listed) and page.locator("tr[data-run]").count() == want
+                  and page.locator("#runs .search .count").text_content() == f"{want} of {len(listed)} runs",
+                  str(page.locator("tr[data-run]").count()))
+        page.fill("#search", "")
+        check("clearing the search gives the days back as they were: today open, the earlier ones closed",
+              toggles.evaluate_all("(ts) => ts.map((t) => t.getAttribute('aria-expanded'))") == [d[1] for d in days]
+              and page.locator("tr[data-run]").count() == int(days[0][2].split()[0]))
+        page.keyboard.type("no run holds this")
+        check("a search that holds nothing says so", page.locator("tr[data-run]").count() == 0
+              and "holds that text" in page.locator("#runs .empty").text_content())
+        page.fill("#search", "")
+        page.mouse.move(0, 0)
+        page.fill("#search", other["workflow"].replace("workflow:", ""))
+        page.screenshot(path=os.path.join(os.path.dirname(shot), "1.4-search.png"), full_page=True)
+        page.fill("#search", "")
+        searched = page.evaluate("""async () => {
+            const { renderHome } = await import('/home.js');
+            const run = (id, workflow, repos, agent_names, pr) => ({ id, workflow, repos, agent_names, pr, start: new Date().toISOString(),
+              duration_ms: 1000, outcome: 'done', agents: 1, tokens: { in: 0, out: 1, cache_read: 0, cache_write: 0 }, bad_lines: 0,
+              guard_denied: 0, last: null });
+            const runs = [run('feature-build-1', 'workflow:feature:build', ['acme/app'], ['feat-front'], null),
+              run('pr-review-2', 'workflow:pr:review', ['acme/api'], ['review-code'],
+                { repo: 'acme/api', number: 42, url: 'https://github.com/acme/api/pull/42' })];
+            const box = document.createElement('div');
+            const view = { workflow: '', query: '', days: {} };
+            return ['BUILD-1', 'pr:review', 'acme/app', 'review-code', 'acme/api#42', 'github.com/acme/api/pull/42', 'acme/'].map((q) => {
+              view.query = q;
+              renderHome(box, runs, Date.now(), view);
+              return [...box.querySelectorAll('tr[data-run]')].map((r) => r.dataset.run).join(' ');
+            });
+        }""")
+        check("the search reads a run's id (any case), workflow, repo, agent name and PR (owner/repo#N or its url)",
+              searched == ["feature-build-1", "pr-review-2", "feature-build-1", "pr-review-2", "pr-review-2", "pr-review-2",
+                           "feature-build-1 pr-review-2"], str(searched))
+        for i in range(1, len(days)):   # every day open again, for what follows
+            toggles.nth(i).click()
         bounded = page.evaluate("""async () => {
             const { renderHome } = await import('/home.js');
             const noon = new Date();
@@ -412,6 +467,18 @@ def main(argv):
         check("Enter on the home link goes back to the list", page.locator("#runs").is_visible() and page.locator("#stage").is_hidden())
 
         print("two runs")
+        page.goto(f"{base}/#run={run_id}")
+        page.wait_for_selector(".diagram .mark", state="attached")
+        page.click("#choose")
+        check("the runs to compare with have no select nor field left: the search and chips replace them",
+              page.locator("#picker select, #picker input, [data-filter]").count() == 0 and page.locator("#picker tr[data-run]").count() == len(listed))
+        page.click(f'#picker tr[data-run="{other_id}"] .compare')
+        expect(page.locator(".diagram")).to_have_count(2)
+        check("compare with… then compare on a row draws the two runs", page.locator(".delta tbody tr").count() == 8)
+        page.keyboard.press("Control+k")
+        page.wait_for_selector("#runs:not([hidden])")
+        check("Ctrl+K from a run goes back to the home, the focus in its search",
+              page.locator("#stage").is_hidden() and page.evaluate("document.activeElement.id") == "search")
         page.goto(f"{base}/#run={run_id}&b={other_id}")
         expect(page.locator(".diagram")).to_have_count(2)
         check("two runs are drawn one next to the other, with what differs", page.locator(".delta tbody tr").count() == 8)
