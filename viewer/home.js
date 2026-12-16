@@ -1,8 +1,9 @@
-// The home: the runs by local day (today open, earlier days collapsed with their count), narrowed by the workflow
-// chips. Only the rows of an open day are in the page, so a list of thousands of runs stays light.
+// The home: what needs the owner, today's figures, then the runs by local day (today open, earlier days collapsed
+// with their count), narrowed by the workflow chips. Only the rows of an open day are in the page, so a list of
+// thousands of runs stays light.
 
 import { el } from "./dom.js";
-import { byDay, dayLabel, dayOf, formatCount, formatDuration, liveness } from "./model.js";
+import { byDay, dayLabel, dayOf, formatCount, formatDuration, liveness, needsYou, todayKpis } from "./model.js";
 
 const shortName = (workflow) => (workflow || "").replace(/^workflow:/, "");
 
@@ -26,6 +27,54 @@ function row(run, now, max) {
       run.bad_lines ? el("span", { class: "badge open", text: `${run.bad_lines} unreadable` }) : null),
     el("td", { text: String(run.agents) }),
     el("td", { class: "measure" }, ...measure(out, max.out, formatCount(out))));
+}
+
+const LINKED = 5; // shortcut: a card links its first 5 runs and counts the rest, link them all once search (slice 1.4) can list a card's runs
+
+// A card of the strip: its count and what it stands for, a hint, then a link to each run (nothing in it acts on a
+// run: the server is read only, spec A3).
+const NEEDS = {
+  stopped: { title: (runs) => [runs.length, `${runs.length === 1 ? "run" : "runs"} stopped or failed`],
+    detail: (run) => `${run.outcome} · ${run.last ? run.last.label : "no event"}` },
+  silent: { title: (runs) => [runs.length, `open ${runs.length === 1 ? "run" : "runs"} silent for over an hour, no token spent`],
+    hint: "End it with run-end <id> stopped, or resume its workflow.",
+    detail: (run) => `last event ${new Date(run.last.t).toTimeString().slice(0, 5)}` },
+  guard: { title: (runs) => {
+    const n = runs.reduce((sum, r) => sum + r.guard_denied, 0);
+    return [n, `guard ${n === 1 ? "refusal" : "refusals"} today`];
+  },
+    detail: (run) => `${run.guard_denied} refused` },
+};
+
+function card({ kind, runs }) {
+  const { title, hint, detail } = NEEDS[kind];
+  const [count, text] = title(runs);
+  return el("li", { class: "need", "data-need": kind },
+    el("h3", {}, el("span", { class: "need-count", text: String(count) }), " ", text),
+    hint ? el("p", { class: "hint", text: hint }) : null,
+    el("ul", {}, ...runs.slice(0, LINKED).map((run) => el("li", {},
+      el("a", { href: `#run=${encodeURIComponent(run.id)}`, title: run.id, text: shortName(run.workflow) || run.id }),
+      " ", el("small", { text: detail(run) })))),
+    runs.length > LINKED ? el("p", { class: "hint", text: `and ${runs.length - LINKED} more` }) : null);
+}
+
+function strip(runs, now) {
+  const needs = needsYou(runs, now);
+  return el("section", { class: "needs", "aria-labelledby": "needs-title" },
+    el("h2", { id: "needs-title", text: "Needs you" }),
+    needs.length
+      ? el("ul", { class: "need-cards" }, ...needs.map(card))
+      : el("p", { class: "empty", text: "Nothing needs you: no run stopped today or yesterday, none silent, no guard refusal today." }));
+}
+
+function band(runs, now) {
+  const k = todayKpis(runs, now);
+  const figure = (label, value) => el("div", {}, el("dt", { text: label }), el("dd", { text: value }));
+  return el("dl", { class: "kpis", "aria-label": "Today" },
+    figure("runs today", String(k.runs)),
+    figure("done / stopped / open", `${k.done} / ${k.stopped} / ${k.open}`),
+    figure("median duration", k.median_ms === null ? "none ended" : formatDuration(k.median_ms)),
+    figure("tokens out", formatCount(k.out)));
 }
 
 // One day: its toggle, and its rows only while it is open (view.days[day] keeps what the reader chose). The bars
@@ -63,6 +112,7 @@ export function renderHome(root, runs, now, view) {
     on: { click: () => { view.workflow = workflow; renderHome(root, runs, now, view); root.querySelector(`.chip[data-workflow="${CSS.escape(workflow)}"]`).focus(); } },
   }, label, " ", el("span", { class: "count", text: String(count) }));
   root.replaceChildren(
+    ...(runs.length ? [strip(runs, now), band(runs, now)] : []),
     el("div", { class: "chips", role: "group", "aria-label": "Workflow" },
       chip("", "all", runs.length),
       ...[...counts].filter(([w]) => w).sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, shortName(w), n))),

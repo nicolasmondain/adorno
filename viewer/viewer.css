@@ -41,7 +41,23 @@ body.with-panel main { margin-right: var(--panel-w); }
 .top nav a { color: inherit; text-underline-offset: 3px; }
 .top nav a[aria-current="page"] { color: var(--red); text-decoration-thickness: var(--rule); }
 
-/* the home: workflow chips, then the runs by day */
+/* the home: what needs you, today's figures, workflow chips, then the runs by day */
+.needs { margin-bottom: var(--gap); }
+.needs h2 { margin: 0 0 6px; font-size: var(--size); font-weight: 500; }
+.need-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--gap); margin: 0; padding: 0; list-style: none; }
+.need { border: var(--rule) solid var(--ink); padding: 8px 10px; }
+.need h3 { margin: 0 0 6px; font-size: var(--size); font-weight: 500; }
+.need-count { font-family: var(--font-mono); color: var(--red); font-variant-numeric: tabular-nums; }
+.need ul { margin: 0; padding: 0; list-style: none; }
+.need li + li { margin-top: 2px; }
+.need a { color: inherit; font-weight: 500; text-underline-offset: 3px; }
+.need small, .need .hint { color: var(--ink-soft); }
+.need .hint { margin: 0 0 6px; }
+.kpis { display: flex; flex-wrap: wrap; gap: 6px calc(2 * var(--gap)); margin: 0 0 var(--gap); padding: 6px 0;
+  border-top: var(--rule-heavy) solid var(--ink); border-bottom: var(--rule) solid var(--ink); }
+.kpis div { display: flex; align-items: baseline; gap: 8px; }
+.kpis dt { color: var(--ink-soft); }
+.kpis dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--gap); }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 .day { margin-bottom: var(--gap); }

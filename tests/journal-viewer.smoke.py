@@ -4,9 +4,9 @@
 # ///
 """Browser smoke test of the journal viewer (viewer/), driven by the keyboard, against a running `kit serve`.
 
-Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN SCREENSHOT.png
+Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN STOPPED_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
-LIVE_RUN and SILENT_RUN are open runs dated from now (tests/fixtures/journal/gen-recent.py).
+LIVE_RUN and SILENT_RUN are open runs dated from now, STOPPED_RUN a run stopped today (tests/fixtures/journal/gen-recent.py).
 Two more screenshots go next to the first: the home as viewer-home.png, the text log with a focused row as
 viewer-log-focus.png.
 Exit: 0 every check passed, 1 a check failed, 77 no browser to run them in (tests/journal-viewer.test.sh says so).
@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import urllib.request
+from datetime import datetime
 
 NO_BROWSER = 77
 passed = failed = 0
@@ -42,10 +43,10 @@ def main(argv):
     if argv == ["--install"]:
         extra = ["--with-deps"] if os.environ.get("GITHUB_ACTIONS") and sys.platform.startswith("linux") else []
         return subprocess.run([sys.executable, "-m", "playwright", "install", *extra, "chromium"]).returncode
-    if len(argv) != 7:
+    if len(argv) != 8:
         print(__doc__, file=sys.stderr)
         return 2
-    base, run_id, other_id, large_id, live_id, silent_id, shot = argv
+    base, run_id, other_id, large_id, live_id, silent_id, stopped_id, shot = argv
     try:
         from playwright.sync_api import Error, expect, sync_playwright
     except ImportError:
@@ -81,7 +82,8 @@ def main(argv):
         stage = page.locator("#stage")
 
         print("the home")
-        listed = api(base, "/api/runs")["runs"]
+        got = api(base, "/api/runs")
+        listed, now = got["runs"], datetime.fromisoformat(got["now"].replace("Z", "+00:00"))
         page.goto(base + "/")
         page.wait_for_selector("#runs .day")
         page.mouse.move(0, 0)
@@ -163,6 +165,70 @@ def main(argv):
         }""")
         check("a day reads Today, Yesterday, its date, or that no start was recorded",
               labels == ["Today · Wed 16 Dec", "Yesterday · Tue 15 Dec", "Mon 14 Dec", "No start recorded"], str(labels))
+
+        print("what needs you, and today")
+        local = lambda at: datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone()
+        today = [r for r in listed if r["start"] and local(r["start"]).date() == now.astimezone().date()]
+        silent = [r["id"] for r in listed if r["outcome"] == "open" and (now - local(r["last"]["t"])).total_seconds() > 3600
+                  and sum(r["tokens"].values()) == 0]
+        refused = [r for r in today if r["guard_denied"]]
+        card = lambda kind: page.locator(f'.need[data-need="{kind}"]')
+        links = lambda kind: card(kind).locator("a").evaluate_all("(as) => as.map((a) => a.getAttribute('href'))")
+        stopped = next(r for r in listed if r["id"] == stopped_id)
+        check("the stopped run of today has a card: its count, its link, the label of what it did last",
+              card("stopped").locator(".need-count").text_content() == "1" and links("stopped") == [f"#run={stopped_id}"]
+              and stopped["last"]["label"] in card("stopped").text_content() and stopped["outcome"] == "stopped",
+              card("stopped").text_content())
+        check("the silent open runs have a card: their count, a link to each, a hint and no control",
+              card("silent").locator(".need-count").text_content() == str(len(silent)) and silent_id in silent
+              and sorted(links("silent")) == sorted(f"#run={i}" for i in silent) and "run-end" in card("silent").text_content(),
+              f"{card('silent').text_content()} {silent}")
+        check("today's guard refusals have a card: their count, a link to each run that had one",
+              card("guard").locator(".need-count").text_content() == str(sum(r["guard_denied"] for r in refused))
+              and links("guard") == [f"#run={r['id']}" for r in refused] and refused[0]["id"] == live_id
+              and "1 guard refusal today" in card("guard").text_content(),
+              card("guard").text_content())
+        check("no card holds a button", page.locator(".needs button").count() == 0 and page.locator(".need").count() == 3)
+        page.focus(f'.need[data-need="stopped"] a')
+        check("a card's link is reachable by keyboard", page.evaluate("document.activeElement.getAttribute('href')") == f"#run={stopped_id}")
+        quiet = page.evaluate("""async () => {
+            const { renderHome } = await import('/home.js');
+            const now = Date.now();
+            const ago = (ms) => new Date(now - ms).toISOString();
+            const run = (id, outcome, start, last, out) => ({ id, workflow: 'workflow:w', repos: ['acme/app'], start, duration_ms: 1000,
+              outcome, agents: 1, tokens: { in: 0, out, cache_read: 0, cache_write: 0 }, bad_lines: 0, guard_denied: 0,
+              last: { t: last, label: '' }, pr: null });
+            const box = document.createElement('div');
+            renderHome(box, [run('a', 'done', ago(60000), ago(1000), 5), run('b', 'open', ago(60000), ago(1000), 0),
+              run('c', 'open', ago(7200000), ago(7200000), 9), run('d', 'stopped', ago(4 * 86400000), ago(4 * 86400000), 0)],
+              now, { workflow: '', days: {} });
+            return [box.querySelectorAll('.need').length, box.querySelector('.needs').textContent];
+        }""")
+        check("with no stopped run of today or yesterday, no silent run and no refusal today, the strip says so in a sentence",
+              quiet == [0, "Needs youNothing needs you: no run stopped today or yesterday, none silent, no guard refusal today."], str(quiet))
+        band = page.locator(".kpis")
+        figures = dict(zip(band.locator("dt").all_text_contents(), band.locator("dd").all_text_contents()))
+        outcome = lambda *o: sum(1 for r in today if r["outcome"] in o)
+        check("the band shows today's runs, done / stopped / open, median duration and tokens out",
+              list(figures) == ["runs today", "done / stopped / open", "median duration", "tokens out"]
+              and figures["runs today"] == str(len(today))
+              and figures["done / stopped / open"] == f"{len(today) - outcome('stopped', 'failed', 'open')} / {outcome('stopped', 'failed')} / {outcome('open')}"
+              and figures["tokens out"] == str(sum(r["tokens"]["out"] for r in today)) and figures["median duration"] == "5 min 00 s",
+              str(figures))
+        check("... and no price", not any(w in band.text_content().lower() for w in ("$", "usd", "€", "cost", "price")), band.text_content())
+        kpis = page.evaluate("""async () => {
+            const { todayKpis } = await import('/model.js');
+            const now = new Date(2026, 11, 16, 12).getTime();
+            const run = (outcome, start, duration_ms, out) => ({ outcome, start: new Date(start).toISOString(), duration_ms, tokens: { out } });
+            const today = new Date(2026, 11, 16, 9).getTime();
+            return [todayKpis([run('done', today, 4000, 10), run('draft', today, 1000, 0), run('failed', today, 9000, 5),
+                    run('open', today, 99000, 1), run('stopped', today, 2000, 0), run('done', today - 86400000, 7000, 100)], now),
+                    todayKpis([run('open', today, 1000, 0)], now)];
+        }""")
+        check("the band's figures: a draft or ended run is done, a failed one stopped, the median of the ended runs only, a day's tokens",
+              kpis == [{"runs": 5, "done": 2, "stopped": 2, "open": 1, "median_ms": 3000, "out": 16},
+                       {"runs": 1, "done": 0, "stopped": 0, "open": 1, "median_ms": None, "out": 0}], str(kpis))
+
         page.focus(f'tr[data-run="{run_id}"] a')
         page.keyboard.press("Enter")
         page.wait_for_selector(".diagram .mark", state="attached")

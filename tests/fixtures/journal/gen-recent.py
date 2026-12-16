@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Writes two synthetic open runs dated from now into a runs folder, for what the home tells from the clock: one
-"live" (its last event minutes ago, a guard refusal), one "silent" (its last event over an hour ago, no token).
-Dates are computed when the test runs, never committed. Standard library only.
+"""Writes three synthetic runs dated from now into a runs folder, for what the home tells from the clock: one open
+and "live" (its last event minutes ago, a guard refusal), one open and "silent" (its last event over an hour ago, no
+token), one stopped (a refused push, then run.end). Dates are computed when the test runs, never committed. Standard
+library only.
 
-Usage: gen-recent.py RUNS_FOLDER   (prints the two run folders' names, live then silent)
+Usage: gen-recent.py RUNS_FOLDER   (prints the three run folders' names: live, silent, stopped)
 """
 import json
 import os
@@ -40,6 +41,13 @@ def main(runs):
     write(runs, "issue-fix", 9101, [
         (ago(110), "run.begin", {"workflow": "workflow:issue:fix", **begin}),
         (ago(100), "tool.call", {"tool": "Read", "input": "src/app.ts", "dur": 20}),
+    ])
+    write(runs, "issue-fix", 9102, [
+        (ago(50), "run.begin", {"workflow": "workflow:issue:fix", **begin}),
+        (ago(49), "model.turn", {"model": "claude-sonnet-5-5", "tokens": {"in": 400, "out": 300, "cache_read": 0, "cache_write": 0},
+                                 "dur": 2000, "stop": "tool_use"}),
+        (ago(46), "script.call", {"script": "git-push", "args": ["acme/app"], "exit": 4}),
+        (ago(45), "run.end", {"workflow": "workflow:issue:fix", "outcome": "stopped"}),
     ])
 
 

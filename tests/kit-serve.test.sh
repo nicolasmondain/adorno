@@ -100,8 +100,8 @@ expect_jq "a damaged journal is listed, its unreadable lines counted" '.runs[0] 
 expect_jq "the server's own instant, in UTC: what is live or silent is told when drawn, never cached in a summary" \
   '(.now | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$")) and ((.now | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) - now | fabs) < 60
    and all(.runs[]; has("now") | not)'
-expect_jq "what the home needs of a run: its last event, the guard's refusals (not its questions), its agents by name, no PR for a branch push" \
-  '.runs[2] | .last == {t: "2026-01-01T10:17:10.100Z", label: "run ends: ended"} and .guard_denied == 1 and .pr == null
+expect_jq "what the home needs of a run: its last event before run.end, the guard's refusals (not its questions), its agents by name, no PR for a branch push" \
+  '.runs[2] | .last == {t: "2026-01-01T10:17:09.000Z", label: "main session to You: reply"} and .guard_denied == 1 and .pr == null
    and .agent_names == ["core-planner", "feat-back", "fix-patch", "review-code", "review-ponytail", "review-security"]'
 expect_jq "... an agent without a recorded type has no name, the last event reads as in the run view" \
   '.runs[1] | .last == {t: "2026-01-01T12:00:40.000Z", label: "review-code returns"} and .guard_denied == 0 and .pr == null

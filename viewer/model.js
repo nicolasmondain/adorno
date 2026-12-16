@@ -144,6 +144,34 @@ export function liveness(run, now) {
   return sumTokens(run.tokens) === 0 ? "silent" : null;
 }
 
+// What needs the owner at now (ms), in the strip's order, a kind with no run left out: the runs stopped or failed that
+// started today or yesterday, the silent open runs, the runs of today the guard refused something to (spec A5-A7).
+export function needsYou(runs, now) {
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const recent = [dayOf(now), dayOf(yesterday)];
+  return [
+    { kind: "stopped", runs: runs.filter((r) => (r.outcome === "stopped" || r.outcome === "failed") && r.start && recent.includes(dayOf(r.start))) },
+    { kind: "silent", runs: runs.filter((r) => liveness(r, now) === "silent") },
+    { kind: "guard", runs: runs.filter((r) => r.guard_denied && r.start && dayOf(r.start) === recent[0]) },
+  ].filter((need) => need.runs.length);
+}
+
+// Today's figures (spec criterion 7, no price: A2). stopped holds the failed runs; done, every other ended run (draft,
+// ended); the median duration is the ended runs' (an open run's is still growing), null when none has ended.
+export function todayKpis(runs, now) {
+  const today = runs.filter((r) => r.start && dayOf(r.start) === dayOf(now));
+  const stopped = today.filter((r) => r.outcome === "stopped" || r.outcome === "failed").length;
+  const open = today.filter((r) => r.outcome === "open").length;
+  const ended = today.filter((r) => r.outcome !== "open").map((r) => r.duration_ms).sort((a, b) => a - b);
+  const mid = ended.length >> 1;
+  return {
+    runs: today.length, done: today.length - stopped - open, stopped, open,
+    median_ms: ended.length ? (ended.length % 2 ? ended[mid] : (ended[mid - 1] + ended[mid]) / 2) : null,
+    out: today.reduce((n, r) => n + (r.tokens.out || 0), 0),
+  };
+}
+
 export function formatDuration(ms) {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s} s`;

@@ -6,8 +6,8 @@ page of another site cannot reach it through DNS rebinding), sends no CORS heade
 serves a file outside a run's own folders. It does every computation a reader could get silently wrong (order,
 lanes, totals, the compression of idle time); the viewer only draws.
 
-  GET /api/runs                  every journal under the runs folder, newest first (its last event, guard refusals, agent
-                                 names, PR), and the server's `now`
+  GET /api/runs                  every journal under the runs folder, newest first (its last event before run.end, guard
+                                 refusals, agent names, PR), and the server's `now`
   GET /api/runs/<id>             one run, normalized: lanes, events with from/to and a label, rounds, steps, totals
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
   GET /api/memory                the owner's memory: the profile's rules with their usage and origin, the ready queue,
@@ -153,7 +153,8 @@ def summarize(name, folder):
             "repos": begin.get("repos") or [], "start": first, "end": end["t"] if end else None, "duration_ms": last,
             "outcome": (end.get("outcome") or "ended") if end else "open", "agents": len(agents), "events": len(events),
             "bad_lines": bad, "tokens": tokens, "size": size,
-            "last": {"t": events[-1]["t"], "label": label_of(events[-1], names)} if events else None,
+            # what happened last, run.end aside: what a stopped run was doing when it stopped
+            "last": next(({"t": e["t"], "label": label_of(e, names)} for e in reversed(events) if e["type"] != "run.end"), None),
             "guard_denied": sum(1 for e in events if e["type"] == "guard" and e.get("decision") == "deny"),
             "agent_names": sorted({short(t) for t in types.values()}), "pr": pr_of(events)}
 
