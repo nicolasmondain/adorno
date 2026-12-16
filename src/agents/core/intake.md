@@ -36,10 +36,10 @@ of the chain to run without them up to the PR.
      evidence (orchestration › Challenge gate); each blocking point is closed and carries your recommended answer;
    - a `B1` objection: up front, even in `confirm`.
 
-4. **Write `spec.md`** (skill `spec-driven-development`): goal in one sentence, scope and out of scope, numbered
-   testable acceptance criteria, constraints (perf, security, compatibility), repo and branch
-   (`<type>/<slug>`), risks, and **Sources** (the links from `source.md`, the decision each
-   one carries).
+4. **Write `spec.md`** (skill `spec-driven-development`): goal in one sentence, scope and out of scope, testable
+   acceptance criteria under the heading `## Acceptance criteria`, one per unindented item `1.`, `2.`… (`qa-check
+   --spec` reads them), constraints (perf, security, compatibility), repo and branch (`<type>/<slug>`), risks, and
+   **Sources** (the links from `source.md`, the decision each one carries).
 
 5. **Provided plan** — `source.md` or the request contains an implementation plan: copy it into `spec.md` § Provided
    plan, with its link, and check it against the code (files that exist, real APIs); whatever does not hold is classed
@@ -63,8 +63,34 @@ to `workflow:feature:build`.
 
 ## What you return
 
-`spec.md`, with `## Gate` (`pending · <level>`: the session rewrites it), `## Blocking` (`none`, or the
-numbered points: class, evidence, recommended answer) and `## Assumptions` (one line each: point, default, evidence),
-in that order. Then a summary of ten lines at most: goal, criteria, sources, plan provided or not, proposed level, what
-you set aside. With a blocking point, end with them ("answer "ok" to accept every recommended answer") and the
-validation question; with none, no question: the session applies the gate (orchestration › Challenge gate).
+`spec.md`, whose last sections start with the depth of the proof `workflow:pr:ship` step 5 asks for, which `qa-check
+--spec` reads (each key at the start of its line, `depth:` with its word alone):
+
+```md
+## QA
+
+depth: standard
+signals: none
+e2e: none
+```
+
+- `depth:` `smoke`, `standard` or `deep`: `deep` when a deep signal holds, `smoke` only when the request changes
+  nothing a user sees, `standard` otherwise; never below the repo's `qa_depth` (`repo-conf`), a floor (`null`: the
+  signals alone).
+- `signals:` each deep signal that holds, one `- <signal>` line below it, or `none`. The deep signals:
+  - auth / permissions / roles
+  - money or billing
+  - data deletion or migration
+  - multi-tenant data
+  - a regression already fixed once
+  - a form with validation
+  - a spec § Invariants
+  - a 🔴/🟠 front finding in review (it can only hold after the gate: `workflow:pr:ship` then raises the depth)
+- `e2e:` the repo's `e2e` command (`repo-conf`), or `none`; with `none`, `deep` asks for no `qa/e2e.log`.
+
+Then `## Gate` (`pending · <level>`: the session rewrites it), `## Blocking` (`none`, or the numbered points: class,
+evidence, recommended answer) and `## Assumptions` (one line each: point, default, evidence), in that order.
+
+Then a summary of ten lines at most: goal, criteria, sources, plan provided or not, proposed level, what you set
+aside. With a blocking point, end with them ("answer "ok" to accept every recommended answer") and the validation
+question; with none, no question: the session applies the gate (orchestration › Challenge gate).

@@ -4,19 +4,26 @@
 
 ```mermaid
 flowchart TD
-  IN["Front feature to verify, UI bug to reproduce, or visual proof of a fix"] --> TL{"Tool available?"}
+  IN["Front feature to verify, UI bug to reproduce, or visual proof of a fix"]
+  TL{"Tool available?"}
   TL -->|"playwright-cli"| T1["playwright-cli: screenshots, WebM video, traces"]
   TL -->|"else webapp-testing"| T2["Python Playwright: screenshots, console logs, video via record_video_dir"]
   TL -->|"neither"| SAY["Say so, do not install without approval"]
   T1 --> APP["Start local app on explicit free port"]
   T2 --> APP
+  IN --> JR["journeys.md: id, Criterion, Data, Steps, Expected"]
+  JR --> E2E{"Repo has an e2e command?"}
+  E2E -->|"yes"| CT["Committed e2e test, test(e2e) commits; a fix: marked expected to fail, then unmarked"]
+  CT --> RUN
+  E2E -->|"no, or the suite cannot reach it"| TL
   APP --> RUN["Run journey: role or accessible-text selectors, no fixed wait"]
+  T1 -.->|"exploratory"| XP["1280x800, --cursor, a chapter per step, actions shown; Exploratory line in qa.md"]
   IN -.->|"no screen reaches the path"| NV["No video: No interface in qa.md, proof is tests.log"]
-  RUN --> EV["Evidence in .agent-run/id/qa/: screenshot per key step, full video, trace on failure"]
-  EV --> QA["qa.md: journey, expected, observed, verdict"]
+  RUN --> EV["Evidence in .agent-run/id/qa/: screenshot per key step, video with video on, trace on failure"]
+  EV --> QA["qa.md: a row per recording, facts only: journey, moment, sha, file, expected, observed, assertions, console errors"]
   QA --> STOP["Stop the app"]
-  STOP --> PR["Evidence goes in the PR via the report, no personal data or secret visible"]
-  RUN --> CM["Committed e2e test follows repo convention; evidence never committed"]
+  STOP --> CK["pr:ship step 5: qa-check, then agent:adorno judges the frames into qa/verdict.md"]
+  CK --> PR["Evidence goes in the PR, no personal data or secret visible"]
 ```
 
 ## `agent:test:unit`

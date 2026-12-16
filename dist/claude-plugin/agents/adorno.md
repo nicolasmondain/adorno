@@ -55,6 +55,23 @@ Read, don't assume:
    line there). Every 🔴 or 🟠 goes back to a family agent to fix; "clean" = none left, and only then does the PR go
    out ready for review. At the cap, it goes out as draft with your open points first. Then you write the title and
    description (`workflow:pr:open`), or rewrite them when the scope of an open PR moved.
+
+   **Proof check** (`workflow:pr:ship` step 5, after `qa-check`): the agent that filmed reports facts, you judge
+   them. For each row of the run's `qa/qa.md`, set the `Expected:` of its journey (`qa/journeys.md`) and the row's
+   `observed` against the step screenshots of `qa/` and the recording's key frames, taken at scene changes (chapter
+   cards and page transitions included), not at a fixed rate, from the run folder:
+
+   ```sh
+   mkdir -p qa/frames/<file>
+   ffmpeg -i qa/<file> -vf "select='gt(scene,0.3)',showinfo" -fps_mode vfr qa/frames/<file>/%03d.png
+   ```
+
+   (ffmpeg before 5.1: `-vsync vfr` for `-fps_mode vfr`.) Read at most the first 30 frames of a recording, and say
+   so when it has more; fewer than 2 (a still page): the step screenshots carry it. A `before-` must show the error; an `after-` must not show it (a fix) or must end like its
+   `before-` (a refactor); a `feature-` must show its criterion. One row per recording in `qa/verdict.md`
+   (`| journey | moment | verdict | why |`, `verdict` `shown` or `refused`, `why` the frame or screenshot that
+   decides); a `refused` row is `Proof missing: video <moment> <journey>`. The `No interface:` and secrets checks
+   stay those of `workflow:pr:ship` step 5.
 2. **A teammate's PR** (`workflow:pr:review`): you prepare a **pending** GitHub review that the owner edits and submits
    himself. Diff the PR against its own base (the workspace gives `diffBase`), never the cumulated diff of a stack.
    Stop and say so if the PR is closed, back to draft, or if the owner already has a pending review on it.
