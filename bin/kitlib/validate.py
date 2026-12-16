@@ -416,6 +416,46 @@ def validate_watches(reg: dict, where: str, agent_ids: set) -> list[str]:
 
 
 
+# shared by models.routes and models.runners: an endpoint, and the variable holding its key
+BASE_URL_RE = re.compile(r"^(https://[A-Za-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:\d{1,5})?(/[^@\s]*)?$")
+MODEL_KEY_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]*_(API_KEY|LLM_KEY)$")
+RUNNER_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+RUNNER_CLIS = ("claude", "codex")
+RUNNER_KEYS = ("cli", "model", "base_url", "token_env")
+
+
+def validate_runners(runners, where: str) -> list[str]:
+    """`models.runners`: a headless CLI (claude, codex) and its model, named to be put in a review panel."""
+    if not isinstance(runners, dict):
+        return [f"{where} must be a mapping of runner names to {{cli, model}}"]
+    errors: list[str] = []
+    for name, r in runners.items():
+        at = f"{where}.{name}"
+        if not isinstance(name, str) or not RUNNER_NAME_RE.match(name):
+            errors.append(f"{at}: a runner name is lowercase letters, digits and dashes, starting with a letter")
+        elif name in TIERS:
+            errors.append(f"{at}: '{name}' is a tier, give the runner another name")
+        if not isinstance(r, dict):
+            errors.append(f"{at} must be a mapping of {', '.join(RUNNER_KEYS)}")
+            continue
+        for k in r.keys() - set(RUNNER_KEYS):
+            if SECRET_ENV_RE.search(str(k)):
+                errors.append(f"{at}.{k}: never put a key here; use `token_env` (a variable name)")
+            else:
+                errors.append(f"{at}: unknown key '{k}' (known: {', '.join(RUNNER_KEYS)})")
+        if r.get("cli") not in RUNNER_CLIS:
+            errors.append(f"{at}.cli must be one of {', '.join(RUNNER_CLIS)}")
+        if not isinstance(r.get("model"), str) or not r["model"]:
+            errors.append(f"{at} needs `model`")
+        if r.get("cli") == "codex":
+            errors += [f"{at}.{k}: only a claude runner takes it" for k in ("base_url", "token_env") if k in r]
+        if "base_url" in r and not BASE_URL_RE.match(str(r["base_url"])):
+            errors.append(f"{at}.base_url must be https://host[/path] (plain http for localhost only)")
+        if "token_env" in r and not MODEL_KEY_ENV_RE.match(str(r["token_env"])):
+            errors.append(f"{at}.token_env must name a model key variable (…_API_KEY or …_LLM_KEY)")
+    return errors
+
+
 def validate_models(m, where: str, agent_ids: set, delegable: set) -> list[str]:
     """`models`: tiers per target, per-agent / per-workflow choice, external routes, Claude Code env."""
     if m is None:
@@ -431,10 +471,9 @@ def validate_models(m, where: str, agent_ids: set, delegable: set) -> list[str]:
     for name, r in routes.items():
         if not isinstance(r, dict) or not r.get("base_url") or not r.get("model"):
             errors.append(f"{where}.routes.{name} needs `base_url` and `model`")
-        elif not re.match(r"^(https://[A-Za-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:\d{1,5})?(/[^@\s]*)?$",
-                          str(r["base_url"])):
+        elif not BASE_URL_RE.match(str(r["base_url"])):
             errors.append(f"{where}.routes.{name}.base_url must be https://host[/path] (plain http for localhost only)")
-        elif r.get("api_key_env") and not re.match(r"^[A-Z][A-Z0-9_]*_(API_KEY|LLM_KEY)$", str(r["api_key_env"])):
+        elif r.get("api_key_env") and not MODEL_KEY_ENV_RE.match(str(r["api_key_env"])):
             errors.append(f"{where}.routes.{name}.api_key_env must name a model key variable (…_API_KEY or …_LLM_KEY)")
         if isinstance(r, dict) and r.get("api_key"):
             errors.append(f"{where}.routes.{name}: never put a key here; use `api_key_env` (a variable name)")
@@ -453,6 +492,8 @@ def validate_models(m, where: str, agent_ids: set, delegable: set) -> list[str]:
                     warn(f"{where}.{key}.{ref}: route '{spec['route']}' is not defined in this scope")
             elif not isinstance(spec, str):
                 errors.append(f"{where}.{key}.{ref} must be a tier, a model id or {{route: …}}")
+    if m.get("runners") is not None:
+        errors += validate_runners(m["runners"], f"{where}.runners")
     for k in (m.get("claude_env") or {}):
         if SECRET_ENV_RE.search(str(k)):
             errors.append(f"{where}.claude_env.{k}: secrets stay in your shell profile, never in this file")
@@ -527,8 +568,11 @@ def validate_after_pr(entries, where: str, workflow_ids: set) -> list[str]:
 REVIEW_KEYS = ("panel", "agents", "workflows")
 
 
-def validate_review(review, where: str, agent_ids: set, workflow_ids: set) -> list[str]:
-    """`review`: the panel of tiers each reviewer runs on, the reviewers it multiplies, per-workflow panels."""
+def validate_review(review, where: str, agent_ids: set, workflow_ids: set,
+                    runners: set, all_runners: set) -> list[str]:
+    """`review`: the panel of tiers or runners each reviewer runs on, the reviewers it multiplies, per-workflow panels.
+
+    `runners`: the runner names this scope sees; `all_runners`: those declared anywhere in the registry."""
     if review is None:
         return []
     if not isinstance(review, dict):
@@ -539,8 +583,14 @@ def validate_review(review, where: str, agent_ids: set, workflow_ids: set) -> li
         if p is None:
             return []
         if not isinstance(p, list):
-            return [f"{at} must be a list of tiers ({', '.join(tiers)})"]
-        return [f"{at}: '{t}' is not a tier (tiers are {', '.join(tiers)})" for t in p if t not in tiers]
+            return [f"{at} must be a list of tiers ({', '.join(tiers)}) or runners of models.runners"]
+        p = [str(t) for t in p]  # a YAML mapping in the list would not hash
+        for t in p:
+            if t not in tiers and t not in runners and t in all_runners:
+                # the runner may come from a workspace or a preset of a preset: review-panel checks it at run time
+                warn(f"{at}: runner '{t}' is not declared in a scope this one sees")
+        return [f"{at}: '{t}' is not a tier (tiers are {', '.join(tiers)}) nor a runner of models.runners"
+                for t in p if t not in tiers and t not in all_runners]
 
     errors = [f"{where}: unknown key '{k}' (known: {', '.join(REVIEW_KEYS)})" for k in review.keys() - set(REVIEW_KEYS)]
     errors += panel(review.get("panel"), f"{where}.panel")
@@ -565,6 +615,16 @@ def validate_review(review, where: str, agent_ids: set, workflow_ids: set) -> li
             errors += [f"{at}: unknown key '{k}' (known: panel)" for k in spec.keys() - {"panel"}]
             errors += panel(spec.get("panel"), f"{at}.panel")
     return errors
+
+
+def runner_names(confs) -> set:
+    """The names under models.runners of these scopes (shapes are checked by validate_runners)."""
+    names: set = set()
+    for c in confs:
+        m = c.get("models") if isinstance(c, dict) else None
+        if isinstance(m, dict) and isinstance(m.get("runners"), dict):
+            names |= set(m["runners"])
+    return names
 
 
 def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: set,
@@ -601,6 +661,7 @@ def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: se
     scopes += [(f"presets.{n}", c or {}) for n, c in presets.items()]
     scopes += [(f"workspaces.{n}", c or {}) for n, c in (reg.get("workspaces") or {}).items()]
     scopes += [(f"repos.{r}", c or {}) for r, c in (reg.get("repos") or {}).items()]
+    all_runners = runner_names(c for _, c in scopes)
     for scope, conf in scopes:
         if not isinstance(conf, dict):
             errors.append(f"{where}: {scope} must be a mapping")
@@ -636,7 +697,10 @@ def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: se
                 errors.append(f"{where}: {scope}.{key} must be a skill or command name (like adorno-commit or /acme-pr)")
         errors += validate_notion_spec(conf.get("notion_spec"), f"{where}: {scope}.notion_spec")
         errors += validate_after_pr(conf.get("after_pr"), f"{where}: {scope}.after_pr", workflow_ids)
-        errors += validate_review(conf.get("review"), f"{where}: {scope}.review", agent_ids, workflow_ids)
+        seen = [conf] + ([] if scope == "defaults" else [reg.get("defaults") or {}])
+        seen += [presets.get(u) or {} for u in conf.get("use") or [] if isinstance(presets.get(u), dict)]
+        errors += validate_review(conf.get("review"), f"{where}: {scope}.review", agent_ids, workflow_ids,
+                                  runner_names(seen), all_runners)
         # `off` (YAML reads it as False): no cap from this scope, or for that workflow
         caps = conf.get("max_usd")
         if caps is not None and caps is not False:
