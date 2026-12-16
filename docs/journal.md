@@ -14,7 +14,8 @@ A run opened by `run-begin` gets a journal, one event per line:
 | the run opening and closing, with how it ended (`done`, `draft`, `stopped`, `failed`, else `ended`) | `run-begin`, `run-end` |
 | each adorno script: its name, arguments, exit code, the level and action it asked for, a dry run | the script itself, as it exits |
 | each write that reached GitHub | the write scripts |
-| each review finding, as produced then as merged, and the merged verdict | `review-merge` |
+| each review finding, as produced then as merged, and the merged verdict; with the ids of the profile rules it names, when it names any | `review-merge` |
+| each review finding as `agent:adorno` decided it (the ones it did not drop), with the same rule ids | `review-analysis build` |
 | each refusal or question of the guard | the guard hook |
 | the steps of a run plan, the fix rounds, and each builder's self-review (its agent, how many points it fixed) | the session, with `run-mark` |
 | your prompts and the session's replies, each tool call, each question asked to you, each subagent starting and returning | Claude Code hooks, installed by `bin/kit install` |
@@ -74,13 +75,27 @@ the steps and fix rounds, your prompts and answers, the permissions asked or ref
 ASCII by default; `--format mermaid` gives the same diagram with no free text, to paste into Notion or GitHub
 yourself. It writes no file.
 
+## The profile rules a finding names
+
+A reviewer, and `agent:adorno` when it decides, can name the profile rules a finding applies. A `finding` event then
+carries `rules`, their ids (`<file stem>#<slug>`, e.g. `engineering-scale#tenant-key-first`), and `agent:adorno`'s
+decisions are recorded as findings of stage `decided` next to the `produced` and `merged` ones. The ids come from
+`adorno-learn/scripts/learn-rules`: the slug of a rule's bold lead, so rewording a lead changes its id and its past
+citations no longer match. `learn-usage` counts, per rule, the runs and agents that cited it and those that loaded
+its file; the viewer's memory view draws the same numbers. Journals written before this carry no `rules`: they cite
+nothing. Format: the [`adorno-journal` skill](../src/skills/adorno-journal/SKILL.md); counting:
+the [`adorno-learn` skill](../src/skills/adorno-learn/SKILL.md#usage).
+
 ## Opening the viewer
 
 From the adorno repo:
 
 ```sh
-bin/kit serve            # http://127.0.0.1:8765 — or --port N, --runs DIR
+bin/kit serve            # http://127.0.0.1:8765 — or --port N, --runs DIR, --profile DIR, --memory DIR
 ```
+
+`--profile` is the profile's references folder (default `~/.claude/skills/adorno-profile/references`), `--memory`
+Claude Code's projects folder, where each project's `memory/` holds its auto-memory (default `~/.claude/projects`).
 
 - **Pick** a run (filters: workflow, repo, outcome, day); "compare with…" draws a second one next to it, with a table
   of what differs.
@@ -96,6 +111,12 @@ bin/kit serve            # http://127.0.0.1:8765 — or --port N, --runs DIR
   it wrote, read from its own Write, Edit and NotebookEdit calls that did not fail.
 - **Views**: everything; agents only (no tool calls); tokens (a lane is as tall as in the other views, plus what it
   spent); workflow (the steps of the run plan, or phases derived from the delegations when the run did not mark them).
+- **Memory** (the `memory` link of the header, `#memory`): what the profile does, read only. The rules, most cited
+  first, each with how many runs and agents cited it, how many loaded it, the first accepted point that landed on it,
+  and a flag when nobody cited it over the runs counted (a hint to read, never a reason to remove a rule); the points
+  ready to validate; the memory files (profile, voice, auto-memory) with size, date and loads; and, for the rule
+  picked, a small graph of the points that landed on it and the runs that cited it. A point is validated in
+  `/adorno-profile-learn`, never here. With no profile found, the page says so.
 - **Text log**: the same events, one per row, for a screen reader or a narrow window.
 
 | Key | Does |
@@ -117,6 +138,12 @@ nothing animates: Space advances one event, from the start when the run is at it
 
 The server is read-only and listens on `127.0.0.1` only. It serves a run's files from its journal folder, and from
 the run's own folder only when that is an `.agent-run/` folder; never a transcript: the viewer shows its path, to copy.
+
+`GET /api/memory` is the memory view's data, computed by the code behind `learn-rules`, `learn-usage` and
+`learn-list --ready` (`adorno-learn/scripts/memory.py`), so the page and the commands agree: the rules with their
+usage and origin, the window of runs counted, the ids cited but unknown, the ready points, the files, and the graph.
+The points come from `learn/candidates.json` next to the runs folder (`~/.adorno/learn/`). It reads the profile and
+the auto-memory folders for names, sizes and dates, never their content, and writes nothing.
 
 ## Reading the transcripts again
 
