@@ -1087,7 +1087,7 @@ expect_jq "... resolves that repo" '(.scopes | index("repos:acme/app")) != null'
 echo "doctor"
 FAKE="$TMP/fake-tools"; mkdir -p "$FAKE"
 fake() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$FAKE/$1"; chmod +x "$FAKE/$1"; }  # fake TOOL "VERSION LINE"
-fakes() { fake jq "$1"; fake python3 "$2"; fake gh "$3"; fake uv "$4"; }
+fakes() { fake jq "$1"; fake python3 "$2"; fake gh "$3"; fake uv "$4"; fake ffprobe "ffprobe version 7.1"; fake playwright-cli "1.0.0"; }
 doctor() { expect_exit "$1" "$2" -- env PATH="$FAKE" "${KIT[@]}" doctor; }  # only the fakes on PATH
 fakes jq-1.7 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 doctor 0 "doctor: every tool exactly at its minimum"
@@ -1178,6 +1178,16 @@ fake_gh_auth 0
 doctor 0 "T4 doctor: gh authenticated"
 check "... asked once, nothing more than the four ok: lines" \
   '[ "$(grep -cx "auth status --hostname github.com" "$TMP/gh.log")" = 1 ] && [ "$(wc -l <<<"$out")" -eq 4 ] && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && [ ! -s "$TMP/err" ]'
+rm "$FAKE/ffprobe" "$FAKE/playwright-cli"
+doctor 0 "doctor: the optional ffprobe and playwright missing are warnings, not errors"
+check "... two warnings: ffprobe names qa-check and the draft, playwright names webapp-testing" \
+  '[ "$(grep -c "^warning: " "$TMP/err")" = 2 ] && grep -q "^warning: ffprobe .*qa-check.*goes draft" "$TMP/err" && grep -q "^warning: playwright.*webapp-testing" "$TMP/err"'
+check "... the four ok: lines, no error, no hint" \
+  '[ "$(grep -c "^ok: " <<<"$out")" = 4 ] && ! grep -q "^error:" "$TMP/err" && ! grep -q "^hint:" "$TMP/err"'
+fake ffprobe "ffprobe version 7.1"; fake playwright "Version 1.50.0"
+doctor 0 "doctor: playwright on PATH instead of playwright-cli"
+check "... nothing more to say" '[ ! -s "$TMP/err" ]'
+rm "$FAKE/playwright"; fake playwright-cli "1.0.0"
 NOUV="$TMP/no-uv"; mkdir -p "$NOUV"  # bin/kit run as a program, as the docs say, on a PATH with no uv
 # shellcheck disable=SC2034  # UV_PAGE is read by check's eval; bin/kit's sh block copies INSTALL_PAGES['uv']
 UV_PAGE="$(sed -n 's/^ *"uv": "\(.*\)",$/\1/p' "$ROOT/bin/kitlib/commands.py")"
@@ -1197,6 +1207,12 @@ fakes jq-1.6 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 init 1 "init: a too-old jq stops it" "$FAKE"
 check "... on doctor's jq refusal" 'grep -q "^error: jq 1\.6 is too old" "$TMP/err"'
 check "... before any write: no layer, no ~/.adorno" '[ ! -e "$IN/local" ] && [ ! -e "$IH/.adorno" ]'
+fake jq jq-1.7; rm "$FAKE/ffprobe" "$FAKE/playwright-cli"
+# only the fakes on PATH: what follows the layer (check, install) may fail; the case is that doctor lets init write
+env -u ADORNO_LOCAL HOME="$IH" PATH="$FAKE" "${INKIT[@]}" init >/dev/null 2>"$TMP/err" </dev/null
+check "init: the optional tools missing do not stop it: it writes the layer after doctor's two warnings" \
+  '[ -d "$IN/local" ] && [ "$(grep -c "^warning: .* (optional): " "$TMP/err")" = 2 ] && ! grep -q "prerequisite" "$TMP/err"'
+rm -rf "$IN/local" "$IH/.adorno"; fakes jq-1.6 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 rm "$FAKE/jq"  # the real jq: the install validates the layer's regexes with it
 init 0 "init: a fresh home and no layer" "$FAKE:$PATH"
 check "... copies the template as the layer" 'diff -r "$ROOT/local.example" "$IN/local"'
