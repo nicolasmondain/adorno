@@ -84,7 +84,9 @@ command.
      Playwright's `--grep`); (b) the spec files the diff touches (the `e2e` area of `pr-areas`). An empty selection,
      or depth `deep` → the full suite; never `--only-changed`. A red spec → the `fix` of its area (`pr-areas --files
      <spec>`), as for a failing hook in step 2: two rounds at most, each fix reviewed like a round of step 4; still red
-     → `Proof missing: e2e <spec>`;
+     → `Proof missing: e2e <spec>`. A round never adds an expected-to-fail or skip mark to the red spec (Playwright
+     `test.fail`, `test.skip`, `test.fixme`; the test family's rule to mark a bug does not apply here): a spec marked
+     that way in the round is `Proof missing: e2e <spec>` too;
    - a visible change (a touched area with a `qa` agent, `by_area.<a>.qa`, or the request changes what a user sees)
      without a screenshot or a video in `qa/` → that `qa` agent (null: `fallbacks.qa`) on the branch, with its area's
      `skills`, on local or seeded data only: a journey per acceptance criterion it can show, its media in `qa/`;
