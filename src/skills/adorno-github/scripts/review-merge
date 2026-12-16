@@ -10,7 +10,8 @@
 # a run that failed (written by the session after its retry). --expect: review-panel's runs, matched by file name and
 # agent; a review without `model` takes its run's. Prints {verdict, counts, findings, agents, invalid,
 # runs: {ok, failed, missing}, complete} — `invalid` lists files that are neither a review nor a failed marker
-# (skipped, never guessed); `missing` the expected files with neither a matching review nor a marker; an ok file that
+# (skipped, never guessed); a run in `ok` carries the review's `cost_usd` when it has one (a runner's, review-run);
+# `missing` the expected files with neither a matching review nor a marker; an ok file that
 # --expect did not list, or lists for another agent, gets `expected: false` (counted in the verdict, never for a run);
 # `complete` is false as soon as an expected agent has no matching valid review (without --expect: an agent of a file
 # present has no valid review).
@@ -130,6 +131,7 @@ out="$(jq --argjson expect "$expect" --argjson known "$known" "$RULES"'
       invalid: [$all[] | select(.kind == "invalid") | .file],
       runs: {
         ok: [$ok[] | {agent, model, file}
+             + (if (.review.cost_usd | type) == "number" then {cost_usd: .review.cost_usd} else {} end)
              + (if $expect != null and (._matched | not) then {expected: false} else {} end)],
         failed: [$failed[] | {agent, model, file, reason}],
         missing: [$exp[] | select(.file | IN($present[]) | not) | {agent, model, file}]},

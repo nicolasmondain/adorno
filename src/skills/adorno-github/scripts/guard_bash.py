@@ -580,10 +580,11 @@ GH_VALUED = {"create": {"-t", "--title", "-F", "--body-file", "-b", "--body", "-
              "edit": {"-t", "--title", "-F", "--body-file", "-b", "--body", "--add-label", "--remove-label"},
              "ready": set()}
 # adorno's scripts that may run without a prompt: read-only, or checking require_level themselves. Never run-begin
-# (opening a run, and its level, is the owner's call), nor the scripts that send data out or write local/.
+# (opening a run, and its level, is the owner's call), nor the scripts that send data to a destination given as an
+# argument (llm-run --base-url; review-run's runner comes from local/ only) or write local/.
 ALLOWED_SCRIPTS = {"repo-conf", "repo-skill", "run-check", "run-budget", "run-end", "run-mark", "run-usage", "pr-status",
-                   "pr-areas", "pr-shortcuts", "review-panel", "review-merge", "refactor-gate", "qa-check", "pr-diff",
-                   "pr-feedback-fetch", "issue-fetch", "ci-wait", "ci-failed", "pr-workspace", "git-push", "pr-push",
+                   "pr-areas", "pr-shortcuts", "review-panel", "review-run", "review-merge", "refactor-gate", "qa-check",
+                   "pr-diff", "pr-feedback-fetch", "issue-fetch", "ci-wait", "ci-failed", "pr-workspace", "git-push", "pr-push",
                    "pr-open", "pr-edit", "pr-ready"}
 
 
@@ -815,6 +816,11 @@ def allowable(command, cwd):
         elif adorno_script(ws[0], here):
             if not safe_paths(args, here):
                 return None
+            # review-run writes its OUT_JSON (3rd positional), which need not exist yet: in the run folder too
+            if os.path.basename(os.path.realpath(os.path.join(here, os.path.expanduser(ws[0])))) == "review-run":
+                parsed = options(args, {"--untrusted"}, {"--repo", "--dir", "--base", "--spec", "--timeout"}, here)
+                if parsed is None or len(parsed[0]) < 3 or not safe_file(parsed[0][2], here):
+                    return None
             wanted = True
         elif prog == "git" and ws[0] == "git":
             where, i = here, 0

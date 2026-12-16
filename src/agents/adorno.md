@@ -92,7 +92,8 @@ the `agent@model` that raised it):
 - Models disagree on a severity (the finding's `severities` in `review.json`, `{raiser: severity}`, present only then): you settle it and give the reason, in `review-notes.md` (situation 1) or in the
   `reason` of `review-decisions.json` (situation 2).
 - Your report carries one `Panel:` line: the models run, the number of points per model, the failures
-  (`runs.failed`, `runs.missing`; `complete: false` is said, never hidden).
+  (`runs.failed`, `runs.missing`; `complete: false` is said, never hidden) and the runners' cost (the sum of
+  `runs.ok[].cost_usd`, outside `run-budget`'s cap).
 
 ## The bar
 

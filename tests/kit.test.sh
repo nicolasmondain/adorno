@@ -57,6 +57,12 @@ expect_exit 1 "an undeclared repo" -- "${KIT[@]}" conf nobody/repo
 check "kit list | head: no traceback" '! grep -q Traceback "$TMP/err"'
 check "no workflow puts the request in input-refs' command line" '! grep -rn --exclude=input-refs "input-refs [\"'\''\$]" "$ROOT/src"'
 check "the challenge gate's grid lives in one file under src/" '[ "$(grep -rl "No admissible default" "$ROOT/src" | wc -l)" -eq 1 ]'
+for f in workflows/pr/ship.md workflows/pr/review.md skills/adorno-run-plan/SKILL.md; do
+  check "$f starts runner runs through review-run" 'grep -q "scripts/review-run" "$ROOT/src/$f"'
+done
+for f in ci/red feature/build feature/refactor issue/fix review/received review/requested pr/review pr/ship; do
+  check "workflows/$f.md: --review-panel names the runners" 'grep -q "^\`--review-panel.*runners of \`models.runners\`" "$ROOT/src/workflows/$f.md"'
+done
 
 bad() {  # bad NAME YAML-APPENDED — the layer with YAML appended must fail check with a message
   mkdir -p "$TMP/bad"
@@ -139,6 +145,28 @@ expect_jq "... review resolved: panel and agents kept, the repo's workflow list 
   '.review.panel == ["deep","balanced"] and .review.agents == ["agent:review:code"]
    and .review.workflows["workflow:feature:build"].panel == ["deep","balanced","frontier"]
    and .review.workflows["workflow:pr:review"].panel == []'
+bad "a runner with an unknown cli" $'  ghost/repo:\n    models: {runners: {gem: {cli: gemini, model: m}}}' "runners.gem.cli must be one of claude, codex"
+bad "a runner without model" $'  ghost/repo:\n    models: {runners: {astra: {cli: codex}}}' "runners.astra needs .model."
+bad "a runner on plain http" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "http://llm.example"}}}' "runners.ds.base_url must be https://host"
+bad "a runner token_env that is not a model key" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, token_env: GH_TOKEN}}}' "runners.ds.token_env must name a model key variable"
+bad "a literal key in a runner" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, api_key: sk-x}}}' "runners.ds.api_key: never put a key here"
+bad "a literal token in a runner" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, auth_token: x}}}' "runners.ds.auth_token: never put a key here"
+bad "an unknown runner key" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, effort: high}}}' "runners.ds: unknown key 'effort'"
+bad "a runner named after a tier" $'  ghost/repo:\n    models: {runners: {deep: {cli: codex, model: m}}}' "runners.deep: 'deep' is a tier"
+bad "a runner name with an uppercase letter" $'  ghost/repo:\n    models: {runners: {Astra: {cli: codex, model: m}}}' "runners.Astra: a runner name is lowercase"
+bad "a runner base_url without token_env" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "https://llm.example"}}}' "runners.ds: .base_url. and .token_env. go together, .token_env. is missing"
+bad "a runner token_env without base_url" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, token_env: OPENROUTER_API_KEY}}}' "runners.ds: .base_url. and .token_env. go together, .base_url. is missing"
+bad "base_url on a codex runner" $'  ghost/repo:\n    models: {runners: {astra: {cli: codex, model: m, base_url: "https://x.example"}}}' "runners.astra.base_url: only a claude runner takes it"
+bad "a panel entry declared nowhere" $'  ghost/repo:\n    review: {panel: [deep, ghost]}' "review.panel: 'ghost' is not a tier (tiers are fast, balanced, deep, frontier) nor a runner of models.runners"
+printf 'owner: {name: T, github: t, language: fr}\ndefaults:\n  models:\n    runners:\n      astra: {cli: codex, model: gpt-6.2-astra}\n      deepseek: {cli: claude, model: "@preset/ds", base_url: "https://host.example/api", token_env: OPENROUTER_API_KEY}\nrepos:\n  ghost/repo:\n    review: {panel: [astra, frontier, deepseek]}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "runners in defaults, a panel mixing them with a tier, is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+expect_exit 0 "conf of a repo whose panel names runners" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/repo
+expect_jq "... runners resolved, the panel kept in its order" \
+  '.models.runners.astra.cli == "codex" and .models.runners.deepseek.token_env == "OPENROUTER_API_KEY"
+   and .review.panel == ["astra","frontier","deepseek"]'
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/other:\n    models: {runners: {astra: {cli: codex, model: m}}}\n  ghost/repo:\n    review: {panel: [astra]}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "a panel naming a runner of another repo's scope is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+check "... with a warning" 'grep -q "runner .astra. is not declared in a scope this one sees" "$TMP/err"'
 bad "a negative price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: -1}' "prices.claude-x: numbers >= 0"
 bad "an incomplete price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: 1, output: 5}' "prices.claude-x: numbers >= 0"
 bad "an unknown tier" $'  ghost/repo:\n    models: {tiers: {claude: {huge: x}}}' "tiers are inherit, fast, balanced, deep, frontier"

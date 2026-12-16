@@ -11,7 +11,7 @@ Input: $ARGUMENTS — with no argument: your open, ready PRs, and only those (`p
 
 **Run** — before any write: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:review:received --mode <mode> --level L3 --repo owner/repo [--repo …]` — once the PR list is known, one `--repo` per repo to process (a run only covers the repos it names); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
 
-`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`, `ci:red`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`, `ci:red`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 **Who decides** — every item is ruled by `agent:adorno` from the specialists' evidence, whatever its severity or
 category: none is handed back to the owner, with or without `--unattended` (orchestration › Unattended runs). What

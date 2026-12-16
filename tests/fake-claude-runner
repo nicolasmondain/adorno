@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Stand-in for `claude -p` in review-run tests (a runner: no --agent; tests/fake-claude plays the bench): calls no
+# model. Logs every call (FAKE_CLAUDE_LOG: one JSON array of arguments per line), keeps the prompt it got on stdin
+# (FAKE_CLAUDE_DIR/stdin), what it found in its environment (FAKE_CLAUDE_DIR/env: {pwd, base_url, token, api_key}), and
+# plays the scenario of FAKE_CLAUDE_DIR for its Nth call, the numbered file first (1.envelope), else the plain one:
+#   N.envelope | envelope   printed on stdout as the `--output-format json` envelope; exit 1 when it is_error
+#   N.fail | fail           its text on stderr, exit 1, nothing on stdout
+set -euo pipefail
+log="[" sep=""
+for arg in "$@"; do log="$log$sep$(printf '%s' "$arg" | jq -Rs .)"; sep=","; done
+printf '%s]\n' "$log" >>"${FAKE_CLAUDE_LOG:?}"
+d="${FAKE_CLAUDE_DIR:?}"
+n=$(($(cat "$d/calls" 2>/dev/null || echo 0) + 1)); echo "$n" >"$d/calls"
+cat >"$d/stdin"
+jq -n --arg pwd "$PWD" --arg b "${ANTHROPIC_BASE_URL:-}" --arg t "${ANTHROPIC_AUTH_TOKEN:-}" --arg k "${ANTHROPIC_API_KEY:-}" \
+  '{pwd: $pwd, base_url: $b, token: $t, api_key: $k}' >"$d/env"
+pick() { if [ -f "$d/$n.$1" ]; then echo "$d/$n.$1"; elif [ -f "$d/$1" ]; then echo "$d/$1"; fi; }
+f="$(pick fail)"
+if [ -n "$f" ]; then cat "$f" >&2; exit 1; fi
+f="$(pick envelope)"
+[ -n "$f" ] || exit 0
+cat "$f"
+[ "$(jq -r '.is_error == true' "$f")" != true ] || exit 1

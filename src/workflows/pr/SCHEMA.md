@@ -52,7 +52,7 @@ flowchart TD
   F -->|"no"| X["Nothing to ship: say so"]
   F -->|"yes"| G
   G --> RP["pr-areas, then review-panel: one run per reviewer, per panel entry when a review panel is set"]
-  RP --> R["Reviewers in parallel into reviews/agent[@model].json (a failed run: one retry, then a failed marker), review-merge --expect, agent:adorno checks code rules and the request (spec, issue)"]
+  RP --> R["Reviewers in parallel (a runner entry: review-run in the background) into reviews/agent[@model].json (a failed run: one retry, then a failed marker), review-merge --expect, agent:adorno checks code rules and the request (spec, issue)"]
   R --> CM{"complete: false?"}
   CM -->|"yes"| MR["Not clean: draft, Missing review: first in the description and status.md"]
   CM -->|"no"| V{"Red or orange left?"}
@@ -95,7 +95,7 @@ flowchart TD
   F -->|"none"| H["Specialists in parallel"]
   G --> H
   H --> HP["review-panel: runs per reviewer, per panel entry when a review panel is set"]
-  HP --> I["reviews/agent[@model].json, a failed run rerun once then a failed marker"]
+  HP --> I["reviews/agent[@model].json (a runner entry: review-run in the background, its own retry and marker), a failed run rerun once then a failed marker"]
   I --> J["review-merge --expect: review.json (raised_by, runs, complete)"]
   J --> K["agent:adorno with --mode and --post: recheck, max 8 inline comments (situation 2)"]
   K -->|"consult requests"| L["Run specialists, recall adorno once"]

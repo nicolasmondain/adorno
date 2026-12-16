@@ -12,7 +12,7 @@ flowchart TD
   PA --> RV
   SA --> RV{"Review step?"}
   RV -->|"yes"| RP["review-panel: one run per reviewer, per panel entry when a panel is set"]
-  RP --> RR["Reviewers in the same turn write reviews/agent[@model].json; a failed run is rerun once, then a failed marker"]
+  RP --> RR["Reviewers in the same turn write reviews/agent[@model].json; a runner entry goes through review-run in the background; a failed run is rerun once, then a failed marker"]
   RR --> MG["review-merge --expect panel.json reviews/"]
   RV -->|"no"| LP{"Loop evaluator: tests?"}
   VD{"Verdict"}

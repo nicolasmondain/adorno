@@ -132,7 +132,8 @@ With no configuration, Adorno writes with the public defaults. With your persona
 - **A profile that learns**: `adorno-learn` records your corrections with their evidence, and `workflow:profile:learn`
   writes only what you validate.
 - **Review panel**: the same review run on several models at once, merged, from `review` in `local/adorno.yaml` or
-  `--review-panel` ([setup](docs/setup.md#review-panel)).
+  `--review-panel`; a member may be another model through its CLI (Codex, a Claude-compatible endpoint), headless and
+  never asking for approval ([setup](docs/setup.md#review-panel), which says what leaves the machine).
 - **Vision**: a few principles that override all agents; only a repo's rules override them on its code.
 
 All of it stays with you, in `local/`, a folder ignored by git: the public repo contains no profile, only templates, in

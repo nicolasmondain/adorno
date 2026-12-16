@@ -108,7 +108,9 @@ finished task. Compare costs, not token totals: cache reads are most of the toke
 **Cost × panel.** A `review` panel (`review.panel` in `local/adorno.yaml`, [setup.md](setup.md#review-panel)) runs each
 reviewer it names once per entry: a panel of `deep, balanced` on `review:code` costs about one `deep` plus one `balanced`
 review of it instead of one, and `usage.json` shows the cost per model. Nothing here says a panel finds more than its
-best member: measure it with `bench/` before keeping one.
+best member: measure it with `bench/` before keeping one. A runner of `models.runners`
+([setup.md](setup.md#review-panel)) adds the cost its CLI reports (`cost_usd` of a `claude` runner, none for `codex`) to the `Panel:` line,
+not to `usage.json` and not to `run-budget`'s cap.
 
 **A tier per reviewer, with `bench/`.** Move one reviewer alone with `bench/run --agent-model agent:review:<x>=sonnet`
 and compare each reviewer on its own review before the merge with `bench/report --label b --against a`
@@ -187,7 +189,9 @@ clean cases 2/2, 0.82 USD (340k tokens in, 13k out, 3.1 min). No other tier was 
 
 - A panel entry is one of the four tiers, so one model per tier: the Agent tool of Claude Code takes only `haiku`,
   `sonnet`, `opus` or `fable` per call. Codex and Gemini cannot choose a model per delegation: a panel reduces to one run
-  per reviewer on the session's model. Other models and providers in a panel are not supported yet.
+  per reviewer on the session's model. Other models and providers join through `models.runners` (`codex`, or `claude`
+  on a Claude-compatible endpoint), which `review-run` starts itself, so those work on Codex and Gemini sessions too.
+  Their cost is outside `run-budget`: a priced endpoint spends without a cap. The diff leaves for their provider.
 - `review-analysis models` attributes to an agent every model the run used for it; `raised_by` in `review.json` is the
   precise source of who raised a point.
 - When a workflow runs inside another (rule 3), whether Claude Code applies the nested workflow's own `model:` is not
