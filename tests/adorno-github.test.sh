@@ -1129,7 +1129,7 @@ if [ -x "$RR" ]; then
 
   rr_case
   echo 30 >"$FAKE_CODEX_DIR/hang"
-  expect_exit 0 "a CLI past --timeout 1" -- rr "${RRA[@]}" --timeout 1
+  expect_exit 0 "a CLI past --timeout 3" -- rr "${RRA[@]}" --timeout 3
   out="$(cat "$RRF")"; expect_jq "... marker timeout" '.failed == "timeout"'
   [ "$(calls)" = 2 ] && ok "... retried once" || ko "... retried once" "$(calls)"
   left=""
