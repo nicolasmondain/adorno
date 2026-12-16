@@ -453,6 +453,11 @@ def validate_runners(runners, where: str) -> list[str]:
             errors.append(f"{at}.base_url must be https://host[/path] (plain http for localhost only)")
         if "token_env" in r and not MODEL_KEY_ENV_RE.match(str(r["token_env"])):
             errors.append(f"{at}.token_env must name a model key variable (…_API_KEY or …_LLM_KEY)")
+        # alone, base_url lets the CLI fall back on the owner's own login on that host; token_env alone sends a key
+        # meant for another host to Anthropic's
+        if r.get("cli") == "claude" and ("base_url" in r) != ("token_env" in r):
+            missing = "token_env" if "base_url" in r else "base_url"
+            errors.append(f"{at}: `base_url` and `token_env` go together, `{missing}` is missing")
     return errors
 
 

@@ -147,6 +147,8 @@ bad "a literal token in a runner" $'  ghost/repo:\n    models: {runners: {ds: {c
 bad "an unknown runner key" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, effort: high}}}' "runners.ds: unknown key 'effort'"
 bad "a runner named after a tier" $'  ghost/repo:\n    models: {runners: {deep: {cli: codex, model: m}}}' "runners.deep: 'deep' is a tier"
 bad "a runner name with an uppercase letter" $'  ghost/repo:\n    models: {runners: {Astra: {cli: codex, model: m}}}' "runners.Astra: a runner name is lowercase"
+bad "a runner base_url without token_env" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "https://llm.example"}}}' "runners.ds: .base_url. and .token_env. go together, .token_env. is missing"
+bad "a runner token_env without base_url" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, token_env: OPENROUTER_API_KEY}}}' "runners.ds: .base_url. and .token_env. go together, .base_url. is missing"
 bad "base_url on a codex runner" $'  ghost/repo:\n    models: {runners: {astra: {cli: codex, model: m, base_url: "https://x.example"}}}' "runners.astra.base_url: only a claude runner takes it"
 bad "a panel entry declared nowhere" $'  ghost/repo:\n    review: {panel: [deep, ghost]}' "review.panel: 'ghost' is not a tier (tiers are fast, balanced, deep, frontier) nor a runner of models.runners"
 printf 'owner: {name: T, github: t, language: fr}\ndefaults:\n  models:\n    runners:\n      astra: {cli: codex, model: gpt-6.2-astra}\n      deepseek: {cli: claude, model: "@preset/ds", base_url: "https://host.example/api", token_env: OPENROUTER_API_KEY}\nrepos:\n  ghost/repo:\n    review: {panel: [astra, frontier, deepseek]}\n' >"$OKP/adorno.yaml"

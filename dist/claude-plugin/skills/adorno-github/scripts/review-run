@@ -21,8 +21,8 @@
 # CLI starts, it cannot be made tool-less). Past --timeout, the CLI and its children are killed. Prints {file, failed?}.
 # ADORNO_DRY_RUN=1: prints {dryRun, runner, cli, argv, prompt_bytes}, starts nothing, writes nothing.
 # Exit 0 a file was written (or a dry run); 2 usage (unknown runner or agent, a missing file or option, a --base git
-# cannot diff); 3 undeclared repo; 4 models.external false, or a token_env that names no model key variable. Nothing
-# is written on a non-zero exit.
+# cannot diff); 3 undeclared repo; 4 models.external false, a token_env that names no model key variable, or a
+# base_url without token_env (or the reverse). Nothing is written on a non-zero exit.
 . "$(dirname "$0")/_lib.sh"
 
 usage="usage: review-run RUNNER AGENT OUT_JSON BRIEF_FILE --repo owner/repo --dir WORKTREE --base REF [--spec FILE] [--untrusted] [--timeout SECONDS]"
@@ -61,6 +61,13 @@ case "$cli" in codex|claude) ;; *) die "runner '$runner': unknown cli '$cli' (co
 # rechecked here (kit check does it too): the registry is a file, and this name decides what reaches base_url
 [ -z "$token_env" ] || [[ "$token_env" =~ ^[A-Z][A-Z0-9_]*_(API_KEY|LLM_KEY)$ ]] \
   || die "runner '$runner': token_env '$token_env' names no model key variable (…_API_KEY or …_LLM_KEY)" "$E_POLICY"
+# rechecked too: alone, base_url lets the CLI fall back on the owner's own login on that host; token_env alone sends a
+# key meant for another host to Anthropic's
+if [ -n "$base_url" ] && [ -z "$token_env" ]; then
+  die "runner '$runner': base_url without token_env (they go together)" "$E_POLICY"
+elif [ -z "$base_url" ] && [ -n "$token_env" ]; then
+  die "runner '$runner': token_env without base_url (they go together)" "$E_POLICY"
+fi
 
 # the agent's rendered body: an agent file next to the skills (.claude/agents, the plugin's agents/), else its role
 # skill (Codex)

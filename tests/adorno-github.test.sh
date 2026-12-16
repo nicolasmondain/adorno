@@ -1045,6 +1045,8 @@ if [ -x "$RR" ]; then
           "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
                        "token_env": "OPENROUTER_API_KEY"},
           "leaky": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "GH_TOKEN"},
+          "loose": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api"},
+          "keyonly": {"cli": "claude", "model": "m", "token_env": "OPENROUTER_API_KEY"},
           "odd": {"cli": "gemini", "model": "m"}}' \
     "$ROOT/tests/fixtures/repos.json" >"$TMP/rr-reg.json"
   reg "$TMP/rr-reg.json"
@@ -1242,6 +1244,10 @@ if [ -x "$RR" ]; then
   rc_case
   GH_TOKEN=rr-gh expect_exit 4 "a token_env that names no model key variable" -- rc leaky agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
   [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... no file, no call" || ko "... no file, no call"
+  expect_exit 4 "a base_url without token_env (the CLI would fall back on the owner's login)" -- rc loose agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  grep -q "runner 'loose': base_url without token_env" "$TMP/err" && [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... named, no file, no call" || ko "... named, no file, no call" "$(cat "$TMP/err")"
+  OPENROUTER_API_KEY=rr-k expect_exit 4 "a token_env without base_url" -- rc keyonly agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  grep -q "runner 'keyonly': token_env without base_url" "$TMP/err" && [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... named, no file, no call" || ko "... named, no file, no call" "$(cat "$TMP/err")"
   expect_exit 2 "a cli review-run does not know (a registry kit check would refuse)" -- rc odd agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
   grep -q "unknown cli 'gemini'" "$TMP/err" && [ ! -f "$RCF" ] && ok "... named, no file" || ko "... named, no file" "$(cat "$TMP/err")"
 
