@@ -1403,8 +1403,7 @@ printf '| cart | feature | abc1234 | feature-cart.webm | two rows | two rows | 1
 qa_spec 's/^4\. .*//'
 expect_exit 0 "--spec: each criterion has a journey (3 through its No interface one)" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
 expect_jq "... depth read from § QA, nothing uncovered" '.ok == true and .depth == "standard" and .uncovered_criteria == []'
-qa_spec 's/^1\. not a criterion.*//'
-expect_exit 1 "--spec: a criterion no journey names" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_exit 1 "--spec: a criterion no journey names" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$ROOT/tests/fixtures/qa/spec.md"
 expect_jq "... criterion-uncovered for it alone (items outside § Acceptance criteria or nested are not criteria)" \
   "($gaps)"' == [["criterion-uncovered", null, null]] and .uncovered_criteria == [4] and (.gaps[0].detail | test("4"))'
 printf '# Diagnosis\n\n## Cause\n\n1. a step of the cause\n' >"$TMP/qa/diagnosis.md"
