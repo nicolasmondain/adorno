@@ -115,6 +115,7 @@ export function dayOf(at) {
 }
 
 // "Today · Wed 16 Dec", "Yesterday · Tue 15 Dec", "Mon 14 Dec"; now in ms.
+// shortcut: no year in the label, add it when the runs folder holds runs over a year apart
 export function dayLabel(day, now) {
   if (!day) return "No start recorded";
   const yesterday = new Date(now);

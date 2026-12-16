@@ -156,6 +156,13 @@ def main(argv):
         }""")
         check("live under an hour, silent over it with no token, neither once it spent some or ended",
               told == ["live", "silent", None, None], str(told))
+        labels = page.evaluate("""async () => {
+            const { dayLabel } = await import('/model.js');
+            const now = new Date(2026, 11, 16, 0, 30).getTime();
+            return ['2026-12-16', '2026-12-15', '2026-12-14', ''].map((d) => dayLabel(d, now));
+        }""")
+        check("a day reads Today, Yesterday, its date, or that no start was recorded",
+              labels == ["Today · Wed 16 Dec", "Yesterday · Tue 15 Dec", "Mon 14 Dec", "No start recorded"], str(labels))
         page.focus(f'tr[data-run="{run_id}"] a')
         page.keyboard.press("Enter")
         page.wait_for_selector(".diagram .mark", state="attached")
