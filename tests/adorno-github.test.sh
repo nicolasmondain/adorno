@@ -1393,6 +1393,65 @@ if $qa_media; then
 else
   echo "  skip media checks: no ffmpeg on PATH"
 fi
+
+# --spec: the depth of its `## QA`, the numbered items of its `## Acceptance criteria`
+qa_spec() {  # qa_spec SED — writes $TMP/qa/spec.md, the fixture spec edited by SED
+  sed "$1" "$ROOT/tests/fixtures/qa/spec.md" >"$TMP/qa/spec.md"
+}
+qa_run build; qa_video "$QR/qa/feature-checkout.webm" 3 stream; qa_video "$QR/qa/feature-cart.webm" 3 stream
+printf '| cart | feature | abc1234 | feature-cart.webm | two rows | two rows | 1/1 passed | 0 |\n' >>"$QR/qa/qa.md"
+qa_spec 's/^4\. .*//'
+expect_exit 0 "--spec: each criterion has a journey (3 through its No interface one)" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... depth read from § QA, nothing uncovered" '.ok == true and .depth == "standard" and .uncovered_criteria == []'
+qa_spec 's/^1\. not a criterion.*//'
+expect_exit 1 "--spec: a criterion no journey names" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... criterion-uncovered for it alone (items outside § Acceptance criteria or nested are not criteria)" \
+  "($gaps)"' == [["criterion-uncovered", null, null]] and .uncovered_criteria == [4] and (.gaps[0].detail | test("4"))'
+printf '# Diagnosis\n\n## Cause\n\n1. a step of the cause\n' >"$TMP/qa/diagnosis.md"
+qa_fix
+expect_exit 0 "--spec a diagnosis: no § QA, no numbered criterion" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/diagnosis.md"
+expect_jq "... depth standard, nothing uncovered" '.depth == "standard" and .uncovered_criteria == []'
+expect_exit 2 "--spec a file that does not exist" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/none.md"
+expect_jq "... cannot-check naming it" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("none.md"))'
+qa_spec 's/^depth: .*/depth: thorough/'
+expect_exit 2 "--spec: a depth that is not smoke, standard or deep" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... cannot-check naming the value" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("thorough")) and .depth == null'
+qa_spec 's/^depth: .*//'
+expect_exit 2 "--spec: a § QA without its depth: line" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/spec.md"
+
+# smoke: qa/tests.log only
+qa_spec 's/^depth: .*/depth: smoke/'
+qa_run build
+expect_exit 0 "smoke: recordings missing and a criterion uncovered do not count" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... ok, no gap, the journeys still reported" '.ok == true and .gaps == [] and .depth == "smoke" and (.journeys | length) == 3'
+rm "$QR/qa/qa.md" "$QR/qa/journeys.md"
+expect_exit 0 "smoke: no qa.md and no ffprobe on PATH" -- env PATH="$TMP/qa-noff" "$S/qa-check" "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... no video read, tool null" '.ok == true and .tool == null'
+rm "$QR/qa/tests.log"
+expect_exit 1 "smoke: no tests.log" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... tests-log-missing" "$gaps"' == [["tests-log-missing", null, null]]'
+
+# deep: plus qa/e2e.log and no console error after the change
+printf '# Diagnosis\n\n## QA\n\ndepth: deep\nsignals: a regression already fixed once\ne2e: npm run e2e\n' >"$TMP/qa/deep.md"
+qa_fix
+expect_exit 1 "deep: no qa/e2e.log" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/deep.md"
+expect_jq "... e2e-log-missing only (the before row's console error is the bug, not a gap)" \
+  '.depth == "deep" and '"($gaps)"' == [["e2e-log-missing", null, null]]'
+printf 'e2e: 4 passed\n' >"$QR/qa/e2e.log"
+expect_exit 0 "deep: qa/e2e.log there" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/deep.md"
+sed 's/1\/1 passed | 0 |$/1\/1 passed | 2 |/' "$ROOT/tests/fixtures/qa/fix/qa.md" >"$QR/qa/qa.md"
+expect_exit 1 "deep: an after row with 2 console errors" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/deep.md"
+expect_jq "... console-errors" "($gaps)"' == [["console-errors", "checkout", "after"]] and (.gaps[0].detail | test("2 console errors"))'
+expect_exit 0 "standard: console errors are not checked" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+rm "$QR/qa/e2e.log"; cp "$ROOT/tests/fixtures/qa/fix/qa.md" "$QR/qa/qa.md"
+sed 's/^e2e: .*/e2e: none/' "$TMP/qa/deep.md" >"$TMP/qa/deep-none.md"
+expect_exit 0 "deep on a repo without e2e (e2e: none): no qa/e2e.log needed" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/deep-none.md"
+
+# the header's gap kinds are the ones the script emits (`kind: "…"` in jq, `cannot <kind> "…"` for exit 2)
+qa_header="$(sed -n '/^# Gap kinds/,/^# Prints/p' "$S/qa-check" | grep -oE '^#   [a-z][a-z0-9-]*' | cut -c5- | sort -u)"
+qa_emitted="$( (grep -oE 'kind: "[a-z0-9-]+"' "$S/qa-check" | cut -d'"' -f2; grep -oE 'cannot [a-z][a-z0-9-]* "' "$S/qa-check" | cut -d' ' -f2) | sort -u)"
+[ -n "$qa_header" ] && [ "$qa_header" = "$qa_emitted" ] && ok "qa-check's header lists exactly the gap kinds it emits" \
+  || ko "qa-check's header lists exactly the gap kinds it emits" "header: $(tr "\n" " " <<<"$qa_header")/ emitted: $(tr "\n" " " <<<"$qa_emitted")"
 [ "$(grep -c 'Proof missing:\|No interface:' "$S/qa-check")" -ge 2 ] && ok "qa-check spells the Proof missing: and No interface: markers" \
   || ko "qa-check spells the Proof missing: and No interface: markers"
 

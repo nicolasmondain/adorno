@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: qa-check RUN_DIR --workflow ID --head SHA
+# Usage: qa-check RUN_DIR --workflow ID --head SHA [--spec FILE]
 # Read-only check of the proof gathered in RUN_DIR/qa/ (workflow:pr:ship step 5, agent:test:e2e § Journeys):
 # qa/tests.log, the journeys of qa/journeys.md, the rows of qa/qa.md and its `No interface:` lines, the videos of qa/
 # (read with ffprobe, which must be on PATH). Writes nothing: workflow:pr:ship redirects stdout to qa/qa-check.json and
@@ -12,6 +12,13 @@
 # `No interface: <journey> — <why>; proof: <tests>` lines: such a journey needs no recording.
 # Recordings a workflow needs per journey: issue:fix and feature:refactor before + after, feature:build feature, any
 # other none (ID with or without its `workflow:` prefix).
+# --spec FILE (the run's spec.md or diagnosis.md): its `## QA` section gives the depth, on a line `depth: smoke`,
+# `depth: standard` or `depth: deep` (no section, or no --spec: standard; a section without that line: exit 2), and
+# its line `e2e: none` says the repo has no e2e suite; its `## Acceptance criteria` section gives the criteria, its
+# unindented items `N. <text>`. A criterion is covered by a journey of journeys.md whose `Criterion:` starts with its
+# number (`Criterion: N — <text>`), the journey of a `No interface:` line included; `Criterion: bug — …` covers none.
+# Depth: smoke counts tests-log-missing only (qa.md and ffprobe not needed, no video read, the journeys still
+# reported); standard every kind below but the deep ones; deep adds e2e-log-missing and console-errors.
 # Gap kinds (the one list: workflow:pr:ship quotes it):
 #   tests-log-missing       qa/tests.log missing or empty
 #   recording-missing       a journey without a moment its workflow needs: no valid row, or its file not in qa/
@@ -26,21 +33,25 @@
 #   journey-malformed       a journey whose id is not kebab-case, or whose lines are missing or out of order
 #   no-interface-no-reason  a `No interface:` line without its why
 #   no-interface-no-tests   a `No interface:` line without `proof:` and its tests
-#   cannot-check            exit 2: bad usage, RUN_DIR, its qa/ or qa/qa.md missing, ffprobe not on PATH
-# Prints JSON {ok, depth: "standard", workflow, head,
+#   criterion-uncovered     with --spec, a criterion of its `## Acceptance criteria` that no journey covers
+#   e2e-log-missing         deep: qa/e2e.log missing or empty, unless the spec's `## QA` says `e2e: none`
+#   console-errors          deep: an after or feature row whose console errors is not 0 (a before row shows the bug)
+#   cannot-check            exit 2: bad usage, the spec missing or its depth unknown, RUN_DIR, its qa/ or qa/qa.md
+#                           missing, ffprobe not on PATH
+# Prints JSON {ok, depth, workflow, head,
 # journeys: [{id, criterion, recordings: {<moment>: {file, bytes, duration_s, sha}}}], no_interface: [{journey, why, tests}],
-# uncovered_criteria: [], gaps: [{kind, journey?, moment?, file?, detail}],
+# uncovered_criteria: [N…], gaps: [{kind, journey?, moment?, file?, detail}],
 # tool: "ffprobe <version>"}, on exit 2 too (its one gap says why). Exit 0 complete, 1 gaps listed, 2 nothing checked.
 . "$(dirname "$0")/_lib.sh"
 
-usage="usage: qa-check RUN_DIR --workflow ID --head SHA"
-run="" workflow="" head="" tool="" depth="standard"
+usage="usage: qa-check RUN_DIR --workflow ID --head SHA [--spec FILE]"
+run="" workflow="" head="" spec="" tool="" depth="standard"
 # cannot KIND DETAIL — nothing was checked: the JSON with that one gap, exit 2
 cannot() {
   log "$2"
   jq -n --arg k "$1" --arg d "$2" --arg wf "$workflow" --arg head "$head" --arg depth "$depth" --arg tool "$tool" \
     'def opt: if . == "" then null else . end;
-     {ok: false, depth: $depth, workflow: ($wf | opt), head: ($head | opt), journeys: [], no_interface: [],
+     {ok: false, depth: ($depth | opt), workflow: ($wf | opt), head: ($head | opt), journeys: [], no_interface: [],
       uncovered_criteria: [], gaps: [{kind: $k, detail: $d}], tool: ($tool | opt)}'
   exit "$E_USAGE"
 }
@@ -51,29 +62,56 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --workflow) workflow="${2:-}"; shift 2 || cannot cannot-check "$usage" ;;
     --head) head="${2:-}"; shift 2 || cannot cannot-check "$usage" ;;
+    --spec) spec="${2:-}"; shift 2 || cannot cannot-check "$usage" ;;
     *) cannot cannot-check "$usage" ;;
   esac
 done
 [ -n "$workflow" ] && [ -n "$head" ] || cannot cannot-check "$usage"
-command -v ffprobe >/dev/null 2>&1 \
-  || cannot cannot-check "ffprobe not on PATH: the recordings cannot be read (install ffmpeg, which ships it)"
-tool="ffprobe $(ffprobe -version 2>/dev/null | awk 'NR == 1 { print $3 }')" || cannot cannot-check "ffprobe -version failed"
+# the spec: {qa: a `## QA` section, depth, e2e, criteria: [N…]}
+spec_json='{"qa": false, "depth": "standard", "e2e": null, "criteria": []}'
+if [ -n "$spec" ]; then
+  [ -f "$spec" ] || cannot cannot-check "spec not found: $spec"
+  spec_json="$(jq -Rs 'def tr: sub("^\\s+"; "") | sub("\\s+$"; "");
+    reduce (split("\n")[] | sub("\r$"; "")) as $l ({sec: null, qa: false, depth: null, e2e: null, criteria: []};
+      if ($l | test("^## ")) then .sec = ($l[3:] | tr) | .qa = (.qa or .sec == "QA")
+      elif .sec == "QA" and ($l | test("^depth:")) then .depth //= ($l[6:] | tr)
+      elif .sec == "QA" and ($l | test("^e2e:")) then .e2e //= ($l[4:] | tr)
+      elif .sec == "Acceptance criteria" and ($l | test("^[0-9]+\\. "))
+      then .criteria += [$l | capture("^(?<n>[0-9]+)").n | tonumber]
+      else . end)
+    | del(.sec) | if .qa then . else .depth = "standard" end' "$spec")"
+  depth="$(jq -r '.depth // ""' <<<"$spec_json")"
+  case "$depth" in
+    smoke|standard|deep) ;;
+    *) bad="$depth"; depth=""
+       cannot cannot-check "$spec § QA: depth: ${bad:-(no depth: line)}, want smoke, standard or deep" ;;
+  esac
+fi
+if [ "$depth" != smoke ]; then
+  command -v ffprobe >/dev/null 2>&1 \
+    || cannot cannot-check "ffprobe not on PATH: the recordings cannot be read (install ffmpeg, which ships it)"
+  tool="ffprobe $(ffprobe -version 2>/dev/null | awk 'NR == 1 { print $3 }')" || cannot cannot-check "ffprobe -version failed"
+fi
 qa="$run/qa"
 [ -d "$run" ] || cannot cannot-check "run folder not found: $run"
 [ -d "$qa" ] || cannot cannot-check "no qa/ in the run folder $run"
-[ -f "$qa/qa.md" ] || cannot cannot-check "no qa.md in $qa"
-header='|journey|moment|sha|file|expected|observed|assertions|console errors|'
-found="$(grep -m1 '^[[:space:]]*|' "$qa/qa.md" | sed 's/[[:space:]]*|[[:space:]]*/|/g' || true)"
-if [ -z "$found" ]; then
-  grep -q '^No interface:' "$qa/qa.md" \
-    || cannot row-malformed "$qa/qa.md has no table and no No interface: line: written before this format? record the journeys again"
-elif [ "$found" != "$header" ]; then
-  cannot row-malformed "$qa/qa.md: the table header is $found, want $header"
+if [ "$depth" != smoke ]; then
+  [ -f "$qa/qa.md" ] || cannot cannot-check "no qa.md in $qa"
+  header='|journey|moment|sha|file|expected|observed|assertions|console errors|'
+  found="$(grep -m1 '^[[:space:]]*|' "$qa/qa.md" | sed 's/[[:space:]]*|[[:space:]]*/|/g' || true)"
+  if [ -z "$found" ]; then
+    grep -q '^No interface:' "$qa/qa.md" \
+      || cannot row-malformed "$qa/qa.md has no table and no No interface: line: written before this format? record the journeys again"
+  elif [ "$found" != "$header" ]; then
+    cannot row-malformed "$qa/qa.md: the table header is $found, want $header"
+  fi
 fi
-journeys=/dev/null
+journeys=/dev/null qa_md=/dev/null
 [ ! -f "$qa/journeys.md" ] || journeys="$qa/journeys.md"
-log_ok=false
+[ ! -f "$qa/qa.md" ] || qa_md="$qa/qa.md"
+log_ok=false e2e_ok=false
 [ ! -s "$qa/tests.log" ] || log_ok=true
+[ ! -s "$qa/e2e.log" ] || e2e_ok=true
 # shortcut: a file name holding a newline is not listed, so it reads as missing; upgrade if a recording ever has one
 files="$(for f in "$qa"/*; do [ ! -f "$f" ] || printf '%s\n' "${f##*/}"; done)"
 videos='webm|mp4|mov'
@@ -89,14 +127,15 @@ seconds() {
 }
 # one `name<TAB>bytes<TAB>seconds` line per video of qa/ (seconds empty when unreadable; a 0-byte file is not probed)
 # shortcut: a file name holding a tab reads as another name; upgrade with the newline shortcut above
-media="$(for f in "$qa"/*; do
+media=""
+[ "$depth" = smoke ] || media="$(for f in "$qa"/*; do
   [ -f "$f" ] && [[ "${f##*/}" =~ \.($videos)$ ]] || continue
   b="$(wc -c <"$f" | tr -d ' ')"
   printf '%s\t%s\t%s\n' "${f##*/}" "$b" "$([ "$b" = 0 ] || seconds "$f")"
 done)"
 
-out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files" --argjson log "$log_ok" \
-  --arg media "$media" --arg videos "$videos" \
+out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa_md" --arg files "$files" --argjson log "$log_ok" \
+  --argjson e2e "$e2e_ok" --argjson spec "$spec_json" --arg media "$media" --arg videos "$videos" \
   --arg wf "$workflow" --arg head "$head" --arg depth "$depth" --arg tool "$tool" '
   def tr: sub("^\\s+"; "") | sub("\\s+$"; "");
   def lines: split("\n") | map(sub("\r$"; ""));
@@ -136,7 +175,8 @@ out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files
                 else "file \(.c[3]) is not the name of a video (\($videos | gsub("\\|"; ", "))) in qa/" end),
                (if (.c[6] | test("^[0-9]+/[0-9]+ passed$")) then empty else "assertions \(.c[6]) is not n/m passed" end),
                (if (.c[7] | test("^[0-9]+$")) then empty else "console errors \(.c[7]) is not an integer" end)] end)) as $rows
-  | ($rows | map(select(.problems == []) | {journey: .c[0], moment: .c[1], sha: .c[2], file: .c[3]})) as $valid
+  | ($rows | map(select(.problems == [])
+      | {journey: .c[0], moment: .c[1], sha: .c[2], file: .c[3], errors: (.c[7] | tonumber)})) as $valid
   | ([$ql[].value | select(test("^No interface:")) | sub("^No interface:"; "") | split("; proof:") as $p
       | ($p[0] | split(" — ")) as $w
       | {journey: ($w[0] | tr), why: ($w[1:] | join(" — ") | tr),
@@ -148,7 +188,9 @@ out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files
       | [$valid[] | select(.journey == $id)
          | {key: .moment, value: {file, bytes: $m[.file].bytes, duration_s: $m[.file].duration_s, sha}}]
       | from_entries)})) as $out
-  | [ (if $log then empty else {kind: "tests-log-missing", detail: "qa/tests.log is missing or empty"} end),
+  | ([$js[] | .criterion // "" | capture("^(?<n>[0-9]+)").n | tonumber]) as $covered
+  | ($spec.criteria | unique | map(select(IN($covered[]) | not))) as $uncovered
+  | ([ (if $log then empty else {kind: "tests-log-missing", detail: "qa/tests.log is missing or empty"} end),
       ($js[] | ([(if (.id | test("^[a-z0-9]+(-[a-z0-9]+)*$")) then empty else "id \(.id) is not kebab-case" end),
                  (.bad // empty),
                  (if .bad == null and .stage < 5 then "missing \($next[.stage])" else empty end)]) as $p
@@ -173,8 +215,17 @@ out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files
       ($valid[] | select(.moment != "before" and (same(.sha; $head) | not))
        | {kind: "recording-stale", journey, moment, file, detail: "\(.file) was recorded at \(.sha), the head is \($head)"}),
       ([$rows[].c[3]] as $named | $m | keys[] | select(IN($named[]) | not)
-       | {kind: "recording-unlisted", file: ., detail: "\(.) is in qa/ with no qa.md row"}) ] as $gaps
+       | {kind: "recording-unlisted", file: ., detail: "\(.) is in qa/ with no qa.md row"}),
+      ($uncovered[] | {kind: "criterion-uncovered",
+        detail: "criterion \(.) of the spec has no journey (`Criterion: \(.) — <text>` in journeys.md)"}),
+      (if $depth == "deep" and ($e2e | not) and $spec.e2e != "none"
+       then {kind: "e2e-log-missing", detail: "qa/e2e.log is missing or empty: depth deep runs the impacted e2e specs"}
+       else empty end),
+      (if $depth == "deep" then $valid[] | select(.moment != "before" and .errors > 0)
+         | {kind: "console-errors", journey, moment, file, detail: "\(.file): \(.errors) console errors, want 0 at depth deep"}
+       else empty end) ]
+    | if $depth == "smoke" then map(select(.kind == "tests-log-missing")) else . end) as $gaps
   | {ok: ($gaps == []), depth: $depth, workflow: $wf, head: $head, journeys: $out, no_interface: $ni,
-     uncovered_criteria: [], gaps: $gaps, tool: $tool}')"
+     uncovered_criteria: $uncovered, gaps: $gaps, tool: ($tool | if . == "" then null else . end)}')"
 printf '%s\n' "$out"
 [ "$(jq -r .ok <<<"$out")" = true ] || exit 1
