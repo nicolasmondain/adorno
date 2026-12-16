@@ -17,7 +17,9 @@ entry: [workflow:repo:onboard]
    shows it:
    - `node`: a `package.json` with server code; `mongodb`: `mongodb` or `mongoose` among its dependencies;
    - `python`: `pyproject.toml`, `requirements*.txt` or `Pipfile`; `go`: `go.mod`; `rails`: a `Gemfile` with `rails`;
+   - `spring`: a `pom.xml` or `build.gradle*` declaring `spring-boot`;
    - `sql`: a relational driver or ORM (`pg`, `mysql2`, `sqlite3`, `knex`, `prisma`, `psycopg`, `django`,
-     `sqlalchemy`, `database/sql`, `sqlx`, `gorm`, `pgx`, `activerecord`).
+     `sqlalchemy`, `database/sql`, `sqlx`, `gorm`, `pgx`, `activerecord`, `spring-boot-starter-data-jpa`,
+     `spring-boot-starter-jdbc`).
    No stack matches → no `use:`, and say that only the neutral areas apply. The user copies the entry themselves; you
    never modify the adorno repo.

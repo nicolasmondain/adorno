@@ -192,8 +192,8 @@ defaults:
     perf: { agent: agent:fix:patch, skills: [performance-optimization] }
 
 # Stack presets: what the neutral areas cannot know. A repo or a workspace calls them in local/adorno.yaml, e.g.
-# `use: [node, mongodb]`, `use: [python, sql]`, `use: [rails, sql]`, `use: [go, sql]` (workflow:repo:onboard proposes
-# them from the detected stack). A preset only adds: sub-areas named after the stack, which bring their files to the
+# `use: [node, mongodb]`, `use: [python, sql]`, `use: [rails, sql]`, `use: [go, sql]`, `use: [spring, sql]`
+# (workflow:repo:onboard proposes them from the detected stack). A preset only adds: sub-areas named after the stack, which bring their files to the
 # parent area and inherit its roles, and entries to the `review` / `skills` lists of the neutral sub-areas. It never
 # rewrites a neutral `paths`, so presets combine. A local preset may not reuse one of these names.
 presets:
@@ -276,6 +276,27 @@ presets:
         sub:
           rails:
             paths: ["app/views/*", "app/javascript/*", "app/assets/*"]
+
+  spring:
+    areas:
+      back:
+        sub:
+          spring:
+            paths: ["*.java", "*.kt"]
+          jpa:
+            paths: ["*/db/migration/*", "*/db/changelog/*", "*Repository.java", "*Repository.kt"]
+            content: '@Query\(|JdbcTemplate|\.createQuery\(|\.createNativeQuery\(|JpaRepository|CrudRepository'
+            review: [agent:review:sql]
+          migration:
+            review: [agent:review:sql]
+      api:
+        sub:
+          spring:
+            paths: ["*Controller.java", "*Controller.kt"]
+      deps:
+        sub:
+          spring:
+            paths: ["pom.xml", "*/pom.xml", "build.gradle*", "*/build.gradle*"]
 
 # What a run cost (run-end writes usage.json, run-usage computes it): $ per million tokens, per model id as the
 # transcripts name it; `<model>@fast` for fast mode. A model missing here is reported as unpriced, never as free.

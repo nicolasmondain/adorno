@@ -436,6 +436,59 @@
           }
         }
       }
+    },
+    "spring": {
+      "areas": {
+        "back": {
+          "sub": {
+            "spring": {
+              "paths": [
+                "*.java",
+                "*.kt"
+              ]
+            },
+            "jpa": {
+              "paths": [
+                "*/db/migration/*",
+                "*/db/changelog/*",
+                "*Repository.java",
+                "*Repository.kt"
+              ],
+              "content": "@Query\\(|JdbcTemplate|\\.createQuery\\(|\\.createNativeQuery\\(|JpaRepository|CrudRepository",
+              "review": [
+                "agent:review:sql"
+              ]
+            },
+            "migration": {
+              "review": [
+                "agent:review:sql"
+              ]
+            }
+          }
+        },
+        "api": {
+          "sub": {
+            "spring": {
+              "paths": [
+                "*Controller.java",
+                "*Controller.kt"
+              ]
+            }
+          }
+        },
+        "deps": {
+          "sub": {
+            "spring": {
+              "paths": [
+                "pom.xml",
+                "*/pom.xml",
+                "build.gradle*",
+                "*/build.gradle*"
+              ]
+            }
+          }
+        }
+      }
     }
   },
   "prices": {

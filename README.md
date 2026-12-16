@@ -205,7 +205,7 @@ wrong.
 ## Stacks and tools
 
 Which agent builds, fixes, optimizes, reviews and checks a change, and which skills it loads, is decided per code area
-by `repos.yaml` › `areas`, neutral by default, with stack presets (`node`, `mongodb`, `sql`, `python`, `go`, `rails`)
+by `repos.yaml` › `areas`, neutral by default, with stack presets (`node`, `mongodb`, `sql`, `python`, `go`, `rails`, `spring`)
 called per repo with `use:`, and overridable per repo ([areas and roles](docs/setup.md#areas-and-roles)).
 
 The deepest support today is for TypeScript, Node.js and MongoDB: `typescript-pro` is the only language skill, the
