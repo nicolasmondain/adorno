@@ -682,6 +682,8 @@ for f in src/agents/test/e2e.md src/workflows/pr/ship.md src/workflows/pr/open.m
     check "$m in $f, one spelling" "one_marker '$ROOT/$f' '$m'"
   done
 done
+check "fix:investigate writes intake's ## QA section into diagnosis.md, before ## Gate" \
+  'grep -qF -- "\`## QA\` (depth, signals, e2e" "$ROOT/src/agents/fix/investigate.md" && grep -qE -- "\`## QA\`.*\`## Gate\`" "$ROOT/src/agents/fix/investigate.md"'
 RF="$ROOT/src/workflows/feature/refactor.md"
 refactor_ends_ship_watch() {  # top-level numbered steps (indented and blank lines continue one); last two
   awk '/^[0-9]+\. /{n++; b[n]=$0; on=1; next} /^$/{next} on && /^ /{b[n]=b[n] " " $0; next} {on=0}
