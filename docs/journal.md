@@ -97,8 +97,26 @@ bin/kit serve            # http://127.0.0.1:8765 — or --port N, --runs DIR, --
 `--profile` is the profile's references folder (default `~/.claude/skills/adorno-profile/references`), `--memory`
 Claude Code's projects folder, where each project's `memory/` holds its auto-memory (default `~/.claude/projects`).
 
-- **Pick** a run (filters: workflow, repo, outcome, day); "compare with…" draws a second one next to it, with a table
-  of what differs.
+- **The header**: the adorno icon (served at `/icon.svg`, also the favicon), the `Runs` and `Memory` links, and a theme
+  switch. The viewer is dark by default, whatever the OS says; the switch picks light, and the choice stays in the
+  browser's local storage on this machine, never sent.
+- **The home** (`Runs`), top to bottom:
+  - **Needs you**: a card per kind of run that waits for you, none shown when nothing does: runs stopped or failed
+    that started today or yesterday; open runs silent (no event for over an hour and no token spent), with the way
+    out (`run-end <id> stopped`, or resume the workflow); the guard's refusals today. A card links its first five
+    runs and counts the rest.
+  - **Today**: runs, done / stopped / open, the median duration of the ended ones, tokens out.
+  - **Search**, focused by ⌘K or Ctrl+K from any view: a run holds the text, case aside, in its id, workflow, repo,
+    an agent's name or its PR (`owner/repo#N`, or the URL). While a search is on, every day opens.
+  - **Workflow chips**, most frequent first, each with its count of runs; `all` clears the choice.
+  - **Runs by day**, today's open, each day foldable. A run's state reads `live` (open, last event under an hour old)
+    or `silent` (as above), else its outcome; a silent run's duration bar is dashed.
+
+  The home is drawn from `GET /api/runs`: per run its last event before `run.end` (`last`), the guard's refusals
+  (`guard_denied`), the agents' names (`agent_names`) and its PR (`pr`), plus the server's `now`, so that "today" and
+  "silent" follow the server's clock.
+
+  Pick a run to open it; "compare with…" draws a second one next to it, with a table of what differs.
 - **The diagram**: one lane per actor — you, the main session, each agent instance with its model, scripts, the
   guard, GitHub. A red `?` after a lane's name marks an agent seen without its spawn (the hooks missed it, or the run
   opened after it started): it still gets a lane, labelled `agent` and without a model when nothing else named it.
@@ -111,7 +129,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   it wrote, read from its own Write, Edit and NotebookEdit calls that did not fail.
 - **Views**: everything; agents only (no tool calls); tokens (a lane is as tall as in the other views, plus what it
   spent); workflow (the steps of the run plan, or phases derived from the delegations when the run did not mark them).
-- **Memory** (the `memory` link of the header, `#memory`): what the profile does, read only. The rules, most cited
+- **Memory** (the `Memory` link of the header, `#memory`): what the profile does, read only. The rules, most cited
   first, each with how many runs and agents cited it, how many loaded it, the first accepted point that landed on it,
   and a flag when nobody cited it over the runs counted (a hint to read, never a reason to remove a rule); the points
   ready to validate; the memory files (profile, voice, auto-memory) with size, date and loads; and, for the rule
@@ -132,6 +150,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
 | `L` | diagram or text log |
 | `R` | read the run again (a run still open grows) |
 | `?` | the keys |
+| ⌘K, Ctrl+K | find a run, on the home |
 
 Enter and Space keep their usual job on a link, a button or a summary. With "reduce motion" set in your system,
 nothing animates: Space advances one event, from the start when the run is at its end.
@@ -172,5 +191,7 @@ journal of an open run. By hand: remove `events.jsonl`, `enriched.jsonl` and `en
 - Not recorded: an agent's tier (the hooks give the model it resolved to, not the tier it was declared with), a
   consult between agents, and a handoff through a file. An agent's written files are not recorded as such: the viewer
   derives them from its Write, Edit and NotebookEdit calls.
-- The viewer's colours are those named for the public page (paper, black rules, one red); its fonts fall back to the
-  system's until Jost and IBM Plex Mono are added next to `viewer/tokens.css`, the one file to change.
+- The viewer's colours are `viewer/tokens.css`'s: a dark soft tool theme by default, a light one on demand, the
+  adorno icon's orange as its one accent; its fonts fall back to the
+  system's until Inter and JetBrains Mono are added next to `viewer/tokens.css`, the one file to change.
+- The theme switch needs the browser's local storage: where it is blocked the page stays dark and the switch does nothing.
