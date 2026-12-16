@@ -19,7 +19,7 @@ import re
 import subprocess
 import sys
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 NO_BROWSER = 77
 passed = failed = 0
@@ -60,6 +60,10 @@ def main(argv):
             print(f"no browser: {str(e).splitlines()[0]}", file=sys.stderr)
             return NO_BROWSER
         problems, elsewhere = [], []
+        # Every page reads the clock in the zone where it is now about noon: the runs gen-recent.py dates up to two
+        # hours back start today at any hour the test runs (CI runs in UTC), midnight included.
+        offset = 12 - datetime.now(timezone.utc).hour
+        zone, here = f"Etc/GMT{-offset:+d}", timezone(timedelta(hours=offset))
 
         def retried(assertion):
             """A state the page reaches in time (a retried Playwright assertion: the page's policy forbids the eval a
@@ -79,7 +83,7 @@ def main(argv):
             page.on("request", lambda r: None if r.url.startswith(base) else elsewhere.append(r.url))
             return page
 
-        page = watch(browser.new_page(viewport={"width": 1280, "height": 800}))
+        page = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}))
         stage = page.locator("#stage")
 
         print("the home")
@@ -87,6 +91,8 @@ def main(argv):
         listed, now = got["runs"], datetime.fromisoformat(got["now"].replace("Z", "+00:00"))
         page.goto(base + "/")
         page.wait_for_selector("#runs .day")
+        check(f"the page reads the clock at about noon ({zone}), whatever the hour the test runs at",
+              page.evaluate("new Date().getHours()") in (12, 13), str(page.evaluate("new Date().toString()")))
         page.mouse.move(0, 0)
         page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home.png"), full_page=True)
         toggles = page.locator(".day-toggle")
@@ -250,8 +256,8 @@ def main(argv):
               labels == ["Today · Wed 16 Dec", "Yesterday · Tue 15 Dec", "Mon 14 Dec", "No start recorded"], str(labels))
 
         print("what needs you, and today")
-        local = lambda at: datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone()
-        today = [r for r in listed if r["start"] and local(r["start"]).date() == now.astimezone().date()]
+        local = lambda at: datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(here)
+        today = [r for r in listed if r["start"] and local(r["start"]).date() == now.astimezone(here).date()]
         silent = [r["id"] for r in listed if r["outcome"] == "open" and (now - local(r["last"]["t"])).total_seconds() > 3600
                   and sum(r["tokens"].values()) == 0]
         refused = [r for r in today if r["guard_denied"]]
@@ -328,6 +334,18 @@ def main(argv):
         check("the band's figures: a draft or ended run is done, a failed one stopped, the median of the ended runs only, a day's tokens",
               kpis == [{"runs": 5, "done": 2, "stopped": 2, "open": 1, "median_ms": 3000, "out": 16},
                        {"runs": 1, "done": 0, "stopped": 0, "open": 1, "median_ms": None, "out": 0}], str(kpis))
+        midnight = page.evaluate("""async () => {
+            const { byDay, needsYou, todayKpis } = await import('/model.js');
+            const now = new Date(2026, 11, 16, 0, 30).getTime();
+            const run = (id, outcome, start) => ({ id, outcome, start: new Date(start).toISOString(), duration_ms: 300000,
+              tokens: { in: 0, out: 7, cache_read: 0, cache_write: 0 }, guard_denied: 1, last: { t: new Date(start + 300000).toISOString(), label: '' } });
+            const runs = [run('after', 'open', new Date(2026, 11, 16, 0, 10).getTime()), run('before', 'stopped', new Date(2026, 11, 15, 23, 50).getTime())];
+            return [byDay(runs).map((d) => [d.day, d.runs.map((r) => r.id)]), needsYou(runs, now).map((n) => [n.kind, n.runs.map((r) => r.id)]),
+                    todayKpis(runs, now)];
+        }""")
+        check("at 00:30, a run started at 23:50 belongs to yesterday: its own day, a stopped card, not today's refusals nor figures",
+              midnight == [[["2026-12-16", ["after"]], ["2026-12-15", ["before"]]], [["stopped", ["before"]], ["guard", ["after"]]],
+                           {"runs": 1, "done": 0, "stopped": 0, "open": 1, "median_ms": None, "out": 7}], str(midnight))
 
         page.focus(f'tr[data-run="{run_id}"] a')
         page.keyboard.press("Enter")
@@ -655,7 +673,7 @@ def main(argv):
         page.keyboard.press("Escape")
 
         print("reduced motion, forced colours, narrow window")
-        calm = watch(browser.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce"))
+        calm = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, reduced_motion="reduce"))
         calm.goto(f"{base}/#run={run_id}")
         calm.wait_for_selector(".diagram .mark", state="attached")
         calm.focus(".diagram .scroll")
@@ -687,7 +705,7 @@ def main(argv):
               at_last == str(shown[-1]) and calm_stage.get_attribute("data-index") == str(shown[0])
               and calm_stage.get_attribute("data-state") == "paused",
               f'{at_last} → {calm_stage.get_attribute("data-index")} {calm_stage.get_attribute("data-state")}')
-        contrast = watch(browser.new_page(viewport={"width": 1280, "height": 800}, forced_colors="active"))
+        contrast = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, forced_colors="active"))
         contrast.goto(f"{base}/#run={run_id}")
         contrast.wait_for_selector(".diagram .mark", state="attached")
         contrast.keyboard.press("l")
@@ -695,7 +713,7 @@ def main(argv):
         found = retried(lambda: expect(current).to_have_count(1))
         check("in forced colours, where the tint is replaced, the current row of the text log keeps a mark",
               found[0] and current.evaluate("(b) => getComputedStyle(b).outlineStyle") != "none", found[1])
-        small = watch(browser.new_page(viewport={"width": 480, "height": 800}))
+        small = watch(browser.new_page(timezone_id=zone, viewport={"width": 480, "height": 800}))
         small.goto(f"{base}/#run={run_id}")
         small.wait_for_selector("#log li")
         check("on a narrow window the text log comes first", small.locator("#diagrams").is_hidden())
@@ -714,7 +732,7 @@ def main(argv):
               f"{cells.nth(5).inner_text()!r} {cells.nth(6).inner_text()!r}")
 
         print("the theme, the icon")
-        themed = watch(browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme="light"))
+        themed = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, color_scheme="light"))
         themed.goto(base + "/")
         themed.wait_for_selector("#runs .need")
         toggle = themed.locator("#theme")
