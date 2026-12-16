@@ -45,6 +45,7 @@ flowchart TD
     PDP["pr-deploys"]
     CW["ci-wait"]
     CF["ci-failed"]
+    RR["review-run (a runner of models.runners: the diff goes to its provider; writes the review or a failed marker)"]
     RM["review-merge (a finding's rules: the known ids of adorno-learn's learn-rules, others in unknown_rules)"]
     RAN["review-analysis build, models (write only analysis.json and ~/.adorno/state, no GitHub call; the decisions as decided findings in the journal)"]
   end
