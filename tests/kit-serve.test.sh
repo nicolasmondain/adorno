@@ -232,6 +232,11 @@ expect_jq "an unmarked run: the phases of its agents' families in order, derived
      [6, "Ship", "derived", 1023000, 1026000]]'
 expect_jq "... agent:adorno decides, an unknown type is other" \
   '([.lanes[] | select(.id == "agent:a-dec" or .id == "agent:a-gp") | .group]) == ["fix-decide", "other"] and .pr.number == 12'
+got="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.phases_of([{"id": "b", "agent": "adorno:adorno-agent-fix-patch", "start": 5}, {"id": "x", "agent": None, "start": 9}])))' "$ROOT/bin")"
+[ "$got" = '{"b": "Build"}' ] && ok "without a review agent a committing family builds, a plugin type included; no type, no phase" || ko "phases without review" "$got"
+status 200 "/api/runs/$F3"
+expect_jq "a run without agents: its GitHub writes are Ship" '[.steps[] | [.name, .source]] == [["Ship", "derived"]] and .pr.number == 7'
 
 for bad in nope active .. %2e%2e "$F1/../$F2" linked-20260101T140000-1-1 no-journal-20260101T090000-1-1; do status 404 "/api/runs/$bad"; done
 
