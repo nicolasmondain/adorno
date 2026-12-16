@@ -1044,7 +1044,8 @@ if [ -x "$RR" ]; then
       | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"},
           "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
                        "token_env": "OPENROUTER_API_KEY"},
-          "leaky": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "GH_TOKEN"}}' \
+          "leaky": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "GH_TOKEN"},
+          "odd": {"cli": "gemini", "model": "m"}}' \
     "$ROOT/tests/fixtures/repos.json" >"$TMP/rr-reg.json"
   reg "$TMP/rr-reg.json"
   W="$TMP/rr-wt"; mkdir -p "$W"
@@ -1241,6 +1242,8 @@ if [ -x "$RR" ]; then
   rc_case
   GH_TOKEN=rr-gh expect_exit 4 "a token_env that names no model key variable" -- rc leaky agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
   [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... no file, no call" || ko "... no file, no call"
+  expect_exit 2 "a cli review-run does not know (a registry kit check would refuse)" -- rc odd agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  grep -q "unknown cli 'gemini'" "$TMP/err" && [ ! -f "$RCF" ] && ok "... named, no file" || ko "... named, no file" "$(cat "$TMP/err")"
 
   rc_case
   envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}"' >"$FAKE_CLAUDE_DIR/envelope"
