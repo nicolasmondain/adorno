@@ -12,9 +12,9 @@
 # cli claude: `claude -p --output-format json --restricted --add-dir SKILLS --permission-mode dontAsk --model MODEL …`,
 # in WORKTREE, tools Read, Grep, Glob only (no Bash), no setting file of the user or the worktree (so none of its hooks),
 # whether --untrusted or not (it only matters for codex). The answer is the envelope's `result`; its `total_cost_usd`
-# and `modelUsage` become the review's `cost_usd` and `usage`. base_url → ANTHROPIC_BASE_URL, the variable named by token_env → ANTHROPIC_AUTH_TOKEN, both
-# in the CLI's environment only (never argv, a log, the file or the journal); with base_url, the caller's
-# ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN are not passed on (they would reach that host).
+# and `modelUsage` become the review's `cost_usd` and `usage`. base_url → ANTHROPIC_BASE_URL, the variable named by
+# token_env → ANTHROPIC_AUTH_TOKEN, both in the CLI's environment only (never argv, a log, the file or the journal);
+# with base_url, the caller's ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN are not passed on (they would reach that host).
 # The answer: the whole message as JSON, else its last fenced json block.
 # Writes OUT_JSON, always one of: the review {agent, model: RUNNER, verdict, findings, usage?, cost_usd?} (agent and
 # model set here, whatever the model answered), or the marker {agent, model: RUNNER, failed: REASON}, REASON one of
@@ -111,6 +111,7 @@ else
   # --add-dir, the skills the body names (rewritten to $root above); --tools: Read, Grep, Glob and nothing else, no
   # Bash (the diff may ask it to read ~/.aws or ~/.config/gh, and the answer goes to the runner's host); dontAsk
   # refuses what the allow list does not name, never a prompt.
+  # shellcheck disable=SC2054  # Read,Grep,Glob is one argument
   argv=(claude -p --output-format json --no-session-persistence --restricted --add-dir "$root/skills"
         --settings '{"autoMemoryEnabled":false}' --strict-mcp-config --permission-mode dontAsk --model "$model"
         --tools Read,Grep,Glob --allowedTools Read,Grep,Glob)
