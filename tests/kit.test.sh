@@ -672,6 +672,16 @@ cp "$TMP/notices.bak" "$PL/THIRD_PARTY_NOTICES.md"
 expect_exit 0 "the real registry passes with every dispatcher's roles covered" -- env ADORNO_LOCAL="$TMP/none" "${KIT[@]}" check
 check "no area_reviewers reader is left in src/" '[ -d "$ROOT/src" ] && [ -f "$ROOT/bin/kit" ] && [ -f "$ROOT/bin/kitlib/validate.py" ] && [ -f "$ROOT/bin/kitlib/commands.py" ] && ! grep -rn --exclude-dir=__pycache__ "area_reviewers" "$ROOT/src" "$ROOT/bin/kit" "$ROOT/bin/kitlib" | grep -v -e "src/skills/adorno-setup/" -e "bin/kitlib/validate.py:.*area_reviewers\|bin/kitlib/commands.py:.*area_reviewers" -e SCHEMA.md | grep .'
 check "pr:ship leaves no family agent of its subject" '! grep -q "family agent of its subject" "$ROOT/src/workflows/pr/ship.md"'
+one_marker() {  # one_marker FILE MARKER: the marker is there, and in no other case
+  local n
+  n="$(grep -cF -- "$2" "$1")" || return 1
+  [ "$(grep -ciF -- "$2" "$1")" = "$n" ]
+}
+for f in src/agents/test/e2e.md src/workflows/pr/ship.md src/workflows/pr/open.md src/skills/adorno-github/scripts/qa-check; do
+  for m in "No interface:" "Proof missing:"; do
+    check "$m in $f, one spelling" "one_marker '$ROOT/$f' '$m'"
+  done
+done
 RF="$ROOT/src/workflows/feature/refactor.md"
 refactor_ends_ship_watch() {  # top-level numbered steps (indented and blank lines continue one); last two
   awk '/^[0-9]+\. /{n++; b[n]=$0; on=1; next} /^$/{next} on && /^ /{b[n]=b[n] " " $0; next} {on=0}
