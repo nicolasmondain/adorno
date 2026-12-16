@@ -115,6 +115,13 @@ printf '%s\n' '{"v":1,"t":"2026-01-01T13:00:10.000Z","run":"20260101T130000-1002
 status 200 /api/runs
 expect_jq "... and an event whose actor is not a name counts as unreadable, the list still served" \
   '.runs[0] | .bad_lines == 2 and .events == 3 and .last.t == "2026-01-01T13:00:09.000Z"'
+mkdir -p "$TMP/bare/empty" "$TMP/bare/ended"; : >"$TMP/bare/empty/events.jsonl"
+printf '%s\n' '{"v":1,"t":"2026-01-01T09:00:00.000Z","run":"20260101T090000-1-1","session":"s","actor":"session","parent":null,"type":"run.end","outcome":"stopped"}' \
+  >"$TMP/bare/ended/events.jsonl"
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps([kit_serve.summarize(n, sys.argv[2] + "/" + n) for n in ("empty", "ended")]))' "$ROOT/bin" "$TMP/bare")"
+expect_jq "a run with nothing to tell last (an empty journal, or run.end alone) has no last event, no refusal, no agent" \
+  'map([.last, .guard_denied, .agent_names, .outcome]) == [[null, 0, [], "open"], [null, 0, [], "stopped"]]'
 
 got="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
 gh = lambda **f: dict(type="github", **f)
