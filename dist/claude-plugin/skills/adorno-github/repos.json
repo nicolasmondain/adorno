@@ -494,5 +494,17 @@
       "workflow:review:requested"
     ]
   },
-  "repos": {}
+  "repos": {},
+  "tiers": {
+    "claude": {
+      "inherit": "inherit",
+      "fast": "haiku",
+      "balanced": "sonnet",
+      "deep": "opus",
+      "frontier": "fable"
+    },
+    "gemini": {
+      "inherit": "inherit"
+    }
+  }
 }

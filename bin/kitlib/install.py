@@ -149,7 +149,7 @@ def kit_home() -> Path:
     return Path.home() / ".adorno"
 
 
-def write_registry() -> Path | None:
+def write_registry(cfg: Config) -> Path | None:
     """The personal registry, read by every script at runtime: ~/.adorno/registry.json, outside every repo, read-only
     (agents edit it only by going out of their way). Nothing to write without the personal layer."""
     if not local_on():
@@ -159,6 +159,7 @@ def write_registry() -> Path | None:
     if path.exists():
         path.chmod(0o600)
     data = registry()
+    data["tiers"] = cfg.native_tiers
     # where it comes from: the scripts warn when this file is newer than the registry (an install was forgotten)
     data["_layer"] = {"file": str(LOCAL / "adorno.yaml"), "kit": str(ROOT)}
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str) + "\n")
@@ -479,7 +480,7 @@ def install_into(args, cfg: Config, items, dest: Path) -> None:
     # the registry follows your personal layer: every install with it rewrites it (a tightened max_level or deny
     # applies at once, a new repo is known at once)
     if args.global_ or local_on() or not (kit_home() / "registry.json").exists():
-        write_registry()
+        write_registry(cfg)
     n_rules = sum(len(r) for r in perms.values())
     print(f"installed {written} file(s) + {len(managed)} managed block(s) into {dest} "
           f"for {', '.join(targets)}" + (f", {n_rules} permission rule(s)" if n_rules else "")

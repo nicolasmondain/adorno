@@ -117,6 +117,27 @@ expect_jq "... max_usd merged from repos.yaml's defaults" \
 expect_exit 0 "conf of a repo with its own cap" -- "${KIT[@]}" conf acme/docs
 expect_jq "... its cap over the default, the other workflows kept" \
   '.max_usd["workflow:pr:review"] == 5 and .max_usd["workflow:review:requested"] == 30'
+bad "review that is not a mapping" $'  ghost/repo:\n    review: [deep]' "review must be a mapping"
+bad "an unknown key under review" $'  ghost/repo:\n    review: {models: [deep]}' "review: unknown key 'models'"
+bad "a review panel that is not a list" $'  ghost/repo:\n    review: {panel: deep}' "review.panel must be a list of tiers"
+bad "an unknown tier in a review panel" $'  ghost/repo:\n    review: {panel: [deep, huge]}' "review.panel: 'huge' is not a tier (tiers are fast, balanced, deep, frontier)"
+bad "inherit in a review panel" $'  ghost/repo:\n    review: {panel: [inherit]}' "review.panel: 'inherit' is not a tier"
+bad "review agents that are not a list" $'  ghost/repo:\n    review: {agents: agent:review:code}' "review.agents must be a list of review agents"
+bad "an unknown review agent" $'  ghost/repo:\n    review: {agents: [agent:review:nope]}' "review.agents names unknown agent 'agent:review:nope'"
+bad "a review agent outside the review family" $'  ghost/repo:\n    review: {agents: [agent:feat:back]}' "review.agents: 'agent:feat:back' is not a review agent"
+bad "agent:review:impact in review agents" $'  ghost/repo:\n    review: {agents: [agent:review:impact]}' "review.agents: 'agent:review:impact' is not a review agent"
+bad "review workflows that are not a mapping" $'  ghost/repo:\n    review: {workflows: [workflow:pr:ship]}' "review.workflows must be a mapping of workflow ids"
+bad "an unknown workflow under review" $'  ghost/repo:\n    review: {workflows: {workflow:pr:nope: {panel: [deep]}}}' "review.workflows: unknown workflow 'workflow:pr:nope'"
+bad "an unknown key under a review workflow" $'  ghost/repo:\n    review: {workflows: {workflow:pr:ship: {agents: []}}}' "review.workflows.workflow:pr:ship: unknown key 'agents' (known: panel)"
+bad "a review workflow entry that is not a mapping" $'  ghost/repo:\n    review: {workflows: {workflow:pr:ship: [deep]}}' "review.workflows.workflow:pr:ship must be a mapping"
+bad "an unknown tier in a workflow's review panel" $'  ghost/repo:\n    review: {workflows: {workflow:pr:ship: {panel: [inherit]}}}' "review.workflows.workflow:pr:ship.panel: 'inherit' is not a tier"
+printf 'owner: {name: T, github: t, language: fr}\ndefaults:\n  review:\n    panel: [deep, balanced]\n    workflows: {workflow:feature:build: {panel: [deep, balanced, frontier]}, workflow:pr:review: {panel: [fast]}}\npresets:\n  rv: {review: {agents: [agent:review:code]}}\nrepos:\n  ghost/repo:\n    use: [rv]\n    review: {workflows: {workflow:pr:review: {panel: []}}}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "review in defaults, a preset and a repo is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+expect_exit 0 "conf of a repo with a review panel" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/repo
+expect_jq "... review resolved: panel and agents kept, the repo's workflow list replaces the default one" \
+  '.review.panel == ["deep","balanced"] and .review.agents == ["agent:review:code"]
+   and .review.workflows["workflow:feature:build"].panel == ["deep","balanced","frontier"]
+   and .review.workflows["workflow:pr:review"].panel == []'
 bad "a negative price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: -1}' "prices.claude-x: numbers >= 0"
 bad "an incomplete price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: 1, output: 5}' "prices.claude-x: numbers >= 0"
 bad "an unknown tier" $'  ghost/repo:\n    models: {tiers: {claude: {huge: x}}}' "tiers are inherit, fast, balanced, deep, frontier"
@@ -153,6 +174,16 @@ check "... with the layer's prices merged in alongside" 'jq -e ".prices[\"claude
 check "a personal registry has no implicit scope" 'jq -e "has(\"implicit\") | not" "$ADORNO_HOME/registry.json" >/dev/null'
 check "no personal registry inside the repo" '! grep -rq "janedoe" "$A/.claude/skills/adorno-github/repos.json"'
 check "... nor an implicit scope in its fallback registry" 'jq -e "has(\"implicit\") | not" "$A/.claude/skills/adorno-github/repos.json" >/dev/null'
+# the tier maps of adapters/targets.yaml, read with the kit's own python (review-panel turns a tier into a model with it)
+if [ "${KIT[0]##*/}" = uv ]; then YPY=("${KIT[0]}" run --quiet --with pyyaml python3); else YPY=("${KIT[0]}"); fi
+# shellcheck disable=SC2034  # TIERS_WANT is read by check's eval in the next checks
+TIERS_WANT="$("${YPY[@]}" -c 'import json, sys, yaml
+t = yaml.safe_load(open(sys.argv[1]))["targets"]
+print(json.dumps({k: v["models"] for k, v in t.items() if v.get("models")}))' "$ROOT/adapters/targets.yaml")"
+check "the registry carries the tier map of every tool that has one" \
+  'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w and (.tiers.claude.deep | type) == \"string\"" "$ADORNO_HOME/registry.json" >/dev/null'
+check "... so does the repo's fallback registry" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$A/.claude/skills/adorno-github/repos.json" >/dev/null'
+check "... and the built plugin's" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$ROOT/dist/claude-plugin/skills/adorno-github/repos.json" >/dev/null'
 check "SCHEMA.md is neither an item nor shipped" '[ -f "$ROOT/src/agents/review/SCHEMA.md" ] && [ -z "$(find "$A/.claude" "$A/.codex" -iname "schema.md" 2>/dev/null)" ]'
 check "your own rules and keys are kept" 'jq -e ".model == \"x\" and (.permissions.allow | index(\"Bash(make:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'
 check "the repo's and the default rules are added" 'jq -e "(.permissions.allow | index(\"Bash(npm test:*)\")) != null and (.permissions.deny | index(\"Bash(gh pr merge:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'

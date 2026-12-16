@@ -935,6 +935,69 @@ if [ -f "$REAL" ]; then
 
   jq -e '.repos == {}' "$REAL" >/dev/null && ok "public registry has no repos" || ko "public registry has no repos"
   reg "$ROOT/tests/fixtures/repos.json"
+
+  echo "review-panel: the review runs, one per reviewer and panel entry"
+  RP="$S/review-panel"
+  printf '%s\n' '{"review": ["agent:review:code", "agent:review:ponytail", "agent:review:back"], "skills": ["typescript-pro"], "ponytail": "lite"}' >"$TMP/rp-areas.json"
+  expect_exit 0 "the fixture registry, without review: one run per reviewer" -- "$RP" acme/docs --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... model null, today's file, skills and ponytail from pr-areas" \
+    '. == [{agent: "agent:review:code", model: null, file: "reviews/review-code.json", skills: ["typescript-pro"], ponytail: "lite"},
+           {agent: "agent:review:ponytail", model: null, file: "reviews/review-ponytail.json", skills: ["typescript-pro"], ponytail: "lite"},
+           {agent: "agent:review:back", model: null, file: "reviews/review-back.json", skills: ["typescript-pro"], ponytail: "lite"}]'
+  from_stdin="$out"
+  expect_exit 0 "--areas FILE: pr-areas' JSON from a file" -- "$RP" acme/docs --workflow workflow:pr:ship --areas "$TMP/rp-areas.json"
+  [ "$out" = "$from_stdin" ] && ok "... the same runs as from stdin" || ko "... the same runs as from stdin" "$out"
+  expect_exit 2 "--areas a file that does not exist" -- "$RP" acme/docs --workflow workflow:pr:ship --areas "$TMP/none.json"
+  expect_exit 2 "--areas without a value" -- "$RP" acme/docs --workflow workflow:pr:ship --areas
+  expect_exit 3 "an undeclared repo" -- "$RP" nobody/repo --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  jq '.repos = {"acme/app": {}, "acme/one": {"review": {"agents": ["agent:review:code"]}},
+                "acme/mine": {"models": {"tiers": {"claude": {"deep": "claude-opus-5-5"}}}}}
+      | .defaults.review = {"panel": ["deep", "balanced"],
+                            "workflows": {"workflow:pr:review": {"panel": []}, "workflow:feature:build": {"panel": ["frontier"]}}}' \
+    "$REAL" >"$TMP/rp-panel.json"
+  jq '.repos = {"acme/app": {}}' "$REAL" >"$TMP/rp-none.json"
+  reg "$TMP/rp-none.json"
+  expect_exit 0 "the public defaults, no review key" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... one run per reviewer, model null" '(map(.file) == ["reviews/review-code.json", "reviews/review-ponytail.json", "reviews/review-back.json"]) and all(.[]; .model == null)'
+  reg "$TMP/rp-panel.json"
+  expect_exit 0 "a config panel [deep, balanced]" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... areas.always.review multiplied, in panel order; the area reviewer once, model null" \
+    'map([.agent, .model, .file]) == [["agent:review:code", "opus", "reviews/review-code@opus.json"],
+       ["agent:review:code", "sonnet", "reviews/review-code@sonnet.json"],
+       ["agent:review:ponytail", "opus", "reviews/review-ponytail@opus.json"],
+       ["agent:review:ponytail", "sonnet", "reviews/review-ponytail@sonnet.json"],
+       ["agent:review:back", null, "reviews/review-back.json"]]
+     and all(.[]; .skills == ["typescript-pro"] and .ponytail == "lite")'
+  expect_exit 0 "a workflow's own panel" -- "$RP" acme/app --workflow workflow:feature:build <"$TMP/rp-areas.json"
+  expect_jq "... wins over review.panel" '[.[] | select(.agent == "agent:review:code") | .model] == ["fable"]'
+  expect_exit 0 "a workflow's panel []" -- "$RP" acme/app --workflow workflow:pr:review <"$TMP/rp-areas.json"
+  expect_jq "... no panel" 'all(.[]; .model == null) and length == 3'
+  expect_exit 0 "--panel frontier" -- "$RP" acme/app --workflow workflow:feature:build --panel frontier,fast <"$TMP/rp-areas.json"
+  expect_jq "... wins over the config" '[.[] | select(.agent == "agent:review:code") | .file] == ["reviews/review-code@fable.json", "reviews/review-code@haiku.json"]'
+  expect_exit 0 "--panel off" -- "$RP" acme/app --workflow workflow:pr:ship --panel off <"$TMP/rp-areas.json"
+  expect_jq "... no panel" 'all(.[]; .model == null) and length == 3'
+  expect_exit 0 "--panel deep,deep" -- "$RP" acme/app --workflow workflow:pr:ship --panel deep,deep <"$TMP/rp-areas.json"
+  expect_jq "... two runs, two files" '[.[] | select(.agent == "agent:review:code") | [.model, .file]] == [["opus", "reviews/review-code@opus.json"], ["opus", "reviews/review-code@opus-2.json"]]'
+  expect_exit 0 "review.agents: [agent:review:code]" -- "$RP" acme/one --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... ponytail, outside review.agents, runs once with model null" \
+    '[.[] | select(.agent == "agent:review:ponytail") | [.model, .file]] == [[null, "reviews/review-ponytail.json"]]
+     and ([.[] | select(.agent == "agent:review:code")] | length) == 2'
+  expect_exit 0 "models.tiers.claude of the repo" -- "$RP" acme/mine --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... over the registry's tier map" '[.[] | select(.agent == "agent:review:code") | .model] == ["claude-opus-5-5", "sonnet"]'
+  expect_exit 2 "--panel inherit is a usage error" -- "$RP" acme/app --workflow workflow:pr:ship --panel inherit <"$TMP/rp-areas.json"
+  expect_exit 2 "--panel huge too" -- "$RP" acme/app --workflow workflow:pr:ship --panel deep,huge <"$TMP/rp-areas.json"
+  expect_exit 2 "--panel with an empty entry" -- "$RP" acme/app --workflow workflow:pr:ship --panel deep, <"$TMP/rp-areas.json"
+  expect_exit 2 "--panel without a value" -- "$RP" acme/app --workflow workflow:pr:ship --panel <"$TMP/rp-areas.json"
+  expect_exit 2 "an unknown flag" -- "$RP" acme/app --workflow workflow:pr:ship --model opus <"$TMP/rp-areas.json"
+  expect_exit 2 "no --workflow" -- "$RP" acme/app <"$TMP/rp-areas.json"
+  expect_exit 2 "a --workflow that is not a workflow id" -- "$RP" acme/app --workflow pr:ship <"$TMP/rp-areas.json"
+  expect_exit 2 "empty stdin" -- "$RP" acme/app --workflow workflow:pr:ship </dev/null
+  expect_exit 2 "stdin without a review list" -- "$RP" acme/app --workflow workflow:pr:ship <<<'{"review": "agent:review:code"}'
+  jq 'del(.tiers)' "$TMP/rp-panel.json" >"$TMP/rp-stale.json"; reg "$TMP/rp-stale.json"
+  expect_exit 1 "a panel on a registry without tiers" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  grep -q "bin/kit install" "$TMP/err" && ok "... names bin/kit install" || ko "... names bin/kit install" "$(cat "$TMP/err")"
+  expect_exit 0 "... no panel there still works" -- "$RP" acme/app --workflow workflow:pr:ship --panel off <"$TMP/rp-areas.json"
+  reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"
 fi
@@ -1398,6 +1461,98 @@ expect_exit 0 "review-merge without an open run, HOME unset" -- env -u HOME PATH
 [ ! -e "$TMP/spy.called" ] && ok "... and starts no interpreter" || ko "review-merge started python3 with no run open, HOME unset"
 grep -q 'stage: "produced"\|kind: "verdict"' "$TMP/jq.calls" && ko "review-merge built the journal's messages with no run open" || ok "... nor builds the journal's messages"
 rm -f "$TMP/spy/jq"
+out="$merged"
+expect_jq "review-merge, reviews without model: raised_by is the agent alone" \
+  '.findings[0].raised_by == ["agent:review:back", "agent:review:code"]
+   and (.findings[0] | keys_unsorted) == ["severity", "file", "line", "title", "agents", "raised_by"]'
+expect_jq "... runs: every review ok, nothing failed or missing, complete" \
+  '.runs == {ok: [{agent: "agent:review:back", model: null, file: "back.json"}, {agent: "agent:review:code", model: null, file: "code.json"}],
+             failed: [], missing: []} and .complete == true
+   and keys_unsorted == ["verdict", "counts", "findings", "agents", "invalid", "runs", "complete"]'
+mkdir -p "$TMP/reviews3"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"fix","findings":[{"severity":"major","file":"a.ts","line":3,"title":"Null not handled"}]}' >"$TMP/reviews3/review-code@opus.json"
+printf '{"agent":"agent:review:code","model":"sonnet","verdict":"pass","findings":[{"severity":"minor","file":"a.ts","line":3,"title":"null not  handled"}]}' >"$TMP/reviews3/review-code@sonnet.json"
+expect_exit 0 "review-merge, one reviewer on two models" -- "$S/review-merge" "$TMP/reviews3"
+expect_jq "... the same finding merged once, raised_by both models, agents the agent once" \
+  '(.findings | length) == 1 and .findings[0].severity == "major" and .findings[0].agents == ["agent:review:code"]
+   and .findings[0].raised_by == ["agent:review:code@opus", "agent:review:code@sonnet"]
+   and .agents == ["agent:review:code", "agent:review:code"] and .verdict == "fix" and .complete == true'
+mkdir -p "$TMP/reviews4"
+printf '{"agent":"agent:review:code","model":"opus","failed":"rate limit"}' >"$TMP/reviews4/review-code@opus.json"
+printf '{"agent":"agent:review:back","verdict":"block","findings":[{"severity":"blocker","file":"b.ts","line":1,"title":"Data loss"}]}' >"$TMP/reviews4/review-back.json"
+expect_exit 0 "review-merge, a failed marker" -- "$S/review-merge" "$TMP/reviews4"
+expect_jq "... counted in runs.failed with its reason, not invalid; its agent's only file: not complete" \
+  '.runs.failed == [{agent: "agent:review:code", model: "opus", file: "review-code@opus.json", reason: "rate limit"}]
+   and .invalid == [] and .complete == false and .verdict == "block" and .agents == ["agent:review:back"]'
+printf '%s\n' '[{"agent": "agent:review:code", "model": "opus", "file": "reviews/review-code@opus.json", "skills": [], "ponytail": "full"},
+  {"agent": "agent:review:code", "model": "sonnet", "file": "reviews/review-code@sonnet.json", "skills": [], "ponytail": "full"},
+  {"agent": "agent:review:back", "model": null, "file": "reviews/review-back.json", "skills": [], "ponytail": "full"},
+  {"agent": "agent:review:tests", "model": null, "file": "reviews/review-tests.json", "skills": [], "ponytail": "full"}]' >"$TMP/panel.json"
+mkdir -p "$TMP/reviews5"
+printf '{"agent":"agent:review:code","model":null,"failed":"timeout"}' >"$TMP/reviews5/review-code@opus.json"
+printf '{"agent":"agent:review:code","verdict":"pass","findings":[{"severity":"minor","file":"a.ts","line":9,"title":"Name"}]}' >"$TMP/reviews5/review-code@sonnet.json"
+printf '{"agent":"agent:review:back","verdict":"pass","findings":[]}' >"$TMP/reviews5/review-back.json"
+printf '{"agent":"agent:review:ponytail","verdict":"fix","findings":[{"severity":"major","file":"c.ts","line":2,"title":"Dead code"}]}' >"$TMP/reviews5/ponytail.json"
+expect_exit 0 "review-merge --expect a panel" -- "$S/review-merge" --expect "$TMP/panel.json" "$TMP/reviews5"
+expect_jq "... a review without model takes the model of its expected file" \
+  '[.findings[] | select(.file == "a.ts") | .raised_by] == [["agent:review:code@sonnet"]]
+   and any(.runs.ok[]; . == {agent: "agent:review:code", model: "sonnet", file: "review-code@sonnet.json"})'
+expect_jq "... an expected file with neither review nor marker is missing: not complete; a marker takes its run's model too" \
+  '.runs.missing == [{agent: "agent:review:tests", model: null, file: "review-tests.json"}] and .complete == false
+   and .runs.failed == [{agent: "agent:review:code", model: "opus", file: "review-code@opus.json", reason: "timeout"}]'
+expect_jq "... a valid file the panel did not expect: ok, expected false, counted in the verdict" \
+  'any(.runs.ok[]; . == {agent: "agent:review:ponytail", model: null, file: "ponytail.json", expected: false})
+   and .verdict == "fix" and .counts == {major: 1, minor: 1}'
+jq 'map(select(.agent != "agent:review:tests"))' "$TMP/panel.json" >"$TMP/panel2.json"
+expect_exit 0 "review-merge --expect, the flag after the folder" -- "$S/review-merge" "$TMP/reviews5" --expect "$TMP/panel2.json"
+expect_jq "... failed on one model, valid on another: complete" '.runs.missing == [] and .complete == true'
+expect_exit 2 "review-merge --expect without a value" -- "$S/review-merge" "$TMP/reviews5" --expect
+expect_exit 2 "review-merge --expect a file that does not exist" -- "$S/review-merge" --expect "$TMP/none.json" "$TMP/reviews5"
+expect_exit 2 "review-merge --expect a file that is not a list of runs" -- "$S/review-merge" --expect "$TMP/reviews5/review-back.json" "$TMP/reviews5"
+expect_exit 2 "review-merge, an unknown flag" -- "$S/review-merge" --panel "$TMP/reviews5"
+expect_exit 2 "review-merge, two folders" -- "$S/review-merge" "$TMP/reviews5" "$TMP/reviews4"
+printf '%s\n' '[{"agent": "agent:review:code", "model": "opus", "file": "reviews/review-code@opus.json"},
+  {"agent": "agent:review:security", "model": "opus", "file": "reviews/review-security@opus.json"}]' >"$TMP/panel3.json"
+mkdir -p "$TMP/reviews6"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[]}' >"$TMP/reviews6/review-code@opus.json"
+printf '{"agent":"agent:review:security","verdict":"fix","findings":[{"severity":"major","file":"d.ts","line":4,"title":"Injection"}]}' >"$TMP/reviews6/zz.json"
+expect_exit 0 "review-merge --expect, a stray file declaring the agent of a missing run" -- "$S/review-merge" --expect "$TMP/panel3.json" "$TMP/reviews6"
+expect_jq "... does not stand in for it: missing, not complete; the stray ok, expected false, in the verdict" \
+  '.runs.missing == [{agent: "agent:review:security", model: "opus", file: "review-security@opus.json"}] and .complete == false
+   and any(.runs.ok[]; . == {agent: "agent:review:security", model: null, file: "zz.json", expected: false}) and .verdict == "fix"'
+mkdir -p "$TMP/reviews7"
+printf '{"agent":"agent:review:code","verdict":"pass","findings":[]}' >"$TMP/reviews7/review-code.json"
+jq '.[0:1]' "$TMP/panel3.json" >"$TMP/panel4.json"
+expect_exit 0 "review-merge --expect, the expected run missing, a valid file of its agent under the default name" -- "$S/review-merge" --expect "$TMP/panel4.json" "$TMP/reviews7"
+expect_jq "... not complete, the file ok but expected false" \
+  '.complete == false and .runs.missing == [{agent: "agent:review:code", model: "opus", file: "review-code@opus.json"}]
+   and .runs.ok == [{agent: "agent:review:code", model: null, file: "review-code.json", expected: false}]'
+mkdir -p "$TMP/reviews8"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[{"severity":"minor","file":"e.ts","line":1,"title":"Leak"}]}' >"$TMP/reviews8/review-code@opus.json"
+printf '{"agent":"agent:review:code","verdict":"fix","findings":[{"severity":"major","file":"e.ts","line":1,"title":"Leak"}]}' >"$TMP/reviews8/review-security@opus.json"
+expect_exit 0 "review-merge --expect, an expected file declaring another agent" -- "$S/review-merge" --expect "$TMP/panel3.json" "$TMP/reviews8"
+expect_jq "... counts neither for its run nor for complete: missing, expected false" \
+  '.complete == false and .runs.missing == [{agent: "agent:review:security", model: "opus", file: "review-security@opus.json"}]
+   and any(.runs.ok[]; . == {agent: "agent:review:code", model: null, file: "review-security@opus.json", expected: false})'
+expect_jq "... nor takes that run's model: its raiser stays apart from the real run's" \
+  '.findings[0].severity == "major" and .findings[0].raised_by == ["agent:review:code", "agent:review:code@opus"]'
+expect_exit 0 "review-merge, one reviewer on two models that disagree on a severity" -- "$S/review-merge" "$TMP/reviews3"
+expect_jq "... the highest kept, each model's severity in severities" \
+  '.findings[0].severity == "major"
+   and .findings[0].severities == {"agent:review:code@opus": "major", "agent:review:code@sonnet": "minor"}'
+printf '%s\n' '[{"agent": "agent:review:code", "model": "opus", "file": "reviews/review-code@opus.json"},
+  {"agent": "agent:review:code", "model": "opus", "file": "reviews/review-code@opus-2.json"}]' >"$TMP/panel5.json"
+mkdir -p "$TMP/reviews9"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"fix","findings":[{"severity":"major","file":"a.ts","line":3,"title":"Null"},{"severity":"minor","file":"b.ts","line":1,"title":"Name"}]}' >"$TMP/reviews9/review-code@opus.json"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[{"severity":"minor","file":"a.ts","line":3,"title":"Null"},{"severity":"minor","file":"b.ts","line":1,"title":"Name"}]}' >"$TMP/reviews9/review-code@opus-2.json"
+expect_exit 0 "review-merge --expect, one reviewer twice on the same model" -- "$S/review-merge" --expect "$TMP/panel5.json" "$TMP/reviews9"
+expect_jq "... the two runs told apart by their file tag; severities only where they disagree" \
+  '.complete == true
+   and ([.findings[] | select(.file == "a.ts")] == [{severity: "major", file: "a.ts", line: 3, title: "Null", agents: ["agent:review:code"],
+         raised_by: ["agent:review:code@opus", "agent:review:code@opus-2"],
+         severities: {"agent:review:code@opus": "major", "agent:review:code@opus-2": "minor"}}])
+   and ([.findings[] | select(.file == "b.ts")] == [{severity: "minor", file: "b.ts", line: 1, title: "Name", agents: ["agent:review:code"],
+         raised_by: ["agent:review:code@opus", "agent:review:code@opus-2"]}])'
 
 echo "review-merge: the profile rules a finding names"
 "$S/review-merge" "$TMP/reviews" >"$TMP/merged.json" 2>"$TMP/err"
@@ -1444,6 +1599,16 @@ mkdir -p "$TMP/no-learn"; cp -R "$ROOT/src/skills/adorno-github" "$TMP/no-learn/
 expect_exit 0 "review-merge, rules named and no adorno-learn skill installed" -- "$TMP/no-learn/adorno-github/scripts/review-merge" "$TMP/reviews-rules"
 expect_jq "... every id is unknown, as without a profile" '(.unknown_rules | length) == 6 and all(.findings[]; has("rules") | not)'
 [ ! -s "$TMP/err" ] && ok "... and nothing on stderr" || ko "review-merge wrote to stderr without adorno-learn" "$(cat "$TMP/err")"
+mkdir -p "$TMP/reviews-panel-rules"
+printf '{"agent":"agent:review:code","model":"opus","verdict":"fix","findings":[{"severity":"major","file":"p.ts","line":4,"title":"No tenant","rules":["engineering-scale#tenant-key-first","process#nope"]}]}' >"$TMP/reviews-panel-rules/review-code@opus.json"
+printf '{"agent":"agent:review:code","model":"sonnet","verdict":"pass","findings":[{"severity":"minor","file":"p.ts","line":4,"title":"No tenant","rules":["process#proof-before-merge"]}]}' >"$TMP/reviews-panel-rules/review-code@sonnet.json"
+expect_exit 0 "review-merge, a panel whose runs name profile rules" -- "$SK/adorno-github/scripts/review-merge" "$TMP/reviews-panel-rules"
+expect_jq "... the union of the runs' known ids, beside raised_by and severities" \
+  '.findings == [{severity: "major", file: "p.ts", line: 4, title: "No tenant", agents: ["agent:review:code"],
+     raised_by: ["agent:review:code@opus", "agent:review:code@sonnet"],
+     rules: ["engineering-scale#tenant-key-first", "process#proof-before-merge"],
+     severities: {"agent:review:code@opus": "major", "agent:review:code@sonnet": "minor"}}]
+   and .unknown_rules == ["process#nope"] and .complete == true'
 
 echo "review-analysis"
 RAFIX="$ROOT/tests/fixtures/review-analysis/run/pr-22223" PRD="$TMP/ra/pr-22223" AF="$KH/state/review-analyzed.json"
@@ -2255,6 +2420,10 @@ guard_at allow "$C" "" "$S/run-usage collect --session s --since 2026-11-10T10:0
 guard_at allow "$C" "" "$S/pr-shortcuts .agent-run/x/branch.diff"
 guard_at allow "$C" "" "$S/run-budget 20261120T000000-1-1"
 guard_at allow "$C" "" "$S/refactor-gate acme/docs --base abc123 --baseline .agent-run/x/baseline.xml --after .agent-run/x/after.xml"
+guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --panel deep,balanced"
+guard_at allow "$C" "" "$S/review-merge .agent-run/x/reviews"
+guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:feature:build --areas .agent-run/x/areas.json"
+guard_at allow "$C" "" "$S/review-merge --expect .agent-run/x/panel.json .agent-run/x/reviews"
 guard_at pass "$C" "" "$TMP/fake/adorno-github/scripts/repo-conf"
 mkdir -p "$TMP/plugin"; cp -R "$ROOT/dist/claude-plugin/skills" "$TMP/plugin/skills"
 S_SRC="$S"; S="$TMP/plugin/skills/adorno-github/scripts"
@@ -2363,6 +2532,8 @@ guard_at pass "$C" "" "$S/pr-edit acme/docs#42 'feat: x' ~/.ssh/id_rsa"
 guard_at pass "$C" "" "$S/pr-open acme/docs fix/lem-8-x 'fix: x' $TMP/loose.txt"
 guard_at pass "$C" "" "$S/pr-workspace acme/docs#42 --dir /etc"
 guard_at pass "$C" "" "git commit --file=$TMP/loose.txt"
+guard_at pass "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --areas $TMP/loose.txt"
+guard_at pass "$C" "" "$S/review-merge --expect $TMP/loose.txt .agent-run/x/reviews"
 mkdir -p "$C/.agent-run"; echo body >"$C/.agent-run/body.md"
 guard_at allow "$C" "" "$S/pr-edit acme/docs#42 'feat: x' .agent-run/body.md"
 mkdir -p "$C/.agent-run/qa"; : >"$C/.agent-run/qa/after.png"; : >"$TMP/loose.png"
@@ -2575,12 +2746,27 @@ expect_jq "review-merge: each finding as produced, then as merged" \
 expect_jq "review-merge: the merged verdict and its counts, from the scripts to the session" \
   'any(.[]; .type == "message" and .kind == "verdict" and .from == "scripts" and .to == "session" and .excerpt == "block (2 reviews): 1 blocker")
    and any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "block (1 review): 1 blocker")'
+expect_jq "review-merge on a panel: the reviewer as agent@model, given or taken from --expect" \
+  'any(.[]; .type == "finding" and .stage == "produced" and .reviewer == "agent:review:code@opus" and .file == "a.ts")
+   and any(.[]; .type == "finding" and .stage == "produced" and .reviewer == "agent:review:code@sonnet" and .line == 9)
+   and any(.[]; .type == "finding" and .stage == "merged" and .reviewer == "agent:review:code@opus, agent:review:code@sonnet")'
+expect_jq "... the verdict counts the runs once a marker exists or --expect is given, not before" \
+  'any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "block (1 of 2 reviews, 1 failed): 1 blocker")
+   and any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "fix (2 of 4 reviews, 1 failed, 1 unexpected): 1 major, 1 minor")
+   and any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "fix (2 reviews): 1 major")'
+expect_jq "... an unexpected file counted apart, never as one of the panel's runs" \
+  'any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "fix (1 of 2 reviews, 0 failed, 1 unexpected): 1 major")
+   and any(.[]; .type == "message" and .kind == "verdict" and .excerpt == "fix (2 of 2 reviews, 0 failed): 1 major, 1 minor")'
+expect_jq "... its call, with --expect" \
+  'any(.[]; .type == "script.call" and .script == "review-merge" and .exit == 0 and .args == ["--expect", "'"$TMP"'/panel.json", "'"$TMP"'/reviews5"])'
 expect_jq "the guard's refusals, with the command and the reason" \
   'any(.[]; .type == "guard" and .decision == "deny" and .command == "git push origin fix/x" and (.reason | length) > 0)'
 expect_jq "what the guard lets through is not an event" \
   'all(.[] | select(.type == "guard"); .command != "git commit -m '"'"'push the fix'"'"'")'
 expect_jq "scripts that set their own exit trap are recorded too (pr-areas, with_lock in pr-workspace)" \
   'any(.[]; .type == "script.call" and .script == "pr-areas" and .exit == 0) and any(.[]; .type == "script.call" and .script == "pr-workspace" and .exit == 0)'
+expect_jq "review-panel: its call, with its flags" \
+  'any(.[]; .type == "script.call" and .script == "review-panel" and .exit == 0 and .args == ["acme/app", "--workflow", "workflow:pr:ship", "--panel", "deep,deep"])'
 n="$(count '.type == "github"')"
 "$S/pr-reply" acme/docs#42 T1 "$TMP/body.md" >/dev/null
 [ "$(count '.type == "github"')" = "$((n + 1))" ] && ok "the same reply, posted: one github event" || ko "no github event for a posted reply"

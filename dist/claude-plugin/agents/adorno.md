@@ -64,6 +64,18 @@ Read, don't assume:
    owner. A refusal says why the point does not hold, with the specialist's evidence. A reply answers, it does
    not ask the reviewer back: an unclear comment is read with its specialist, and your reading is stated in the reply.
 
+**Reviews from a model panel** (situations 1 and 2; `review.json` from `review-merge`, a finding's `raised_by` lists
+the `agent@model` that raised it):
+
+- `raised_by` is a signal of consensus, never a proof: every point is re-verified on its `file:line`, as without a
+  panel. A point only one model raised is judged like any other.
+- Two points at the same `file:line` on the same problem under different titles (the merge keys on the title) are one
+  point: merge them.
+- Models disagree on a severity (the finding's `severities` in `review.json`, `{raiser: severity}`, present only then): you settle it and give the reason, in `review-notes.md` (situation 1) or in the
+  `reason` of `review-decisions.json` (situation 2).
+- Your report carries one `Panel:` line: the models run, the number of points per model, the failures
+  (`runs.failed`, `runs.missing`; `complete: false` is said, never hidden).
+
 ## The bar
 
 On top of the profile filter (types, single source of truth, KISS/surgical, layers, explicit failure, challenge the

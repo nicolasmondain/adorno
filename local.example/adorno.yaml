@@ -40,6 +40,11 @@ defaults:                              # your settings for all repos (on top of 
     # claude_env:                      # all of Claude Code through a gateway: written to .claude/settings.local.json
     #   ANTHROPIC_BASE_URL: https://openrouter.ai/api       # the key itself stays in your shell profile
     #   ANTHROPIC_DEFAULT_HAIKU_MODEL: qwen/qwen3-coder
+  # review:                            # a panel: each reviewer of `agents` runs once per tier, in parallel (docs/setup.md › Review panel)
+  #   panel: [deep, balanced]          # none by default: one run per reviewer, on its own tier
+  #   agents: [agent:review:code]      # default: the `areas.always.review` reviewers
+  #   workflows:
+  #     workflow:pr:review: {panel: [deep, frontier]}
 
 presets:                               # shared blocks, reused via `use:` in a workspace or a repo
   platform-team:
@@ -71,6 +76,8 @@ workspaces:                            # a whole set of repos at once
         allow: ["Bash(npm test:*)", "Bash(npm run lint:*)"]
 
 repos:                                 # a specific repo, or a glob (`acme/docs-*`)
+  # acme/payments:
+  #   review: {panel: []}              # no panel on this repo, whatever the defaults say
   acme/app:
     context:
       - "Unit test coverage must stay >= 80%."

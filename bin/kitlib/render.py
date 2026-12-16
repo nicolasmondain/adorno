@@ -62,6 +62,8 @@ def skill_data(cfg: Config, it: Item) -> FileMap:
         data = load_yaml(ROOT / "repos.yaml") if source == "repos.yaml" else load_yaml(src)
         if source == "repos.yaml" and local_on():  # the fallback when registry.json is gone: fail closed, like it
             data.pop("implicit", None)
+        if source == "repos.yaml":
+            data["tiers"] = cfg.native_tiers
         out[dest] = (json.dumps(data, indent=2, ensure_ascii=False, default=str).encode() + b"\n", False)
     return out
 

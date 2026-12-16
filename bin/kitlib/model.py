@@ -59,6 +59,11 @@ class Config:
         return self.targets[name]
 
     @property
+    def native_tiers(self) -> dict:
+        """tier -> native model, per tool that maps them: written into the registry, where the scripts read it."""
+        return {name: t["models"] for name, t in self.targets.items() if t.get("models")}
+
+    @property
     def default_targets(self) -> list[str]:
         return list(self.manifest.get("targets") or ["claude", "codex"])
 

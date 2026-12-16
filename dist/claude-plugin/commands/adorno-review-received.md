@@ -1,6 +1,6 @@
 ---
 description: Goes over all your open PRs (or a single one) — every unanswered comment, thread or review summary is checked by the subject's specialist in a dedicated workspace, fixed if needed, then your agent replies in your voice and resolves. Modes report, draft (default), auto.
-argument-hint: '[owner/repo#N | owner/repo] [--mode report|draft|auto] [--all] [--unattended]'
+argument-hint: '[owner/repo#N | owner/repo] [--mode report|draft|auto] [--all] [--unattended] [--review-panel <t1,t2,…|off>]'
 model: sonnet
 ---
 
@@ -10,6 +10,8 @@ Input: $ARGUMENTS — with no argument: your open, ready PRs, and only those (`p
 `is:pr author:@me state:open archived:false draft:false sort:updated-desc`), in the registered repos.
 
 **Run** — before any write: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:review:received --mode <mode> --level L3 --repo owner/repo [--repo …]` — once the PR list is known, one `--repo` per repo to process (a run only covers the repos it names); keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. With no open run, the scripts refuse any write.
+
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`, `ci:red`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 **Who decides** — every item is ruled by `agent:adorno` from the specialists' evidence, whatever its severity or
 category: none is handed back to the owner, with or without `--unattended` (orchestration › Unattended runs). What
@@ -57,7 +59,7 @@ A lower repo `max_level` always wins.
 6. **Fix and ship** (`draft` and `auto` modes) — every confirmed item, in the workspace, each fix by the designated
    agent (`fix` or `perf` of the file's area, `fallbacks.nit`, `fallbacks.test`; the session marks its `Self-review` with `run-mark self-review <agent> <N>`): one typed commit per
    item, message citing the comment, repo tests and lint green, three rounds at most. Then, without asking,
-   `workflow:pr:ship owner/repo <branch> <workspace> <workspace>/.agent-run/feedback-<date>/` (the PR's run folder,
+   `workflow:pr:ship owner/repo <branch> <workspace> <workspace>/.agent-run/feedback-<date>/ [--review-panel <value>]` (the PR's run folder,
    where the fixers' `Ponytail` notes and `Self-review` sections are in `status.md`): the repo's `commit_skill` for what is left, its review loop on
    the new commits (every 🔴 or 🟠 fixed in the flow, two rounds), `pr-push` (never forced) or the repo's `pr_skill`
    pushing itself, the title and description updated if the fixes moved the scope, a draft PR marked ready once the

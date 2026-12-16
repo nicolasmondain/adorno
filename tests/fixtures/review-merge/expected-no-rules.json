@@ -12,6 +12,10 @@
       "agents": [
         "agent:review:back",
         "agent:review:code"
+      ],
+      "raised_by": [
+        "agent:review:back",
+        "agent:review:code"
       ]
     }
   ],
@@ -21,5 +25,22 @@
   ],
   "invalid": [
     "broken.json"
-  ]
+  ],
+  "runs": {
+    "ok": [
+      {
+        "agent": "agent:review:back",
+        "model": null,
+        "file": "back.json"
+      },
+      {
+        "agent": "agent:review:code",
+        "model": null,
+        "file": "code.json"
+      }
+    ],
+    "failed": [],
+    "missing": []
+  },
+  "complete": true
 }

@@ -524,6 +524,49 @@ def validate_after_pr(entries, where: str, workflow_ids: set) -> list[str]:
     return errors
 
 
+REVIEW_KEYS = ("panel", "agents", "workflows")
+
+
+def validate_review(review, where: str, agent_ids: set, workflow_ids: set) -> list[str]:
+    """`review`: the panel of tiers each reviewer runs on, the reviewers it multiplies, per-workflow panels."""
+    if review is None:
+        return []
+    if not isinstance(review, dict):
+        return [f"{where} must be a mapping of {', '.join(REVIEW_KEYS)}"]
+    tiers = [t for t in TIERS if t != "inherit"]  # a panel names one model per run: inherit means none
+
+    def panel(p, at: str) -> list[str]:
+        if p is None:
+            return []
+        if not isinstance(p, list):
+            return [f"{at} must be a list of tiers ({', '.join(tiers)})"]
+        return [f"{at}: '{t}' is not a tier (tiers are {', '.join(tiers)})" for t in p if t not in tiers]
+
+    errors = [f"{where}: unknown key '{k}' (known: {', '.join(REVIEW_KEYS)})" for k in review.keys() - set(REVIEW_KEYS)]
+    errors += panel(review.get("panel"), f"{where}.panel")
+    agents = review.get("agents")
+    if agents is not None and not isinstance(agents, list):
+        errors.append(f"{where}.agents must be a list of review agents (like agent:review:code)")
+    for a in agents if isinstance(agents, list) else ():
+        if not isinstance(a, str) or a not in agent_ids:
+            errors.append(f"{where}.agents {unknown_agent(str(a))}")
+        elif not a.startswith("agent:review:") or a == "agent:review:impact":
+            errors.append(f"{where}.agents: '{a}' is not a review agent (agent:review:*, but impact)")
+    wfs = review.get("workflows")
+    if wfs is not None and not isinstance(wfs, dict):
+        errors.append(f"{where}.workflows must be a mapping of workflow ids to {{panel: […]}}")
+    for w, spec in wfs.items() if isinstance(wfs, dict) else ():
+        at = f"{where}.workflows.{w}"
+        if w not in workflow_ids:
+            errors.append(f"{where}.workflows: unknown workflow '{w}'")
+        elif not isinstance(spec, dict):
+            errors.append(f"{at} must be a mapping with panel")
+        else:
+            errors += [f"{at}: unknown key '{k}' (known: panel)" for k in spec.keys() - {"panel"}]
+            errors += panel(spec.get("panel"), f"{at}.panel")
+    return errors
+
+
 def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: set,
                       workflow_ids: set) -> list[str]:
     """repos.yaml and the personal layer: references, levels, permissions, shapes."""
@@ -593,6 +636,7 @@ def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: se
                 errors.append(f"{where}: {scope}.{key} must be a skill or command name (like adorno-commit or /acme-pr)")
         errors += validate_notion_spec(conf.get("notion_spec"), f"{where}: {scope}.notion_spec")
         errors += validate_after_pr(conf.get("after_pr"), f"{where}: {scope}.after_pr", workflow_ids)
+        errors += validate_review(conf.get("review"), f"{where}: {scope}.review", agent_ids, workflow_ids)
         # `off` (YAML reads it as False): no cap from this scope, or for that workflow
         caps = conf.get("max_usd")
         if caps is not None and caps is not False:

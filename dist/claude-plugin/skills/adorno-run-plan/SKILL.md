@@ -25,8 +25,14 @@ its input.
      an agent already on `frontier` stays there with `effort: high`; an agent sent to an external route
      (`models.agents.<id>.route`) does not climb.
    Say in `status.md` which round ran on which model.
-4. **Reviews**: each reviewer writes `reviews/<agent>.json`; merge with `adorno-github/scripts/review-merge reviews/`
-   and read only the merged result. A `block` stops the loop and goes up.
+4. **Reviews**: `review-panel` (`--workflow` = the run's workflow, `--areas` = pr-areas' output saved in the run
+   folder, the flag's `--panel` if any; save its output as `panel.json`: the guard refuses `<`/`>` redirects) gives the
+   runs `{agent, model, file, skills}`; start them in the same turn (`run-budget` before the batch), each with its
+   `model` (Agent tool; `null`: its own tier) and writing its `file` as `<run folder>/<file>`, absolute, never the bare `reviews/…` (no `review` key: one run per reviewer into
+   `reviews/<agent>.json`, as before). A run that fails or leaves no valid review is rerun once on the same model;
+   still failing → write `{"agent", "model", "failed": "<reason>"}` at its `file`. Merge with
+   `adorno-github/scripts/review-merge --expect panel.json reviews/` and read only the merged result. A `block` stops
+   the loop and goes up; `complete: false` is said in `status.md` and goes up too (the ship step makes the PR a draft).
 5. **Escalations**: a reviewer disputes the spec, or a test can only pass by changing the spec → back to
    `agent:core:intake`, not to the builder. Cap reached, missing right, unregistered repo → stop. Budget reached
    (`run-budget`: a non-zero exit) → launch nothing more, `status.md` opens with `Stopped: budget`, `run-end <id> stopped`

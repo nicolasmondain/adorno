@@ -1,6 +1,6 @@
 ---
 description: Analyzes all the PRs where your review is requested — a dedicated workspace per PR, specialized reviewers chosen by the touched code, then your agent who slices and writes. By default, a pending review per PR, that you reread and submit yourself.
-args: "[owner/repo] [--mode report|pending|auto] [--post blocking|all] [--include-reviewed] [--direct-only] [--max N] [--unattended]"
+args: "[owner/repo] [--mode report|pending|auto] [--post blocking|all] [--include-reviewed] [--direct-only] [--max N] [--unattended] [--review-panel <t1,t2,…|off>]"
 uses:
   skills: [adorno-github]
   workflows: [workflow:pr:review]
@@ -15,6 +15,8 @@ Modes of `workflow:pr:review`: `report` (nothing on GitHub), `pending` (default:
 you), `auto` (submitted, never `APPROVE` if `allow_approve` is false). `--post blocking|all` (default `all`; any
 other value: stop and say so) is passed as is to each PR's steps: with `blocking`, only the 🔴 kept by Adorno are
 posted, and a PR with none gets nothing on GitHub.
+
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:review`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 1. **List** — `adorno-github/scripts/pr-review-requested [owner/repo]`. Drop and cite in the report:
    - unregistered repos (`registered: false`);
@@ -32,11 +34,12 @@ posted, and a PR with none gets nothing on GitHub.
 2. **Announce** — show the kept list (repo, PR, author, size) and the number deferred before starting. More than 10
    PRs (raised `--max`) or a PR of more than 1,500 lines: ask for confirmation, the analysis is expensive;
    `--unattended`: no confirmation.
-3. **Analyze** — for each PR, you run through the steps of `workflow:pr:review owner/repo#N --mode <mode> [--post <post>]` yourself
+3. **Analyze** — for each PR, you run through the steps of `workflow:pr:review owner/repo#N --mode <mode> [--post <post>] [--review-panel <value>]` yourself
    in the already open run (a subagent cannot launch others). PRs are independent: in batches
    of `max_parallel` (3 by default), launch in the same turn the specialists of all the PRs in the batch. Each PR has its
    own workspace and `reviews/` folder; from each PR, keep in context only its merged `review.json`
-   (`review-merge`) and Adorno's pass (step 8: the mode and the flag passed), never the raw reviews. Each PR ends with
+   (`review-merge`) and Adorno's pass (step 8: the mode and the flag passed), never the raw reviews. `review-panel` takes
+   `--workflow workflow:review:requested` (this run's); a PR with `complete: false` has no GitHub effect, the report names its missing reviewer and the reason. Each PR ends with
    step 10 (Analysis) of `workflow:pr:review`, inside the batch, in its folder of the run (`pr-<N>/`).
    Before each batch, `run-budget <id>`: a non-zero exit
    → no further batch: the batch already launched goes to the end, Adorno's pass, its review and its Analysis step

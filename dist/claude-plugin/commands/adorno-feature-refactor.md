@@ -1,6 +1,6 @@
 ---
 description: Restructure code end to end without changing its behavior — refactor spec, green baseline and characterization tests, before videos of its user paths, sliced plan, refactor agents gated by refactor-gate (no existing test changed or lost), review, PR ready for review with the after videos, without asking (workflow:pr:ship), follow-up until ready to merge. Stops for you only on a blocking point of the spec or the plan, and at the merge.
-argument-hint: <the request, Slack / Notion / GitHub links, a plan (a .md file, pasted, or a Notion link), or the .agent-run folder of a validated spec> [--mode discuss|confirm]
+argument-hint: <the request, Slack / Notion / GitHub links, a plan (a .md file, pasted, or a Notion link), or the .agent-run folder of a validated spec> [--mode discuss|confirm] [--review-panel <t1,t2,…|off>]
 model: sonnet
 ---
 
@@ -9,6 +9,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 Input: $ARGUMENTS
 
 **Run** — as in `workflow:feature:build`, with `--workflow workflow:feature:refactor`.
+
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 1. **Scope** — as `workflow:feature:build` step 1 (checkpoint 1): `workflow:spec:new $ARGUMENTS`, where
    `agent:core:intake` writes the refactor shape (§ Why, § Perimeter, § Invariants, § Measures, branch
@@ -64,7 +66,7 @@ Input: $ARGUMENTS
       `test:` PR to merge first, then resume from step 2 (new baseline) with `/adorno-feature-refactor <run folder>`.
 5. **Ship** — the gate on the whole branch (same `--dir`, `--base` and `--baseline`, `--after` from the last
    commit) → `<run>/qa/refactor-gate.json`; the measures after, in `measures.md`; then
-   `workflow:pr:ship owner/repo <branch> <worktree> <run folder>`, as `workflow:feature:build` step 5: its step 5
+   `workflow:pr:ship owner/repo <branch> <worktree> <run folder> [--review-panel <value>]`, as `workflow:feature:build` step 5: its step 5
    records each journey of `qa/journeys.md` again on the last commit (`qa/after-<journey>.<ext>`, the same result as
    before) and puts each before/after pair in the PR.
 6. **Follow** — `workflow:pr:watch` until the PR is ready (checkpoint 2: the merge, by the user).

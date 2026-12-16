@@ -606,6 +606,39 @@ The key goes in `ANTHROPIC_AUTH_TOKEN`, in your shell profile (the kit refuses a
 Claude Code is optimized for Anthropic's models: with others, tool use may degrade. Do not set
 `CLAUDE_CODE_SUBAGENT_MODEL`: it overrides each agent's model.
 
+### Review panel
+
+By default each reviewer of a change runs once, on its own tier. A **review panel** runs the reviewers that judge the
+code on several models in parallel, then merges the reviews: what several models raise is a signal, what only one raises
+is checked like any other point (`agent:adorno` re-verifies each on its `file:line`).
+
+```yaml
+defaults:
+  review:
+    panel: [deep, balanced]            # one run per tier, per reviewer in `agents`
+    agents: [agent:review:code]        # default: the `areas.always.review` reviewers
+    workflows:
+      workflow:pr:review: {panel: [deep, frontier]}   # this workflow only
+repos:
+  acme/payments:
+    review: {panel: []}                # no panel here
+```
+
+Resolved by `review-panel`, first match wins: `--review-panel <t1,t2,…|off>` on the workflow, then
+`review.workflows.<id>.panel` (the id of the run's workflow), then `review.panel`; none, or `[]`, or `off`: one run per
+reviewer on its own tier, exactly as without the key. A tier becomes a model through `models.tiers.claude`, else the
+registry's. Reviewers outside `review.agents` (the stack specialists, `review:impact`) always run once.
+
+A run that fails (error, no file, malformed review) is rerun once on the same model; failing again, it is recorded as
+failed and the merge goes on with the others. An expected reviewer left with no valid review makes the change
+not clean: the PR opens or stays draft with `Missing review: <agent> (<reason>)` first in its description
+(`workflow:pr:ship`); on a teammate's PR the report says it.
+
+A panel multiplies the review cost by its size (`run-budget` is checked before each batch) and changes models, never
+rights. On Codex and Gemini the Agent tool takes no model per call: the panel reduces to one run per reviewer on the
+session's model, said in the report. Other models and providers as panel members (external runners) are not supported yet.
+Measures and limits: [models.md](models.md#known-limits).
+
 ## Adding your own agents and skills
 
 `local/src/` is a private `src/`, laid over the public one at install: an agent `local/src/agents/feat/billing.md`, a

@@ -1,6 +1,6 @@
 ---
 description: Ends every workflow that touched code — commit (the repo's commit_skill), review and fix until no 🔴 or 🟠 is left and the change meets the request, its proof attached (test output, screenshots and videos of what a user sees, and the before/after or final videos that justify a fix, a refactor or a feature), then the PR (the repo's pr_skill) opened ready for review, or pushed and updated when it is already open. No confirmation and no permission prompt, within the run's level. Last step of feature:build, feature:refactor, issue:fix, ci:red, review:received and repo:onboard.
-args: "<owner/repo> <branch> [worktree path] [.agent-run folder]"
+args: "<owner/repo> <branch> [worktree path] [.agent-run folder] [--review-panel <t1,t2,…|off>]"
 roles: [fix, perf, review]
 uses:
   skills: [adorno-github, adorno-commit, adorno-voice]
@@ -14,6 +14,8 @@ Input: {{args}}
 **Run** — reuse the caller's run: it needs L3 to open or update the PR (L2: commit and push, then stop and say the
 PR is beyond the run's level). Called alone: `adorno-github/scripts/run-begin --workflow workflow:pr:ship --mode auto
 --level L3 --repo owner/repo`, then always `run-end <id> done | draft | stopped | failed`, even after a failure.
+
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on by the workflows that call this one, like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 Nothing here waits for a "yes": running the workflow that touched the code is the explicit request. What stops it is
 a refusal (exit 4 or 5 from a script, `deny` from the guard): report it, never work around it, never reword a refused
@@ -31,20 +33,33 @@ command.
 4. **Review and fix, until clean** — the scope: `origin/<base>...HEAD` with no PR yet **or a PR still in draft**
    (a draft goes ready only on a verdict about the whole branch, never on its last commits alone), the commits not
    yet on `origin/<branch>` when it is open and ready.
-   - `pr-areas owner/repo` on that diff → their `review` agents, in parallel, read-only, each into `reviews/<agent>.json` (with the `skills` of its areas);
-     then `agent:adorno` (situation 1) rechecks them and judges as the owner: the repo's rules and `context`, the
+   - `pr-areas owner/repo` on that diff, its output saved with your file tool as `<run>/areas.json` (the guard
+     refuses `<` and `>` redirects), then `review-panel owner/repo --workflow <the run's workflow, as given to
+     run-begin> [--panel <the flag's value>] --areas <run>/areas.json`, its output saved as `<run>/panel.json` →
+     the review runs, `[{agent, model, file, skills, ponytail}]`. Without a `review` key in the repo's config and
+     without the flag, that is one run per `review` agent of `pr-areas`, on its own tier, into `reviews/<agent>.json`:
+     nothing changes. All the runs in the same turn, read-only, each reviewer given its `file` (its output) as `<run folder>/<file>` (absolute, never the bare `reviews/…`) and its
+     `skills`, and the Agent tool's `model` set to the run's `model` (`null`: the agent's own tier, nothing passed).
+     On Codex and Gemini (no `model` per delegation) the panel reduces to one run per reviewer on the session's
+     model: one line in the report. A run that fails (Agent error, no file) or that `review-merge` lists in `invalid`
+     is rerun **once**, on the same model; still failing → you write `{"agent", "model", "failed": "<reason>"}` at
+     its `file` with your file tool and go on. Then `review-merge --expect <run>/panel.json <run>/reviews`, its
+     output saved as `<run>/review.json` → the verdict, `raised_by`, `runs`, `complete`;
+     then `agent:adorno` (situation 1) rechecks the findings and judges as the owner: the repo's rules and `context`, the
      profile, and **the request** — the run's `spec.md`, the issue or the plan: an acceptance criterion missed or
      half done is a 🟠 anchored on its line there; a spec with § Invariants: one of them broken is a 🟠 too.
-     `review-merge` → the verdict.
    - A 🔴 or a 🟠 → fixed in the flow: each by `by_area.<a>.fix` (or `.perf` for a performance point; null: `fallbacks.perf`, agent and its `skills`) of its file's
      area (`pr-areas --files <file>`; nit: `fallbacks.nit`, missing test: `fallbacks.test`), with that area's `skills`, tests and lint green, committed with `commit_skill`;
      each fix agent self-reviews its fix before it returns (the rule it carries); the session copies that
      `Self-review` section into `status.md`, as is, and runs `run-mark self-review <agent> <N>` (`<N>` from its
      `Fixed (N):`); then the reviewers again on the new commits and on the points still open. Two fix rounds at most,
      each opened with `run-mark round <n> 2 "<what is left>"` (the run's journal frames it).
-   - Before each review and each fix round: `run-budget <id>`. A non-zero exit → stop here, nothing pushed nor opened: the
+   - Before each review (so before each batch of runs) and each fix round: `run-budget <id>`. A non-zero exit → stop here, nothing pushed nor opened: the
      commits stay in the worktree on their branch (`Stopped: budget`, orchestration › Runs).
-   - Clean (no 🔴 nor 🟠, the request met) → **ready for review**. The cap reached with a 🔴 or 🟠 still open:
+   - Clean (no 🔴 nor 🟠, the request met, `complete: true`) → **ready for review**. `complete: false` (an expected
+     reviewer has no valid review on any of its models): not clean, the PR goes out or stays **draft**,
+     `Missing review: <agent> (<reason>)` first in its description and in `status.md`, and `pr-ready` waits for it
+     (the verdict itself stays computed on the reviews received). The cap reached with a 🔴 or 🟠 still open:
      no PR yet → it is opened as **draft**, those points at the top of its description with `file:line`; a PR already
      open → those commits are not pushed (reviewers would see known 🔴 or 🟠 land on it). Either way `status.md` says
      what waits for the owner. 🟡 and ❓ never hold it: they go in the description.
@@ -102,7 +117,7 @@ command.
      `git diff origin/<base>...HEAD > <run>/branch.diff`, then `pr-shortcuts <run>/branch.diff`) → `agent:adorno`
      appends what is missing and publishes it with `pr-edit owner/repo#N "<its title>" <file> [--refs
      <run>/refs.json [--withhold <url>]…] --attach …`; opened as draft while the verdict is clean and the proof
-     complete → `pr-ready owner/repo#N`.
+     complete, and `complete: true` → `pr-ready owner/repo#N`.
 7. **PR already open** → push, update, ready:
    - push: `pr-push owner/repo#N` (or the repo skill pushes itself, as above);
    - default update: `agent:adorno` compares the title and description to `git diff origin/<base>...HEAD` and the
@@ -116,7 +131,7 @@ command.
      (`--refs` whenever the run has one). Unchanged → nothing. A repo skill: run it in update mode (it receives
      `#N`); it may run `gh pr edit` itself, the new proof and the new ponytail notes of `status.md` (Impact / Risks)
      then go out with `pr-edit`;
-   - still a draft, the verdict on the whole branch clean and the proof complete → `pr-ready owner/repo#N`.
+   - still a draft, the verdict on the whole branch clean (`complete: true`) and the proof complete → `pr-ready owner/repo#N`.
 8. **After the PR** — with an `.agent-run` folder (none → skip, one line in the report): the repo's `after_pr` (repo
    skills to run once a PR exists, e.g. filling the Notion ticket of a fixed bug):
    `adorno-github/scripts/after-pr plan <.agent-run folder> owner/repo --pr-url <PR URL> --workflow <the workflow of

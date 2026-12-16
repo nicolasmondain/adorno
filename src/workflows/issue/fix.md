@@ -1,6 +1,6 @@
 ---
 description: Fix a bug from a GitHub issue, a Slack thread, a Notion page, a prompt or a validated spec, with or without a plan or proposed fix — investigation that challenges it, a video of the bug in the interface, red test, minimal fix, the same user path on video without the error, review and fix until clean, PR ready for review ("Fixes #n" if there is an issue) without asking, CI and review follow-up.
-args: "<owner/repo#N | Slack / Notion links | bug description with owner/repo | .agent-run folder> [a plan or fix: a .md file, pasted, or a Notion link]"
+args: "<owner/repo#N | Slack / Notion links | bug description with owner/repo | .agent-run folder> [a plan or fix: a .md file, pasted, or a Notion link] [--review-panel <t1,t2,…|off>]"
 roles: [fix, perf, review]
 uses:
   skills: [adorno-github, adorno-inputs, adorno-notion-sync]
@@ -12,6 +12,8 @@ model: balanced
 Input: {{args}}
 
 **Run** — as soon as checkpoint 1 is passed (before it, everything is read-only): `adorno-github/scripts/run-begin --workflow workflow:issue:fix --mode auto --level <level of diagnosis.md § Gate> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 1. **What is reported**, in a new `.agent-run/` folder: write the request as given in `request.md` (skill
    `adorno-inputs` § 1: with your file tool), then `adorno-inputs/scripts/input-refs < <folder>/request.md >
@@ -39,7 +41,7 @@ Input: {{args}}
    `status.md` says why, and the PR will go out as draft (`workflow:pr:ship` step 5). Then the agent of the diagnosis's
    area (`pr-areas`
    `by_area.<a>.fix` for a `bug`, `.perf` for a `perf`, null: `fallbacks.perf` with its `skills`), with the `skills` of that area: red test, fix, green suite; the session copies its `Self-review` into `status.md` and runs `run-mark self-review <agent> <N>` (`<N>` from its `Fixed (N):`).
-5. `workflow:pr:ship owner/repo <branch> <worktree> <.agent-run folder>`, without asking: `commit_skill`, the review
+5. `workflow:pr:ship owner/repo <branch> <worktree> <.agent-run folder> [--review-panel <value>]`, without asking: `commit_skill`, the review
    loop (area reviewers and `agent:adorno` against the diagnosis and the report: every 🔴 or 🟠 back to the `fix` or `perf`
    of its file's area, two rounds), then `pr_skill`, ready for review once clean, with `Fixes #N` in the description if there is an issue
    (otherwise the links of the sources, if the team can access them), then `workflow:pr:watch`. Its step 5 records

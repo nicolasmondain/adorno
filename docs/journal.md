@@ -14,7 +14,7 @@ A run opened by `run-begin` gets a journal, one event per line:
 | the run opening and closing, with how it ended (`done`, `draft`, `stopped`, `failed`, else `ended`) | `run-begin`, `run-end` |
 | each adorno script: its name, arguments, exit code, the level and action it asked for, a dry run | the script itself, as it exits |
 | each write that reached GitHub | the write scripts |
-| each review finding, as produced then as merged, and the merged verdict; with the ids of the profile rules it names, when it names any | `review-merge` |
+| each review finding, as produced then as merged (its reviewer is `agent@model` when the review names a model), with the ids of the profile rules it names when it names any, and the merged verdict (its text counts the reviews received and the failed runs of a panel) | `review-merge` |
 | each review finding as `agent:adorno` decided it (the ones it did not drop), with the same rule ids | `review-analysis build` |
 | each refusal or question of the guard | the guard hook |
 | the steps of a run plan, the fix rounds, and each builder's self-review (its agent, how many points it fixed) | the session, with `run-mark` |
