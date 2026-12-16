@@ -200,6 +200,39 @@ expect_jq "a failed Edit is not a file the agent wrote" \
 status 200 "/api/runs/$F3"
 expect_jq "a damaged journal still reads: what is unknown is kept as a mark" \
   '.bad_lines == 2 and .workflow == null and any(.events[]; .type == "future.thing" and .from == "session" and .to == null)'
+# phases and lane groups (A13, A14 of the viewer's design)
+status 200 "/api/runs/$F1"
+expect_jq "a marked run keeps its steps; each lane has the group of its role" \
+  '(.steps | map(.source) | unique) == ["journal"] and ([.lanes[] | [.id, .group]] == [["you", "session"], ["session", "session"],
+     ["agent:a-plan", "framing"], ["agent:a-build", "build"], ["agent:a-rev-code", "review"], ["agent:a-rev-sec", "review"],
+     ["agent:a-rev-pony", "review"], ["agent:a-fix-1", "fix-decide"], ["agent:a-rerev-1", "review"], ["agent:a-fix-2", "fix-decide"],
+     ["agent:a-rerev-2", "review"], ["scripts", "system"], ["guard", "system"], ["github", "system"]])'
+expect_jq "the run says its PR and its guard refusals, as the list does" '.pr == null and .guard_denied == 1'
+status 200 "/api/runs/$F2"
+expect_jq "an agent of no known type is in the group other; its phases are those with evidence" \
+  '(.lanes[] | select(.id == "agent:zz") | .group) == "other" and [.steps[] | [.index, .name, .source, .start, .end]] == [[1, "Review", "derived", 5000, 40000]]'
+mkdir -p "$TMP/unmarked"
+python3 - "$RUNS/$F1/events.jsonl" "$TMP/unmarked/events.jsonl" <<'PY'
+import json, sys
+events = [e for e in map(json.loads, open(sys.argv[1])) if not e["type"].startswith("step.")]
+def ev(t, **f): return dict(v=1, t=f"2026-01-01T10:{t}.000Z", run="20260101T100000-1000-1", session="sess-fixture", parent=None, **f)
+events += [ev("16:40", actor="session", type="agent.spawn", agent={"id": "a-dec", "type": "adorno"}),
+           ev("16:45", actor="session", type="agent.spawn", agent={"id": "a-gp", "type": "general-purpose"}),
+           ev("16:46", actor="agent:a-gp", type="agent.return", agent={"id": "a-gp", "type": "general-purpose"}),
+           ev("16:50", actor="agent:a-dec", type="agent.return", agent={"id": "a-dec", "type": "adorno"}),
+           ev("17:06", actor="session", type="github", action="ready_pr", target="acme/app#12")]
+events.sort(key=lambda e: e["t"])
+open(sys.argv[2], "w").write("".join(json.dumps(e) + "\n" for e in events))
+PY
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("unmarked", sys.argv[2])))' "$ROOT/bin" "$TMP/unmarked")"
+expect_jq "an unmarked run: the phases of its agents' families in order, derived, Ship for the GitHub writes after the last agent" \
+  '[.steps[] | [.index, .name, .source, .start, .end]] == [[1, "Frame", "derived", 9000, 60000], [2, "Build", "derived", 783000, 831000],
+     [3, "Review", "derived", 837000, 994000], [4, "Fix", "derived", 880000, 969000], [5, "Decide", "derived", 1000000, 1010000],
+     [6, "Ship", "derived", 1023000, 1026000]]'
+expect_jq "... agent:adorno decides, an unknown type is other" \
+  '([.lanes[] | select(.id == "agent:a-dec" or .id == "agent:a-gp") | .group]) == ["fix-decide", "other"] and .pr.number == 12'
+
 for bad in nope active .. %2e%2e "$F1/../$F2" linked-20260101T140000-1-1 no-journal-20260101T090000-1-1; do status 404 "/api/runs/$bad"; done
 
 echo "file"
