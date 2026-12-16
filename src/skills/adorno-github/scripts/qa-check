@@ -93,6 +93,7 @@ out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files
       end)) as $js
   | ($js | map(.id)) as $ids
   # qa.md: the table rows after its header (a separator row skipped), and the No interface lines
+  # shortcut: a cell holding an escaped \| splits there, so its row reads row-malformed; upgrade if an observed text needs a pipe
   | ($q | lines | to_entries) as $ql
   | ([$ql[] | select(.value | test("^\\s*\\|"))] | .[1:]
      | map(select(.value | test("^\\s*\\|(\\s*:?-+:?\\s*\\|)+\\s*$") | not)
