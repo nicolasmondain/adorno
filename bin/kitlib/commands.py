@@ -70,6 +70,11 @@ INSTALL_PAGES = {  # doctor's hint when brew is not on PATH
     "gh": "https://github.com/cli/cli#installation",
     "uv": "https://docs.astral.sh/uv/getting-started/installation/",
 }
+# optional: candidates on PATH -> what is lost without any; a warning, never an error (kit init goes on)
+OPTIONAL = {
+    ("ffprobe",): "qa-check: video proof cannot be checked, the PR goes draft",
+    ("playwright-cli", "playwright"): "agent:test:e2e: exploratory recordings fall back to webapp-testing",
+}
 
 
 def cmd_doctor(args) -> None:
@@ -112,6 +117,9 @@ def cmd_doctor(args) -> None:
                     warn("gh is not authenticated on github.com: run gh auth login")
             except (OSError, subprocess.TimeoutExpired) as e:
                 warn(f"gh auth status did not answer ({e}): check it, then gh auth login if needed")
+    for names, why in OPTIONAL.items():
+        if not any(shutil.which(n, path=search) for n in names):
+            warn(f"{' or '.join(names)} not found (optional): {why}")
     if errors:
         die(f"{errors} prerequisite(s) missing or too old")
 

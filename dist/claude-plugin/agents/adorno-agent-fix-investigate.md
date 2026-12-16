@@ -38,6 +38,7 @@ order for you.
 4. Write `diagnosis.md`: symptom, repro, cause (file:line, culprit commit if known), proposed fix with its test (the
    provided one when it holds), risks, the **nature** (`bug` | `perf`) and the **area**
    (`${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-areas owner/repo --files <implicated files>`: main area, `by_area` keys); then
-   `## Gate`, `## Blocking` and `## Assumptions`, as `agent:core:intake` § What you return.
+   `## QA` (depth, signals, e2e, the repo's `qa_depth` floor from `repo-conf`), `## Gate`, `## Blocking` and
+   `## Assumptions`, as `agent:core:intake` § What you return.
 
 You commit nothing: the `fix` (bug) or `perf` (perf) agent of that area will fix from your diagnosis.

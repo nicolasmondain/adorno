@@ -31,11 +31,17 @@ Input: $ARGUMENTS
    (the Notion page of the report gets the repo's `notion_spec.start` properties; nothing to do without a Notion
    page or without that setting).
 4. Branch `fix/<n>-<slug>` (no issue: `fix/<slug>`) from the base. **Before any change**, the bug on video: the
-   `qa` agent of the diagnosis's area (`pr-areas` `by_area.<a>.qa`, null: `agent:test:e2e`) writes the user path of
+   `qa` agent of the diagnosis's area (`pr-areas` `by_area.<a>.qa`, null: `fallbacks.qa`) writes the user path of
    the repro of `diagnosis.md` in `<.agent-run folder>/qa/journeys.md` and records it on the branch as it is, in the
-   screen that shows the bug → `qa/before-<journey>.<ext>`, the error visible in it. A bug no screen reaches: no
-   video (`agent:test:e2e` § No interface), the red test is its proof. A bug that recording does not show:
-   `status.md` says why, and the PR will go out as draft (`workflow:pr:ship` step 5). Then the agent of the diagnosis's
+   screen that shows the bug → `qa/before-<journey>.<ext>`, the error visible in it. The repo has an `e2e` command
+   (`repo-conf` › `e2e`): that recording is a committed spec's run (`agent:test:e2e` § The repo's e2e suite): the
+   spec, marked expected-to-fail per the runner's convention, in a `test(e2e):` commit on the branch, run from the
+   branch with video on against the app started from the code before the change (`git worktree add <run>/before
+   <merge base>`); after the fix, a second `test(e2e):` commit removes the mark (the squash merge keeps only that
+   one: the `before-` lives in the run and the PR). Depth `smoke` (`diagnosis.md` § QA): nothing recorded, the red
+   test and `qa/tests.log` are the proof. A bug no screen reaches: no video, its `No interface: <journey> — <why>;
+   proof: <tests>` line in `qa/qa.md` (`agent:test:e2e` § No interface), the red test is its proof. A bug that
+   recording does not show: `status.md` says why, and the PR will go out as draft (`workflow:pr:ship` step 5). Then the agent of the diagnosis's
    area (`pr-areas`
    `by_area.<a>.fix` for a `bug`, `.perf` for a `perf`, null: `fallbacks.perf` with its `skills`), with the `skills` of that area: red test, fix, green suite; the session copies its `Self-review` into `status.md` and runs `run-mark self-review <agent> <N>` (`<N>` from its `Fixed (N):`).
 5. `workflow:pr:ship owner/repo <branch> <worktree> <.agent-run folder> [--review-panel <value>]`, without asking: `commit_skill`, the review

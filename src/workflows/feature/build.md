@@ -40,9 +40,12 @@ Input: {{args}}
 5. **Ship** — `workflow:pr:ship owner/repo <branch> <worktree> <run folder> [--review-panel <value>]`, without asking: the repo's
    `commit_skill` commits what is left; the area reviewers and `agent:adorno` check the whole branch against the
    repo's rules and `spec.md`, and every 🔴 or 🟠 is fixed in the flow (two rounds); then its `pr_skill` (default
-   `workflow:pr:open`) opens the PR **ready for review**, its description in your voice, with the final video of the
-   feature (`qa/feature-<journey>.<ext>`, a journey per acceptance criterion, recorded on the last commit:
-   `workflow:pr:ship` step 5; none → draft, unless no screen reaches the journey: `agent:test:e2e` § No interface).
+   `workflow:pr:open`) opens the PR **ready for review**, its description in your voice, with the proof the `depth:`
+   of `spec.md` § QA asks (`workflow:pr:ship` step 5: `smoke` the tests' output only; `standard` the final video of
+   the feature, `qa/feature-<journey>.<ext>`, a journey per acceptance criterion, recorded on the last commit; `deep`
+   adds the error and empty states, each role and the `<journey>-mobile` journeys). The repo has an `e2e` command:
+   each `feature-` is the green run, video on, of the committed spec of its journey (`agent:test:e2e` § The repo's
+   e2e suite). A video missing → draft, unless no screen reaches the journey: `agent:test:e2e` § No interface.
    Still a 🔴 or 🟠 at the cap, or a review missing after its retry (`complete: false`, `Missing review: <agent>
    (<reason>)`): the PR goes out as draft, those points first, and `status.md` says what waits for you.
 6. **Follow** — `workflow:pr:watch` until the PR is ready (checkpoint 2: the merge, by the user).

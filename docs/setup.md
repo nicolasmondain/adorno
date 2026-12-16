@@ -37,6 +37,8 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) >= 0.4.19 (`brew install uv`; `b
 provides), authenticated `gh` >= 2.99.0 (`gh auth status`; an older one only loses
 `--attach`), `jq` >= 1.7, `python3` >= 3.9 on PATH, `git`.
 `bin/kit doctor` checks the versions and says how to install what is missing.
+Optional, `bin/kit doctor` only warns: `ffprobe` lets `qa-check` verify the video proof (without it the PR goes draft),
+`playwright-cli` lets `agent:test:e2e` record exploratory journeys (without it, `webapp-testing` is used).
 
 Windows: not supported natively (bash scripts, hooks that run `python3`); under WSL 2 it is the Linux path.
 CI covers Ubuntu and macOS, not WSL itself.

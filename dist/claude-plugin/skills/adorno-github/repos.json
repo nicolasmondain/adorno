@@ -6,6 +6,7 @@
     "reply_language": "en",
     "max_level": "L3",
     "ponytail": "full",
+    "qa_depth": null,
     "review_checks": "none",
     "allow_approve": false,
     "max_inline": 8,
@@ -259,7 +260,8 @@
         "skills": [
           "performance-optimization"
         ]
-      }
+      },
+      "qa": "agent:test:e2e"
     }
   },
   "presets": {
