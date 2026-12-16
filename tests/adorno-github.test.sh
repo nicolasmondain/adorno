@@ -1148,6 +1148,12 @@ if [ -x "$RR" ]; then
   expect_exit 0 "--untrusted" -- rr "${RRA[@]}" --untrusted
   out="$(cat "$RRF")"; expect_jq "... marker untrusted" '.failed == "untrusted"'
   [ "$(calls)" = 0 ] && ok "... codex never started" || ko "... codex never started" "$(calls)"
+  rr_case
+  RR_MARK="$(git -C "$W" rev-parse --absolute-git-dir)/adorno-untrusted"; : >"$RR_MARK"
+  expect_exit 0 "a fork's workspace (pr-workspace's marker), no --untrusted" -- rr "${RRA[@]}"
+  rm -f "$RR_MARK"
+  out="$(cat "$RRF")"; expect_jq "... marker untrusted" '.failed == "untrusted"'
+  [ "$(calls)" = 0 ] && ok "... codex never started" || ko "... codex never started" "$(calls)"
 
   rr_case
   expect_exit 0 "ADORNO_DRY_RUN=1" -- env ADORNO_DRY_RUN=1 PATH="$TMP/rr-bin:$PATH" "$RR" "${RRA[@]}"
@@ -2291,6 +2297,7 @@ expect_jq "detached at the PR head, diff base = merge-base" \
 ws="$(jq -r .dir <<<"$out")"
 [ "$(git -C "$ws" rev-parse HEAD)" = "$headsha" ] && ok "workspace HEAD is the PR head" || ko "workspace HEAD is the PR head"
 case "$ws" in "$KH/workspaces/acme__docs/pr-42") ok "lives under the kit home" ;; *) ko "lives under the kit home" "$ws" ;; esac
+[ ! -e "$(git -C "$ws" rev-parse --absolute-git-dir)/adorno-untrusted" ] && ok "not a fork: no untrusted marker" || ko "not a fork: no untrusted marker"
 
 git -C "$ws" config user.email t@t; git -C "$ws" config user.name t
 mkdir -p "$ws/.agent-run/x"; echo notes >"$ws/.agent-run/x/status.md"
@@ -2973,6 +2980,10 @@ git -C "$ws" reset -q --hard "refs/adorno/pr-42"
 newsha="$(git -C "$O" rev-parse nm/pagination)"; git -C "$O" update-ref refs/pull/42/head "$newsha"
 FAKE_HEAD_SHA="$newsha" expect_exit 0 "refresh follows the new head" -- "$S/pr-workspace" acme/docs#42
 [ "$(git -C "$ws" rev-parse HEAD)" = "$newsha" ] && ok "workspace moved to the new head" || ko "workspace moved to the new head"
+FAKE_CROSS=true FAKE_HEAD_SHA="$newsha" expect_exit 0 "a fork's workspace" -- "$S/pr-workspace" acme/docs#42
+expect_jq "... untrusted" '.untrusted'
+[ -f "$(git -C "$ws" rev-parse --absolute-git-dir)/adorno-untrusted" ] \
+  && ok "... the untrusted marker in the worktree's git dir" || ko "... the untrusted marker in the worktree's git dir"
 FAKE_PR_STATE=MERGED expect_exit 0 "clean removes merged PRs' workspaces" -- "$S/pr-workspace" --clean
 expect_jq "workspace removed" '(.removed | length) == 1'
 [ ! -d "$ws" ] && ok "directory gone" || ko "directory gone"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: review-run RUNNER AGENT OUT_JSON BRIEF_FILE --repo owner/repo --dir WORKTREE --base REF [--spec FILE]
 #                   [--untrusted] [--timeout SECONDS, default 900]
+# Untrusted: --untrusted, or a WORKTREE whose git dir holds pr-workspace's `adorno-untrusted` marker (a fork's PR).
 # One review run of a panel on a runner of the repo's models.runners (review-panel's runs that carry `runner`):
 # headless, read-only, never waiting on an approval. The runner is read from the repo's resolved config only, never
 # from an argument. The prompt goes on the CLI's stdin, never in argv: the agent's rendered body (front matter
@@ -47,6 +48,8 @@ done
 [ -d "$(dirname "$out")" ] || die "OUT_JSON: no folder for '$out'" "$E_USAGE"
 [ -f "$brief" ] || die "BRIEF_FILE: no file '$brief'" "$E_USAGE"
 [ -d "$dir" ] || die "--dir: no folder '$dir'" "$E_USAGE"
+# a fork's workspace carries pr-workspace's marker: untrusted even when the session forgets --untrusted
+[ ! -f "$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null)/adorno-untrusted" ] || untrusted=1
 [ -z "$spec" ] || [ -f "$spec" ] || die "--spec: no file '$spec'" "$E_USAGE"
 [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || die "--timeout: a number of seconds, got '$timeout'" "$E_USAGE"
 split_repo "$repo"
