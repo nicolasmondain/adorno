@@ -1079,9 +1079,9 @@ if [ -x "$RR" ]; then
     *) grep -q "$ROOT/dist/claude-plugin/skills/adorno-instructions/SKILL.md" <<<"$stdin_text" \
          && ok "... front matter stripped, plugin paths resolved" || ko "... front matter stripped, plugin paths resolved" ;; esac
   out="$(head -n 1 "$FAKE_CODEX_LOG")"
-  expect_jq "... argv: -a never before exec, -s read-only, ephemeral, the worktree, the model, stdin" \
-    ".[0:7] == [\"-a\", \"never\", \"exec\", \"-s\", \"read-only\", \"--ephemeral\", \"-C\"] and .[7] == \"$W\"
-     and .[8:10] == [\"-m\", \"gpt-6.2-astra\"] and .[10] == \"-o\" and .[-1] == \"-\""
+  expect_jq "... argv: -a never before exec, -s read-only, no user config nor rules, ephemeral, the worktree, the model, stdin" \
+    ".[0:9] == [\"-a\", \"never\", \"exec\", \"-s\", \"read-only\", \"--ignore-user-config\", \"--ignore-rules\", \"--ephemeral\", \"-C\"]
+     and .[9] == \"$W\" and .[10:12] == [\"-m\", \"gpt-6.2-astra\"] and .[12] == \"-o\" and .[-1] == \"-\""
   expect_jq "... never a writable sandbox nor a bypass, never the prompt" \
     'all(.[]; IN("workspace-write", "danger-full-access", "--dangerously-bypass-approvals-and-sandbox") | not)
      and all(.[]; test("RR_BRIEF_TEXT|RR_DIFF_LINE") | not)'

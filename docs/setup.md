@@ -670,8 +670,10 @@ that is neither a tier nor a runner. The review of a runner is `reviews/<agent>@
   tool-less: `untrusted` marker). Every `claude` runner runs `--restricted`: `Read`, `Grep` and `Glob` only, no
   `Bash`, none of your settings nor the worktree's (so none of its hooks).
 - **Never asks for approval.** A runner never stops on a prompt, so a run unattended is not blocked by one:
-  `codex -a never exec -s read-only` (a command the sandbox refuses fails back to the model) and
-  `claude -p --permission-mode dontAsk`. Both are read-only on your code; the `codex` sandbox is not offline.
+  `codex -a never exec -s read-only --ignore-user-config --ignore-rules` (a command the sandbox refuses fails back to
+  the model; none of your `config.toml`: its MCP servers, plugins and trusted projects stay off) and
+  `claude -p --permission-mode dontAsk`. Both are read-only on your code and offline: the `codex` sandbox cuts the
+  network, and a `claude` runner has no tool that reaches it.
 - **The token** stays in the shell profile (`export EXAMPLE_API_KEY=…`), reaches the CLI through its environment only
   (never argv, a file, a log or the journal), and a `claude` runner with a `base_url` does not receive your own
   `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. A declared and unset variable is a `token_env not set` marker.

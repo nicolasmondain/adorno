@@ -6,7 +6,8 @@
 # from an argument. The prompt goes on the CLI's stdin, never in argv: the agent's rendered body (front matter
 # stripped), the session's brief BRIEF_FILE, --spec, `git -C WORKTREE diff REF...HEAD`, then
 # references/review-prompt.md (the review format, the JSON alone).
-# cli codex: `codex -a never exec -s read-only --ephemeral -C WORKTREE -m MODEL -o LAST -`, the answer read from LAST.
+# cli codex: `codex -a never exec -s read-only --ignore-user-config --ignore-rules --ephemeral -C WORKTREE -m MODEL -o LAST
+# -`, the answer read from LAST: none of the user's config.toml (MCP servers, plugins, trusted projects) nor rules.
 # cli claude: `claude -p --output-format json --restricted --add-dir SKILLS --permission-mode dontAsk --model MODEL …`,
 # in WORKTREE, tools Read, Grep, Glob only (no Bash), no setting file of the user or the worktree (so none of its hooks),
 # whether --untrusted or not (it only matters for codex). The answer is the envelope's `result`; its `total_cost_usd`
@@ -98,8 +99,9 @@ git -C "$dir" diff "$base...HEAD" >"$tmp/diff" 2>"$tmp/stderr" \
 
 if [ "$cli" = codex ]; then
   # -a never: a refused command fails back to the model, never a prompt; -s read-only: never workspace-write nor
-  # danger-full-access
-  argv=(codex -a never exec -s read-only --ephemeral -C "$dir" -m "$model" -o "$tmp/last" -)
+  # danger-full-access; --ignore-user-config: none of the user's MCP servers, plugins or trusted projects (whose MCP
+  # commands run outside the sandbox), auth still from CODEX_HOME; --ignore-rules: no execpolicy rule widens a command
+  argv=(codex -a never exec -s read-only --ignore-user-config --ignore-rules --ephemeral -C "$dir" -m "$model" -o "$tmp/last" -)
 else
   # every claude runner, a fork's or not: --restricted loads no user, project or local setting file (a PR's hooks run
   # outside any sandbox, with the token in their environment) and keeps the file tools inside the worktree and
