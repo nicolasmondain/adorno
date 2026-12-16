@@ -662,11 +662,13 @@ that is neither a tier nor a runner. The review of a runner is `reviews/<agent>@
 `agent@<runner>`, and a runner that fails twice is a `failed` marker like any other run (`Missing review:` on the PR).
 
 - **What leaves the machine.** `review-run` sends the runner's provider the diff of the change, the `spec.md` of the run,
-  the agent's instructions, the session's brief, and whatever the CLI reads in the worktree while it reviews: OpenAI
-  for a `codex` runner, the host of `base_url` for a `claude` runner. The report says it once. `models.external:
+  the agent's instructions, the session's brief, and whatever the CLI reads while it reviews: a `claude` runner, the
+  worktree and adorno's skills folder only (your profile included when the agent reads it); a `codex` runner, any file
+  your user can read. OpenAI for a `codex` runner, the host of `base_url` for a `claude` runner. The report says it once. `models.external:
   false` on a repo drops its runners from the panel (one line on stderr) and `review-run` refuses to run (exit 4), as
   for routes: nothing leaves it. On a PR from a fork (`untrusted`), a `codex` runner does not start (it cannot be made
-  tool-less: `untrusted` marker) and a `claude` runner runs without `Bash`, with none of the worktree's settings.
+  tool-less: `untrusted` marker). Every `claude` runner runs `--restricted`: `Read`, `Grep` and `Glob` only, no
+  `Bash`, none of your settings nor the worktree's (so none of its hooks).
 - **Never asks for approval.** A runner never stops on a prompt, so a run unattended is not blocked by one:
   `codex -a never exec -s read-only` (a command the sandbox refuses fails back to the model) and
   `claude -p --permission-mode dontAsk`. Both are read-only on your code; the `codex` sandbox is not offline.

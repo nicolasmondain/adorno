@@ -1195,11 +1195,12 @@ if [ -x "$RR" ]; then
   case "$(cat "$FAKE_CLAUDE_DIR/stdin")" in *RR_BRIEF_TEXT*RR_SPEC_TEXT*+RR_DIFF_LINE*'"verdict": "pass | fix | block"'*)
     ok "... the prompt on stdin" ;; *) ko "... the prompt on stdin" ;; esac
   out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
-  expect_jq "... argv: -p, json envelope, dontAsk, the model, the repo's settings, Bash in the sandbox" \
+  expect_jq "... argv: -p, json envelope, dontAsk, the model; restricted, Read, Grep, Glob, the skills folder, no Bash" \
     '.[0] == "-p" and (index(["--output-format", "json"]) != null) and (index(["--permission-mode", "dontAsk"]) != null)
-     and (index(["--model", "@preset/dev-deepseek"]) != null) and (index(["--setting-sources", "project,local"]) != null)
-     and (index(["--tools", "Bash,Read,Grep,Glob"]) != null) and (index(["--allowedTools", "Bash,Read,Grep,Glob"]) != null)
-     and (.[index("--settings") + 1] | fromjson | .sandbox.enabled == true and .sandbox.allowUnsandboxedCommands == false)'
+     and (index(["--model", "@preset/dev-deepseek"]) != null) and (index("--restricted") != null)
+     and (index("--setting-sources") == null) and (.[index("--add-dir") + 1] | endswith("/skills"))
+     and (index(["--tools", "Read,Grep,Glob"]) != null) and (index(["--allowedTools", "Read,Grep,Glob"]) != null)
+     and all(.[]; split(",") | any(. == "Bash") | not)'
   expect_jq "... never the prompt, a bypass nor an edit tool" \
     'all(.[]; test("RR_BRIEF_TEXT|RR_DIFF_LINE|bypassPermissions|dangerously|Edit|Write") | not)'
   JD_RC="$(jq -r 'select(.workflow == "workflow:test:suite") | .journal' "$KH"/runs/active/*.json)"
