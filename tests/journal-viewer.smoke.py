@@ -206,6 +206,23 @@ def main(argv):
         }""")
         check("with no stopped run of today or yesterday, no silent run and no refusal today, the strip says so in a sentence",
               quiet == [0, "Needs youNothing needs you: no run stopped today or yesterday, none silent, no guard refusal today."], str(quiet))
+        needs = page.evaluate("""async () => {
+            const { needsYou } = await import('/model.js');
+            const { renderHome } = await import('/home.js');
+            const now = new Date(2026, 11, 16, 12).getTime();
+            const at = (days, hours = 9) => new Date(2026, 11, 16 - days, hours).toISOString();
+            const run = (id, outcome, start, guard_denied = 0) => ({ id, workflow: 'workflow:w', repos: [], start, duration_ms: 1000,
+              outcome, agents: 0, tokens: { in: 0, out: 1, cache_read: 0, cache_write: 0 }, bad_lines: 0, guard_denied,
+              last: { t: start, label: '' }, pr: null });
+            const kinds = needsYou([run('a', 'stopped', at(0)), run('b', 'failed', at(1, 23)), run('c', 'stopped', at(2, 23)),
+              run('d', 'done', at(0), 2), run('e', 'done', at(1), 3)], now).map((n) => [n.kind, n.runs.map((r) => r.id)]);
+            const box = document.createElement('div');
+            renderHome(box, Array.from({ length: 7 }, (_, i) => run(`s${i}`, 'stopped', at(0))), now, { workflow: '', days: {} });
+            const card = box.querySelector('.need');
+            return [kinds, card.querySelector('.need-count').textContent, card.querySelectorAll('a').length, card.lastChild.textContent];
+        }""")
+        check("stopped or failed today or yesterday, not before; refusals of today only; a card links 5 runs and counts the rest",
+              needs == [[["stopped", ["a", "b"]], ["guard", ["d"]]], "7", 5, "and 2 more"], str(needs))
         band = page.locator(".kpis")
         figures = dict(zip(band.locator("dt").all_text_contents(), band.locator("dd").all_text_contents()))
         outcome = lambda *o: sum(1 for r in today if r["outcome"] in o)
