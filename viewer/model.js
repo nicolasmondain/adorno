@@ -105,6 +105,44 @@ export function marksFor(run, view, from, to, zoom) {
   }
 }
 
+export const LIVE_MS = 3600000; // an open run whose last event is younger than this is live (spec A4, A6)
+const DAY_NAME = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+
+// The browser's local day of an instant (an ISO string or ms), "YYYY-MM-DD".
+export function dayOf(at) {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// "Today · Wed 16 Dec", "Yesterday · Tue 15 Dec", "Mon 14 Dec"; now in ms.
+export function dayLabel(day, now) {
+  if (!day) return "No start recorded";
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const name = DAY_NAME.format(new Date(`${day}T12:00:00`));
+  if (day === dayOf(now)) return `Today · ${name}`;
+  return day === dayOf(yesterday) ? `Yesterday · ${name}` : name;
+}
+
+// The runs of GET /api/runs (newest first) by local day, in that order: [{day, runs}].
+export function byDay(runs) {
+  const days = [];
+  for (const run of runs) {
+    const day = run.start ? dayOf(run.start) : "";
+    if (days.at(-1)?.day !== day) days.push({ day, runs: [] });
+    days.at(-1).runs.push(run);
+  }
+  return days;
+}
+
+// "live" or "silent" for an open run at now (ms), else null: live, its last event under LIVE_MS old; silent, older
+// than that with no token spent. An older open run that spent tokens is neither: it reads "open".
+export function liveness(run, now) {
+  if (run.outcome !== "open" || !run.last) return null;
+  if (now - Date.parse(run.last.t) < LIVE_MS) return "live";
+  return sumTokens(run.tokens) === 0 ? "silent" : null;
+}
+
 export function formatDuration(ms) {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s} s`;

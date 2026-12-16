@@ -36,7 +36,31 @@ code, pre, time, output, small, .count, .badge { font-family: var(--font-mono); 
 main { padding: var(--gap); }
 body.with-panel main { margin-right: var(--panel-w); }
 
-/* the runs */
+/* the header's views */
+.top nav { margin-left: auto; display: flex; gap: var(--gap); }
+.top nav a { color: inherit; text-underline-offset: 3px; }
+.top nav a[aria-current="page"] { color: var(--red); text-decoration-thickness: var(--rule); }
+
+/* the home: workflow chips, then the runs by day */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--gap); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.day { margin-bottom: var(--gap); }
+.day h2 { margin: 0; font-size: var(--size); font-weight: 500; }
+.day-toggle { width: 100%; border: 0; border-bottom: var(--rule) solid var(--ink); padding: 6px 0; text-align: left; }
+.day-toggle::before { content: "▸ "; }
+.day-toggle[aria-expanded="true"]::before { content: "▾ "; }
+.day-toggle .count { color: var(--ink-soft); }
+.day-toggle:hover .count { color: inherit; }
+.home-runs thead th { border-bottom-color: var(--rule-soft); color: var(--ink-soft); }
+.home-runs a { color: inherit; font-weight: 500; text-underline-offset: 3px; }
+.measure { white-space: nowrap; }
+.meter { display: inline-block; width: 64px; height: 6px; margin-right: 8px; border: 1px solid var(--rule-soft); vertical-align: middle; }
+.meter > span { display: block; height: 100%; background: var(--ink); }
+/* a silent run: its time passed with nothing done, drawn as a dashed line, not a fill */
+.meter.dashed { border-color: transparent; }
+.meter.dashed > span { background: none; border-top: var(--rule) dashed var(--ink); }
+
+/* the runs to compare with */
 .filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--gap); margin-bottom: var(--gap); }
 .filters label, .bar label { display: flex; align-items: center; gap: 6px; }
 .filters .count { margin-left: auto; color: var(--ink-soft); }
@@ -142,8 +166,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 #help { border: var(--rule-heavy) solid var(--ink); background: var(--paper); color: var(--ink); }
 
 /* the memory */
-#to-memory { margin-left: auto; color: inherit; text-underline-offset: 3px; }
-#to-memory[aria-current="page"] { color: var(--red); text-decoration-thickness: var(--rule); }
 #memory h2 { margin: 0 0 4px; font-size: var(--size); font-weight: 500; text-transform: lowercase; }
 #memory h3 { margin: 0 0 8px; padding-bottom: 4px; border-bottom: var(--rule) solid var(--ink); font-size: var(--size); font-weight: 500; text-transform: lowercase; }
 #memory section { margin-bottom: calc(2 * var(--gap)); }
@@ -169,7 +191,8 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the red */
   #memory-graph { position: sticky; top: var(--gap); }
 }
 @media (forced-colors: active) {
-  .pick[aria-pressed="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
+  .pick[aria-pressed="true"], .chip[aria-pressed="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
+  .meter > span { background: var(--forced-mark); }
 }
 
 @media (max-width: 720px) {
@@ -178,9 +201,9 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the red */
   .listing th, .listing td { padding-right: 6px; }
   body.with-panel main { margin-right: 0; margin-bottom: 45vh; }
   #panel { top: auto; left: 0; width: auto; height: 45vh; border-left: 0; border-top: var(--rule-heavy) solid var(--ink); }
-  .runs thead { display: none; }
-  .runs tr { display: block; padding: 6px 0; border-bottom: var(--rule) solid var(--rule-soft); }
-  .runs td { display: inline-block; border: 0; padding: 0 8px 0 0; }
+  .runs thead, .home-runs thead { display: none; }
+  .runs tr, .home-runs tr { display: block; padding: 6px 0; border-bottom: var(--rule) solid var(--rule-soft); }
+  .runs td, .home-runs td { display: inline-block; border: 0; padding: 0 8px 0 0; }
   .log-rows button { grid-template-columns: 52px 1fr; }
   .log-rows .who { display: none; }
   .tabs { margin-left: 0; }

@@ -1,5 +1,5 @@
-// Everything around the diagram: the list of runs and its filters, the text log, the detail panel, the comparison
-// table. Each function fills an element from data and calls back; none keeps state.
+// Everything around the diagram: the list of runs to compare with and its filters, the text log, the detail panel,
+// the comparison table. Each function fills an element from data and calls back; none keeps state.
 
 import { el } from "./dom.js";
 import { compareRows, formatClock, formatCount, formatDuration, formatTokens, visible } from "./model.js";
@@ -23,7 +23,8 @@ export function matches(run, filters) {
     && (!filters.date || (run.start || "").startsWith(filters.date));
 }
 
-// The runs that have a journal: filters, then one row per run. onOpen(id), onCompare(id), onFilter(key, value).
+// The runs a run can be compared with (the home is home.js): filters, then one row per run. onOpen(id),
+// onCompare(id), onFilter(key, value).
 export function renderPicker(root, runs, filters, compareWith, handlers) {
   const unique = (values) => [...new Set(values.filter(Boolean))].sort();
   const shown = runs.filter((run) => matches(run, filters));

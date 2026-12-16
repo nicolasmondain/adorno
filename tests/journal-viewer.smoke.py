@@ -4,9 +4,11 @@
 # ///
 """Browser smoke test of the journal viewer (viewer/), driven by the keyboard, against a running `kit serve`.
 
-Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN SCREENSHOT.png
+Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
-A second screenshot, the text log with a focused row, goes next to the first as viewer-log-focus.png.
+LIVE_RUN and SILENT_RUN are open runs dated from now (tests/fixtures/journal/gen-recent.py).
+Two more screenshots go next to the first: the home as viewer-home.png, the text log with a focused row as
+viewer-log-focus.png.
 Exit: 0 every check passed, 1 a check failed, 77 no browser to run them in (tests/journal-viewer.test.sh says so).
 The one place where the Playwright version is pinned; the test runs it with `uv run --offline`, so nothing is
 downloaded behind your back.
@@ -40,10 +42,10 @@ def main(argv):
     if argv == ["--install"]:
         extra = ["--with-deps"] if os.environ.get("GITHUB_ACTIONS") and sys.platform.startswith("linux") else []
         return subprocess.run([sys.executable, "-m", "playwright", "install", *extra, "chromium"]).returncode
-    if len(argv) != 5:
+    if len(argv) != 7:
         print(__doc__, file=sys.stderr)
         return 2
-    base, run_id, other_id, large_id, shot = argv
+    base, run_id, other_id, large_id, live_id, silent_id, shot = argv
     try:
         from playwright.sync_api import Error, expect, sync_playwright
     except ImportError:
@@ -78,15 +80,83 @@ def main(argv):
         page = watch(browser.new_page(viewport={"width": 1280, "height": 800}))
         stage = page.locator("#stage")
 
-        print("the runs")
+        print("the home")
+        listed = api(base, "/api/runs")["runs"]
         page.goto(base + "/")
-        page.wait_for_selector("table.runs tbody tr")
-        check("the page lists the runs", page.locator("table.runs tbody tr").count() >= 3)
-        page.select_option('[data-filter="outcome"]', "open")
-        check("a filter narrows the list", page.locator("table.runs tbody tr").count() == 2,
-              str(page.locator("table.runs tbody tr").count()))
-        page.select_option('[data-filter="outcome"]', "")
-        page.focus(f'tr[data-run="{run_id}"] button.open')
+        page.wait_for_selector("#runs .day")
+        page.mouse.move(0, 0)
+        page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home.png"), full_page=True)
+        toggles = page.locator(".day-toggle")
+        days = toggles.evaluate_all("(ts) => ts.map((t) => [t.textContent, t.getAttribute('aria-expanded'), t.querySelector('.count').textContent])")
+        check("the header's nav says the runs are the page shown",
+              page.locator("#to-runs").get_attribute("aria-current") == "page" and page.locator("#to-memory").get_attribute("aria-current") is None)
+        check("today's group comes first and open, every earlier day collapsed with its count",
+              days[0][0].startswith("Today") and days[0][1] == "true" and len(days) >= 3
+              and all(d[1] == "false" and (d[2].endswith(" runs") or d[2] == "1 run") for d in days[1:]), str(days))
+        check("... and only the rows of the open day are in the page",
+              page.locator("tr[data-run]").count() == page.locator(".day").first.locator("tr[data-run]").count() == int(days[0][2].split()[0]),
+              str(page.locator("tr[data-run]").count()))
+        earlier = toggles.nth(1)
+        earlier.focus()
+        page.keyboard.press("Enter")
+        check("Enter on an earlier day opens it, its rows in the page",
+              earlier.get_attribute("aria-expanded") == "true"
+              and page.locator(".day").nth(1).locator("tr[data-run]").count() == int(days[1][2].split()[0]))
+        page.keyboard.press("Space")
+        check("... and Space closes it again", earlier.get_attribute("aria-expanded") == "false"
+              and page.locator(".day").nth(1).locator("tr[data-run]").count() == 0)
+        for i in range(1, len(days)):
+            toggles.nth(i).focus()
+            page.keyboard.press("Enter")
+        check("every day open, every run is a row", page.locator("tr[data-run]").count() == len(listed))
+        check("the workflow is a link to the run, not a button",
+              page.locator(f'tr[data-run="{run_id}"] td:first-child a[href="#run={run_id}"]').count() == 1
+              and page.locator("#runs tr button").count() == 0)
+        state = lambda rid: page.locator(f'tr[data-run="{rid}"] .badge').first.text_content()
+        check("an open run whose last event is minutes old reads live, one silent for over an hour with no token reads silent",
+              state(live_id) == "live" and state(silent_id) == "silent"
+              and page.locator(f'tr[data-run="{silent_id}"] .meter.dashed').count() == 1, f"{state(live_id)} {state(silent_id)}")
+        denied = {r["id"]: r["guard_denied"] for r in listed}
+        check("a run's guard refusals show as a count on its row",
+              page.locator(f'tr[data-run="{live_id}"] .guard').text_content() == f"{denied[live_id]} refused"
+              and page.locator(f'tr[data-run="{other_id}"] .guard').count() == 0 and denied[live_id] == 1)
+        check("duration and tokens out are a bar and a text", page.locator(f'tr[data-run="{run_id}"] .measure .meter').count() == 2)
+        chosen = next(r["workflow"] for r in listed if r["id"] == other_id)
+        counted_runs = sum(1 for r in listed if r["workflow"] == chosen)
+        page.focus(f'.chip[data-workflow="{chosen}"]')
+        page.keyboard.press("Enter")
+        chip = page.locator(f'.chip[data-workflow="{chosen}"]')
+        check("a workflow chip shows its count, and Enter on it narrows the rows to that workflow",
+              chip.get_attribute("aria-pressed") == "true" and chip.locator(".count").text_content() == str(counted_runs)
+              and page.locator("tr[data-run]").count() == counted_runs
+              and page.evaluate("document.activeElement.matches('.chip[aria-pressed=true]')"),
+              str(page.locator("tr[data-run]").count()))
+        page.focus('.chip[data-workflow=""]')
+        page.keyboard.press("Enter")
+        check("... and the chip 'all' gives every run back", page.locator("tr[data-run]").count() == len(listed))
+        bounded = page.evaluate("""async () => {
+            const { renderHome } = await import('/home.js');
+            const noon = new Date();
+            noon.setHours(12, 0, 0, 0);
+            const runs = Array.from({ length: 1200 }, (_, i) => ({ id: `r${i}`, workflow: `workflow:w${i % 5}`, repos: ['acme/app'],
+              start: new Date(noon - Math.floor(i / 40) * 86400000 - (i % 40) * 1000).toISOString(), duration_ms: 1000,
+              outcome: 'done', agents: 1, tokens: { in: 0, out: 10, cache_read: 0, cache_write: 0 }, bad_lines: 0, guard_denied: 0,
+              last: null, pr: null }));
+            const box = document.createElement('div');
+            renderHome(box, runs, Date.now(), { workflow: '', days: {} });
+            return [box.querySelectorAll('.day').length, box.querySelectorAll('tr[data-run]').length];
+        }""")
+        check("1200 runs over 30 days: only today's 40 rows are in the page", bounded == [30, 40], str(bounded))
+        told = page.evaluate("""async () => {
+            const { liveness } = await import('/model.js');
+            const now = Date.parse('2026-12-16T12:00:00Z');
+            const run = (outcome, t, out) => ({ outcome, last: { t, label: '' }, tokens: { in: 0, out, cache_read: 0, cache_write: 0 } });
+            return [run('open', '2026-12-16T11:30:00Z', 0), run('open', '2026-12-16T10:00:00Z', 0),
+                    run('open', '2026-12-16T10:00:00Z', 5), run('done', '2026-12-16T11:59:00Z', 0)].map((r) => liveness(r, now));
+        }""")
+        check("live under an hour, silent over it with no token, neither once it spent some or ended",
+              told == ["live", "silent", None, None], str(told))
+        page.focus(f'tr[data-run="{run_id}"] a')
         page.keyboard.press("Enter")
         page.wait_for_selector(".diagram .mark", state="attached")
 
@@ -249,7 +319,7 @@ def main(argv):
         page.focus("#home")
         page.keyboard.press("Enter")
         page.wait_for_timeout(200)
-        check("Enter on the home link goes back to the list", page.locator("#picker").is_visible() and page.locator("#stage").is_hidden())
+        check("Enter on the home link goes back to the list", page.locator("#runs").is_visible() and page.locator("#stage").is_hidden())
 
         print("two runs")
         page.goto(f"{base}/#run={run_id}&b={other_id}")
@@ -307,12 +377,13 @@ def main(argv):
         memory = api(base, "/api/memory")
         view = page.locator("#memory")
         page.goto(base + "/")
-        page.wait_for_selector("table.runs tbody tr")
+        page.wait_for_selector("#runs .day")
         page.focus("#to-memory")
         page.keyboard.press("Enter")
         page.wait_for_selector("#memory tr[data-rule]")
         check("Enter on the header's memory link opens the view, in place of the runs, its title focused",
-              page.locator("#picker").is_hidden() and page.locator("#stage").is_hidden()
+              page.locator("#runs").is_hidden() and page.locator("#stage").is_hidden()
+              and page.locator("#to-runs").get_attribute("aria-current") is None
               and page.locator("#to-memory").get_attribute("aria-current") == "page"
               and page.evaluate("document.activeElement.matches('#memory h2')"))
         rows = view.locator("tr[data-rule]")

@@ -20,7 +20,7 @@ ko() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; [ -z "${2:-}" ] || printf 
 
 echo "the viewer's files"
 V="$ROOT/viewer"
-for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js; do
+for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js; do
   [ -s "$V/$f" ] && ok "viewer/$f" || ko "viewer/$f is missing"
 done
 [ -s "$V/memory.js" ] && ok "viewer/memory.js, the memory view" || ko "viewer/memory.js is missing"
@@ -50,6 +50,12 @@ MEMFIX="$ROOT/tests/fixtures/memory"
 cp -R "$FIX"/memory-20260201T100000-4000-1 "$FIX"/memory-20260202T090000-4001-1 "$RUNS/"
 mkdir -p "$TMP/learn" && cp "$MEMFIX/learn/candidates.json" "$TMP/learn/"
 python3 "$FIX/gen-large.py" 10000 >"$RUNS/$LARGE/events.jsonl"
+# two open runs dated from now (live, then silent): what the home tells from the clock
+RECENT=($(python3 "$FIX/gen-recent.py" "$RUNS"))
+for d in "${RECENT[@]}"; do
+  python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RUNS/$d/events.jsonl" >"$TMP/invalid" 2>&1 \
+    && ok "a run dated from now, valid against the schema ($d)" || ko "the run $d is not valid" "$(head -3 "$TMP/invalid")"
+done
 [ "$(wc -l <"$RUNS/$LARGE/events.jsonl")" -gt 9000 ] && ok "a large synthetic journal (thousands of events, 30 agents)" || ko "large journal"
 python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RUNS/$LARGE/events.jsonl" >"$TMP/invalid" 2>&1 \
   && ok "... valid against the schema" || ko "the large journal is not valid" "$(head -3 "$TMP/invalid")"
@@ -71,7 +77,7 @@ took=$(( $(python3 -c 'import time; print(int(time.time() * 1000))') - start ))
 echo "in a browser"
 SHOT="${ADORNO_SCREENSHOT:-$TMP/viewer.png}"
 if command -v uv >/dev/null 2>&1; then
-  uv run --offline --script "$ROOT/tests/journal-viewer.smoke.py" "$URL" "$F1" "$F2" "$LARGE" "$SHOT" >"$TMP/smoke.out" 2>"$TMP/smoke.err"; rc=$?
+  uv run --offline --script "$ROOT/tests/journal-viewer.smoke.py" "$URL" "$F1" "$F2" "$LARGE" "${RECENT[0]}" "${RECENT[1]}" "$SHOT" >"$TMP/smoke.out" 2>"$TMP/smoke.err"; rc=$?
   cat "$TMP/smoke.out"
   # uv could not even start the script (Playwright is not in its cache, and nothing is downloaded here): no browser.
   # Any other failure, a script that crashes before its first check included, is a failure.
