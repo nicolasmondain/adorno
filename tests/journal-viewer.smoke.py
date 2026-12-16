@@ -15,6 +15,7 @@ downloaded behind your back.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.request
@@ -111,6 +112,10 @@ def main(argv):
             toggles.nth(i).focus()
             page.keyboard.press("Enter")
         check("every day open, every run is a row", page.locator("tr[data-run]").count() == len(listed))
+        named = page.locator(".day-toggle").evaluate_all("(ts) => ts.map((t) => getComputedStyle(t, '::before').content)")
+        check("a day's name is its label and count, the triangle is not read",
+              page.get_by_role("button", name=re.compile(r"^Today · ")).count() == 1
+              and page.get_by_role("button", name=re.compile(r"^[▸▾]")).count() == 0, str(named[:2]))
         check("the workflow is a link to the run, not a button",
               page.locator(f'tr[data-run="{run_id}"] td:first-child a[href="#run={run_id}"]').count() == 1
               and page.locator("#runs tr button").count() == 0)

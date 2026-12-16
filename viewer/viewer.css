@@ -81,8 +81,8 @@ body.with-panel main { margin-right: var(--panel-w); }
 .day { margin-bottom: var(--gap); }
 .day h2 { margin: 0; font-size: var(--size); font-weight: 500; }
 .day-toggle { width: 100%; border: 0; border-bottom: var(--rule) solid var(--line); border-radius: 0; background: none; padding: 6px 0; text-align: left; }
-.day-toggle::before { content: "▸ "; }
-.day-toggle[aria-expanded="true"]::before { content: "▾ "; }
+.day-toggle::before { content: "▸ " / ""; }   /* aria-expanded says it: not read as part of the day's name */
+.day-toggle[aria-expanded="true"]::before { content: "▾ " / ""; }
 .day-toggle .count { color: var(--ink-soft); }
 .day-toggle:hover .count { color: inherit; }
 .home-runs thead th { border-bottom-color: var(--line); color: var(--ink-soft); }
