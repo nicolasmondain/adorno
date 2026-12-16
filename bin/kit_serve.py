@@ -73,6 +73,8 @@ def read_journal(folder):
                     datetime.strptime(event["t"], TIME)
                     if not isinstance(event.get("type"), str):
                         raise ValueError("no type")
+                    if not isinstance(event.get("actor"), (str, type(None))):
+                        raise ValueError("actor is not a name")
                 except (ValueError, KeyError, TypeError):
                     bad += 1
                     continue

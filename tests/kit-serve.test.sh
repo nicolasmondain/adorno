@@ -111,6 +111,10 @@ printf '%s\n' '{"v":1,"t":"2026-01-01T13:00:09.000Z","run":"20260101T130000-1002
 get /api/runs; expect_jq "a journal that grew is read again" '.runs[0].events == 3'
 expect_jq "... the PR its GitHub event names" \
   '.runs[0] | .pr == {repo: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7"} and .last == {t: "2026-01-01T13:00:09.000Z", label: "GitHub ready_pr: acme/app#7"}'
+printf '%s\n' '{"v":1,"t":"2026-01-01T13:00:10.000Z","run":"20260101T130000-1002-3","session":"sess-f3","actor":[],"parent":null,"type":"tool.call","tool":"Bash"}' >>"$RUNS/$F3/events.jsonl"
+status 200 /api/runs
+expect_jq "... and an event whose actor is not a name counts as unreadable, the list still served" \
+  '.runs[0] | .bad_lines == 2 and .events == 3 and .last.t == "2026-01-01T13:00:09.000Z"'
 
 got="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
 gh = lambda **f: dict(type="github", **f)
@@ -187,7 +191,7 @@ expect_jq "a failed Edit is not a file the agent wrote" \
   '(.events | length) == 14 and ([.lanes[] | select(.id == "agent:r1") | .wrote[].path] == ["'"$TMP"'/workspaces/acme__app/pr-7/.agent-run/review-1/reviews/code.json"])'
 status 200 "/api/runs/$F3"
 expect_jq "a damaged journal still reads: what is unknown is kept as a mark" \
-  '.bad_lines == 1 and .workflow == null and any(.events[]; .type == "future.thing" and .from == "session" and .to == null)'
+  '.bad_lines == 2 and .workflow == null and any(.events[]; .type == "future.thing" and .from == "session" and .to == null)'
 for bad in nope active .. %2e%2e "$F1/../$F2" linked-20260101T140000-1-1 no-journal-20260101T090000-1-1; do status 404 "/api/runs/$bad"; done
 
 echo "file"
