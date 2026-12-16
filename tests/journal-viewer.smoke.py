@@ -245,18 +245,26 @@ def main(argv):
               return [box.querySelectorAll('.day-toggle[aria-expanded=true]').length, box.querySelectorAll('tr[data-run]').length,
                       [...box.querySelectorAll('.more')].map((b) => b.textContent).join(' ')];
             };
+            // what an open day's tbody holds besides its rows (a null child once drew a literal "null" text)
+            const stray = () => [...box.querySelectorAll('.day tbody')].flatMap((b) => [...b.childNodes])
+              .filter((n) => n.nodeName !== 'TR').map((n) => n.textContent);
             const all = [drawn(''), box.querySelectorAll('.day').length];
+            const strays = [stray()];
             const everyRun = drawn('acme');
             const oneDay = drawn('acme', runs.map((r) => ({ ...r, start: new Date(noon).toISOString() })).slice(0, 250));
+            strays.push(stray());
             box.querySelector('.more').click();
+            strays.push(stray());
             return [all, everyRun, oneDay, box.querySelectorAll('tr[data-run]').length,
-                    box.querySelectorAll('.more').length];
+                    box.querySelectorAll('.more').length, strays];
         }""")
         check("1200 runs over 30 days: only today's 40 rows are in the page", bounded[0] == [[1, 40, ""], 30], str(bounded))
         check("... a query every run holds draws 200 rows, the days past them collapsed",
               bounded[1] == [5, 200, ""], str(bounded))
         check("... and a day cut by that bound says so, its button drawing the whole day",
-              bounded[2] == [1, 200, "Show all 250 runs of this day"] and bounded[3:] == [250, 0], str(bounded))
+              bounded[2] == [1, 200, "Show all 250 runs of this day"] and bounded[3:5] == [250, 0], str(bounded))
+        check("an open day's table holds its rows only, no stray text, whether fully drawn, cut, or shown whole",
+              bounded[5] == [[], [], []], str(bounded[5]))
         told = page.evaluate("""async () => {
             const { liveness } = await import('/model.js');
             const now = Date.parse('2026-12-16T12:00:00Z');

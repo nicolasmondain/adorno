@@ -96,7 +96,7 @@ function day({ day: key, runs }, now, view, limit = runs.length) {
       { duration: 0, out: 0 });
     const more = el("button", { class: "more", text: `Show all ${runs.length} runs of this day`, on: { click: () => { show(true); body.rows[rows].querySelector("a").focus(); } } });
     body.replaceChildren(...runs.slice(0, rows).map((run) => row(run, now, max)),
-      rows < runs.length ? el("tr", {}, el("td", { colspan: 7 }, more)) : null);
+      ...(rows < runs.length ? [el("tr", {}, el("td", { colspan: 7 }, more))] : []));
   };
   toggle.addEventListener("click", () => show(toggle.getAttribute("aria-expanded") !== "true"));
   if (view.query) show(limit > 0, limit);
