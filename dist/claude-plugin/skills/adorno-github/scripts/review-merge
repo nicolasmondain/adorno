@@ -7,6 +7,7 @@
 # valid reviews (they are skipped, never guessed). A finding's optional `rules` (ids of the owner's profile rules) become,
 # on the merged finding, the sorted union of the ids `learn-rules` lists; any other entry is dropped from the findings
 # and listed once in a top-level `unknown_rules` (the review stays valid). Both keys appear only when non-empty.
+# learn-rules failing for another reason than no profile: exit 1, its error on stderr, nothing printed.
 set -euo pipefail
 SELF="$(basename "$0")"
 die() { printf '%s: %s\n' "$SELF" "$1" >&2; exit "${2:-1}"; }
@@ -45,11 +46,20 @@ for f in "$dir"/*.json; do
   fi
 done
 
-# The ids of the profile's rules (adorno-learn's learn-rules), read only when a finding names some: without a profile,
-# or without the skill, none is known and every named id is reported as unknown.
+# The ids of the profile's rules (adorno-learn's learn-rules), read only when a finding names some: without a profile
+# (its exit 3), or without the skill, none is known and every named id is reported as unknown. Any other failure of
+# learn-rules fails the merge, naming it: a profile it cannot read is not an absent one.
 known="[]"
-if jq -e 'any(.[].findings[]; has("rules"))' >/dev/null <<<"$ok"; then
-  known="$("$(dirname "$0")/../../adorno-learn/scripts/learn-rules" 2>/dev/null | jq -c 'map(.id)' 2>/dev/null)" || known="[]"
+LEARN_RULES="$(dirname "$0")/../../adorno-learn/scripts/learn-rules"
+if [ -f "$LEARN_RULES" ] && jq -e 'any(.[].findings[]; has("rules"))' >/dev/null <<<"$ok"; then
+  err="$(mktemp)" rc=0
+  listed="$("$LEARN_RULES" 2>"$err")" || rc=$?
+  why="$(tail -n 1 "$err")"; rm -f "$err"  # the last line: a Python traceback's own error, a one-line message itself
+  case "$rc" in
+    0) known="$(jq -c 'map(.id)' <<<"$listed")" ;;
+    3) ;;
+    *) die "learn-rules failed (exit $rc): $why" ;;
+  esac
 fi
 # named: what a finding's rules hold, entry by entry; ids: the known ones among them, sorted, as {rules} or {}
 RULES='($known | map({(.): true}) | add // {}) as $k

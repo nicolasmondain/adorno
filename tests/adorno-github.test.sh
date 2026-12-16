@@ -1435,6 +1435,11 @@ expect_jq "... every id is unknown: dropped from the findings, listed" \
   '.unknown_rules == [1, "engineering-scale#batch-never-per-item-i-o", "engineering-scale#tenant-key-first", "process#challenge-the-input", "process#nope", "process#proof-before-merge"]
    and all(.findings[]; has("rules") | not)'
 [ ! -s "$TMP/err" ] && ok "... and nothing on stderr" || ko "review-merge wrote to stderr without a profile" "$(cat "$TMP/err")"
+printf -- '- **Broken** \377\n' >"$SK/adorno-profile/references/broken.md"
+expect_exit 1 "review-merge, a profile learn-rules cannot read: fails, never reads it as no profile" -- "$SK/adorno-github/scripts/review-merge" "$TMP/reviews-rules"
+grep -q "learn-rules failed (exit 1): .*decode" "$TMP/err" && ok "... learn-rules, its exit code and its error on stderr" \
+  || ko "review-merge does not name the learn-rules failure" "$(cat "$TMP/err")"
+rm "$SK/adorno-profile/references/broken.md"
 
 echo "review-analysis"
 RAFIX="$ROOT/tests/fixtures/review-analysis/run/pr-22223" PRD="$TMP/ra/pr-22223" AF="$KH/state/review-analyzed.json"
@@ -1725,6 +1730,12 @@ expect_jq "... Adorno's own finding, with its rules, file and line" \
 expect_jq "... a dropped decision is not recorded, whatever it names" 'length == 7'
 grep -qF "process#nope" "$TMP/err" && ok "... the ids left out are said on stderr" || ko "... the ids left out are said on stderr" "$(cat "$TMP/err")"
 expect_exit 0 "... and the journal is valid" -- python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$JS"
+printf -- '- **Broken** \377\n' >"$SK/adorno-profile/references/broken.md"
+decided "a profile learn-rules cannot read: the build still succeeds (the journal never fails its caller)" "$SK/adorno-github/scripts"
+expect_jq "... no decided finding carries rules" 'length == 7 and all(.[]; has("rules") | not)'
+grep -q "learn-rules failed (exit 1): .*decode" "$TMP/err" && ! grep -q "not ids learn-rules lists" "$TMP/err" \
+  && ok "... the stderr names learn-rules' failure, not the ids" || ko "review-analysis blames the ids for a learn-rules failure" "$(cat "$TMP/err")"
+rm "$SK/adorno-profile/references/broken.md"
 decided "decisions that name rules, no profile installed" "$S"
 expect_jq "... no decided finding carries rules" 'length == 7 and all(.[]; has("rules") | not)'
 rm -f "$AF"

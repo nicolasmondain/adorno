@@ -317,6 +317,10 @@ written="$(find "$MH" "$MEMFIX" "$MM" -newer "$TMP/stamp-memory")"
 [ -z "$written" ] && ok "it wrote nothing: runs, candidates, profile, memory" || ko "the server wrote" "$written"
 printf '{' >"$MH/learn/candidates.json"
 status 500 /api/memory; expect_jq "a candidates file that does not parse is said, never served as an empty queue" '.error == "could not read"'
+printf '[]' >"$MH/learn/candidates.json"
+status 500 /api/memory; expect_jq "a candidates file of the wrong shape: the same answer, never a dropped connection" '.error == "could not read"'
+grep -q "^kit serve: /api/memory: candidates.json: not an object of objects$" "$TMP/serve5.err" \
+  && ok "... and its cause on the server's stderr" || ko "the server dropped the cause of its 500" "$(cat "$TMP/serve5.err")"
 "${KIT[@]}" serve --port 0 --runs "$TMP/nothing/runs" --profile "$TMP/nothing/profile" --memory "$TMP/nothing/projects" >"$TMP/url6" 2>"$TMP/serve6.err" &
 SERVERS="$SERVERS $!"; URL="$(wait_url "$TMP/url6")"
 status 200 /api/memory

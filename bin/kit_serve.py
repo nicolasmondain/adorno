@@ -426,6 +426,9 @@ def memory_of(runs, profile, memory, scans):
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as f:
             candidates = json.load(f)
+        # shortcut: the shape only, not each entry's fields (the learn-* scripts write them); check them if a hand edit ever breaks one
+        if not isinstance(candidates, dict) or not all(isinstance(c, dict) for c in candidates.values()):
+            raise ValueError("candidates.json: not an object of objects")
     landed = {}
     for c in sorted(candidates.values(), key=lambda c: c.get("decided") or ""):
         if c.get("status") == "accepted" and isinstance(c.get("landed"), str):
@@ -540,7 +543,8 @@ class Handler(BaseHTTPRequestHandler):
                     kind = CONTENT_TYPES.get(os.path.splitext(self.static[path])[1], "application/octet-stream")
                     return self.reply(200, f.read(), kind)
             return self.refuse(404, "not found")
-        except (OSError, ValueError):   # ValueError: a candidates file that does not parse
+        except (OSError, ValueError) as e:   # ValueError: a candidates file that does not parse or has the wrong shape
+            print(f"kit serve: {path}: {e}", file=sys.stderr)   # the cause, for the owner; the answer never echoes it
             return self.refuse(500, "could not read")
 
     def summaries(self):
