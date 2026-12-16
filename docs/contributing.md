@@ -1,7 +1,21 @@
 # Working on adorno
 
 The rules for a change to this repo (where to put what, the checks to run, branches and pull requests) are in
-[AGENTS.md](../AGENTS.md). This page lists the commands.
+[AGENTS.md](../AGENTS.md). This page says how to contribute, then lists the commands.
+
+## How to contribute
+
+- **A bug**: open an issue with the bug form. It asks for the output of `bin/kit doctor`, your tool, your OS and the
+  adorno version or commit. Redact secrets and private run journals first.
+- **A feature**: open an issue with the feature form before a large change, so the approach is agreed before you build
+  it. [AGENTS.md](../AGENTS.md) › "Where to put what" tells you which file a new item goes in.
+- **A question**: an issue labelled `question` (see [SUPPORT.md](../SUPPORT.md)); Discussions are off.
+- **A pull request**: keep it small and focused. The branch name, the Conventional Commit title and the checks to run
+  are in [AGENTS.md](../AGENTS.md) (Branches and pull requests, After every change); the PR template repeats the
+  checklist. `master` only changes through a PR, squash-merged by the owner.
+- **A vulnerability**: never an issue. Follow [SECURITY.md](../SECURITY.md).
+
+Everyone taking part follows the [code of conduct](../CODE_OF_CONDUCT.md).
 
 ## Kit commands
 
