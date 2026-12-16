@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Usage: review-run RUNNER AGENT OUT_JSON BRIEF_FILE --repo owner/repo --dir WORKTREE --base REF [--spec FILE]
+#                   [--untrusted] [--timeout SECONDS, default 900]
+# One review run of a panel on a runner of the repo's models.runners (review-panel's runs that carry `runner`):
+# headless, read-only, never waiting on an approval. The runner is read from the repo's resolved config only, never
+# from an argument. The prompt goes on the CLI's stdin, never in argv: the agent's rendered body (front matter
+# stripped), the session's brief BRIEF_FILE, --spec, `git -C WORKTREE diff REF...HEAD`, then
+# references/review-prompt.md (the review format, the JSON alone).
+# cli codex: `codex -a never exec -s read-only --ephemeral -C WORKTREE -m MODEL -o LAST -`, the answer read from LAST:
+# the whole message as JSON, else its last fenced json block.
+# Writes OUT_JSON, always one of: the review {agent, model: RUNNER, verdict, findings} (agent and model set here,
+# whatever the model answered), or the marker {agent, model: RUNNER, failed: REASON}, REASON one of rate limit,
+# tokens, timeout, invalid json, missing cli, untrusted, error: <one line>. A failed run of the CLI is retried once;
+# missing cli and untrusted are not (--untrusted: no CLI starts, a codex runner cannot be made tool-less). Past
+# --timeout, the CLI and its children are killed. Prints {file, failed?}.
+# ADORNO_DRY_RUN=1: prints {dryRun, runner, cli, argv, prompt_bytes}, starts nothing, writes nothing.
+# Exit 0 a file was written (or a dry run); 2 usage (unknown runner or agent, a missing file or option, a --base git
+# cannot diff); 3 undeclared repo; 4 models.external false. Nothing is written on a non-zero exit.
+. "$(dirname "$0")/_lib.sh"
+
+usage="usage: review-run RUNNER AGENT OUT_JSON BRIEF_FILE --repo owner/repo --dir WORKTREE --base REF [--spec FILE] [--untrusted] [--timeout SECONDS]"
+n=0 runner="" agent="" out="" brief="" repo="" dir="" base="" spec="" untrusted="" timeout=900
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo|--dir|--base|--spec|--timeout)
+      [ $# -ge 2 ] || die "$usage" "$E_USAGE"
+      case "$1" in --repo) repo="$2" ;; --dir) dir="$2" ;; --base) base="$2" ;; --spec) spec="$2" ;; *) timeout="$2" ;; esac
+      shift 2 ;;
+    --untrusted) untrusted=1; shift ;;
+    -*) die "$usage" "$E_USAGE" ;;
+    *) n=$((n + 1))
+       case "$n" in 1) runner="$1" ;; 2) agent="$1" ;; 3) out="$1" ;; 4) brief="$1" ;; *) die "$usage" "$E_USAGE" ;; esac
+       shift ;;
+  esac
+done
+[ "$n" = 4 ] && [ -n "$repo" ] && [ -n "$dir" ] && [ -n "$base" ] || die "$usage" "$E_USAGE"
+[[ "$runner" =~ ^[a-z][a-z0-9-]*$ ]] || die "RUNNER: a runner name of models.runners, got '$runner'" "$E_USAGE"
+[[ "$agent" =~ ^agent:[a-z]+:[a-z0-9-]+$ ]] || die "AGENT: an agent id (agent:<type>:<specialty>), got '$agent'" "$E_USAGE"
+[ -d "$(dirname "$out")" ] || die "OUT_JSON: no folder for '$out'" "$E_USAGE"
+[ -f "$brief" ] || die "BRIEF_FILE: no file '$brief'" "$E_USAGE"
+[ -d "$dir" ] || die "--dir: no folder '$dir'" "$E_USAGE"
+[ -z "$spec" ] || [ -f "$spec" ] || die "--spec: no file '$spec'" "$E_USAGE"
+[[ "$timeout" =~ ^[1-9][0-9]*$ ]] || die "--timeout: a number of seconds, got '$timeout'" "$E_USAGE"
+split_repo "$repo"
+conf="$(repo_conf "$REPO")"
+[ "$(jq -r '.models.external != false' <<<"$conf")" = true ] \
+  || die "models.external is false for $REPO: no runner, nothing leaves this machine" "$E_POLICY"
+entry="$(jq -c --arg r "$runner" '.models.runners[$r] // empty' <<<"$conf")"
+[ -n "$entry" ] \
+  || die "'$runner' is not a runner of $REPO (models.runners: $(jq -r '.models.runners // {} | keys_unsorted | join(", ")' <<<"$conf"))" "$E_USAGE"
+cli="$(jq -r .cli <<<"$entry")" model="$(jq -r .model <<<"$entry")"
+# the claude runner (an endpoint, its token by environment) is the next step of this script
+[ "$cli" = codex ] || die "runner '$runner': cli '$cli' is not supported by this review-run yet" "$E_USAGE"
+
+# the agent's rendered body: an agent file next to the skills (.claude/agents, the plugin's agents/), else its role
+# skill (Codex)
+root="$(cd "$ADORNO_GITHUB_DIR/../../.." && pwd)"
+slug="adorno-${agent//:/-}"
+body=""
+for f in "$root/agents/$slug.md" "$ADORNO_GITHUB_DIR/../../$slug/SKILL.md"; do
+  [ -f "$f" ] && { body="$f"; break; }
+done
+[ -n "$body" ] || die "unknown agent $agent: neither $root/agents/$slug.md nor the skill $slug" "$E_USAGE"
+
+tmp="$(work_dir)/review-run-$RANDOM"; mkdir -p "$tmp"
+trap '_journal_exit $? "$tmp"' EXIT
+git -C "$dir" diff "$base...HEAD" >"$tmp/diff" 2>"$tmp/stderr" \
+  || die "--dir/--base: git diff $base...HEAD failed in $dir: $(head -n 1 "$tmp/stderr")" "$E_USAGE"
+# shortcut: the whole diff goes in the prompt, uncut; a diff past the runner's context comes back as `tokens` (after
+# its retry): cut or split it when that happens on real PRs.
+{
+  # the plugin's variable becomes its folder, so the runner finds the skills the body names (the token is split: the
+  # Codex and Gemini copies of this script carry no plugin variable, tests/kit.test.sh)
+  R="$root" T='${CLAUDE_''PLUGIN_ROOT}' awk 'NR == 1 && $0 == "---" { fm = 1; next } fm { if ($0 == "---") fm = 0; next }
+    { while ((i = index($0, ENVIRON["T"])) > 0) $0 = substr($0, 1, i - 1) ENVIRON["R"] substr($0, i + length(ENVIRON["T"])) } 1' "$body"
+  printf '\n# Brief\n\n'; cat "$brief"
+  [ -z "$spec" ] || { printf '\n# Spec\n\n'; cat "$spec"; }
+  printf '\n# Diff (`git diff %s...HEAD` in the worktree)\n\n```diff\n' "$base"; cat "$tmp/diff"; printf '```\n\n'
+  cat "$ADORNO_GITHUB_DIR/../references/review-prompt.md"
+} >"$tmp/prompt"
+
+# -a never: a refused command fails back to the model, never a prompt; -s read-only: never workspace-write nor
+# danger-full-access
+argv=(codex -a never exec -s read-only --ephemeral -C "$dir" -m "$model" -o "$tmp/last" -)
+if [ "${ADORNO_DRY_RUN:-0}" = 1 ]; then
+  jq -n --arg r "$runner" --arg c "$cli" --argjson b "$(wc -c <"$tmp/prompt" | tr -d ' ')" \
+    '{dryRun: true, runner: $r, cli: $c, argv: $ARGS.positional, prompt_bytes: $b}' --args -- "${argv[@]}"
+  exit 0
+fi
+
+# tree PID -> the PIDs below it, deepest first
+tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do tree "$c"; echo "$c"; done; }
+# run_cli — the CLI in its own process group, the prompt on stdin; past --timeout (no timeout(1) on macOS) its group
+# and every process below it are killed. Sets rc, and timed_out=1 when it was killed.
+run_cli() {
+  local pid start pids
+  rc=0 timed_out=""
+  set -m; "${argv[@]}" <"$tmp/prompt" >"$tmp/stdout" 2>"$tmp/stderr" & pid=$!; set +m
+  start=$SECONDS
+  # stderr off for the watchdog only: bash's own job notice ("Terminated: 15") of a killed CLI
+  {
+    while kill -0 "$pid" 2>/dev/null; do
+      if [ $((SECONDS - start)) -ge "$timeout" ]; then
+        timed_out=1
+        pids="$(tree "$pid")"
+        # shellcheck disable=SC2086  # one PID per word
+        kill -TERM -- "-$pid" "$pid" $pids 2>/dev/null || true
+        sleep 1
+        # shellcheck disable=SC2086
+        kill -KILL -- "-$pid" "$pid" $pids 2>/dev/null || true
+        break
+      fi
+      sleep 0.2
+    done
+    wait "$pid" || rc=$?
+  } 2>/dev/null
+}
+# reason — why a run of the CLI failed, from its output (error texts are no contract: unknown → error: <one line>)
+reason() {
+  local text line
+  text="$(cat "$tmp/stderr" "$tmp/stdout")"
+  if grep -qiE 'rate.?limit|too many requests|(^|[^0-9])429([^0-9]|$)' <<<"$text"; then echo "rate limit"
+  elif grep -qiE 'context.?(length|window)|too many tokens|maximum context|token limit' <<<"$text"; then echo tokens
+  else
+    line="$(grep -v '^[[:space:]]*$' <<<"$text" | head -n 1 | tr -d '\000-\037' | cut -c 1-200 || true)"
+    echo "error: ${line:-exit $rc}"
+  fi
+}
+# answer FILE -> {verdict, findings} of the review in FILE (all of it as JSON, else its last fenced json block), or
+# a non-zero exit; the shape review-merge accepts
+SHAPE='if length == 1 and (.[0] | type) == "object" then .[0] else error end
+  | if (.verdict | IN("pass", "fix", "block")) and (.findings | type) == "array"
+       and all(.findings[]; (.severity | IN("blocker", "major", "minor", "question")) and (.title | type) == "string")
+    then {verdict, findings} else error end'
+answer() {
+  [ -s "$1" ] || return 1
+  jq -cs "$SHAPE" "$1" 2>/dev/null && return
+  awk '/^```json[[:space:]]*$/ { b = ""; inb = 1; next } inb && /^```[[:space:]]*$/ { last = b; inb = 0; next }
+       inb { b = b $0 "\n" } END { printf "%s", last }' "$1" | jq -cs "$SHAPE" 2>/dev/null
+}
+
+why="" review=""
+if [ -n "$untrusted" ]; then
+  why=untrusted
+elif ! command -v codex >/dev/null 2>&1; then
+  why="missing cli"
+else
+  for attempt in 1 2; do
+    rm -f "$tmp/last"
+    run_cli
+    if [ -n "$timed_out" ]; then why=timeout
+    elif [ "$rc" != 0 ]; then why="$(reason)"
+    elif review="$(answer "$tmp/last")"; then why=""; break
+    else why="invalid json"; fi
+    log "$runner, attempt $attempt: $why"
+  done
+fi
+
+if [ -z "$why" ]; then
+  jq -n --arg a "$agent" --arg m "$runner" --argjson r "$review" '{agent: $a, model: $m} + $r'
+else
+  jq -n --arg a "$agent" --arg m "$runner" --arg why "$why" '{agent: $a, model: $m, failed: $why}'
+fi >"$out.$$.tmp"
+mv "$out.$$.tmp" "$out"
+jq -n --arg f "$out" --arg why "$why" '{file: $f} + (if $why == "" then {} else {failed: $why} end)'

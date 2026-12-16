@@ -1037,6 +1037,139 @@ else
   ko "pr-areas tests need dist/ — run bin/kit build first"
 fi
 
+echo "review-run: a review on a codex runner (fake codex)"
+RR="$ROOT/dist/claude-plugin/skills/adorno-github/scripts/review-run"  # the built copy: the rendered agents are there
+if [ -x "$RR" ]; then
+  jq '.repos += {"acme/app": {}, "acme/closed": {"models": {"external": false}}}
+      | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"},
+          "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
+                       "token_env": "OPENROUTER_API_KEY"}}' "$ROOT/tests/fixtures/repos.json" >"$TMP/rr-reg.json"
+  reg "$TMP/rr-reg.json"
+  W="$TMP/rr-wt"; mkdir -p "$W"
+  git -C "$W" init -q; echo a >"$W/a.txt"; git -C "$W" add a.txt; git -C "$W" commit -qm "chore: base"
+  RR_BASE="$(git -C "$W" rev-parse HEAD)"
+  echo RR_DIFF_LINE >>"$W/a.txt"; git -C "$W" commit -qam "feat: change"
+  printf 'RR_BRIEF_TEXT: review the change\n' >"$TMP/rr-brief.md"; printf 'RR_SPEC_TEXT\n' >"$TMP/rr-spec.md"
+  mkdir -p "$TMP/rr-out" "$TMP/rr-bin"; ln -s "$ROOT/tests/fake-codex" "$TMP/rr-bin/codex"
+  export FAKE_CODEX_DIR="$TMP/rr-codex" FAKE_CODEX_LOG="$TMP/rr-codex.log"
+  rr_case() { rm -rf "$FAKE_CODEX_DIR" "$FAKE_CODEX_LOG" "$TMP/rr-out"/*; mkdir -p "$FAKE_CODEX_DIR"; : >"$FAKE_CODEX_LOG"; }
+  rr() { PATH="$TMP/rr-bin:$PATH" "$RR" "$@"; }
+  RRF="$TMP/rr-out/review-code@astra.json"
+  RRA=(astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE")
+  calls() { wc -l <"$FAKE_CODEX_LOG" | tr -d ' '; }
+
+  rr_case
+  printf '%s\n' '{"agent": "agent:review:other", "model": "x", "verdict": "fix", "findings": [{"severity": "major", "file": "a.txt", "line": 2, "title": "t"}], "extra": 1}' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "a review: exit 0" -- rr "${RRA[@]}" --spec "$TMP/rr-spec.md"
+  expect_jq "... prints the file" ".file == \"$RRF\" and (has(\"failed\") | not)"
+  out="$(cat "$RRF")"
+  expect_jq "... agent and model set by the script, whatever the model answered" \
+    '. == {agent: "agent:review:code", model: "astra", verdict: "fix", findings: [{severity: "major", file: "a.txt", line: 2, title: "t"}]}'
+  [ "$(calls)" = 1 ] && ok "... one call" || ko "... one call" "$(calls)"
+  stdin_text="$(cat "$FAKE_CODEX_DIR/stdin")"
+  case "$stdin_text" in *"Rules of the \`review\` family"*RR_BRIEF_TEXT*RR_SPEC_TEXT*+RR_DIFF_LINE*'"verdict": "pass | fix | block"'*)
+    ok "... the prompt on stdin: agent body, brief, spec, diff, format" ;;
+    *) ko "... the prompt on stdin: agent body, brief, spec, diff, format" "$(head -c 300 <<<"$stdin_text")" ;; esac
+  case "$stdin_text" in *'${CLAUDE_PLUGIN_ROOT}'*|---*) ko "... front matter stripped, plugin paths resolved" ;;
+    *) grep -q "$ROOT/dist/claude-plugin/skills/adorno-instructions/SKILL.md" <<<"$stdin_text" \
+         && ok "... front matter stripped, plugin paths resolved" || ko "... front matter stripped, plugin paths resolved" ;; esac
+  out="$(head -n 1 "$FAKE_CODEX_LOG")"
+  expect_jq "... argv: -a never before exec, -s read-only, ephemeral, the worktree, the model, stdin" \
+    ".[0:7] == [\"-a\", \"never\", \"exec\", \"-s\", \"read-only\", \"--ephemeral\", \"-C\"] and .[7] == \"$W\"
+     and .[8:10] == [\"-m\", \"gpt-6.2-astra\"] and .[10] == \"-o\" and .[-1] == \"-\""
+  expect_jq "... never a writable sandbox nor a bypass, never the prompt" \
+    'all(.[]; IN("workspace-write", "danger-full-access", "--dangerously-bypass-approvals-and-sandbox") | not)
+     and all(.[]; test("RR_BRIEF_TEXT|RR_DIFF_LINE") | not)'
+
+  rr_case
+  printf 'Here is the review.\n```json\n{"verdict": "pass", "findings": []}\n```\nDone.\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "an answer in prose around a fenced json block" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... the block is the review" '. == {agent: "agent:review:code", model: "astra", verdict: "pass", findings: []}'
+
+  rr_case
+  printf 'ERROR: 429 Too Many Requests\n' >"$FAKE_CODEX_DIR/1.fail"
+  printf '{"verdict": "pass", "findings": []}\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "a rate limit, then the retry answers" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... a review" '.verdict == "pass" and (has("failed") | not)'
+  [ "$(calls)" = 2 ] && ok "... two calls" || ko "... two calls" "$(calls)"
+
+  rr_case
+  printf 'stream error: rate limit reached for gpt-6.2-astra\n' >"$FAKE_CODEX_DIR/fail"
+  expect_exit 0 "a rate limit twice" -- rr "${RRA[@]}"
+  expect_jq "... prints the reason" '.failed == "rate limit"'
+  out="$(cat "$RRF")"; expect_jq "... the marker" '. == {agent: "agent:review:code", model: "astra", failed: "rate limit"}'
+  [ "$(calls)" = 2 ] && ok "... exactly two calls" || ko "... exactly two calls" "$(calls)"
+  expect_exit 0 "review-merge reads the marker" -- "$S/review-merge" "$TMP/rr-out"
+  expect_jq "... as a failed run, not invalid" '.invalid == [] and .runs.failed == [{agent: "agent:review:code", model: "astra", file: "review-code@astra.json", reason: "rate limit"}]'
+
+  rr_case
+  printf 'error: input exceeds the context window of this model\n' >"$FAKE_CODEX_DIR/fail"
+  expect_exit 0 "a prompt past the context, twice" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... marker tokens" '.failed == "tokens"'
+  rr_case
+  printf '\nfatal: the model went away\nsecond line\n' >"$FAKE_CODEX_DIR/fail"
+  expect_exit 0 "an unknown CLI error, twice" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... marker error: its first line" '.failed == "error: fatal: the model went away"'
+
+  rr_case
+  printf 'I looked at the diff and it seems fine.\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "prose twice" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... marker invalid json" '.failed == "invalid json"'
+  [ "$(calls)" = 2 ] && ok "... retried once" || ko "... retried once" "$(calls)"
+  rr_case
+  printf '%s\n' '{"verdict": "maybe", "findings": []}' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "JSON that is not a review" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... invalid json too" '.failed == "invalid json"'
+
+  rr_case
+  echo 30 >"$FAKE_CODEX_DIR/hang"
+  expect_exit 0 "a CLI past --timeout 1" -- rr "${RRA[@]}" --timeout 1
+  out="$(cat "$RRF")"; expect_jq "... marker timeout" '.failed == "timeout"'
+  [ "$(calls)" = 2 ] && ok "... retried once" || ko "... retried once" "$(calls)"
+  left=""
+  for p in "$FAKE_CODEX_DIR"/*.pid; do ! kill -0 "$(cat "$p")" 2>/dev/null || left="$left $(cat "$p")"; done
+  [ -z "$left" ] && [ -f "$FAKE_CODEX_DIR/1.pid" ] && ok "... no process left (the CLI's children killed too)" \
+    || ko "... no process left (the CLI's children killed too)" "alive:$left"
+
+  rr_case
+  mkdir -p "$TMP/rr-nocodex"
+  for b in jq git python3 gh; do ln -sf "$(command -v "$b")" "$TMP/rr-nocodex/$b"; done
+  expect_exit 0 "codex absent from PATH" -- env PATH="$TMP/rr-nocodex:/usr/bin:/bin" "$RR" "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... marker missing cli" '.failed == "missing cli"'
+  [ "$(calls)" = 0 ] && ok "... no call" || ko "... no call" "$(calls)"
+
+  rr_case
+  expect_exit 0 "--untrusted" -- rr "${RRA[@]}" --untrusted
+  out="$(cat "$RRF")"; expect_jq "... marker untrusted" '.failed == "untrusted"'
+  [ "$(calls)" = 0 ] && ok "... codex never started" || ko "... codex never started" "$(calls)"
+
+  rr_case
+  expect_exit 0 "ADORNO_DRY_RUN=1" -- env ADORNO_DRY_RUN=1 PATH="$TMP/rr-bin:$PATH" "$RR" "${RRA[@]}"
+  expect_jq "... prints the command" '.dryRun == true and .argv[0:3] == ["codex", "-a", "never"] and .prompt_bytes > 0'
+  [ ! -f "$RRF" ] && [ "$(calls)" = 0 ] && ok "... writes nothing, starts nothing" || ko "... writes nothing, starts nothing"
+
+  rr_case
+  expect_exit 2 "an unknown runner" -- rr ghost agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  grep -q "models.runners: astra, deepseek" "$TMP/err" && ok "... names the runners" || ko "... names the runners" "$(cat "$TMP/err")"
+  expect_exit 2 "an unknown agent" -- rr astra agent:review:ghost "$RRF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  expect_exit 2 "no --repo" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --dir "$W" --base "$RR_BASE"
+  expect_exit 2 "a missing brief" -- rr astra agent:review:code "$RRF" "$TMP/none.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  expect_exit 2 "a base git cannot diff" -- rr "${RRA[@]:0:8}" --base nope
+  expect_exit 2 "a claude runner: not supported yet" -- rr deepseek agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  expect_exit 3 "an undeclared repo" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo nobody/repo --dir "$W" --base "$RR_BASE"
+  expect_exit 4 "models.external: false" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/closed --dir "$W" --base "$RR_BASE"
+  [ -z "$(ls "$TMP/rr-out")" ] && [ "$(calls)" = 0 ] && ok "... no file, no call on any refusal" || ko "... no file, no call on any refusal" "$(ls "$TMP/rr-out")"
+
+  fmt() { awk '/^```json$/ { p = 1; next } p && /^```$/ { exit } p' "$1"; }
+  [ -n "$(fmt "$ROOT/src/instructions/10-orchestration.md")" ] \
+    && [ "$(fmt "$ROOT/src/skills/adorno-github/references/review-prompt.md")" = "$(fmt "$ROOT/src/instructions/10-orchestration.md")" ] \
+    && ok "the prompt's review format is the one of the instructions" || ko "the prompt's review format is the one of the instructions"
+  unset FAKE_CODEX_DIR FAKE_CODEX_LOG
+  reg "$ROOT/tests/fixtures/repos.json"
+else
+  ko "review-run tests need dist/ — run bin/kit build first"
+fi
+
 echo "pr-shortcuts"
 printf '%s\n' 'diff --git a/server/list.ts b/server/list.ts' '--- a/server/list.ts' '+++ b/server/list.ts' \
   '@@ -10,3 +10,4 @@ export function list() {' ' const a = 1' '-// shortcut: removed, ignored' \
@@ -2459,6 +2592,8 @@ guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --
 guard_at allow "$C" "" "$S/review-merge .agent-run/x/reviews"
 guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:feature:build --areas .agent-run/x/areas.json"
 guard_at allow "$C" "" "$S/review-merge --expect .agent-run/x/panel.json .agent-run/x/reviews"
+# review-run sends the diff out (a runner's provider): the normal permission decision, never allowed by the guard
+guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
 guard_at pass "$C" "" "$TMP/fake/adorno-github/scripts/repo-conf"
 mkdir -p "$TMP/plugin"; cp -R "$ROOT/dist/claude-plugin/skills" "$TMP/plugin/skills"
 S_SRC="$S"; S="$TMP/plugin/skills/adorno-github/scripts"
