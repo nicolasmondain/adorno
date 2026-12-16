@@ -119,8 +119,9 @@ def head(events):
     return begin, end, first, last
 
 
-PR_URL = re.compile(r"^https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)(?!\d)")
-PR_TARGET = re.compile(r"^([^/\s#@]+/[^/\s#@]+)#(\d+)(?!\d)")
+REPO = r"([A-Za-z0-9-]+/[A-Za-z0-9._-]+)"   # owner/repo in the characters GitHub allows
+PR_URL = re.compile(rf"^https://github\.com/{REPO}/pull/(\d+)(?!\d)")
+PR_TARGET = re.compile(rf"^{REPO}#(\d+)(?!\d)")
 
 
 def pr_of(events):

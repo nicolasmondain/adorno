@@ -121,9 +121,10 @@ gh = lambda **f: dict(type="github", **f)
 print(json.dumps([kit_serve.pr_of(e) for e in (
     [gh(action="open_pr", target="acme/app@feat/x", url="https://github.com/acme/app/pull/12")],
     [gh(action="review", target="acme/app#3", url="https://github.com/acme/app/pull/3#pullrequestreview-9"), gh(action="ready_pr", target="acme/lib#40")],
-    [gh(action="push", target="acme/app@feat/x"), gh(action="ci_rerun", target="acme/app run 77"), {"type": "tool.call", "url": "https://github.com/acme/app/pull/5"}])]))' "$ROOT/bin")"
-[ "$got" = '[{"repo": "acme/app", "number": 12, "url": "https://github.com/acme/app/pull/12"}, {"repo": "acme/lib", "number": 40, "url": "https://github.com/acme/lib/pull/40"}, null]' ] \
-  && ok "a PR from its URL or its target, the last one named; a branch push, a CI rerun or another event names none" || ko "the PR of a run" "$got"
+    [gh(action="push", target="acme/app@feat/x"), gh(action="ci_rerun", target="acme/app run 77"), {"type": "tool.call", "url": "https://github.com/acme/app/pull/5"}],
+    [gh(action="review", url="https://github.com/ac\"me/app/pull/6"), gh(action="review", url="https://github.com/acme/a?p=1/pull/6"), gh(action="ready_pr", target="acme/<b>#8")])]))' "$ROOT/bin")"
+[ "$got" = '[{"repo": "acme/app", "number": 12, "url": "https://github.com/acme/app/pull/12"}, {"repo": "acme/lib", "number": 40, "url": "https://github.com/acme/lib/pull/40"}, null, null]' ] \
+  && ok "a PR from its URL or its target, the last one named; a branch push, a CI rerun, another event or an owner/repo GitHub could not name names none" || ko "the PR of a run" "$got"
 
 echo "read"
 status 200 "/api/runs/$F1"
