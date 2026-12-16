@@ -11,10 +11,12 @@ function setTheme(theme) {
   if (button) button.setAttribute("aria-pressed", String(theme === "light"));
 }
 
+// shortcut: no fallback when the browser denies storage (getItem throws, the page stays dark and the button inert),
+// upgrade if the viewer is ever opened where storage is blocked
 setTheme(localStorage.getItem(THEME_KEY));
 
 document.addEventListener("DOMContentLoaded", () => {
-  setTheme(localStorage.getItem(THEME_KEY));
+  setTheme(root.dataset.theme); // the button exists now: give it the state set above
   document.getElementById("theme").addEventListener("click", () => {
     const next = root.dataset.theme === "light" ? "dark" : "light";
     localStorage.setItem(THEME_KEY, next);
