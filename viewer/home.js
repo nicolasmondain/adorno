@@ -25,8 +25,8 @@ function row(run, now, max) {
     el("td", {}, el("span", { class: `badge ${run.outcome === "open" ? "open" : ""}`, text: state }),
       run.guard_denied ? el("span", { class: "badge signal guard", title: "guard refusals", text: `${run.guard_denied} refused` }) : null,
       run.bad_lines ? el("span", { class: "badge signal", text: `${run.bad_lines} unreadable` }) : null),
-    el("td", { text: String(run.agents) }),
-    el("td", { class: "measure" }, ...measure(out, max.out, formatCount(out))));
+    el("td", {}, String(run.agents), el("span", { class: "unit", text: run.agents === 1 ? " agent" : " agents" })),
+    el("td", { class: "measure" }, ...measure(out, max.out, formatCount(out)), el("span", { class: "unit", text: " out" })));
 }
 
 // A card of the strip: its count and what it stands for, a hint, then a link to each run (nothing in it acts on a

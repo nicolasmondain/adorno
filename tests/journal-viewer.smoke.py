@@ -118,6 +118,9 @@ def main(argv):
         check("a day's name is its label and count, the triangle is not read",
               page.get_by_role("button", name=re.compile(r"^Today · ")).count() == 1
               and page.get_by_role("button", name=re.compile(r"^[▸▾]")).count() == 0, str(named[:2]))
+        agents = next(r["agents"] for r in listed if r["id"] == run_id)
+        check("a wide window reads agents and tokens out under their column heads, as bare figures",
+              page.locator(f'tr[data-run="{run_id}"] td:nth-child(6)').inner_text() == str(agents), page.locator(f'tr[data-run="{run_id}"] td:nth-child(6)').inner_text())
         check("the workflow is a link to the run, not a button",
               page.locator(f'tr[data-run="{run_id}"] td:first-child a[href="#run={run_id}"]').count() == 1
               and page.locator("#runs tr button").count() == 0)
@@ -699,6 +702,16 @@ def main(argv):
         check("... and the page never scrolls sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        small.set_viewport_size({"width": 320, "height": 800})
+        small.goto(base + "/")
+        small.wait_for_selector("#runs tr[data-run]")
+        check("the home at 320 px never scrolls sideways, its header included",
+              small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+              str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        cells = small.locator("#runs tr[data-run]").first.locator("td")
+        check("... and with no column heads, a row says what its agents and tokens out are",
+              cells.nth(5).inner_text().endswith((" agent", " agents")) and cells.nth(6).inner_text().endswith(" out"),
+              f"{cells.nth(5).inner_text()!r} {cells.nth(6).inner_text()!r}")
 
         print("the theme, the icon")
         themed = watch(browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme="light"))
