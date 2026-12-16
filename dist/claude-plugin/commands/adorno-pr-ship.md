@@ -108,9 +108,9 @@ command.
    - **`qa-check`**, once the recordings are in `qa/` and before `agent:adorno`'s pass, on a run of
      `workflow:issue:fix`, `workflow:feature:build` or `workflow:feature:refactor`, or with a visible change:
      `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/qa-check <run folder> --workflow <the run's workflow, as given to run-begin> --head <sha of
-     the last commit> [--spec <spec.md or diagnosis.md>] > <run folder>/qa/qa-check.json`. `--spec` only when the run
-     has a visible change or depth `smoke`: a run without an interface proves its criteria by its `No interface:`
-     lines, which `--spec` would count uncovered. Exit 0 → complete; exit 1 → each of its `gaps` is a
+     the last commit> [--spec <spec.md or diagnosis.md>] > <run folder>/qa/qa-check.json`. `--spec` whenever the run
+     has a `spec.md` or `diagnosis.md`: the depth is read from it only, and a criterion shown without an interface is
+     covered by its `No interface:` journey in `journeys.md`. Exit 0 → complete; exit 1 → each of its `gaps` is a
      `Proof missing: <kind> <journey> <moment>` line (a gap without `journey` or `moment`: its `detail` in their
      place; the kinds are listed once, in `qa-check`'s header); exit 2 → `Proof missing: video check unavailable (<detail>)`, the `detail`
      of its one gap, never a silent pass. Any other run: `tests.log` is its proof, no `qa-check`;

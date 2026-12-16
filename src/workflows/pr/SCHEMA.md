@@ -64,7 +64,7 @@ flowchart TD
   DP --> E2["Repo has e2e: impacted specs (areas e2e, then spec files touched; full if empty or deep) into qa/e2e.log; red spec: fix of its area, 2 rounds"]
   E2 --> PF["Proof in qa/: tests.log always; from standard, journeys recorded by workflow (Playwright, never a terminal; none if no screen reaches the path): fix and refactor before/after, feature final; deep adds states, roles, -mobile journeys, axe in observed"]
   V -->|"cap reached"| DR["No PR yet: draft, open points first; PR open: not pushed; status.md"]
-  PF --> QC["qa-check (issue:fix, feature:build, feature:refactor or visible change; --spec if visible or smoke) into qa/qa-check.json"]
+  PF --> QC["qa-check (issue:fix, feature:build, feature:refactor or visible change; --spec when the run has spec.md or diagnosis.md) into qa/qa-check.json"]
   QC --> AD["agent:adorno: No interface claims, frames at scene changes into qa/verdict.md, secrets"]
   AD -->|"exit 0 and no refused"| OK["Clean: ready for review"]
   AD -->|"gap, exit 2 (video check unavailable), refused or e2e red: Proof missing"| DR
