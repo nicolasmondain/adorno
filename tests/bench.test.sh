@@ -228,6 +228,11 @@ fi
 
 echo "runner (a fake claude plays the agents: no model, no network)"
 ln -s "$ROOT/tests/fake-claude" "$TMP/bin/claude"
+if [ "$(command -v claude)" = "$TMP/bin/claude" ] && claude --version | grep -q "fake claude"; then
+  ok "the claude every bench command finds is tests/fake-claude: no test calls a model"
+else
+  ko "the claude every bench command finds is tests/fake-claude: no test calls a model" "$(command -v claude)"
+fi
 FK="$TMP/fake"; R="$TMP/results"; mkdir -p "$FK" "$TMP/tmp"
 export FAKE_CLAUDE_ENVELOPE="$ROOT/tests/fixtures/bench/claude-result.json" FAKE_CLAUDE_LOG="$TMP/claude.log" FAKE_CLAUDE_DIR="$FK"
 export FAKE_FIX="$ROOT/tests/fixtures" FAKE_LOG="$TMP/gh.log" TMPDIR="$TMP/tmp" FAKE_CLAUDE_COMMITS="$TMP/commits"
@@ -1183,6 +1188,34 @@ expect_jq "the case runs compared per reviewer are those of the review cases" '.
 report "a run with cases of kind adorno saved as a baseline" --label adorno --save-baseline adorno-reference
 out="$(cat "$BL/adorno-reference.json")"
 expect_jq "keeps no text written by a model either" '.adorno.dropped.mean == 0.6667 and ([.. | objects | select(has("title") or has("findings"))] == [])'
+
+# the profile case as `--profile <synthetic>` and `--profile none` leave it: with the profile, agent:adorno drops both
+# planted findings; without, it posts them (the run `profiled` above)
+cp -R "$R/profiled" "$R/profile-with"; cp -R "$R/profiled" "$R/profile-without"
+SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+jq --arg sha "$SHA" '.label = "profile-with" | .profile = {name: "synthetic", sha256: $sha}' "$R/profiled/run.json" >"$R/profile-with/run.json"
+jq '.label = "profile-without" | .profile = "none"' "$R/profiled/run.json" >"$R/profile-without/run.json"
+printf '{"body":"","comments":[%s]}' "$N1" >"$R/profile-with/fixed-profile/1/review-final.json"
+report "a run with a profile case" --label profile-with
+has "gives the profile cases their own section" "## agent:adorno with a profile"
+has "names the profile of the run" 'Profile of profile-with: `synthetic` (sha256 0123456789ab).'
+has "one line per profile case" '| `fixed-profile` | 100% | 100% | 1/1 |'
+if [ "$(grep -c '`fixed-profile`' <<<"$out")" = 1 ]; then ok "and leaves them out of the table of the other cases of kind adorno"; else ko "and leaves them out of the table of the other cases of kind adorno" "$(grep '`fixed-profile`' <<<"$out")"; fi
+report "a run without --profile" --label profiled
+has "says it was given none" 'Profile of profiled: not given (a run without `--profile`).'
+report "a comparison with and without a profile" --label profile-with --against profile-without
+has "names the profile of each run" 'Profile of profile-without: none (`--profile none`, the control arm).'
+has "gives kept, dropped and verdict of both runs per profile case, and their difference" \
+  '| `fixed-profile` | 100% | 100% | 1/1 | 100% | 0% | 0/1 | kept =, dropped +100 pts, verdict +100 pts |'
+has "and over all the profile cases" '| all | 100% | 100% | 1/1 | 100% | 0% | 0/1 | kept =, dropped +100 pts, verdict +100 pts |'
+out="$(cat "$R/profile-with/report.json")"
+expect_jq "the same in report.json" \
+  '.comparison.profile | .profile == "none" and (.cases[0] | .case == "fixed-profile" and .change == {"recall": 0, "precision": 67, "verdict": 100, "severity": 0, "dropped": 100}) and .cases[1].case == null'
+report "a comparison with a run that has no profile case" --label adorno --against profile-without
+has "shows the other run alone" '| `fixed-profile` | – | – | – | 100% | 0% | 0/1 | – |'
+report "a profile run saved as a baseline" --label profile-with --save-baseline profile-reference
+report "a comparison with it" --label profile-without --against profile-reference
+has "names the profile of the baseline" 'Profile of profile-reference: `synthetic` (sha256 0123456789ab).'
 
 report "a run with cases of kind analyst" --label an-good
 has "gives agent:core:analyst its own section" "## agent:core:analyst on a Slack thread or a Notion page"

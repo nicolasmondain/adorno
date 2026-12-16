@@ -487,7 +487,7 @@ def main():
              "run": {key: run[key] for key in ("tool", "tool_version", "model", "repo", "repeat", "prompts",
                                                "started_at", "budget_usd", "skipped")}
              | {"failed": run.get("failed", []), "agent_models": run.get("agent_models", {}),
-                "only": run.get("only", [])},
+                "only": run.get("only", []), "profile": run.get("profile")},
              "overall": summarize(every), "adorno": summarize_adorno(adorno) if adorno else None,
              "profile": summarize_adorno(profile) if profile else None,
              "analyst": summarize_analyst(analyst) if analyst else None, "cases": cases,
