@@ -1,14 +1,30 @@
 #!/usr/bin/env bash
-# Usage: learn-decide KEY accepted|rejected|later [NOTE]
+# Usage: learn-decide KEY accepted|rejected|later [NOTE] [--landed FILE#RULE|FILE]
 # Records the owner's decision on a candidate. `rejected` is final: learn-note keeps the key rejected.
+#   --landed  only with accepted: where the point was written, a rule id from learn-rules (`process#proof-before-merge`)
+#             or a file stem for a file without rule ids (`voice`, `20-owner`). A decision without it drops an old one.
 set -euo pipefail
 command -v jq >/dev/null 2>&1 || { echo "learn-decide: missing dependency: jq" >&2; exit 1; }
-key="${1:-}" decision="${2:-}" note="${3:-}"
-case "$decision" in accepted|rejected|later) ;; *) echo "learn-decide: usage: learn-decide KEY accepted|rejected|later [NOTE]" >&2; exit 2 ;; esac
+usage() { echo "learn-decide: usage: learn-decide KEY accepted|rejected|later [NOTE] [--landed FILE#RULE|FILE]" >&2; exit 2; }
+key="" decision="" note="" landed="" has_landed="" n=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --landed) [ $# -ge 2 ] || usage; landed="$2" has_landed=1; shift 2 ;;
+    *) n=$((n + 1)); case "$n" in 1) key="$1" ;; 2) decision="$1" ;; 3) note="$1" ;; *) usage ;; esac; shift ;;
+  esac
+done
+case "$decision" in accepted|rejected|later) ;; *) usage ;; esac
+if [ -n "$has_landed" ]; then
+  [ "$decision" = accepted ] || { echo "learn-decide: --landed only with accepted" >&2; exit 2; }
+  id_or_stem='^[a-z0-9-]+(#[a-z0-9-]+)?$'
+  [[ "$landed" =~ $id_or_stem ]] \
+    || { echo "learn-decide: --landed: a rule id from learn-rules (file#rule) or a file stem (voice, 20-owner)" >&2; exit 2; }
+fi
 f="$HOME/.adorno/learn/candidates.json"
 . "$(dirname "$0")/_lib.sh"
 [ -f "$f" ] && jq -e --arg k "$key" '.[$k] != null' "$f" >/dev/null || die "no candidate '$key'" 3
 learn_lock "$f"
-jq --arg k "$key" --arg d "$decision" --arg n "$note" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  '.[$k] |= (.status = $d | .decided = $now | if $n == "" then . else .note = $n end)' "$f" >"$f.$$.tmp" && mv "$f.$$.tmp" "$f"
-jq --arg k "$key" '.[$k] | {key, status, decided}' "$f"
+jq --arg k "$key" --arg d "$decision" --arg n "$note" --arg l "$landed" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  '.[$k] |= (.status = $d | .decided = $now | (if $n == "" then . else .note = $n end)
+             | if $l == "" then del(.landed) else .landed = $l end)' "$f" >"$f.$$.tmp" && mv "$f.$$.tmp" "$f"
+jq --arg k "$key" '.[$k] | {key, status, decided} + (if has("landed") then {landed} else {} end)' "$f"

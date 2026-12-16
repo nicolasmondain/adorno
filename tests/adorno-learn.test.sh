@@ -77,6 +77,209 @@ rm -rf "$HOME/.adorno"
 expect_exit 0 "purge without state" -- "$S/learn-purge"
 expect_jq "empty report with cutoff" '.purged == [] and .stale_later == [] and (.cutoff | type) == "string"'
 if [ ! -e "$HOME/.adorno" ]; then ok "nothing created"; else ko "nothing created"; fi
+
+echo "rules"
+FIX="$ROOT/tests/fixtures/memory/skills/adorno-profile/references"
+cp -R "$FIX" "$TMP/profile-before"
+expect_exit 0 "rules of the fixture profile" -- "$S/learn-rules" --dir "$FIX"
+expect_jq "file then document order, accents folded, -2 on a duplicate lead, never a clash" '[.[].id] == [
+  "engineering-scale#tenant-key-first", "engineering-scale#batch-never-per-item-i-o",
+  "personality#opinion-after-the-source", "personality#reproduce-then-isolate-a-bug-without",
+  "process#challenge-the-input", "process#proof-before-merge", "process#challenge-the-input-2",
+  "process#challenge-the-input-2-2", "process#verifier-d-abord-la-source",
+  "process#a-very-long-lead-that-goes-on-and-on-well-past-the-sixty-cha"]'
+expect_jq "a bulleted rule: file, line, lead" '.[0] == {id: "engineering-scale#tenant-key-first",
+  file: "engineering-scale.md", line: 3, lead: "Tenant key first", fallback: false}'
+expect_jq "a numbered rule with a bold lead" '.[2].line == 5 and .[2].lead == "Opinion after the source"
+  and .[2].fallback == false'
+expect_jq "no bold lead: its first 6 words, marked fallback" '.[3] == {id: "personality#reproduce-then-isolate-a-bug-without",
+  file: "personality.md", line: 7, lead: "Reproduce, then isolate: a bug without", fallback: true}'
+expect_jq "nested bullets, continuation and blockquote lines are not rules" \
+  '[.[] | select(.file == "process.md") | .line] == [6, 9, 10, 11, 12, 13]'
+expect_jq "ids well formed and unique, slugs of 60 characters at most" \
+  'all(.[].id; test("^[a-z0-9-]+#[a-z0-9-]+$")) and (map(.id) | unique | length) == length
+   and all(.[].id; (split("#")[1] | length) <= 60)'
+"$S/learn-rules" --dir "$FIX" >"$TMP/rules1" 2>/dev/null
+"$S/learn-rules" --dir "$FIX" >"$TMP/rules2" 2>/dev/null
+if [ -s "$TMP/rules1" ] && cmp -s "$TMP/rules1" "$TMP/rules2"; then ok "two runs, same bytes"; else ko "two runs, same bytes"; fi
+if diff -r "$TMP/profile-before" "$FIX" >/dev/null; then ok "profile untouched"; else ko "profile untouched"; fi
+mkdir -p "$TMP/skills"; cp -R "$ROOT/src/skills/adorno-learn" "$TMP/skills/"
+expect_exit 3 "no profile installed next to the skill" -- "$TMP/skills/adorno-learn/scripts/learn-rules"
+expect_jq "no profile: an empty list" '. == []'
+if [ "$(wc -l <"$TMP/err")" -eq 1 ] && grep -q 'adorno-setup.*mode.*profile' "$TMP/err"; then
+  ok "no profile: one stderr line naming adorno-setup, mode profile"
+else ko "no profile: one stderr line naming adorno-setup, mode profile" "$(cat "$TMP/err")"; fi
+mkdir -p "$TMP/skills/adorno-profile"; cp -R "$FIX" "$TMP/skills/adorno-profile/references"
+"$TMP/skills/adorno-learn/scripts/learn-rules" >"$TMP/rules3" 2>/dev/null
+if [ -s "$TMP/rules1" ] && cmp -s "$TMP/rules1" "$TMP/rules3"; then ok "installed profile found as the sibling skill"
+else ko "installed profile found as the sibling skill"; fi
+mkdir -p "$TMP/symbols"; printf -- '- ✅ ❌\n- **✅**: a bold lead with no ASCII letter\n- ❌\n' >"$TMP/symbols/x.md"
+expect_exit 0 "items with no ASCII letter" -- "$S/learn-rules" --dir "$TMP/symbols"
+expect_jq "... still get a valid id; a lead that slugs to nothing falls back to the first words" \
+  '[.[] | [.id, .fallback]] == [["x#item", true], ["x#a-bold-lead-with-no", true], ["x#item-2", true]]'
+expect_exit 2 "--dir needs a folder" -- "$S/learn-rules" --dir
+expect_exit 2 "unknown option" -- "$S/learn-rules" --all
+expect_exit 2 "memory.py needs a command" -- python3 "$S/memory.py"
+mkdir -p "$TMP/nopy"
+expect_exit 1 "python3 missing" -- /usr/bin/env PATH="$TMP/nopy" /bin/bash "$S/learn-rules"
+if grep -q 'missing dependency: python3' "$TMP/err"; then ok "python3 missing: said"; else ko "python3 missing: said"; fi
+expect_exit 0 "the template profile parses" -- "$S/learn-rules" --dir "$ROOT/local.example/src/skills/adorno-profile/references"
+expect_jq "template: ids well formed and unique" \
+  'length > 0 and all(.[].id; test("^[a-z0-9-]+#[a-z0-9-]+$")) and (map(.id) | unique | length) == length'
+
+echo "landed, by file"
+mkdir -p "$HOME/.adorno/learn"
+cand() {  # KEY TARGET STRENGTH SEEN STATUS
+  jq -n --arg k "$1" --arg t "$2" --arg sg "$3" --argjson n "$4" --arg st "$5" \
+    '{key: $k, kind: "process", target: $t, observation: "o", proposal: "p", strength: $sg, evidence: ["e"],
+      seen: $n, first: "2026-01-01T00:00:00Z", last: "2026-01-01T00:00:00Z", status: $st}'
+}
+{ cand said process.md#method explicit 1 pending; cand thrice engineering-scale.md inferred 3 pending
+  cand twice process.md inferred 2 pending; cand once process.md inferred 1 pending
+  cand tone voice.md inferred 2 pending; cand put-off process.md explicit 1 later
+} | jq -s 'map({(.key): .}) | add' >"$F"
+expect_exit 0 "ready list" -- "$S/learn-list" --ready
+ready="$out"
+expect_jq "ready, explicit first then most seen" '[.[].key] == ["said", "thrice", "twice", "tone"]'
+expect_exit 0 "ready, by file" -- "$S/learn-list" --ready --by-file
+expect_jq "one entry per file, without its #section, files in the order of their first point" \
+  '[.[] | [.file, [.points[].key]]] == [["process.md", ["said", "twice"]], ["engineering-scale.md", ["thrice"]],
+   ["voice.md", ["tone"]]]'
+if jq -en --argjson g "$out" --argjson r "$ready" '[$g[].points[]] | sort_by(.key) == ($r | sort_by(.key))' >/dev/null
+then ok "the points are the candidates of the ready list, whole"
+else ko "the points are the candidates of the ready list, whole" "$out"; fi
+expect_exit 0 "options in any order" -- "$S/learn-list" --by-file --ready
+expect_jq "same grouping" '[.[].file] == ["process.md", "engineering-scale.md", "voice.md"]'
+expect_exit 0 "pending, by file" -- "$S/learn-list" --by-file
+expect_jq "pending points grouped, later included" \
+  '[.[] | [.file, [.points[].key]]] == [["process.md", ["said", "put-off", "twice", "once"]],
+   ["engineering-scale.md", ["thrice"]], ["voice.md", ["tone"]]]'
+expect_exit 2 "unknown option" -- "$S/learn-list" --ready --by-target
+expect_exit 2 "two modes" -- "$S/learn-list" --ready --all
+cp "$F" "$TMP/before"
+expect_exit 2 "--landed with rejected" -- "$S/learn-decide" said rejected --landed process#challenge-the-input
+expect_exit 2 "--landed with later" -- "$S/learn-decide" said later "n" --landed process#challenge-the-input
+expect_exit 2 "--landed with a file name" -- "$S/learn-decide" said accepted --landed process.md#challenge-the-input
+expect_exit 2 "--landed with capitals" -- "$S/learn-decide" said accepted --landed Process#challenge
+expect_exit 2 "--landed with two sections" -- "$S/learn-decide" said accepted --landed process#a#b
+expect_exit 2 "--landed empty" -- "$S/learn-decide" said accepted --landed ""
+expect_exit 2 "--landed without a value" -- "$S/learn-decide" said accepted --landed
+expect_exit 2 "one positional argument too many" -- "$S/learn-decide" said accepted note extra
+if cmp -s "$F" "$TMP/before"; then ok "state untouched on every refusal"; else ko "state untouched on every refusal"; fi
+expect_exit 0 "accepted, with a note, landed on a rule" -- "$S/learn-decide" said accepted "kept short" \
+  --landed process#challenge-the-input
+expect_jq "printed with key, status, decided and landed" '(keys_unsorted == ["key", "status", "decided", "landed"])
+  and .key == "said" and .status == "accepted" and .landed == "process#challenge-the-input"'
+out="$(jq '.said' "$F")"
+expect_jq "stored: landed and the note" '.landed == "process#challenge-the-input" and .note == "kept short"
+  and .status == "accepted"'
+expect_exit 0 "landed before the note" -- "$S/learn-decide" tone accepted --landed voice "rewritten"
+expect_jq "a bare file stem is accepted" '.landed == "voice"'
+out="$(jq '.tone' "$F")"
+expect_jq "... and the note still read" '.note == "rewritten"'
+expect_exit 0 "accepted without --landed" -- "$S/learn-decide" twice accepted
+expect_jq "printed as before: key, status, decided" 'keys_unsorted == ["key", "status", "decided"]'
+out="$(jq '.twice' "$F")"
+expect_jq "stored as before: no landed key" 'has("landed") | not'
+expect_exit 0 "decided again without --landed" -- "$S/learn-decide" said later
+out="$(jq '.said' "$F")"
+expect_jq "a new decision drops the old landed" '(has("landed") | not) and .status == "later"'
+
+echo "usage"
+# the synthetic journals of tests/fixtures/journal/memory-*: run 1 is a review (agent:review:code and agent:adorno),
+# run 2 a build (the session and agent:adorno, spawned as adorno:adorno); run 2 cites an id the profile does not have,
+# and its merged finding names two reviewers in one string, as review-merge writes it
+MEMFIX="$ROOT/tests/fixtures/memory"; M1=memory-20260201T100000-4000-1; M2=memory-20260202T090000-4001-1
+RUNS="$TMP/runs"; BAD="$TMP/runs-bad"; mkdir -p "$RUNS" "$BAD"
+cp -R "$ROOT/tests/fixtures/journal/$M1" "$ROOT/tests/fixtures/journal/$M2" "$RUNS/"
+cp -R "$RUNS/$M1" "$RUNS/$M2" "$BAD/"; printf '{"v":1,"t":\n' >>"$BAD/$M2/events.jsonl"
+cp -R "$MEMFIX/projects" "$TMP/projects"
+ln -s "$TMP/projects/-synthetic-app" "$TMP/projects/-linked"
+ln -s "$TMP/projects/-synthetic-app/memory/feedback.md" "$TMP/projects/-synthetic-lib/memory/linked.md"
+mkdir -p "$TMP/bare"; cp -R "$ROOT/src/skills/adorno-learn" "$TMP/bare/"
+touch "$TMP/stamp"
+usage() { "$S/learn-usage" --runs "$1" --dir "$FIX" --memory "$TMP/projects"; }
+expect_exit 0 "usage of the memory journals" -- usage "$RUNS"
+expect_jq "the window: two runs, both with rules, first and last instant" '.profile == true and .bad_lines == 0
+  and .window == {runs: 2, runs_with_rules: 2, first: "2026-02-01T10:00:00.000Z", last: "2026-02-02T09:00:25.000Z"}'
+expect_jq "every rule, in learn-rules order" '[.rules[].id] == [
+  "engineering-scale#tenant-key-first", "engineering-scale#batch-never-per-item-i-o",
+  "personality#opinion-after-the-source", "personality#reproduce-then-isolate-a-bug-without",
+  "process#challenge-the-input", "process#proof-before-merge", "process#challenge-the-input-2",
+  "process#challenge-the-input-2-2", "process#verifier-d-abord-la-source",
+  "process#a-very-long-lead-that-goes-on-and-on-well-past-the-sixty-cha"]'
+expect_jq "a Read of a profile file loads it and each of its rules, once per run and agent (read twice: once); who, on the file only" \
+  '(.files[] | select(.name == "process.md") | .loaded) == {count: 2, by: [
+     {run: "memory-20260201T100000-4000-1", agent: "agent:adorno"},
+     {run: "memory-20260201T100000-4000-1", agent: "agent:review:code"}]}
+   and (.rules[] | select(.id == "process#challenge-the-input") | .loaded) == {count: 2}
+   and all(.rules[]; .loaded | keys == ["count"])'
+expect_jq "agents named by their logical id: adorno:adorno is agent:adorno, the main session is session" \
+  '(.files[] | select(.name == "personality.md") | .loaded) == {count: 2, by: [
+     {run: "memory-20260202T090000-4001-1", agent: "agent:adorno"}, {run: "memory-20260202T090000-4001-1", agent: "session"}]}
+   and (.rules[] | select(.id == "personality#reproduce-then-isolate-a-bug-without") | .loaded) == {count: 2}'
+expect_jq "a finding with rules cites once per run and agent across its stages" \
+  '(.rules[] | select(.id == "process#proof-before-merge") | .cited) == {count: 2, by: [
+     {run: "memory-20260201T100000-4000-1", agent: "agent:adorno"},
+     {run: "memory-20260201T100000-4000-1", agent: "agent:review:code"}]}
+   and (.rules[] | select(.id == "personality#opinion-after-the-source") | .cited) == {count: 2, by: [
+     {run: "memory-20260202T090000-4001-1", agent: "agent:adorno"},
+     {run: "memory-20260202T090000-4001-1", agent: "agent:review:api"}]}
+   and (.rules[] | select(.id == "engineering-scale#tenant-key-first") | .cited.by)
+     == [{run: "memory-20260201T100000-4000-1", agent: "agent:adorno"}]'
+expect_jq "a merged finding cites nothing: the agents credited are the ones that produced or decided it" \
+  '[.rules[].cited.by[].agent] | unique == ["agent:adorno", "agent:review:api", "agent:review:code"]'
+expect_jq "an id the profile does not have is unknown; the rules nobody cited are flagged, in learn-rules order" \
+  '.unknown == ["process#retired-rule"] and .never_cited == ["engineering-scale#batch-never-per-item-i-o",
+   "personality#reproduce-then-isolate-a-bug-without", "process#challenge-the-input", "process#challenge-the-input-2",
+   "process#challenge-the-input-2-2", "process#verifier-d-abord-la-source",
+   "process#a-very-long-lead-that-goes-on-and-on-well-past-the-sixty-cha"]'
+expect_jq "memory files: profile, voice, auto-memory; a Read of another file counts nowhere; links not followed" \
+  '[.files[] | [.kind, .name, .loaded.count]] == [["profile", "engineering-scale.md", 1], ["profile", "personality.md", 2],
+   ["profile", "process.md", 2], ["voice", "voice.md", 1], ["auto-memory", "-synthetic-app/MEMORY.md", 1],
+   ["auto-memory", "-synthetic-app/feedback.md", 1], ["auto-memory", "-synthetic-lib/MEMORY.md", 0]]
+   and .files[4].loaded.by == [{run: "memory-20260201T100000-4000-1", agent: "agent:adorno"}]'
+usage "$RUNS" >"$TMP/usage1" 2>/dev/null; usage "$RUNS" >"$TMP/usage2" 2>/dev/null
+if [ -s "$TMP/usage1" ] && cmp -s "$TMP/usage1" "$TMP/usage2"; then ok "two runs, same bytes"; else ko "two runs, same bytes"; fi
+expect_exit 0 "a damaged line" -- usage "$BAD"
+expect_jq "... is skipped and counted, never fatal" '.bad_lines == 1'
+if jq -en --argjson a "$out" --slurpfile b "$TMP/usage1" '($a | del(.bad_lines)) == ($b[0] | del(.bad_lines))' >/dev/null
+then ok "... the rest reads the same"; else ko "... the rest reads the same" "$out"; fi
+expect_exit 0 "no profile" -- "$S/learn-usage" --runs "$RUNS" --dir "$TMP/none" --memory "$TMP/none"
+expect_jq "no profile: no rule, no file, every cited id unknown" '.profile == false and .rules == [] and .files == []
+  and .never_cited == [] and .unknown == ["engineering-scale#tenant-key-first", "personality#opinion-after-the-source",
+  "process#proof-before-merge", "process#retired-rule"] and .window.runs == 2'
+expect_exit 0 "a profile, no journal" -- "$S/learn-usage" --runs "$TMP/none" --dir "$FIX" --memory "$TMP/none"
+expect_jq "... every rule listed, none flagged never cited: nothing was counted" \
+  '.profile and (.rules | length) == 10 and .window.runs == 0 and .never_cited == []'
+expect_exit 0 "nothing installed, no journal: the defaults under HOME" -- "$TMP/bare/adorno-learn/scripts/learn-usage"
+expect_jq "... empty lists" '. == {profile: false, window: {runs: 0, runs_with_rules: 0, first: null, last: null},
+  bad_lines: 0, rules: [], files: [], unknown: [], never_cited: []}'
+expect_exit 2 "--runs needs a folder" -- "$S/learn-usage" --runs
+expect_exit 2 "unknown option" -- "$S/learn-usage" --all
+expect_exit 1 "python3 missing" -- /usr/bin/env PATH="$TMP/nopy" /bin/bash "$S/learn-usage"
+written="$(find "$RUNS" "$BAD" "$FIX" "$MEMFIX" "$TMP/projects" "$HOME" "$TMP/bare" -newer "$TMP/stamp")"
+if [ -z "$written" ]; then ok "it wrote nothing: runs, profile, memory, HOME"; else ko "it wrote nothing" "$written"; fi
+# the second journal file, an agent type outside adorno's names, entries that are not ids, what is not a run or a memory file
+R3="$TMP/runs-more"; mkdir -p "$R3/one" "$R3/active" "$TMP/mem3/p/memory"
+ev() { jq -nc --arg t "2026-03-01T10:00:0$1.000Z" '{v: 1, t: $t, run: "r", session: "s", parent: null} + '"$2"; }
+{ ev 0 '{actor: "session", type: "agent.spawn", agent: {id: "x", type: "general-purpose"}}'
+  ev 1 '{actor: "session", type: "finding", reviewer: "agent:review:code", stage: "produced", severity: "minor",
+         title: "t", rules: [1, "process#challenge-the-input", null]}'
+} >"$R3/one/events.jsonl"
+ev 2 '{actor: "agent:x", type: "tool.call", tool: "Read", input: "/h/.claude/skills/adorno-profile/references/process.md"}' \
+  >"$R3/one/enriched.jsonl"
+cp "$R3/one/events.jsonl" "$R3/active/"; ln -s "$R3/one" "$R3/linked"
+printf 'x\n' >"$TMP/mem3/p/memory/notes.txt"; printf 'x\n' >"$TMP/mem3/p/memory/kept.md"
+expect_exit 0 "a run with its enriched journal" -- "$S/learn-usage" --runs "$R3" --dir "$FIX" --memory "$TMP/mem3"
+expect_jq "one run: active and a link are not runs" '.window == {runs: 1, runs_with_rules: 1,
+  first: "2026-03-01T10:00:00.000Z", last: "2026-03-01T10:00:02.000Z"}'
+expect_jq "a Read in enriched.jsonl counts; an agent type outside adorno's names is kept as recorded" \
+  '(.rules[] | select(.id == "process#challenge-the-input")) == {id: "process#challenge-the-input",
+   loaded: {count: 1}, cited: {count: 1, by: [{run: "one", agent: "agent:review:code"}]}}
+   and (.files[] | select(.name == "process.md") | .loaded.by) == [{run: "one", agent: "general-purpose"}]'
+expect_jq "entries that are not strings are no citation; only the .md files of a memory folder are listed" \
+  '.unknown == [] and [.files[] | select(.kind == "auto-memory") | .name] == ["p/kept.md"]'
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -244,6 +244,114 @@ took="$(curl -s -o "$TMP/body" -w '%{time_total}' "$URL/api/runs/$G")"; out="$(c
 expect_jq "10 002 events, 10 000 segments or more" '(.events | length) == 10002 and (.time.segments | length) >= 10000 and ([.events[].u] | . == sort)'
 python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... read in ${took}s (the walk over the segments is linear)" || ko "a run with many gaps is slow to read" "${took}s"
 
+echo "a finding's rules"
+# the memory journals, in a runs folder of their own: the counts of the three journals above stay as they are
+MEM="$TMP/runs-memory"; M1=memory-20260201T100000-4000-1; M2=memory-20260202T090000-4001-1; mkdir -p "$MEM"
+cp -R "$FIX/$M1" "$FIX/$M2" "$MEM/"
+"${KIT[@]}" serve --port 0 --runs "$MEM" >"$TMP/url4" 2>"$TMP/serve4.err" & SERVERS="$SERVERS $!"
+URL="$(wait_url "$TMP/url4")"
+status 200 "/api/runs/$M1"
+expect_jq "a finding keeps the profile rules it names, at every stage; one that names none has no rules key" \
+  '[.events[] | select(.type == "finding") | [.d.stage, .d.rules]]
+     == [["produced", ["process#proof-before-merge"]], ["produced", null], ["merged", ["process#proof-before-merge"]], ["merged", null],
+         ["decided", ["engineering-scale#tenant-key-first", "process#proof-before-merge"]], ["decided", null]]
+   and ([.events[] | select(.type == "finding" and .d.rules == null) | .d | has("rules")] | any | not)'
+expect_jq "agent:adorno's decision reads as a decided finding" \
+  'any(.events[]; .type == "finding" and .from == "session" and .label == "major finding (decided): The new cursor has no test")'
+status 200 "/api/runs/$M2"
+expect_jq "an id the profile no longer has is shown as recorded" \
+  '[.events[] | select(.type == "finding" and .d.stage == "decided") | .d.rules] == [["personality#opinion-after-the-source", "process#retired-rule"]]'
+
+echo "the owner's memory"
+# as ~/.adorno and ~/.claude hold it: the memory journals, the candidates next to the runs folder, the fixture profile
+# (its voice.md next to it), a copy of the auto-memory with a link inside
+MH="$TMP/memory-home/.adorno"; MEMFIX="$ROOT/tests/fixtures/memory"; MP="$MEMFIX/skills/adorno-profile/references"
+MM="$TMP/memory-projects"; L="$ROOT/src/skills/adorno-learn/scripts"; mkdir -p "$MH/runs" "$MH/learn"
+cp -R "$FIX/$M1" "$FIX/$M2" "$MH/runs/"; cp "$MEMFIX/learn/candidates.json" "$MH/learn/"
+cp -R "$MEMFIX/projects" "$MM"; ln -s "$MM/-synthetic-app/memory/feedback.md" "$MM/-synthetic-lib/memory/linked.md"
+touch "$TMP/stamp-memory"; sleep 1
+"${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
+URL="$(wait_url "$TMP/url5")"
+status 200 /api/memory
+expect_jq "the rules: where they are, how they are used, the candidate each came from (the first one decided)" \
+  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["cited", "fallback", "file", "id", "lead", "line", "loaded", "origin"])
+   and (.rules[] | select(.id == "process#proof-before-merge") | .origin == {key: "proof-tests", evidence: ["pr/30"], decided: "2026-01-06T10:00:00Z"}
+        and .cited.count == 2 and .loaded.count == 2 and .file == "process.md" and .lead == "Proof before merge")
+   and (.rules[] | select(.id == "engineering-scale#tenant-key-first") | .origin.key == "tenant-filter")
+   and ([.rules[] | select(.origin == null)] | length) == 8'
+expect_jq "never cited, with the window it is counted over" \
+  '.window == {runs: 2, runs_with_rules: 2, first: "2026-02-01T10:00:00.000Z", last: "2026-02-02T09:00:25.000Z"}
+   and (.never_cited | index("engineering-scale#batch-never-per-item-i-o")) != null and .unknown == ["process#retired-rule"]'
+expect_jq "the ready queue, with the command that validates it: explicit first, then most seen, ties in file order" \
+  '.candidates.command == "/adorno-profile-learn" and [.candidates.items[].key] == ["no-any", "batch-reads", "page-size", "cursor-tests"]'
+expect_jq "the memory files, with their size and date; a link under the memory folder is not followed" \
+  '[.files[] | [.kind, .name]] == [["profile", "engineering-scale.md"], ["profile", "personality.md"], ["profile", "process.md"],
+     ["voice", "voice.md"], ["auto-memory", "-synthetic-app/MEMORY.md"], ["auto-memory", "-synthetic-app/feedback.md"],
+     ["auto-memory", "-synthetic-lib/MEMORY.md"]]
+   and all(.files[]; .size > 0 and (.modified | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")))'
+expect_jq "the graph: every rule, the candidates that landed on one, the runs that cited one" \
+  '([.graph.nodes[] | select(.kind == "rule")] | length) == 10
+   and ([.graph.nodes[] | select(.kind != "rule") | .id] | sort) == ["candidate:proof-manual", "candidate:proof-tests", "candidate:tenant-filter",
+     "run:memory-20260201T100000-4000-1", "run:memory-20260202T090000-4001-1"]
+   and (.graph.nodes[] | select(.id == "rule:process#proof-before-merge") | .label == "Proof before merge")
+   and (.graph.edges | sort_by(.from, .to)) == [
+     {from: "candidate:proof-manual", to: "rule:process#proof-before-merge"}, {from: "candidate:proof-tests", to: "rule:process#proof-before-merge"},
+     {from: "candidate:tenant-filter", to: "rule:engineering-scale#tenant-key-first"},
+     {from: "run:memory-20260201T100000-4000-1", to: "rule:engineering-scale#tenant-key-first"},
+     {from: "run:memory-20260201T100000-4000-1", to: "rule:process#proof-before-merge"},
+     {from: "run:memory-20260202T090000-4001-1", to: "rule:personality#opinion-after-the-source"}]'
+"$L/learn-rules" --dir "$MP" >"$TMP/rules.json"; "$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
+HOME="$TMP/memory-home" "$L/learn-list" --ready >"$TMP/ready.json"
+jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/usage.json" --slurpfile q "$TMP/ready.json" \
+  '[$a.rules[] | {id, file, line, lead, fallback}] == $r[0] and $a.candidates.items == $q[0]
+   and ($a | del(.candidates, .graph) | .rules |= map({id, loaded, cited}) | .files |= map(del(.size, .modified))) == $u[0]' >/dev/null \
+  && ok "the same rules as learn-rules, the same usage as learn-usage, the same queue as learn-list --ready" \
+  || ko "the memory differs from the scripts" "$(head -c 300 <<<"$out")"
+status 403 /api/memory -H "Host: evil.test"
+for verb in POST PUT DELETE PATCH; do status 405 /api/memory -X "$verb"; done
+status 404 /api/memory/x
+get "/api/memory?q=zq-probe"
+[ "$code" = 200 ] && ! grep -q "zq-probe" "$TMP/body" && [ "$(header cache-control)" = "no-store" ] && [ "$(header x-content-type-options)" = "nosniff" ] \
+  && header content-security-policy | grep -q "default-src 'self'" && ok "the usual headers, and nothing asked is echoed" || ko "memory headers"
+written="$(find "$MH" "$MEMFIX" "$MM" -newer "$TMP/stamp-memory")"
+[ -z "$written" ] && ok "it wrote nothing: runs, candidates, profile, memory" || ko "the server wrote" "$written"
+printf '{' >"$MH/learn/candidates.json"
+status 500 /api/memory; expect_jq "a candidates file that does not parse is said, never served as an empty queue" '.error == "could not read"'
+printf '[]' >"$MH/learn/candidates.json"
+status 500 /api/memory; expect_jq "a candidates file of the wrong shape: the same answer, never a dropped connection" '.error == "could not read"'
+grep -q "^kit serve: /api/memory: candidates.json: not an object of objects$" "$TMP/serve5.err" \
+  && ok "... and its cause on the server's stderr" || ko "the server dropped the cause of its 500" "$(cat "$TMP/serve5.err")"
+"${KIT[@]}" serve --port 0 --runs "$TMP/nothing/runs" --profile "$TMP/nothing/profile" --memory "$TMP/nothing/projects" >"$TMP/url6" 2>"$TMP/serve6.err" &
+SERVERS="$SERVERS $!"; URL="$(wait_url "$TMP/url6")"
+status 200 /api/memory
+expect_jq "no runs, no candidates, no profile, no memory folder: empty parts" \
+  '. == {profile: false, window: {runs: 0, runs_with_rules: 0, first: null, last: null}, bad_lines: 0, rules: [], files: [], unknown: [],
+         never_cited: [], candidates: {command: "/adorno-profile-learn", items: []}, graph: {nodes: [], edges: []}}'
+# ten large synthetic journals, served in process with the journal scan counted: one line on stderr per journal read
+LARGE="$TMP/runs-large"; mkdir -p "$LARGE/large-20260102T090000-2000-0"
+python3 "$FIX/gen-large.py" 10000 >"$LARGE/large-20260102T090000-2000-0/events.jsonl"
+for n in 1 2 3 4 5 6 7 8 9; do cp -R "$LARGE/large-20260102T090000-2000-0" "$LARGE/large-20260102T090000-2000-$n"; done
+python3 -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import kit_serve
+read = kit_serve.mem.scan_run
+def counted(folder):
+    print(folder, file=sys.stderr, flush=True)
+    return read(folder)
+kit_serve.mem.scan_run = counted
+sys.exit(kit_serve.serve(0, sys.argv[2], sys.argv[3]))' "$ROOT/bin" "$LARGE" "$TMP/viewer" >"$TMP/url7" 2>"$TMP/scans" & SERVERS="$SERVERS $!"
+URL="$(wait_url "$TMP/url7")"
+got="$(curl -s -o "$TMP/body" -w '%{http_code} %{time_total}' "$URL/api/memory")"; out="$(cat "$TMP/body")"; took="${got#* }"
+expect_jq "started without a profile nor a memory folder: those parts are empty" '.window.runs == 10 and .profile == false and .files == [] and .rules == []'
+[ "${got%% *}" = 200 ] && python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... ten journals of 10 000 events read in ${took}s" || ko "the memory is slow to compute" "${took}s"
+get /api/memory
+[ "$(wc -l <"$TMP/scans" | tr -d ' ')" = 10 ] && ok "a second request reads no unchanged journal again" || ko "journals read again" "$(wc -l <"$TMP/scans")"
+printf '%s\n' '{"v":1,"t":"2026-01-02T12:00:00.000Z","run":"20260102T090000-2000-9","session":"sess-large","actor":"session","parent":null,"type":"tool.call","tool":"Read","input":"a"}' \
+  >>"$LARGE/large-20260102T090000-2000-3/events.jsonl"
+get /api/memory
+[ "$(wc -l <"$TMP/scans" | tr -d ' ')" = 11 ] && ok "... and only the journal that grew" || ko "journals read after an append" "$(wc -l <"$TMP/scans")"
+
 echo "read-only"
 [ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3")" ] \
   && ok "the server wrote nothing in the runs folder" || ko "the server wrote in the runs folder" "$(find "$RUNS" -newer "$TMP/stamp" | head -5)"

@@ -20,7 +20,8 @@ delegable: true
 
 **Review** (input: a diff and the files of your area) → `reviews/<agent>.json` in the format of the "Orchestration"
 instructions, each finding with `file`, `line` (line of the new file, within the diff), severity, proposed fix; then a
-verdict line for a human.
+verdict line for a human. A finding that applies a rule of the owner's profile you read in this session names its id
+in `rules` (`learn-rules`); otherwise omit `rules`.
 
 **Consultation** (input: a review comment and the code it targets) → check whether the reviewer is right, with evidence
 (code read, command run, test written locally and thrown away afterwards):

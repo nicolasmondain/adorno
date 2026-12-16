@@ -1,15 +1,28 @@
 #!/usr/bin/env bash
-# Usage: learn-list [--ready] [--all]
+# Usage: learn-list [--ready|--all] [--by-file]
 # Candidate adjustments of the owner's profile, most supported first. Default: pending ones.
-#   --ready  only those worth proposing now: said explicitly by the owner, or seen at least twice
-#   --all    every candidate, decided ones included
+#   --ready    only those worth proposing now: said explicitly by the owner, or seen at least twice
+#   --all      every candidate, decided ones included
+#   --by-file  grouped by target file (its #section dropped): [{file, points}], files in the order of their first
+#              point, points in the order above
 set -euo pipefail
 command -v jq >/dev/null 2>&1 || { echo "learn-list: missing dependency: jq" >&2; exit 1; }
 f="$HOME/.adorno/learn/candidates.json"
 [ -f "$f" ] || { echo "[]"; exit 0; }
-mode="${1:-}"
-case "$mode" in ""|--ready|--all) ;; *) echo "learn-list: usage: learn-list [--ready|--all]" >&2; exit 2 ;; esac
-jq --arg m "$mode" '[.[]
+usage() { echo "learn-list: usage: learn-list [--ready|--all] [--by-file]" >&2; exit 2; }
+mode="" by_file=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ready|--all) [ -z "$mode" ] || usage; mode="$1" ;;
+    --by-file) by_file=1 ;;
+    *) usage ;;
+  esac
+  shift
+done
+jq --arg m "$mode" --arg b "$by_file" '[.[]
   | select($m == "--all" or .status == "pending" or .status == "later")
   | select($m != "--ready" or ((.status == "pending") and (.strength == "explicit" or .seen >= 2)))]
-  | sort_by([(if .strength == "explicit" then 0 else 1 end), -(.seen)])' "$f"
+  | sort_by([(if .strength == "explicit" then 0 else 1 end), -(.seen)])
+  | if $b == "" then . else reduce .[] as $p ([]; ($p.target | sub("#.*$"; "")) as $file
+      | (map(.file) | index($file)) as $i
+      | if $i == null then . + [{file: $file, points: [$p]}] else .[$i].points += [$p] end) end' "$f"

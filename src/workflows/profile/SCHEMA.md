@@ -5,27 +5,31 @@
 ```mermaid
 flowchart TD
   IN["Input: --all, --kind, --review"]
-  LS["adorno-learn/scripts/learn-list --ready"]
+  LS["adorno-learn/scripts/learn-list --ready --by-file"]
   EM{"Pending points?"}
   END1["Say so, end"]
   SRC["adorno-setup/scripts/adorno-source -> personal layer"]
   RD["Read target file: profile references, voice.md or 20-owner.md"]
-  PR["Show point: evidence, exact diff, contradiction if any"]
+  PR["One diff per target file: every point labelled with key, evidence, count; contradiction with both versions"]
   CH{"Owner decides"}
+  RM["Removed point, on its own: rephrase, later or reject"]
   RF["Rephrase: owner dictates, new diff"]
   WR["Write in personal layer only"]
-  LD["learn-decide key accepted"]
+  LR["learn-rules --dir personal layer references: id of the rule each point landed in"]
+  LD["learn-decide key accepted --landed id or file stem"]
   LD2["learn-decide key rejected or later"]
   AP["bin/kit check, then bin/kit install --global"]
   RP["Report: what changed, file by file"]
   IN --> LS --> EM
   EM -->|"no"| END1
   EM -->|"yes"| SRC --> RD --> PR --> CH
-  CH -->|"rephrase"| RF --> PR
-  CH -->|"accept"| WR --> LD --> AP
-  CH -->|"reject / later"| LD2 --> AP
+  CH -->|"remove points"| RM
+  CH -->|"accept all, or the rest"| WR --> LR --> LD --> AP
+  RM -->|"rephrase"| RF --> WR
+  RM -->|"reject / later"| LD2 --> AP
   AP --> RP
   RV["--review: learn-purge, then reread whole profile"]
   FD["Findings: duplicates, contradictions, removals, 20-owner.md length"]
+  RVP["One point at a time: accept, rephrase, later, reject"]
   IN -->|"--review"| RV --> SRC
-  RD -->|"--review"| FD --> PR
+  RD -->|"--review"| FD --> RVP -->|"write what is accepted, learn-decide"| AP

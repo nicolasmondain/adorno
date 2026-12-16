@@ -4,6 +4,7 @@
 import { el } from "./dom.js";
 import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, tOf, tokenPrefix, uOf, visible } from "./model.js";
+import { renderMemory } from "./memory.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, showFile } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
@@ -81,8 +82,28 @@ async function loadRuns() {
 
 async function route() {
   pause();
-  const ids = hashRuns();
   closePanel();
+  const onMemory = location.hash === "#memory";
+  $("memory").hidden = !onMemory;
+  if (onMemory) {
+    // the owner's memory, read only (validated in /adorno-profile-learn); no run is open there
+    $("to-memory").setAttribute("aria-current", "page");
+    state.open = [];
+    $("stage").hidden = true;
+    $("picker").hidden = true;
+    try {
+      renderMemory($("memory"), await (await api("/api/memory")).json());
+      say("");
+    } catch (error) {
+      $("memory").replaceChildren();
+      say(`The memory could not be read (${error.message}).`);
+      return;
+    }
+    $("memory").querySelector("h2").focus();
+    return;
+  }
+  $("to-memory").removeAttribute("aria-current");
+  const ids = hashRuns();
   if (!ids.length) {
     state.open = [];
     $("stage").hidden = true;

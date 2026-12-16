@@ -14,7 +14,8 @@
 #                     file names
 # FAKE_CLAUDE_COST: the cost of one call (0.01 by default; `null`: a tool that reports none). FAKE_CLAUDE_FAIL=NAME:
 # that agent crashes (no file, garbage on stdout, a line on stderr, exit 1). FAKE_CLAUDE_COMMITS: file that gets the
-# commit subjects of the workspace, newest first, at each call.
+# commit subjects of the workspace, newest first, at each call. FAKE_CLAUDE_PROFILE: folder that gets, at each call, a
+# copy of the profile the agent finds (`skills/adorno-profile/references/` of --plugin-dir), absent when there is none.
 set -euo pipefail
 
 [ "${1:-}" != "--version" ] || { echo "0.0.0 (fake claude)"; exit 0; }
@@ -24,15 +25,20 @@ if [ -n "${FAKE_CLAUDE_LOG:-}" ]; then  # the reviewers run in parallel: append 
   line="$(mktemp)"; printf '%s]\n' "$log" >"$line"; cat "$line" >>"$FAKE_CLAUDE_LOG"; rm -f "$line"
 fi
 [ -z "${FAKE_CLAUDE_COMMITS:-}" ] || git log --format=%s >"$FAKE_CLAUDE_COMMITS"
-agent="" model="fake-tier-model"
+agent="" model="fake-tier-model" plugin=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --agent) agent="$2"; shift ;;
     --model) model="$2"; shift ;;
+    --plugin-dir) plugin="$2"; shift ;;
   esac
   shift
 done
 [ -n "$agent" ] || { echo "fake-claude: no --agent" >&2; exit 2; }
+if [ -n "${FAKE_CLAUDE_PROFILE:-}" ]; then
+  rm -rf "$FAKE_CLAUDE_PROFILE"
+  [ ! -d "$plugin/skills/adorno-profile/references" ] || cp -R "$plugin/skills/adorno-profile/references" "$FAKE_CLAUDE_PROFILE"
+fi
 
 dir="${FAKE_CLAUDE_DIR:-/nonexistent}"
 run=".agent-run/review"

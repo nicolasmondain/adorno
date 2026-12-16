@@ -18,6 +18,7 @@
 # (`recorded: true` with a `reason`); a success or a new head clears the count. A key already recorded keeps its
 # first time, which is `analyzedAt`. A state file that does not parse: exit 1, left as is, nothing counted.
 # Prints {analysis, findings, blocking, review, key, recorded[, reason]}. No GitHub call, no level: any mode, any run.
+# Inside a run, the decisions not dropped also go to its journal as findings of stage `decided` (end of this file).
 #
 # Usage: review-analysis models PR_DIR --usage FILE --journal FILE
 # After run-end: sets findings[].agents[].models in PR_DIR/analysis.json from the run's usage.json (run-end) and its
@@ -240,3 +241,36 @@ record() {
       key: $key, recorded: $rec} + (if $reason == "" then {} else {reason: $reason} end)' "$dir/analysis.json"
 }
 with_lock review-analyzed record
+
+# The journal, built only for a run that records it: each decision of agent:adorno that is not dropped, as a finding of
+# stage `decided`, with the ids learn-rules lists among the decision's `rules` (an array; anything else is ignored),
+# else among its finding's. learn-rules runs only when a decision or a finding names some; no profile (its exit 3) or no
+# skill: no id is known. Any other failure of learn-rules is said, and the build keeps its exit status: the journal never
+# fails its caller.
+if journal_on; then
+  known="[]" failed=""
+  LEARN_RULES="$ADORNO_GITHUB_DIR/../../adorno-learn/scripts/learn-rules"
+  if [ -f "$LEARN_RULES" ] && jq -e --slurpfile r "$rj" 'any(.decisions[], $r[0].findings[]; has("rules"))' "$dj" >/dev/null; then
+    err="$(mktemp)" rc=0
+    listed="$("$LEARN_RULES" 2>"$err")" || rc=$?
+    why="$(tail -n 1 "$err")"; rm -f "$err"  # the last line: a Python traceback's own error, a one-line message itself
+    case "$rc" in
+      0) known="$(jq -c 'map(.id)' <<<"$listed")" ;;
+      3) ;;
+      *) failed="learn-rules failed (exit $rc): $why"; log "$failed; the decided findings are recorded without rules" ;;
+    esac
+  fi
+  RULES='($known | map({(.): true}) | add // {}) as $k | def ids: [.rules | arrays | .[] | strings | select($k[.])] | unique;'
+  events="$(jq -c --slurpfile r "$rj" --argjson known "$known" "$RULES"'
+    [.decisions[] | select(.status != "dropped") | (if has("ref") then $r[0].findings[.ref] else . end) as $src
+     | (ids | if . == [] then $src | ids else . end) as $ids
+     | {severity, title: $src.title, stage: "decided", reviewer: "agent:adorno"}
+       + ($src | if (.file | type) == "string" then {file} else {} end)
+       + ($src | if (.line | type) == "number" then {line: (.line | floor)} else {} end)
+       + (if $ids == [] then {} else {rules: $ids} end)]' "$dj")"
+  [ "$events" = "[]" ] || journal_event finding "$events"
+  left="$(jq -r --argjson known "$known" "$RULES"'
+    [.decisions[] | select(has("rules")) | .rules | if type == "array" then .[] | select(type != "string" or ($k[.] | not)) else . end]
+    | unique | map(tojson) | join(", ")' "$dj")"
+  [ -z "$left" ] || [ -n "$failed" ] || log "$dj: rules left out of the journal (not ids learn-rules lists, or not an array): $left"
+fi

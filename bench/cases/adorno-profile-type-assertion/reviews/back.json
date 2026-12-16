@@ -1,0 +1,5 @@
+{"agent": "agent:review:back", "verdict": "fix", "findings": [
+  {"severity": "major", "file": "server/lib/settings.ts", "line": 29,
+   "title": "applySettings mutates the stored settings in place",
+   "detail": "The patch is written into the stored object, so the settings the caller holds change before they are saved.",
+   "fix": "Copy the stored settings before applying the patch."}]}

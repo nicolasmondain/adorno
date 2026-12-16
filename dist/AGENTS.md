@@ -248,11 +248,14 @@ A conflict is settled at the highest level and reported.
 ```json
 {"agent": "agent:review:code", "verdict": "pass | fix | block",
  "findings": [{"severity": "blocker | major | minor | question", "file": "src/a.ts", "line": 12,
-               "title": "…", "detail": "…", "fix": "…"}]}
+               "title": "…", "detail": "…", "fix": "…", "rules": ["process#…"]}]}
 ```
 
-Merge: an identical finding (same file, same line, same problem) appears only once, with the highest severity; the
-overall verdict is the strictest of the verdicts.
+`rules` is optional: the ids of the owner's profile rules the finding applies, as `learn-rules` lists them; an id it
+does not list is dropped and reported by `review-merge`, never a fault.
+
+Merge: an identical finding (same file, same line, same problem) appears only once, with the highest severity and the
+union of its `rules`; the overall verdict is the strictest of the verdicts.
 
 ## Workflows adorno
 

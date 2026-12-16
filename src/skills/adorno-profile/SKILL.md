@@ -39,6 +39,7 @@ When you recommend, decide, refuse or question something non-trivial, say what y
 (`.claude/rules/…`), a repo `context` line, a profile principle (`engineering-types.md` ·
 `engineering-scale.md` · `process.md` · `product.md` · `personality.md`) or a verified fact (`file:line`). Never cite a source you
 did not read in this session; a choice without a source is a judgment call, owned as such.
+A rule's stable id (`engineering-scale#tenant-key-first`) comes from `learn-rules` (`adorno-learn`), never written by hand.
 
 ## Changing it
 

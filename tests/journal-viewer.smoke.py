@@ -303,6 +303,101 @@ def main(argv):
               stage.get_attribute("data-state") == "paused" and retried(lambda: expect(marked).to_be_in_viewport())[0],
               f'{stage.get_attribute("data-state")} at {stage.get_attribute("data-index")}')
 
+        print("the memory, keyboard only")
+        memory = api(base, "/api/memory")
+        view = page.locator("#memory")
+        page.goto(base + "/")
+        page.wait_for_selector("table.runs tbody tr")
+        page.focus("#to-memory")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#memory tr[data-rule]")
+        check("Enter on the header's memory link opens the view, in place of the runs, its title focused",
+              page.locator("#picker").is_hidden() and page.locator("#stage").is_hidden()
+              and page.locator("#to-memory").get_attribute("aria-current") == "page"
+              and page.evaluate("document.activeElement.matches('#memory h2')"))
+        rows = view.locator("tr[data-rule]")
+        by_usage = [r["id"] for r in sorted(memory["rules"], key=lambda r: (-r["cited"]["count"], -r["loaded"]["count"]))]
+        shown = rows.evaluate_all("(rows) => rows.map((r) => r.dataset.rule)")
+        check("the rules, most cited first, then most loaded, equals in the profile's order", shown == by_usage, str(shown))
+        origins = {r["id"]: r["origin"] for r in memory["rules"]}
+        came_from = rows.evaluate_all("(rows) => rows.map((r) => r.cells[3].textContent)")
+        check("each rule says the candidate it came from, or that none is recorded",
+              all((origins[i]["key"] if origins[i] else "none recorded") in text for i, text in zip(shown, came_from))
+              and any(origins.values()), str(came_from))
+        flagged = view.locator("tr[data-rule]:has(.flag)")
+        runs_counted = memory["window"]["runs"]
+        check("a never-cited rule is flagged with the window it is counted over",
+              sorted(flagged.evaluate_all("(rows) => rows.map((r) => r.dataset.rule)")) == sorted(memory["never_cited"]) != []
+              and set(view.locator(".flag").all_text_contents()) == {f"never cited in {runs_counted} runs"},
+              str(view.locator(".flag").all_text_contents()[:2]))
+        controls = view.locator("button, a, input, select, textarea, form").evaluate_all(
+            "(nodes) => nodes.map((n) => n.matches('button.pick') ? 'pick' : n.matches('a') && n.getAttribute('href').startsWith('#run=') ? 'run'"
+            " : n.tagName)")
+        check("... and nothing in the view acts: a rule is only selected, a run only opened",
+              set(controls) == {"pick", "run"} and controls.count("pick") == len(memory["rules"]), str(sorted(set(controls))))
+        queue = view.locator("section[aria-labelledby=memory-queue]")
+        check("the ready queue, in the server's order",
+              queue.locator("tr[data-key]").evaluate_all("(rows) => rows.map((r) => r.dataset.key)")
+              == [c["key"] for c in memory["candidates"]["items"]] != [])
+        check("... with the command that validates it, as text", queue.locator("p > code").text_content() == "/adorno-profile-learn")
+        check("the memory files: profile, voice and auto-memory",
+              view.locator("tr[data-kind]").evaluate_all("(rows) => rows.map((r) => r.dataset.kind)") == [f["kind"] for f in memory["files"]])
+        check("the most used rule is selected on arrival",
+              view.locator('.pick[aria-pressed="true"]').evaluate_all("(b) => b.map((x) => x.dataset.rule)") == by_usage[:1])
+        chosen = "engineering-scale#tenant-key-first"   # a candidate landed on it, the first memory run cited it
+        page.focus(f'.pick[data-rule="{chosen}"]')
+        page.keyboard.press("Enter")
+        check("Enter on another rule selects it, and only it",
+              view.locator('.pick[aria-pressed="true"]').evaluate_all("(b) => b.map((x) => x.dataset.rule)") == [chosen])
+        labels = {n["id"]: n["label"] for n in memory["graph"]["nodes"]}
+        near = [e["from"] for e in memory["graph"]["edges"] if e["to"] == f"rule:{chosen}"]
+        graph = view.locator("svg.graph")
+        drawn = {kind: graph.locator(f".g-node.{kind} title").all_text_contents() for kind in ("candidate", "rule", "run")}
+        check("its graph, in SVG: the candidates that landed on it, the rule, the runs that cited it",
+              drawn == {"candidate": [labels[n] for n in near if n.startswith("candidate:")], "rule": [labels[f"rule:{chosen}"]],
+                        "run": [labels[n] for n in near if n.startswith("run:")]} and drawn["candidate"] and drawn["run"], str(drawn))
+        capped = page.evaluate("""async () => {
+            const { renderMemory } = await import('/memory.js');
+            const runs = Array.from({ length: 25 }, (_, i) => ({ id: `run:r${i}`, kind: 'run', label: `r${i}` }));
+            const nodes = [{ id: 'rule:p#a', kind: 'rule', label: 'A' }, ...runs, { id: 'candidate:c', kind: 'candidate', label: 'c' }];
+            const box = document.createElement('div');
+            renderMemory(box, { profile: true, window: { runs: 25, runs_with_rules: 25, first: '', last: '' }, bad_lines: 0,
+              rules: [{ id: 'p#a', file: 'p.md', line: 1, lead: 'A', cited: { count: 25, by: [] }, loaded: { count: 0, by: [] }, origin: null }],
+              never_cited: [], unknown: [], files: [], candidates: { command: '/adorno-profile-learn', items: [] },
+              graph: { nodes, edges: nodes.slice(1).map((n) => ({ from: n.id, to: 'rule:p#a' })) } });
+            return [[...box.querySelectorAll('.g-node')].map((n) => n.classList[1]), box.querySelector('#memory-graph > p:last-child').textContent];
+        }""")
+        check("a rule with more than 20 neighbours draws 20, its candidates first, then says how many more",
+              capped == [["candidate", "rule", *["run"] * 19], "+6 more"], str(capped))
+
+        print("from the memory to a run, and a finding's rules")
+        run_link = graph.locator("a.g-node.run").first
+        cited_in = run_link.get_attribute("href").removeprefix("#run=")
+        run_link.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector(f'.diagram[data-run="{cited_in}"] .mark', state="attached")
+        check("Enter on a run of the graph opens its replay", view.is_hidden() and page.locator("#to-memory").get_attribute("aria-current") is None)
+        cited = api(base, f"/api/runs/{cited_in}")
+        finding = next(e for e in cited["events"] if e["type"] == "finding" and chosen in e["d"].get("rules", []))
+        page.focus(".diagram .scroll")
+        page.keyboard.press("Home")
+        for _ in range(finding["i"] + 1):
+            page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#panel:not([hidden])")
+        detail = page.locator("#panel dl").evaluate("(dl) => [...dl.querySelectorAll('dt')].map((t) => [t.textContent, t.nextElementSibling.textContent])")
+        check("the detail of a finding lists the profile rules it names", ["rules", ", ".join(finding["d"]["rules"])] in detail, str(detail))
+        page.keyboard.press("Escape")
+        plain = next(e for e in cited["events"] if e["type"] == "finding" and "rules" not in e["d"])
+        page.keyboard.press("Home")
+        for _ in range(plain["i"] + 1):
+            page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#panel:not([hidden])")
+        check("... and a finding that names none has no rules row",
+              "rules" not in page.locator("#panel dl dt").all_text_contents() and plain["d"]["title"] in page.locator("#panel").text_content())
+        page.keyboard.press("Escape")
+
         print("reduced motion, forced colours, narrow window")
         calm = watch(browser.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce"))
         calm.goto(f"{base}/#run={run_id}")

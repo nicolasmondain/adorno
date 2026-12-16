@@ -20,5 +20,6 @@ flowchart TD
   AU -->|"yes"| RW["The repo wins, flag the conflict to the owner"]
   AU -->|"no"| OUT["Output: decision or text citing its source (rule, context line, principle, file:line)"]
   RW --> OUT
+  RF -.->|"stable ids of its rules"| LR["adorno-learn: learn-rules, id file#slug"]
   OUT -.->|"owner corrects or overrides"| L["adorno-learn records a candidate"]
 ```

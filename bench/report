@@ -8,7 +8,9 @@ report and writes it next to the results as report.md, with report.json ({score,
 --against NAME compares with another run (RESULTS/NAME/) or, failing that, with a baseline (BASELINES/NAME.json):
 what improved, what regressed and by how many points, overall and per case; per reviewer, on the case runs both
 have (a reference scored before the per case run detail gets no per reviewer comparison). The cases of kind analyst
-are reported, not compared.
+are reported, not compared. The profile cases get their own section, which names the profile of each run: with
+--against, kept, dropped and verdict of both runs side by side and the points between them (bench/run --profile DIR
+against --profile none).
 --save-baseline NAME writes the scores of the run to BASELINES/NAME.json (bench/baselines by default), without any
 model text: the owner runs it on a run they validate as a reference, and commits the file. It never overwrites.
 Exits 2 on wrong usage.
@@ -157,7 +159,55 @@ def compare(new, old):
             "adorno": adorno and dict(adorno, status=status(adorno)),
             "cases": cases, "reviewers": compare_reviewers(new, old, runs), "shared_runs": len(runs),
             "only_here": sorted(set(new["cases"]) - set(old["cases"])),
-            "only_there": sorted(set(old["cases"]) - set(new["cases"]))}
+            "only_there": sorted(set(old["cases"]) - set(new["cases"])), "profile": compare_profile(new, old)}
+
+
+def compare_profile(new, old):
+    """The profile cases of either run, then all of them (case None): the other run's summary and the points between
+    the two. None when neither run has one."""
+    ids = sorted({c for score in (new, old) for c, case in score["cases"].items() if case.get("profile")})
+    if not ids:
+        return None
+    pairs = [(c, new["cases"].get(c, {}).get("summary"), old["cases"].get(c, {}).get("summary")) for c in ids]
+    pairs.append((None, new.get("profile"), old.get("profile")))
+    return {"profile": old["run"].get("profile"),
+            "cases": [{"case": c, "there": b, "change": deltas(a, b) if a and b else None} for c, a, b in pairs]}
+
+
+def profile_of(profile):
+    """The profile a run was given, as run.json records it."""
+    if profile is None:
+        return "not given (a run without `--profile`)"
+    if profile == "none":
+        return "none (`--profile none`, the control arm)"
+    return f"`{profile['name']}` (sha256 {profile['sha256'][:12]})"
+
+
+def profile_section(score, comparison):
+    """The profile cases: agent:adorno under the synthetic profile, side by side with the run compared against."""
+    def measures(s):
+        return ["–"] * 3 if s is None else [spread(s["recall"]), spread(s["dropped"]), f"{s['verdict_ok']}/{s['runs']}"]
+
+    other = comparison and comparison["profile"]
+    lines = ["## agent:adorno with a profile", "",
+             "The profile cases expect the synthetic profile of bench/profiles/: the verdict of each one depends on one "
+             "of its rules. Kept, dropped and verdict are measured as for the other cases of kind adorno.", "",
+             f"Profile of {score['label']}: {profile_of(score['run'].get('profile'))}."
+             + (f" Profile of {comparison['against']}: {profile_of(other['profile'])}." if other else ""), ""]
+    if other:
+        rows = []
+        for c in other["cases"]:
+            here = score["cases"].get(c["case"], {}).get("summary") if c["case"] else score.get("profile")
+            change = c["change"] and (f"kept {points(c['change']['recall'])}, dropped {points(c['change']['dropped'])}, "
+                                      f"verdict {points(c['change']['verdict'])}")
+            rows.append([f"`{c['case']}`" if c["case"] else "all"] + measures(here) + measures(c["there"])
+                        + [change or "–"])
+        against = comparison["against"]
+        return lines + table(["Case", "Kept", "Dropped", "Verdict", f"Kept, {against}", f"Dropped, {against}",
+                              f"Verdict, {against}", "Difference"], rows) + [""]
+    rows = [[f"`{case_id}`"] + measures(case["summary"]) for case_id, case in sorted(score["cases"].items())
+            if case.get("profile")] + [["all"] + measures(score["profile"])]
+    return lines + table(["Case", "Kept", "Dropped", "Verdict"], rows) + [""]
 
 
 def adorno_section(score, comparison):
@@ -183,7 +233,7 @@ def adorno_section(score, comparison):
     lines += table(header, rows) + [""]
     rows = []
     for case_id, case in sorted(score["cases"].items()):
-        if case.get("kind") != "adorno":
+        if case.get("kind") != "adorno" or case.get("profile"):  # a profile case: profile_section
             continue
         s = case["summary"]
         verdicts = ", ".join(sorted({r["final"]["verdict"] or "–" for r in case["runs"]}))
@@ -311,6 +361,8 @@ def render(score, comparison):
 
     if score.get("adorno"):
         lines += adorno_section(score, comparison)
+    if score.get("profile") or (comparison and comparison["profile"]):
+        lines += profile_section(score, comparison)
     if score.get("analyst"):
         lines += analyst_section(score)
 

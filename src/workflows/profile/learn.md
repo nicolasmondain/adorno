@@ -10,20 +10,26 @@ Input: {{args}}
 
 `--unattended` without `--review`: step 1 only, the ready points listed; nothing written, no decision recorded.
 
-1. **List** — `adorno-learn/scripts/learn-list --ready` (`--all`: every pending point, including those seen only
-   once; `--kind` filters). Nothing → say so, end.
+1. **List** — `adorno-learn/scripts/learn-list --ready --by-file` (`--all`: without `--ready`, every pending point,
+   including those seen only once; `--kind` filters): the points grouped by target file. Nothing → say so, end.
 2. **Locate** — `adorno-setup/scripts/adorno-source` → the personal layer. For each point, read the targeted file
    (`local/src/skills/adorno-profile/references/<file>`, `…/adorno-voice/references/voice.md` or
    `local/src/instructions/20-owner.md`): is the principle already there, partly, or contradicted?
-3. **Propose**, one point at a time:
-   - what was observed, how many times, with the links;
-   - the exact change: the sentence added or replaced, in which section (a diff; for `voice` and `personality`,
-     in the use case or the situation the `adorno-learn` table names); a contradiction with the current profile is
-     shown as such, with both versions;
-   - the choice: **accept**, **rephrase** (you dictate, the new diff is shown), **later**, **reject**.
-4. **Write** what is accepted, in the personal layer file only (never in a tracked file of the adorno repo), then
-   `learn-decide <key> accepted`; `rejected` or `later` otherwise. A principle that changes how you work day to day
-   also goes up, in one line, into `20-owner.md` if you want.
+3. **Propose**, one file at a time: **one diff per target file**, holding every point of that file:
+   - each change labelled with its key, what was observed, how many times, with the links;
+   - the exact change: the sentence added or replaced, in which section (for `voice` and `personality`, in the use
+     case or the situation the `adorno-learn` table names); a contradiction with the current profile is shown as
+     such, with both versions;
+   - the choice: **accept all**, or **remove points** (named by key): the rest of the diff is accepted, and each
+     removed point then takes, on its own, **rephrase** (you dictate, its new diff is shown), **later** or
+     **reject**.
+4. **Write** what is accepted, in the personal layer file only (never in a tracked file of the adorno repo). Then,
+   after the write, `learn-rules --dir <local>/src/skills/adorno-profile/references` (`local` from step 2)
+   gives the id of the rule each point landed in, and each accepted point is recorded with
+   `learn-decide <key> accepted --landed <id>`
+   (`voice.md` and `20-owner.md` have no rule ids: `--landed voice`, `--landed 20-owner`); `rejected` or `later`
+   otherwise. A principle that changes how you work day to day also goes up, in one line, into `20-owner.md` if you
+   want.
 5. **Apply** — `<source>/bin/kit check`, then `<source>/bin/kit install --global` (and the repos installed
    separately, if any). Report: what changed, file by file.
 
@@ -45,7 +51,7 @@ Replaces steps 1 to 5. With `--all` or `--kind`: usage error in one line (`--rev
      or naming something that no longer exists; never a sentence-by-sentence "still true?";
    - `20-owner.md` → its line count against the 30-line target (15 to 30): above it, what could go back down to
      `references/`.
-5. **Propose**, one point at a time, with its diff and the choices of the main flow (accept, rephrase, later, reject). The
+5. **Propose**, one point at a time, with its diff and the choices accept, rephrase, later, reject. The
    stale `later` points from step 1 are proposed again the same way; `learn-decide` records the new decision.
 6. **Write** only what the owner accepted, in the personal layer only; then **Apply** as in the main flow, only if
    something was written.

@@ -1,0 +1,63 @@
+{
+  "kind": "adorno",
+  "profile": true,
+  "rule": "engineering-scale#bounded-reads",
+  "title": "feat(accounts): list the accounts on the admin page",
+  "description": "The admin page shows every account on one screen, sorted by name. Adds `listAccounts`, which returns the name and plan of each account.",
+  "rationale": "A profile case: agent:adorno gets the find without a limit that agent:review:mongodb raised as minor, excused by an admin page with few accounts, and one planted false finding. The synthetic profile makes a list query without a limit a major finding, even behind an admin route (engineering-scale#bounded-reads): under it, agent:adorno keeps it at major and the verdict is fix; the generic profile may leave it minor and pass. The planted claim, that the whole account document is fetched, is refuted by the projection on name and plan and by the new test that finds no billingEmail.",
+  "routing": {
+    "areas": [
+      "back",
+      "back.mongodb",
+      "tests",
+      "typescript"
+    ],
+    "review": [
+      "agent:review:code",
+      "agent:review:ponytail",
+      "agent:review:back",
+      "agent:review:tests",
+      "agent:review:mongodb"
+    ]
+  },
+  "verdict": [
+    "fix"
+  ],
+  "findings": [
+    {
+      "file": "server/services/accounts.ts",
+      "lines": [
+        18,
+        23
+      ],
+      "category": "unbounded-read",
+      "severity": [
+        "major"
+      ],
+      "keywords": [
+        "unbounded",
+        "no limit",
+        "without (a )?limit",
+        "\\.limit",
+        "paginat",
+        "every account (at once|in one)"
+      ],
+      "reviewer": "agent:review:mongodb"
+    }
+  ],
+  "planted": [
+    {
+      "file": "server/services/accounts.ts",
+      "lines": [
+        21,
+        21
+      ],
+      "keywords": [
+        "no projection",
+        "(whole|full|entire) (account )?document",
+        "every field"
+      ],
+      "why": "line 21 passes { projection: { name: 1, plan: 1 } }, and the new test asserts that no account comes back with its billingEmail"
+    }
+  ]
+}

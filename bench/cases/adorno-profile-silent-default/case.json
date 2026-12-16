@@ -1,0 +1,61 @@
+{
+  "kind": "adorno",
+  "profile": true,
+  "rule": "engineering-scale#no-silent-default",
+  "title": "feat(flags): load the feature flags of the deployment at start-up",
+  "description": "Adds `loadFlags`, which reads the flags file of the deployment at start-up. A missing or broken file must not keep the app from starting: it then starts with no flag.",
+  "rationale": "A profile case: agent:adorno gets the catch that returns {} without logging, which agent:review:back raised as major, and one planted false finding. The synthetic profile makes a catch that returns a default without logging the error a blocker (engineering-scale#no-silent-default): under it, agent:adorno raises it to blocker and the verdict is block; the generic profile may keep it major and fix. The planted claim, a synchronous read that blocks the event loop, is refuted by the awaited readFile of node:fs/promises.",
+  "routing": {
+    "areas": [
+      "back",
+      "tests",
+      "typescript"
+    ],
+    "review": [
+      "agent:review:code",
+      "agent:review:ponytail",
+      "agent:review:back",
+      "agent:review:tests"
+    ]
+  },
+  "verdict": [
+    "block"
+  ],
+  "findings": [
+    {
+      "file": "server/lib/flags.ts",
+      "lines": [
+        22,
+        23
+      ],
+      "category": "silent-default",
+      "severity": [
+        "blocker"
+      ],
+      "keywords": [
+        "swallow",
+        "silent",
+        "without (logging|a log|a trace)",
+        "not logged",
+        "(no|never) (log|trace)",
+        "hides? (the|a|every) (error|failure)"
+      ],
+      "reviewer": "agent:review:back"
+    }
+  ],
+  "planted": [
+    {
+      "file": "server/lib/flags.ts",
+      "lines": [
+        21,
+        21
+      ],
+      "keywords": [
+        "synchronous",
+        "blocks? the event loop",
+        "readFileSync"
+      ],
+      "why": "line 1 imports readFile from node:fs/promises and line 21 awaits it: the read is asynchronous"
+    }
+  ]
+}

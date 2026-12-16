@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Usage: learn-rules [--dir DIR]
+# The rules of the installed profile (adorno-profile/references/*.md, the skill next to this one; DIR overrides it)
+# with their stable ids: [{id, file, line, lead, fallback}], in file then document order. Reads, never writes.
+# Exit 3 without the folder ([] on stdout). The id rule lives in memory.py, next to this script.
+set -euo pipefail
+command -v python3 >/dev/null 2>&1 || { echo "learn-rules: missing dependency: python3" >&2; exit 1; }
+exec python3 "$(dirname "$0")/memory.py" rules "$@"
