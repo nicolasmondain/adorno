@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Usage: qa-check RUN_DIR --workflow ID --head SHA
+# Read-only check of the proof gathered in RUN_DIR/qa/ (workflow:pr:ship step 5, agent:test:e2e § Journeys):
+# qa/tests.log, the journeys of qa/journeys.md, the rows of qa/qa.md and its `No interface:` lines. ffprobe must be on
+# PATH. Writes nothing: workflow:pr:ship redirects stdout to qa/qa-check.json and turns each gap into a
+# `Proof missing: <kind> <journey> <moment>` line.
+# qa/journeys.md (absent: no journey): `## <id>` (kebab-case), then the lines `Criterion:`, `Data:`, `Steps:` followed by
+# a numbered list, `Expected:`, in that order.
+# qa/qa.md: one table, header `| journey | moment | sha | file | expected | observed | assertions | console errors |`,
+# a row per recording (moment before | after | feature, file a name in qa/, assertions `n/m passed`, console errors an
+# integer), and `No interface: <journey> — <why>; proof: <tests>` lines: such a journey needs no recording.
+# Recordings a workflow needs per journey: issue:fix and feature:refactor before + after, feature:build feature, any
+# other none (ID with or without its `workflow:` prefix).
+# Gap kinds (the one list: workflow:pr:ship quotes it):
+#   tests-log-missing       qa/tests.log missing or empty
+#   recording-missing       a journey without a moment its workflow needs: no valid row, or its file not in qa/
+#   row-malformed           a qa.md row: not 8 cells, a moment or journey unknown, a file outside qa/, assertions not
+#                           `n/m passed`, console errors not an integer; exit 2 when qa.md has no table and no
+#                           `No interface:` line (a run older than this format), or a table with another header
+#   journey-malformed       a journey whose id is not kebab-case, or whose lines are missing or out of order
+#   no-interface-no-reason  a `No interface:` line without its why
+#   no-interface-no-tests   a `No interface:` line without `proof:` and its tests
+#   cannot-check            exit 2: bad usage, RUN_DIR, its qa/ or qa/qa.md missing, ffprobe not on PATH
+# Prints JSON {ok, depth: "standard", workflow, head, journeys: [{id, criterion, recordings: {<moment>: {file, sha}}}],
+# no_interface: [{journey, why, tests}], uncovered_criteria: [], gaps: [{kind, journey?, moment?, file?, detail}],
+# tool: "ffprobe <version>"}, on exit 2 too (its one gap says why). Exit 0 complete, 1 gaps listed, 2 nothing checked.
+. "$(dirname "$0")/_lib.sh"
+
+usage="usage: qa-check RUN_DIR --workflow ID --head SHA"
+run="" workflow="" head="" tool="" depth="standard"
+# cannot KIND DETAIL — nothing was checked: the JSON with that one gap, exit 2
+cannot() {
+  log "$2"
+  jq -n --arg k "$1" --arg d "$2" --arg wf "$workflow" --arg head "$head" --arg depth "$depth" --arg tool "$tool" \
+    'def opt: if . == "" then null else . end;
+     {ok: false, depth: $depth, workflow: ($wf | opt), head: ($head | opt), journeys: [], no_interface: [],
+      uncovered_criteria: [], gaps: [{kind: $k, detail: $d}], tool: ($tool | opt)}'
+  exit "$E_USAGE"
+}
+
+case "${1:-}" in ""|-*) cannot cannot-check "$usage" ;; esac
+run="$1"; shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --workflow) workflow="${2:-}"; shift 2 || cannot cannot-check "$usage" ;;
+    --head) head="${2:-}"; shift 2 || cannot cannot-check "$usage" ;;
+    *) cannot cannot-check "$usage" ;;
+  esac
+done
+[ -n "$workflow" ] && [ -n "$head" ] || cannot cannot-check "$usage"
+command -v ffprobe >/dev/null 2>&1 \
+  || cannot cannot-check "ffprobe not on PATH: the recordings cannot be read (install ffmpeg, which ships it)"
+tool="ffprobe $(ffprobe -version 2>/dev/null | awk 'NR == 1 { print $3 }')" || cannot cannot-check "ffprobe -version failed"
+qa="$run/qa"
+[ -d "$run" ] || cannot cannot-check "run folder not found: $run"
+[ -d "$qa" ] || cannot cannot-check "no qa/ in the run folder $run"
+[ -f "$qa/qa.md" ] || cannot cannot-check "no qa.md in $qa"
+header='|journey|moment|sha|file|expected|observed|assertions|console errors|'
+found="$(grep -m1 '^[[:space:]]*|' "$qa/qa.md" | sed 's/[[:space:]]*|[[:space:]]*/|/g' || true)"
+if [ -z "$found" ]; then
+  grep -q '^No interface:' "$qa/qa.md" \
+    || cannot row-malformed "$qa/qa.md has no table and no No interface: line: written before this format? record the journeys again"
+elif [ "$found" != "$header" ]; then
+  cannot row-malformed "$qa/qa.md: the table header is $found, want $header"
+fi
+journeys=/dev/null
+[ ! -f "$qa/journeys.md" ] || journeys="$qa/journeys.md"
+log_ok=false
+[ ! -s "$qa/tests.log" ] || log_ok=true
+# shortcut: a file name holding a newline is not listed, so it reads as missing; upgrade if a recording ever has one
+files="$(for f in "$qa"/*; do [ ! -f "$f" ] || printf '%s\n' "${f##*/}"; done)"
+
+out="$(jq -n --rawfile j "$journeys" --rawfile q "$qa/qa.md" --arg files "$files" --argjson log "$log_ok" \
+  --arg wf "$workflow" --arg head "$head" --arg depth "$depth" --arg tool "$tool" '
+  def tr: sub("^\\s+"; "") | sub("\\s+$"; "");
+  def lines: split("\n") | map(sub("\r$"; ""));
+  ($files | split("\n") | map(select(length > 0))) as $present
+  # journeys.md: stage counts the lines seen in order (Criterion: 1, Data: 2, Steps: 3, a step 4, Expected: 5);
+  # $next[stage] is the line expected after it
+  | ["Criterion:", "Data:", "Steps:", "a numbered step after Steps:", "Expected:"] as $next
+  | ($j | lines | reduce .[] as $l ([];
+      if ($l | test("^## ")) then . + [{id: ($l[3:] | tr), criterion: null, stage: 0, bad: null}]
+      elif length == 0 or .[-1].bad != null or .[-1].stage == 5 then .
+      else .[-1] |= (
+        def step($from; $to; $name):
+          if (.stage | IN($from[])) then .stage = $to else .bad = "\($name) where \($next[.stage]) was expected" end;
+        if ($l | test("^Criterion:")) then step([0]; 1; "Criterion:") | .criterion = ($l | sub("^Criterion:"; "") | tr)
+        elif ($l | test("^Data:")) then step([1]; 2; "Data:")
+        elif ($l | test("^Steps:")) then step([2]; 3; "Steps:")
+        elif ($l | test("^[0-9]+\\. ")) then step([3, 4]; 4; "a numbered step")
+        elif ($l | test("^Expected:")) then step([4]; 5; "Expected:")
+        else . end)
+      end)) as $js
+  | ($js | map(.id)) as $ids
+  # qa.md: the table rows after its header (a separator row skipped), and the No interface lines
+  | ($q | lines | to_entries) as $ql
+  | ([$ql[] | select(.value | test("^\\s*\\|"))] | .[1:]
+     | map(select(.value | test("^\\s*\\|(\\s*:?-+:?\\s*\\|)+\\s*$") | not)
+           | {line: (.key + 1), c: (.value | tr | sub("^\\|"; "") | sub("\\|$"; "") | split("|") | map(tr))}
+           | .problems = if (.c | length) != 8 then ["\(.c | length) cells, want 8"] else [
+               (if (.c[0] | IN($ids[])) then empty else "journey \(.c[0]) is not in journeys.md" end),
+               (if (.c[1] | IN("before", "after", "feature")) then empty else "moment \(.c[1]) is not before, after or feature" end),
+               (if (.c[3] | test("^[^/]+$")) then empty else "file \(.c[3]) is not a name in qa/" end),
+               (if (.c[6] | test("^[0-9]+/[0-9]+ passed$")) then empty else "assertions \(.c[6]) is not n/m passed" end),
+               (if (.c[7] | test("^[0-9]+$")) then empty else "console errors \(.c[7]) is not an integer" end)] end)) as $rows
+  | ($rows | map(select(.problems == []) | {journey: .c[0], moment: .c[1], sha: .c[2], file: .c[3]})) as $valid
+  | ([$ql[].value | select(test("^No interface:")) | sub("^No interface:"; "") | split("; proof:") as $p
+      | ($p[0] | split(" — ")) as $w
+      | {journey: ($w[0] | tr), why: ($w[1:] | join(" — ") | tr),
+         tests: (if ($p | length) > 1 then ($p[1:] | join("; proof:") | tr) else null end)}]) as $ni
+  | ($ni | map(.journey)) as $exempt
+  | ({"issue:fix": ["before", "after"], "feature:refactor": ["before", "after"], "feature:build": ["feature"]}
+     [$wf | sub("^workflow:"; "")] // []) as $need
+  | ($js | map({id, criterion, recordings: (.id as $id
+      | [$valid[] | select(.journey == $id) | {key: .moment, value: {file, sha}}] | from_entries)})) as $out
+  | [ (if $log then empty else {kind: "tests-log-missing", detail: "qa/tests.log is missing or empty"} end),
+      ($js[] | ([(if (.id | test("^[a-z0-9]+(-[a-z0-9]+)*$")) then empty else "id \(.id) is not kebab-case" end),
+                 (.bad // empty),
+                 (if .bad == null and .stage < 5 then "missing \($next[.stage])" else empty end)]) as $p
+       | select($p != []) | {kind: "journey-malformed", journey: .id, detail: ($p | join("; "))}),
+      ($rows[] | select(.problems != [])
+       | {kind: "row-malformed", journey: .c[0], detail: "qa.md line \(.line): \(.problems | join("; "))"}),
+      ($ni[] | select(.why == "") | {kind: "no-interface-no-reason", journey,
+        detail: "No interface: \(.journey) gives no reason (`No interface: <journey> — <why>; proof: <tests>`)"}),
+      ($ni[] | select((.tests // "") == "") | {kind: "no-interface-no-tests", journey,
+        detail: "No interface: \(.journey) names no tests (`; proof: <tests>`)"}),
+      ($out[] | select(.id | IN($exempt[]) | not) | .id as $id | .recordings as $r | $need[]
+       | if $r[.] == null then {kind: "recording-missing", journey: $id, moment: ., detail: "no valid qa.md row"}
+         elif ($r[.].file | IN($present[]) | not)
+         then {kind: "recording-missing", journey: $id, moment: ., file: $r[.].file, detail: "\($r[.].file) is not in qa/"}
+         else empty end) ] as $gaps
+  | {ok: ($gaps == []), depth: $depth, workflow: $wf, head: $head, journeys: $out, no_interface: $ni,
+     uncovered_criteria: [], gaps: $gaps, tool: $tool}')"
+printf '%s\n' "$out"
+[ "$(jq -r .ok <<<"$out")" = true ] || exit 1

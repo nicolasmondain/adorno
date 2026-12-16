@@ -1260,6 +1260,85 @@ else
   ko "refactor-gate tests need dist/ — run bin/kit build first"
 fi
 
+echo "qa-check"
+# a stub ffprobe at the end of PATH: the structure checks run on a machine without one (a real ffprobe comes first)
+mkdir -p "$TMP/qa-stub"; printf '#!/bin/sh\necho "ffprobe version 0-stub"\n' >"$TMP/qa-stub/ffprobe"; chmod +x "$TMP/qa-stub/ffprobe"
+qa() { env PATH="$PATH:$TMP/qa-stub" "$S/qa-check" "$@"; }
+qa_run() {  # qa_run CASE — sets QR to a run folder whose qa/ is a copy of tests/fixtures/qa/CASE
+  QR="$TMP/qa/$1"; rm -rf "$QR"; mkdir -p "$QR"; cp -R "$ROOT/tests/fixtures/qa/$1" "$QR/qa"
+}
+gaps='[.gaps[] | [.kind, .journey // null, .moment // null]] | sort'
+expect_exit 2 "no argument is a usage error" -- qa
+expect_jq "... said as a cannot-check gap, in JSON" '.ok == false and ([.gaps[].kind] == ["cannot-check"]) and (.gaps[0].detail | test("usage"))'
+expect_exit 2 "an unknown option" -- qa "$TMP/qa" --workflow workflow:issue:fix --head abc1234 --verbose
+expect_exit 2 "no --head" -- qa "$TMP/qa" --workflow workflow:issue:fix
+expect_exit 2 "a run folder that does not exist" -- qa "$TMP/qa/none" --workflow workflow:issue:fix --head abc1234
+expect_jq "... cannot-check naming it, workflow and head echoed" \
+  '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("qa/none")) and .workflow == "workflow:issue:fix" and .head == "abc1234"'
+mkdir -p "$TMP/qa/noqa"
+expect_exit 2 "a run folder without qa/" -- qa "$TMP/qa/noqa" --workflow workflow:issue:fix --head abc1234
+expect_jq "... cannot-check" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("qa/"))'
+mkdir -p "$TMP/qa/noqa/qa"
+expect_exit 2 "a qa/ without qa.md" -- qa "$TMP/qa/noqa" --workflow workflow:issue:fix --head abc1234
+expect_jq "... cannot-check naming qa.md" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("qa.md"))'
+qa_run prose
+expect_exit 2 "a qa.md in free prose (no table, no No interface line: a run older than the format)" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... row-malformed" '[.gaps[].kind] == ["row-malformed"]'
+qa_run build; sed 's/console errors |$/console errors | verdict |/' "$ROOT/tests/fixtures/qa/build/qa.md" >"$QR/qa/qa.md"
+expect_exit 2 "a qa.md table with another header (a verdict column)" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... row-malformed naming the header" '[.gaps[].kind] == ["row-malformed"] and (.gaps[0].detail | test("header"))'
+# a PATH with what the script needs, without ffprobe
+mkdir -p "$TMP/qa-noff"
+for t in bash dirname basename jq gh grep sed awk find cat; do ln -sf "$(command -v "$t")" "$TMP/qa-noff/$t"; done
+qa_run no-interface
+expect_exit 2 "no ffprobe on PATH: nothing checked" -- env PATH="$TMP/qa-noff" "$S/qa-check" "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... cannot-check naming ffprobe, tool null" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("ffprobe")) and .tool == null'
+mkdir -p "$TMP/qa-broken"; printf '#!/bin/sh\nexit 1\n' >"$TMP/qa-broken/ffprobe"; chmod +x "$TMP/qa-broken/ffprobe"
+expect_exit 2 "an ffprobe that fails: nothing checked" -- env PATH="$TMP/qa-broken:$PATH" "$S/qa-check" "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... cannot-check naming it" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("ffprobe -version"))'
+
+expect_exit 0 "a run whose only proof is a No interface line with its reason and tests passes" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... ok, no journey, the line parsed, depth standard, tool named" \
+  '.ok == true and .gaps == [] and .journeys == [] and .uncovered_criteria == [] and .depth == "standard"
+   and .no_interface == [{journey: "cli-run", why: "a CLI with no screen", tests: "tests/cli.test.sh"}] and (.tool | startswith("ffprobe "))'
+rm "$QR/qa/tests.log"
+expect_exit 1 "no tests.log" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... tests-log-missing" "$gaps"' == [["tests-log-missing", null, null]]'
+qa_run no-proof
+expect_exit 1 "No interface lines without proof: or without a reason" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... no-interface-no-tests and no-interface-no-reason, per journey" \
+  "$gaps"' == [["no-interface-no-reason", "job-run", null], ["no-interface-no-tests", "api-call", null], ["no-interface-no-tests", "cli-run", null]]'
+
+qa_run build; printf 'not a video yet\n' >"$QR/qa/feature-checkout.webm"
+expect_exit 1 "feature:build: a journey without its feature row" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... recording-missing for that journey only (the No interface one needs none)" \
+  '[.gaps[] | select(.kind == "recording-missing") | [.journey, .moment]] == [["cart", "feature"]]'
+expect_jq "... the journeys parsed, with their recordings" \
+  '[.journeys[].id] == ["checkout", "cart", "export-csv"] and .journeys[0].criterion == "1 — the buyer pays a cart"
+   and .journeys[0].recordings.feature.file == "feature-checkout.webm" and .journeys[0].recordings.feature.sha == "abc1234"
+   and .journeys[1].recordings == {}'
+expect_exit 1 "issue:fix: each journey needs before and after" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... recording-missing before and after" \
+  '[.gaps[] | select(.kind == "recording-missing") | [.journey, .moment]] | sort == [["cart", "after"], ["cart", "before"], ["checkout", "after"], ["checkout", "before"]]'
+expect_exit 1 "feature:refactor too" -- qa "$QR" --workflow feature:refactor --head abc1234
+expect_exit 0 "another workflow needs no recording" -- qa "$QR" --workflow workflow:ci:red --head abc1234
+rm "$QR/qa/feature-checkout.webm"
+expect_exit 1 "a row whose file is not in qa/" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... recording-missing naming the file" \
+  '[.gaps[] | select(.kind == "recording-missing" and .journey == "checkout") | [.moment, .file]] == [["feature", "feature-checkout.webm"]]'
+
+qa_run malformed
+expect_exit 1 "malformed rows and journeys" -- qa "$QR" --workflow workflow:ci:red --head abc1234
+expect_jq "... one row-malformed per bad row (cells, moment, assertions, console errors, unknown journey, file outside qa/)" \
+  '[.gaps[] | select(.kind == "row-malformed")] | length == 6 and all(.[]; .detail | test("qa.md line [0-9]+: ")) and (.[0].detail | endswith(": 7 cells, want 8"))'
+expect_jq "... journey-malformed for the id, a line out of order, a line missing at the end" \
+  '[.gaps[] | select(.kind == "journey-malformed") | [.journey, .detail]] | sort
+   == [["Bad_Id", "id Bad_Id is not kebab-case"], ["late-steps", "Expected: where Steps: was expected"],
+       ["no-data", "Steps: where Data: was expected"], ["no-expected", "missing Expected:"]]'
+expect_jq "... and tests-log-missing" '[.gaps[] | select(.kind == "tests-log-missing")] | length == 1'
+[ "$(grep -c 'Proof missing:\|No interface:' "$S/qa-check")" -ge 2 ] && ok "qa-check spells the Proof missing: and No interface: markers" \
+  || ko "qa-check spells the Proof missing: and No interface: markers"
+
 echo "implicit scope (the public registry, no personal layer)"
 if [ -f "$REAL" ]; then
   reg "$REAL"
@@ -2424,6 +2503,7 @@ guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --
 guard_at allow "$C" "" "$S/review-merge .agent-run/x/reviews"
 guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:feature:build --areas .agent-run/x/areas.json"
 guard_at allow "$C" "" "$S/review-merge --expect .agent-run/x/panel.json .agent-run/x/reviews"
+guard_at allow "$C" "" "$S/qa-check .agent-run/x --workflow workflow:issue:fix --head abc1234"
 guard_at pass "$C" "" "$TMP/fake/adorno-github/scripts/repo-conf"
 mkdir -p "$TMP/plugin"; cp -R "$ROOT/dist/claude-plugin/skills" "$TMP/plugin/skills"
 S_SRC="$S"; S="$TMP/plugin/skills/adorno-github/scripts"
