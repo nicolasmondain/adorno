@@ -642,6 +642,16 @@ def main(argv):
               and link.text_content() == f'{live["pr"]["repo"]}#{live["pr"]["number"]}'
               and "Done in" not in summary.text_content() and summary.locator(".badge").text_content() == "open"
               and facts()["guard refusals"] == "1", summary.text_content())
+        when = page.evaluate("""async () => {
+            const { renderSummary } = await import('/ui.js');
+            const box = document.createElement('div');
+            const run = (t0, duration_ms) => ({ id: 'r', t0, duration_ms, open: false, outcome: 'done', lanes: [], guard_denied: 0,
+              pr: null, totals: { tokens: { in: 0, out: 0, cache_read: 0, cache_write: 0 } } });
+            const told = (r) => { renderSummary(box, r); return box.querySelector('.when').textContent; };
+            return [told(run(null, 0)), told(run(new Date(2026, 0, 1, 23, 50).toISOString(), 20 * 60000))];
+        }""")
+        check("a run with no recorded start shows its id alone; one that ends on another day dates its end too",
+              when == ["r", "2026-01-01 23:50–2026-01-02 00:10 · r"], str(when))
 
         print("a large run")
         page.goto(f"{base}/#run={large_id}")
