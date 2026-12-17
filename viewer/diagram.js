@@ -3,9 +3,10 @@
 // and marks too close to tell apart are drawn as one.
 
 import { el, svg } from "./dom.js";
-import { CHAR_W, cursorAt, formatDuration, formatTokens, laneHeights, marksFor, tOf, uOf, upperBound } from "./model.js";
+import { CHAR_W, cursorAt, factsLabel, formatDuration, formatTokens, groupLanes, laneHeights, marksFor, tOf, uOf, upperBound } from "./model.js";
 
 const RULER = 24; // px above the lanes: the steps of the plan, the labels of the gaps
+const GROUP_H = 20; // px, the row that names a group of lanes
 const PAD = 12;   // px left and right of the drawing
 
 export class Diagram {
@@ -67,30 +68,43 @@ export class Diagram {
   layout() {
     const { run } = this;
     const heights = laneHeights(run, this.view);
+    const heightOf = Object.fromEntries(run.lanes.map((lane, i) => [lane.id, heights[i]]));
     this.mid = {};
     this.top = {};
     let y = RULER;
     this.heads.replaceChildren(el("div", { class: "ruler" }));
     this.layers.lanes.replaceChildren();
     const width = this.x(run.time.width) + PAD;
-    run.lanes.forEach((lane, i) => {
-      this.top[lane.id] = y;
-      this.mid[lane.id] = y + heights[i] / 2;
-      const spent = run.totals.by_lane[lane.id];
-      const head = el("div", { class: `head ${lane.kind}${lane.orphan ? " orphan" : ""}`, "data-lane": lane.id },
-        el("strong", { text: lane.label }),
-        el("small", { text: this.view === "tokens" ? formatTokens(spent) || "no tokens" : lane.model || "" }));
-      head.style.height = `${heights[i]}px`;
-      this.heads.append(head);
-      const lived = lane.kind === "agent";
-      this.layers.lanes.append(
-        svg("line", { class: "lane-rule", x1: 0, x2: width, y1: y + heights[i], y2: y + heights[i] }),
-        svg("line", {
-          class: `lifeline ${lane.kind}`, "data-lane": lane.id, y1: this.mid[lane.id], y2: this.mid[lane.id],
-          x1: this.x(lived ? uOf(run, lane.start) : 0), x2: this.x(lived ? uOf(run, lane.end) : run.time.width),
-        }));
-      y += heights[i];
-    });
+    for (const group of groupLanes(run.lanes)) {
+      const name = el("h3", { class: "lane-group", text: group.label });
+      name.style.height = `${GROUP_H}px`;
+      this.heads.append(name);
+      this.layers.lanes.append(svg("rect", { class: "group-band", x: 0, y, width, height: GROUP_H }));
+      y += GROUP_H;
+      for (const lane of group.lanes) {
+        const h = heightOf[lane.id];
+        this.top[lane.id] = y;
+        this.mid[lane.id] = y + h / 2;
+        const spent = run.totals.by_lane[lane.id];
+        const lived = lane.kind === "agent";
+        const facts = lived ? factsLabel(lane.facts) : "";
+        const head = el("div", { class: `head ${lane.kind}${lane.orphan ? " orphan" : ""}`, "data-lane": lane.id },
+          el("strong", { text: lane.label }),
+          el("small", { text: this.view === "tokens" ? formatTokens(spent) || "no tokens" : lane.model || "" }),
+          facts ? el("span", { class: "sr", text: facts }) : null);   // the canvas is hidden from assistive tech
+        head.style.height = `${h}px`;
+        this.heads.append(head);
+        const x1 = this.x(lived ? uOf(run, lane.start) : 0);
+        this.layers.lanes.append(
+          svg("line", { class: "lane-rule", x1: 0, x2: width, y1: y + h, y2: y + h }),
+          svg("line", {
+            class: `lifeline ${lane.kind}`, "data-lane": lane.id, y1: this.mid[lane.id], y2: this.mid[lane.id],
+            x1, x2: this.x(lived ? uOf(run, lane.end) : run.time.width),
+          }));
+        if (facts) this.layers.lanes.append(svg("text", { class: "bar-label", "data-lane": lane.id, x: x1 + 4, y: this.mid[lane.id] - 5, text: facts }));
+        y += h;
+      }
+    }
     this.height = y;
     this.canvas.setAttribute("width", width);
     this.canvas.setAttribute("height", y);
@@ -164,6 +178,8 @@ export class Diagram {
     const x = PAD + mark.x;
     const y1 = this.mid[mark.from];
     const shapes = [];
+    // a refusal is never hidden by a merge: the whole mark takes the signal, with its cross
+    const refused = mark.type === "guard" && mark.events.some((i) => run.events[i].d.decision === "deny");
     if (mark.kind === "arrow") {
       const y2 = this.mid[mark.to];
       const dir = y2 > y1 ? 1 : -1;
@@ -172,7 +188,7 @@ export class Diagram {
         svg("polygon", { class: "tip", points: `${x},${y2} ${x - 4},${y2 - dir * 7} ${x + 4},${y2 - dir * 7}` }));
       if (mark.type === "checkpoint") shapes.push(svg("circle", { class: "disc", cx: x, cy: y2, r: 5 }));
       if (mark.type === "guard") {
-        shapes.push(mark.events.some((i) => run.events[i].d.decision === "deny")   // a refusal is never hidden by a merge
+        shapes.push(refused
           ? svg("path", { class: "cross", d: `M${x - 5},${y2 - 5} L${x + 5},${y2 + 5} M${x + 5},${y2 - 5} L${x - 5},${y2 + 5}` })
           : svg("circle", { class: "ring", cx: x, cy: y2, r: 5 }));
       }
@@ -192,7 +208,7 @@ export class Diagram {
       shapes.push(svg("line", { class: "tick-line", x1: x, x2: x, y1: y1 - 7, y2: y1 + 7 }));
     }
     return svg("g", {
-      class: `mark ${mark.kind} t-${mark.type.replace(/\./g, "-")}`, "data-i": mark.events[0], "data-n": n,
+      class: `mark ${mark.kind} t-${mark.type.replace(/\./g, "-")}${refused ? " refused" : ""}`, "data-i": mark.events[0], "data-n": n,
       on: { click: () => this.onSelect(mark.events) },
     }, svg("title", { text: n > 1 ? `${n} events, first: ${event.label}` : event.label }), ...shapes);
   }

@@ -393,6 +393,51 @@ def main(argv):
         check("the owner's decision is a red disc on their lane", page.locator(".t-checkpoint .disc").count() == 1)
         check("the guard's refusal is a cross, its question a ring",
               page.locator(".t-guard .cross").count() == 1 and page.locator(".t-guard .ring").count() == 1)
+        groups = [("session", "Session"), ("framing", "Framing"), ("build", "Build"), ("review", "Review"),
+                  ("fix-decide", "Fix & decide"), ("other", "Other"), ("system", "System")]   # A14, Other before System
+        named = dict(groups)
+        present = [g for g, _ in groups if any(lane["group"] == g for lane in run["lanes"])]
+        under = page.evaluate("""() => {
+            let group = null;
+            return [...document.querySelectorAll('.diagram .heads > *')].flatMap((n) => {
+              if (n.matches('h3')) { group = n.textContent; return []; }
+              return n.matches('.head') ? [[n.dataset.lane, group]] : [];
+            });
+        }""")
+        check("the lanes are grouped under their role, the groups in A14's order, a lane's own order kept inside its group",
+              page.locator(".diagram .heads h3").all_text_contents() == [named[g] for g in present] and len(present) >= 5
+              and under == [[lane["id"], named[g]] for g in present for lane in run["lanes"] if lane["group"] == g], str(under))
+        heads = page.locator(".diagram .head").evaluate_all(
+            "(hs) => hs.map((h) => [h.dataset.lane, h.querySelector('strong').textContent, h.querySelector('small').textContent])")
+        check("a lane's head gives its name and model",
+              sorted(heads) == sorted([lane["id"], lane["label"], lane.get("model") or ""] for lane in run["lanes"])
+              and any(h[2] for h in heads if h[0].startswith("agent:")), str(heads))
+
+        def told(facts):   # model.js factsLabel
+            found = facts.get("findings", {})
+            return " · ".join(([f'round {facts["round"]}'] if "round" in facts else [])
+                              + [f"{found[s]} {s}" for s in ("blocker", "major", "minor", "question") if s in found]
+                              + ([f'self-review fixed {facts["self_review_fixed"]}'] if "self_review_fixed" in facts else []))
+        want = {lane["id"]: told(lane["facts"]) for lane in run["lanes"] if lane["kind"] == "agent" and told(lane["facts"])}
+        bars = dict(page.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => [t.dataset.lane, t.textContent])"))
+        spoken = dict(page.locator(".diagram .head .sr").evaluate_all("(ss) => ss.map((s) => [s.closest('.head').dataset.lane, s.textContent])"))
+        check("an agent's bar is labelled with its recorded facts only (round, findings, self-review), read in its head too",
+              bars == want == spoken and len(want) < sum(1 for lane in run["lanes"] if lane["kind"] == "agent")
+              and any("round" in t for t in want.values()) and any("self-review" in t for t in want.values()), f"{bars} {spoken}")
+        labelled = page.evaluate("""async () => {
+            const { factsLabel } = await import('/model.js');
+            return [factsLabel({ round: 1, self_review_fixed: 0, findings: { minor: 1, major: 2 } }), factsLabel({}), factsLabel(undefined),
+                    factsLabel({ findings: { question: 3 } })];
+        }""")
+        check("... a recorded 0 is told, an absent fact left out, never null nor an estimate",
+              labelled == ["round 1 · 2 major · 1 minor · self-review fixed 0", "", "", "3 question"], str(labelled))
+        strokes = page.evaluate("""() => [...document.querySelectorAll('.diagram .t-guard')].map((m) => [m.classList.contains('refused'),
+            getComputedStyle(m.querySelector('.shaft')).stroke, getComputedStyle(m.querySelector('.tip')).fill,
+            getComputedStyle(m.querySelector('.cross, .ring')).stroke])""")
+        check("a guard refusal is a red mark, shaft and tip in the signal of its cross; a question keeps the accent",
+              sorted(s[0] for s in strokes) == [False, True]
+              and all(s[1] == s[2] == s[3] for s in strokes if s[0]) and all(s[1] != c[3] for s in strokes if not s[0] for c in strokes if c[0]),
+              str(strokes))
         check("the idle gap is drawn as a break, with its real length",
               page.locator("rect.gap").count() >= 1 and "12 min" in page.locator(".gap-label").first.text_content())
         check("on arrival the whole run is drawn", page.locator(".mark:not(.drawn)").count() == 0
@@ -569,6 +614,11 @@ def main(argv):
         check("an open run says so, and that its steps are derived",
               "still open" in page.locator("#note").text_content() and "derived" in page.locator("#note").text_content())
         check("an agent seen without its spawn is marked", page.locator(".head.orphan").count() == 1)
+        check("... and an agent of no known family goes under Other, before System",
+              page.locator(".diagram .heads h3").all_text_contents()[-2:] == ["Other", "System"]
+              and page.evaluate("[...document.querySelectorAll('.diagram .heads h3')].find((h) => h.textContent === 'Other')"
+                                ".nextElementSibling.matches('.head.orphan')"),
+              str(page.locator(".diagram .heads h3").all_text_contents()))
 
         print("the summary, the switch")
         def figure(n):   # model.js formatCount
@@ -826,6 +876,9 @@ def main(argv):
         contrast = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, forced_colors="active"))
         contrast.goto(f"{base}/#run={run_id}")
         contrast.wait_for_selector(".diagram .mark", state="attached")
+        refusal = contrast.locator(".diagram .mark.refused .cross")
+        check("in forced colours, a guard refusal keeps its cross, stroked",
+              refusal.count() == 1 and refusal.evaluate("(c) => getComputedStyle(c).stroke") != "none")
         contrast.keyboard.press("l")
         current = contrast.locator("#log li[aria-current] > button")
         found = retried(lambda: expect(current).to_have_count(1))

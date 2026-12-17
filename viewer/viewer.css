@@ -148,6 +148,13 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .frame { display: grid; grid-template-columns: var(--head-w) minmax(0, 1fr); overflow: hidden; }
 .heads { border-right: var(--rule) solid var(--line); overflow: hidden; }
 .ruler { height: 24px; border-bottom: var(--rule) solid var(--line); }
+/* a group of lanes (spec A14): a row of its own, the same height in the heads and on the canvas (diagram.js GROUP_H) */
+.lane-group {
+  display: flex; align-items: center; margin: 0; padding: 0 8px; overflow: hidden; white-space: nowrap;
+  border-bottom: var(--rule) solid var(--line); background: var(--bg); color: var(--ink-soft);
+  font: 600 var(--size-small) / 1 var(--font-sans);
+}
+.group-band { fill: var(--bg); }
 .head {
   display: flex; flex-direction: column; justify-content: center; overflow: hidden;
   padding: 0 8px; border-bottom: var(--rule) solid var(--line); white-space: nowrap;
@@ -164,12 +171,13 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .lifeline { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 4; }
 .lifeline.agent { stroke-dasharray: none; stroke-width: var(--rule); }
 .gap { fill: var(--surface-2); }
-.gap-label, .round-label, .step-label, .count { fill: var(--ink-soft); font: var(--size-small) var(--font-mono); }
+.gap-label, .round-label, .step-label, .bar-label, .count { fill: var(--ink-soft); font: var(--size-small) var(--font-mono); }
 .round { fill: none; stroke: var(--ink); stroke-width: var(--rule); stroke-dasharray: 6 3; }
 .round.last { stroke: var(--accent); }
 .round.last + .round-label { fill: var(--accent); }
 .step { fill: none; stroke: var(--ink); stroke-width: 1; }
 .step-label { fill: var(--ink); }
+.bar-label { pointer-events: none; }
 .playhead { stroke: var(--accent); stroke-width: var(--rule); pointer-events: none; }
 
 .mark { cursor: pointer; opacity: 0; transition: opacity 120ms linear; }
@@ -186,6 +194,8 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .cross { stroke: var(--signal); stroke-width: var(--rule-heavy); fill: none; }
 .t-guard .shaft, .t-checkpoint .shaft, .t-answer .shaft { stroke: var(--accent); }
 .t-guard .tip, .t-checkpoint .tip, .t-answer .tip { fill: var(--accent); }
+.mark.refused .shaft { stroke: var(--signal); }
+.mark.refused .tip { fill: var(--signal); }
 .mark.current .shaft, .mark.current .tick-line { stroke-width: var(--rule-heavy); }
 .mark.current .tool, .mark.current .said, .mark.current .turn, .mark.current .many, .mark.current .finding { stroke: var(--accent); stroke-width: var(--rule-heavy); }
 
