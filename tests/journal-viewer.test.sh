@@ -51,7 +51,8 @@ cp -R "$FIX"/memory-20260201T100000-4000-1 "$FIX"/memory-20260202T090000-4001-1 
 mkdir -p "$TMP/learn" && cp "$MEMFIX/learn/candidates.json" "$TMP/learn/"
 python3 "$FIX/gen-large.py" 10000 >"$RUNS/$LARGE/events.jsonl"
 # three runs dated from now (open and live, open and silent, stopped): what the home tells from the clock
-RECENT=($(python3 "$FIX/gen-recent.py" "$RUNS"))
+RECENT=()
+while IFS= read -r d; do RECENT+=("$d"); done < <(python3 "$FIX/gen-recent.py" "$RUNS")
 for d in "${RECENT[@]}"; do
   python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RUNS/$d/events.jsonl" >"$TMP/invalid" 2>&1 \
     && ok "a run dated from now, valid against the schema ($d)" || ko "the run $d is not valid" "$(head -3 "$TMP/invalid")"
