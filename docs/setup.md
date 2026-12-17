@@ -203,6 +203,7 @@ skill: `bin/kit check` only checks its shape, the kit has no checkout of the rep
 | `python` | `back.python` (`manage.py`, `views.py`, `tasks.py`, `management/`, `*settings*.py`), `back.django-orm` (`models.py`, `.objects.`, `select_related(`…), `api.python` (`urls.py`, `serializers.py`, `routers/`), `front.python` (`static/`) | + `review:sql` on `back.django-orm` |
 | `go` | `back.go` (`*.go`), `back.go-sql` (`.QueryContext(…`, `.Exec(…`, `sqlx.`, `gorm.`, `pgx.`), `api.go` (`handler/`, `handlers/`) | + `review:sql` on `back.go-sql` |
 | `rails` | `back.rails` (`app/models/`, `app/controllers/`, `app/mailers/`, `lib/`), `back.activerecord` (`.where(`, `.includes(:x)` / `.includes(x: :y)`, `.joins("…")`, `add_column`, `db/schema.rb`…), `api.rails` (`config/routes.rb`, `app/serializers/`), `front.rails` (`app/views/`, `app/javascript/`, `app/assets/`) | + `review:sql` on `back.activerecord` |
+| `spring` | `back.spring` (`*.java`, `*.kt`), `back.jpa` (`@Query(`, `JdbcTemplate`, `.createQuery(`, `JpaRepository`, `db/migration/`, `db/changelog/`…), `api.spring` (`*Controller.java`, `*Controller.kt`) | + `review:sql` on `back.jpa` |
 
 ```yaml
 workspaces:
@@ -223,7 +224,7 @@ and entries to the `review` and `skills` lists of a neutral sub-area. It never r
 combine (`use: [node, mongodb, sql]`). Without a preset, `perf` falls back to `fix:patch` with
 `performance-optimization`, and no database reviewer is called. A local preset may not reuse a public preset's name:
 `bin/kit check` refuses it; give yours another name and `use:` the public one inside it. No `perf:` agent exists yet
-for Python, Go, Ruby or SQL: the fallback covers them.
+for Python, Go, Ruby, Java or SQL: the fallback covers them.
 
 **Overriding an area for a repo**, at any level of `local/adorno.yaml`: `paths`, `content` and the single roles
 replace; `review` and `skills` add to the public list, and an entry `-x` removes `x`.

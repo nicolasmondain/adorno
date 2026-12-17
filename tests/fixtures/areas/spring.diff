@@ -1,0 +1,70 @@
+diff --git a/src/main/java/com/acme/order/Order.java b/src/main/java/com/acme/order/Order.java
+--- a/src/main/java/com/acme/order/Order.java
++++ b/src/main/java/com/acme/order/Order.java
+@@ -1,0 +1,2 @@
++@Entity
++public class Order { private Long id; }
+diff --git a/src/main/java/com/acme/order/OrderQueries.java b/src/main/java/com/acme/order/OrderQueries.java
+--- a/src/main/java/com/acme/order/OrderQueries.java
++++ b/src/main/java/com/acme/order/OrderQueries.java
+@@ -1,0 +1,3 @@
++public interface OrderQueries {
++  @Query("select o from Order o where o.total > :min")
++  List<Order> findBig(BigDecimal min); }
+diff --git a/src/main/java/com/acme/order/OrderJdbc.java b/src/main/java/com/acme/order/OrderJdbc.java
+--- a/src/main/java/com/acme/order/OrderJdbc.java
++++ b/src/main/java/com/acme/order/OrderJdbc.java
+@@ -1,0 +1,2 @@
++  private final JdbcTemplate jdbc;
++  long count() { return jdbc.queryForObject("select count(*) from orders", Long.class); }
+diff --git a/src/main/java/com/acme/order/OrderSearch.java b/src/main/java/com/acme/order/OrderSearch.java
+--- a/src/main/java/com/acme/order/OrderSearch.java
++++ b/src/main/java/com/acme/order/OrderSearch.java
+@@ -1,0 +1,1 @@
++  List<Order> all() { return em.createQuery("select o from Order o", Order.class).getResultList(); }
+diff --git a/src/main/java/com/acme/order/OrderRepository.java b/src/main/java/com/acme/order/OrderRepository.java
+--- a/src/main/java/com/acme/order/OrderRepository.java
++++ b/src/main/java/com/acme/order/OrderRepository.java
+@@ -1,0 +1,1 @@
++public interface OrderRepository extends JpaRepository<Order, Long> { }
+diff --git a/src/main/java/com/acme/user/UserRepository.java b/src/main/java/com/acme/user/UserRepository.java
+--- a/src/main/java/com/acme/user/UserRepository.java
++++ b/src/main/java/com/acme/user/UserRepository.java
+@@ -1,0 +1,1 @@
++public interface UserRepository extends MongoRepository<User, String> { }
+diff --git a/src/main/java/com/acme/order/OrderController.java b/src/main/java/com/acme/order/OrderController.java
+--- a/src/main/java/com/acme/order/OrderController.java
++++ b/src/main/java/com/acme/order/OrderController.java
+@@ -1,0 +1,2 @@
++@RestController
++public class OrderController { }
+diff --git a/src/main/kotlin/com/acme/health/HealthController.kt b/src/main/kotlin/com/acme/health/HealthController.kt
+--- a/src/main/kotlin/com/acme/health/HealthController.kt
++++ b/src/main/kotlin/com/acme/health/HealthController.kt
+@@ -1,0 +1,1 @@
++class HealthController
+diff --git a/src/main/resources/db/migration/V2__add_total.sql b/src/main/resources/db/migration/V2__add_total.sql
+--- a/src/main/resources/db/migration/V2__add_total.sql
++++ b/src/main/resources/db/migration/V2__add_total.sql
+@@ -1,0 +1,1 @@
++ALTER TABLE orders ADD COLUMN total numeric;
+diff --git a/src/main/resources/db/changelog/002-add-total.yaml b/src/main/resources/db/changelog/002-add-total.yaml
+--- a/src/main/resources/db/changelog/002-add-total.yaml
++++ b/src/main/resources/db/changelog/002-add-total.yaml
+@@ -1,0 +1,1 @@
++databaseChangeLog: []
+diff --git a/src/test/java/com/acme/order/OrderServiceTest.java b/src/test/java/com/acme/order/OrderServiceTest.java
+--- a/src/test/java/com/acme/order/OrderServiceTest.java
++++ b/src/test/java/com/acme/order/OrderServiceTest.java
+@@ -1,0 +1,1 @@
++class OrderServiceTest { }
+diff --git a/pom.xml b/pom.xml
+--- a/pom.xml
++++ b/pom.xml
+@@ -1,0 +1,1 @@
++<artifactId>spring-boot-starter-web</artifactId>
+diff --git a/web/src/orders.ts b/web/src/orders.ts
+--- a/web/src/orders.ts
++++ b/web/src/orders.ts
+@@ -1,0 +1,1 @@
++const q = createQuery(OrdersDocument)
