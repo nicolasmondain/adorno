@@ -438,6 +438,9 @@ def main(argv):
               sorted(s[0] for s in strokes) == [False, True]
               and all(s[1] == s[2] == s[3] for s in strokes if s[0]) and all(s[1] != c[3] for s in strokes if not s[0] for c in strokes if c[0]),
               str(strokes))
+        check("the diagram's title names the workflow only: the summary above holds the run's id, time, tokens and outcome",
+              page.locator(".diagram h2").inner_text() == run["workflow"] and page.locator(".diagram .badge").count() == 0,
+              page.locator(".diagram h2").inner_text())
         check("the idle gap is drawn as a break, with its real length",
               page.locator("rect.gap").count() >= 1 and "12 min" in page.locator(".gap-label").first.text_content())
         check("on arrival the whole run is drawn", page.locator(".mark:not(.drawn)").count() == 0
@@ -608,9 +611,12 @@ def main(argv):
         page.goto(f"{base}/#run={run_id}&b={other_id}")
         expect(page.locator(".diagram")).to_have_count(2)
         check("two runs are drawn one next to the other, with what differs", page.locator(".delta tbody tr").count() == 8)
+        check("... each diagram's title naming its run, as the summary holds the first one only",
+              page.locator(".diagram h2").all_inner_texts() == [f'{run["workflow"]} {run_id}', f'{other["workflow"]} {other_id}'],
+              str(page.locator(".diagram h2").all_inner_texts()))
         page.goto(f"{base}/#run={other_id}")
         expect(page.locator(".diagram")).to_have_count(1)
-        page.wait_for_selector(".diagram .badge.open")
+        page.wait_for_selector("#summary .badge.open")
         check("an open run says so, and that its steps are derived",
               "still open" in page.locator("#note").text_content() and "derived" in page.locator("#note").text_content())
         check("an agent seen without its spawn is marked", page.locator(".head.orphan").count() == 1)

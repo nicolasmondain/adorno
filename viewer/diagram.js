@@ -34,10 +34,8 @@ export class Diagram {
       on: { scroll: () => this.schedule() },
     }, this.canvas);
     this.root = el("section", { class: "diagram", "data-run": run.id },
-      el("h2", {},
-        el("span", { text: run.workflow || "run" }), " ",
-        el("small", { text: `${run.id} · ${formatDuration(run.duration_ms)} · ${formatTokens(run.totals.tokens)}` }), " ",
-        el("span", { class: `badge ${run.open ? "open" : ""}`, text: run.open ? "open run" : run.outcome })),
+      // the summary above tells the run; its id here only tells two compared diagrams apart (viewer.css)
+      el("h2", {}, el("span", { text: run.workflow || "run" }), " ", el("small", { text: run.id })),
       el("div", { class: "frame" }, this.heads, this.scroll));
     parent.append(this.root);
   }

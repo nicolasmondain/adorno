@@ -145,6 +145,7 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 }
 .diagram h2 { margin: 0 0 4px; font-size: var(--size); font-weight: 500; }
 .diagram h2 small { color: var(--ink-soft); }
+#diagrams:not(.compare) .diagram h2 small { display: none; }   /* one run: the summary above gives its id */
 .frame { display: grid; grid-template-columns: var(--head-w) minmax(0, 1fr); overflow: hidden; }
 .heads { border-right: var(--rule) solid var(--line); overflow: hidden; }
 .ruler { height: 24px; border-bottom: var(--rule) solid var(--line); }
