@@ -174,6 +174,11 @@ expect_jq "steps and rounds are not marks of their own" 'all(.events[]; .type !=
 expect_jq "a self-review is a mark of the session, counted, read with its agent and its count" \
   '.totals.counts["self-review"] == 1
    and any(.events[]; .type == "self-review" and .from == "session" and .to == null and .label == "agent:feat:back self-review: 1 fixed")'
+expect_jq "each agent lane's recorded facts: its fix round, its produced findings by severity, its self-review; none recorded, no key" \
+  '[.lanes[] | select(.kind == "agent") | [.instance, .facts]] == [["a-plan", {}], ["a-build", {"self_review_fixed": 1}],
+     ["a-rev-code", {"findings": {"major": 1}}], ["a-rev-sec", {"findings": {"major": 1}}], ["a-rev-pony", {"findings": {"minor": 1}}],
+     ["a-fix-1", {"round": 1}], ["a-rerev-1", {"round": 1}], ["a-fix-2", {"round": 2}], ["a-rerev-2", {"round": 2}]]
+   and ([.lanes[] | select(.kind != "agent") | has("facts")] | any | not)'
 expect_jq "tokens: per lane and per model, adding up to the total" \
   '.totals.tokens == {"in": 32900, "out": 5930, "cache_read": 39300, "cache_write": 51800}
    and ([.totals.by_lane[].in] | add) == 32900 and ([.totals.by_model[].out] | add) == 5930 and (.totals.by_model | keys | length) == 3
@@ -184,6 +189,11 @@ expect_jq "the time map is continuous and increasing, activity keeps its length"
   '.time.segments as $s | all(range(1; $s | length); $s[.].t0 == $s[. - 1].t1 and $s[.].u0 == $s[. - 1].u1)
    and all($s[]; .gap or (.u1 - .u0) == (.t1 - .t0) or (.t1 - .t0) <= 5000) and $s[-1].t1 == 1030100 and .time.width == $s[-1].u1 and .time.width < 1030100'
 expect_jq "the files of the run that can be opened" '[.files[].path] | sort == ["plan.md", "reviews/security.json", "status.md"]'
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("facts", sys.argv[2])))' "$ROOT/bin" "$FIX/facts-20260101T150000-1003-4")"
+expect_jq "a finding or a self-review goes to the last lane of its agent started before it, a panel run's only on its model; merged findings are not counted; a recorded 0 stays" \
+  '[.lanes[] | select(.kind == "agent") | [.instance, .facts]] == [["a-fix", {"self_review_fixed": 2}],
+     ["a-rev", {"findings": {"major": 2, "minor": 1}}], ["a-fix-2", {"round": 1, "self_review_fixed": 0}], ["a-rerev", {"round": 1, "findings": {"minor": 1}}]]'
 status 200 "/api/runs/$F2"
 expect_jq "an open run: both files read together, an agent without spawn kept apart, one still running" \
   '.open and (.events | length) == 13 and ([.lanes[] | select(.kind == "agent") | [.id, .orphan]] == [["agent:r1", false], ["agent:r2", false], ["agent:zz", true]])

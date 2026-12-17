@@ -8,8 +8,9 @@ lanes, totals, the compression of idle time); the viewer only draws.
 
   GET /api/runs                  every journal under the runs folder, newest first (its last event before run.end, guard
                                  refusals, agent names, PR), and the server's `now`
-  GET /api/runs/<id>             one run, normalized: lanes with their group, events with from/to and a label, rounds,
-                                 steps (marked, or phases derived from the agents' families), totals, PR, guard refusals
+  GET /api/runs/<id>             one run, normalized: lanes with their group and recorded facts, events with from/to
+                                 and a label, rounds, steps (marked, or phases derived from the agents' families),
+                                 totals, PR, guard refusals
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
   GET /api/memory                the owner's memory: the profile's rules with their usage and origin, the ready queue,
                                  the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
@@ -402,6 +403,39 @@ def rounds_of(events, lanes, steps, t0, last):
     return rounds
 
 
+def facts_of(events, lanes, rounds, t0):
+    """Each agent lane's `facts`, only what the journal records (A15: a fact it does not hold is no key, never 0):
+    `round`, the fix round it started in (`loop`); `findings`, its findings as produced, by severity;
+    `self_review_fixed`, the count of its self-review. A finding or a self-review names a logical agent (a panel run:
+    `agent@model`); it goes to the last lane of that agent, on that model when named, started before it."""
+    agents = [l for l in lanes if l["kind"] == "agent"]   # in start order
+    for a in agents:
+        a["facts"] = {}
+    by_id = {a["id"]: a for a in agents}
+    for r in rounds:
+        for lane in r["lanes"]:
+            by_id[lane]["facts"]["round"] = r["round"]
+
+    def owner(name, at):
+        logical, _, model = name.partition("@")
+        found = [a for a in agents if a["agent"] and mem.agent_name(a["agent"]) == logical and a["start"] <= at
+                 and (not model or a["model"] == model)]
+        return found[-1] if found else None
+
+    for e in events:
+        at = ms_between(t0, e["t"])
+        if (e["type"] == "finding" and e.get("stage") == "produced" and isinstance(e.get("reviewer"), str)
+                and isinstance(e.get("severity"), str)):
+            a = owner(e["reviewer"], at)
+            if a:
+                found = a["facts"].setdefault("findings", {})
+                found[e["severity"]] = found.get(e["severity"], 0) + 1
+        elif e["type"] == "self-review" and isinstance(e.get("name"), str) and isinstance(e.get("fixed"), int):
+            a = owner(e["name"], at)
+            if a:
+                a["facts"]["self_review_fixed"] = e["fixed"]
+
+
 def listed_files(roots):
     """The text files a run's folders hold, as the paths the file endpoint takes (bounded in depth and number)."""
     out = []
@@ -436,6 +470,7 @@ def normalize(name, folder):
     names = {l["id"]: l["label"] for l in lanes}
     steps = steps_of(events, lanes, t0, last)
     rounds = rounds_of(events, lanes, steps, t0, last)
+    facts_of(events, lanes, rounds, t0)
     # what counts as activity: every event while it lasts, an agent while it lives; waiting for the owner does not
     spans = [(ms_between(t0, e["t"]), ms_between(t0, e["t"]) + (0 if e["type"] == "checkpoint" else duration_of(e)))
              for e in events]
