@@ -97,8 +97,41 @@ expect_jq "a run: what it was, how long, what it cost" \
 expect_jq "a run still open, its transcripts' turns counted with the rest" \
   '.runs[1] | .outcome == "open" and .end == null and .agents == 3 and .events == 13 and .tokens.in == 2500'
 expect_jq "a damaged journal is listed, its unreadable lines counted" '.runs[0] | .bad_lines == 1 and .events == 2 and .workflow == null and .outcome == "open"'
-printf '%s\n' '{"v":1,"t":"2026-01-01T13:00:09.000Z","run":"20260101T130000-1002-3","session":"sess-f3","actor":"session","parent":null,"type":"tool.call","tool":"Read","input":"a"}' >>"$RUNS/$F3/events.jsonl"
+expect_jq "the server's own instant, in UTC: what is live or silent is told when drawn, never cached in a summary" \
+  '(.now | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$")) and ((.now | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) - now | fabs) < 60
+   and all(.runs[]; has("now") | not)'
+expect_jq "what the home needs of a run: its last event before run.end, the guard's refusals (not its questions), its agents by name, no PR for a branch push" \
+  '.runs[2] | .last == {t: "2026-01-01T10:17:09.000Z", label: "main session to You: reply"} and .guard_denied == 1 and .pr == null
+   and .agent_names == ["core-planner", "feat-back", "fix-patch", "review-code", "review-ponytail", "review-security"]'
+expect_jq "... an agent without a recorded type has no name, the last event reads as in the run view" \
+  '.runs[1] | .last == {t: "2026-01-01T12:00:40.000Z", label: "review-code returns"} and .guard_denied == 0 and .pr == null
+   and .agent_names == ["review-code", "review-security"]'
+expect_jq "... a run without agents" '.runs[0] | .agent_names == [] and .guard_denied == 0 and .pr == null and .last.t == "2026-01-01T13:00:05.000Z"'
+printf '%s\n' '{"v":1,"t":"2026-01-01T13:00:09.000Z","run":"20260101T130000-1002-3","session":"sess-f3","actor":"session","parent":null,"type":"github","action":"ready_pr","target":"acme/app#7"}' >>"$RUNS/$F3/events.jsonl"
 get /api/runs; expect_jq "a journal that grew is read again" '.runs[0].events == 3'
+expect_jq "... the PR its GitHub event names" \
+  '.runs[0] | .pr == {repo: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7"} and .last == {t: "2026-01-01T13:00:09.000Z", label: "GitHub ready_pr: acme/app#7"}'
+printf '%s\n' '{"v":1,"t":"2026-01-01T13:00:10.000Z","run":"20260101T130000-1002-3","session":"sess-f3","actor":[],"parent":null,"type":"tool.call","tool":"Bash"}' >>"$RUNS/$F3/events.jsonl"
+status 200 /api/runs
+expect_jq "... and an event whose actor is not a name counts as unreadable, the list still served" \
+  '.runs[0] | .bad_lines == 2 and .events == 3 and .last.t == "2026-01-01T13:00:09.000Z"'
+mkdir -p "$TMP/bare/empty" "$TMP/bare/ended"; : >"$TMP/bare/empty/events.jsonl"
+printf '%s\n' '{"v":1,"t":"2026-01-01T09:00:00.000Z","run":"20260101T090000-1-1","session":"s","actor":"session","parent":null,"type":"run.end","outcome":"stopped"}' \
+  >"$TMP/bare/ended/events.jsonl"
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps([kit_serve.summarize(n, sys.argv[2] + "/" + n) for n in ("empty", "ended")]))' "$ROOT/bin" "$TMP/bare")"
+expect_jq "a run with nothing to tell last (an empty journal, or run.end alone) has no last event, no refusal, no agent" \
+  'map([.last, .guard_denied, .agent_names, .outcome]) == [[null, 0, [], "open"], [null, 0, [], "stopped"]]'
+
+got="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+gh = lambda **f: dict(type="github", **f)
+print(json.dumps([kit_serve.pr_of(e) for e in (
+    [gh(action="open_pr", target="acme/app@feat/x", url="https://github.com/acme/app/pull/12")],
+    [gh(action="review", target="acme/app#3", url="https://github.com/acme/app/pull/3#pullrequestreview-9"), gh(action="ready_pr", target="acme/lib#40")],
+    [gh(action="push", target="acme/app@feat/x"), gh(action="ci_rerun", target="acme/app run 77"), {"type": "tool.call", "url": "https://github.com/acme/app/pull/5"}],
+    [gh(action="review", url="https://github.com/ac\"me/app/pull/6"), gh(action="review", url="https://github.com/acme/a?p=1/pull/6"), gh(action="ready_pr", target="acme/<b>#8")])]))' "$ROOT/bin")"
+[ "$got" = '[{"repo": "acme/app", "number": 12, "url": "https://github.com/acme/app/pull/12"}, {"repo": "acme/lib", "number": 40, "url": "https://github.com/acme/lib/pull/40"}, null, null]' ] \
+  && ok "a PR from its URL or its target, the last one named; a branch push, a CI rerun, another event or an owner/repo GitHub could not name names none" || ko "the PR of a run" "$got"
 
 echo "read"
 status 200 "/api/runs/$F1"
@@ -166,7 +199,7 @@ expect_jq "a failed Edit is not a file the agent wrote" \
   '(.events | length) == 14 and ([.lanes[] | select(.id == "agent:r1") | .wrote[].path] == ["'"$TMP"'/workspaces/acme__app/pr-7/.agent-run/review-1/reviews/code.json"])'
 status 200 "/api/runs/$F3"
 expect_jq "a damaged journal still reads: what is unknown is kept as a mark" \
-  '.bad_lines == 1 and .workflow == null and any(.events[]; .type == "future.thing" and .from == "session" and .to == null)'
+  '.bad_lines == 2 and .workflow == null and any(.events[]; .type == "future.thing" and .from == "session" and .to == null)'
 for bad in nope active .. %2e%2e "$F1/../$F2" linked-20260101T140000-1-1 no-journal-20260101T090000-1-1; do status 404 "/api/runs/$bad"; done
 
 echo "file"
@@ -192,8 +225,9 @@ echo "requests"
 status 403 /api/runs -H "Host: evil.test"
 status 403 /api/runs -H "Host: 127.0.0.1:1"
 status 200 /api/runs -H "Host: localhost:$PORT"
-status 405 /api/runs -X POST
-status 405 "/api/runs/$F1" -X DELETE
+for verb in POST PUT DELETE PATCH OPTIONS; do
+  for p in /api/runs "/api/runs/$F1" "/api/runs/$F1/file?path=plan.md" / /icon.svg; do status 405 "$p" -X "$verb"; done
+done
 get /api/runs -H "Origin: http://evil.test"
 [ -z "$(header access-control-allow-origin)" ] && ok "no CORS header, whoever asks" || ko "CORS header sent"
 [ "$(header cache-control)" = "no-store" ] && [ "$(header referrer-policy)" = "no-referrer" ] && header content-security-policy | grep -q "default-src 'self'" \
@@ -218,6 +252,8 @@ status 200 /index.html
 status 200 /a.css; [ "$(header content-type)" = "text/css; charset=utf-8" ] && ok "css" || ko "css type"
 status 200 /app.js; [ "$(header content-type)" = "text/javascript; charset=utf-8" ] && ok "javascript" || ko "js type"
 status 200 /fonts/f.woff2; [ "$(header content-type)" = "font/woff2" ] && ok "fonts" || ko "font type"
+status 200 /icon.svg; [ "$(header content-type)" = "image/svg+xml" ] && cmp -s "$TMP/body" "$ROOT/docs/assets/icon/adorno.svg" \
+  && ok "the adorno icon, served from its one file in docs/" || ko "icon type or body"
 for bad in /.env /linked.txt /fonts /fonts/ /../runs/$F1/plan.md /%2e%2e/bin/kit /index.html/ /nope.js; do status 404 "$bad"; done
 
 echo "a run with many idle gaps"
@@ -335,22 +371,35 @@ python3 -B -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 import kit_serve
-read = kit_serve.mem.scan_run
+scan, read = kit_serve.mem.scan_run, kit_serve.read_journal
+def scanned(folder):
+    print("scan", folder, file=sys.stderr, flush=True)
+    return scan(folder)
 def counted(folder):
-    print(folder, file=sys.stderr, flush=True)
+    print("read", folder, file=sys.stderr, flush=True)
     return read(folder)
-kit_serve.mem.scan_run = counted
+kit_serve.mem.scan_run, kit_serve.read_journal = scanned, counted
 sys.exit(kit_serve.serve(0, sys.argv[2], sys.argv[3]))' "$ROOT/bin" "$LARGE" "$TMP/viewer" >"$TMP/url7" 2>"$TMP/scans" & SERVERS="$SERVERS $!"
+scans() { grep -c "^$1 " "$TMP/scans"; }
 URL="$(wait_url "$TMP/url7")"
 got="$(curl -s -o "$TMP/body" -w '%{http_code} %{time_total}' "$URL/api/memory")"; out="$(cat "$TMP/body")"; took="${got#* }"
 expect_jq "started without a profile nor a memory folder: those parts are empty" '.window.runs == 10 and .profile == false and .files == [] and .rules == []'
 [ "${got%% *}" = 200 ] && python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... ten journals of 10 000 events read in ${took}s" || ko "the memory is slow to compute" "${took}s"
 get /api/memory
-[ "$(wc -l <"$TMP/scans" | tr -d ' ')" = 10 ] && ok "a second request reads no unchanged journal again" || ko "journals read again" "$(wc -l <"$TMP/scans")"
+[ "$(scans scan)" = 10 ] && ok "a second request reads no unchanged journal again" || ko "journals read again" "$(scans scan)"
+got="$(curl -s -o "$TMP/body" -w '%{http_code} %{time_total}' "$URL/api/runs")"; out="$(cat "$TMP/body")"; took="${got#* }"
+expect_jq "the list of the ten journals, each with what the home needs" \
+  '(.runs | length) == 10 and ([.runs[].events] | unique | length) == 1 and all(.runs[]; .events > 9000 and (.last.t | type) == "string" and (.agent_names | length) == 2 and (.guard_denied | type) == "number")'
+[ "${got%% *}" = 200 ] && python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... listed in ${took}s" || ko "the list is slow to compute" "${took}s"
+get /api/runs
+[ "$(scans read)" = 10 ] && ok "... a second list reads no unchanged journal again" || ko "journals read again for the list" "$(scans read)"
 printf '%s\n' '{"v":1,"t":"2026-01-02T12:00:00.000Z","run":"20260102T090000-2000-9","session":"sess-large","actor":"session","parent":null,"type":"tool.call","tool":"Read","input":"a"}' \
   >>"$LARGE/large-20260102T090000-2000-3/events.jsonl"
 get /api/memory
-[ "$(wc -l <"$TMP/scans" | tr -d ' ')" = 11 ] && ok "... and only the journal that grew" || ko "journals read after an append" "$(wc -l <"$TMP/scans")"
+[ "$(scans scan)" = 11 ] && ok "... and only the journal that grew" || ko "journals read after an append" "$(scans scan)"
+get /api/runs
+[ "$(scans read)" = 11 ] && expect_jq "... the same for the list" '[.runs[].events] | sort | .[9] == .[0] + 1 and .[8] == .[0]' \
+  || ko "journals read again for the list after an append" "$(scans read)"
 
 echo "read-only"
 [ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3")" ] \

@@ -6,11 +6,13 @@ page of another site cannot reach it through DNS rebinding), sends no CORS heade
 serves a file outside a run's own folders. It does every computation a reader could get silently wrong (order,
 lanes, totals, the compression of idle time); the viewer only draws.
 
-  GET /api/runs                  every journal under the runs folder, newest first
+  GET /api/runs                  every journal under the runs folder, newest first (its last event before run.end, guard
+                                 refusals, agent names, PR), and the server's `now`
   GET /api/runs/<id>             one run, normalized: lanes, events with from/to and a label, rounds, steps, totals
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
   GET /api/memory                the owner's memory: the profile's rules with their usage and origin, the ready queue,
                                  the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
+  GET /icon.svg                  the adorno icon (docs/assets/icon/adorno.svg, its one copy): the header's and the favicon
   GET /…                         the viewer's own files
 """
 import importlib.util
@@ -36,6 +38,7 @@ FILES_LISTED, FILES_DEPTH = 200, 3
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
                  ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
                  ".svg": "image/svg+xml"}
+ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "assets", "icon", "adorno.svg")
 CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 TOKEN_KEYS = ("in", "out", "cache_read", "cache_write")
 COMMON = ("v", "t", "run", "session", "actor", "parent", "type", "dur")
@@ -70,6 +73,8 @@ def read_journal(folder):
                     datetime.strptime(event["t"], TIME)
                     if not isinstance(event.get("type"), str):
                         raise ValueError("no type")
+                    if not isinstance(event.get("actor"), (str, type(None))):
+                        raise ValueError("actor is not a name")
                 except (ValueError, KeyError, TypeError):
                     bad += 1
                     continue
@@ -114,21 +119,49 @@ def head(events):
     return begin, end, first, last
 
 
+REPO = r"([A-Za-z0-9-]+/[A-Za-z0-9._-]+)"   # owner/repo in the characters GitHub allows
+PR_URL = re.compile(rf"^https://github\.com/{REPO}/pull/(\d+)(?!\d)")
+PR_TARGET = re.compile(rf"^{REPO}#(\d+)(?!\d)")
+
+
+def pr_of(events):
+    """The PR a run's `github` events name (`owner/repo#N` as target, or a pull URL), or None: a branch push names none."""
+    found = None
+    for e in events:
+        if e["type"] == "github":
+            m = PR_URL.match(str(e.get("url") or "")) or PR_TARGET.match(str(e.get("target") or ""))
+            if m:   # shortcut: one PR per run, the last one named; a list when a run handling several (review:requested) needs it
+                found = {"repo": m.group(1), "number": int(m.group(2)),
+                         "url": f"https://github.com/{m.group(1)}/pull/{m.group(2)}"}
+    return found
+
+
 def summarize(name, folder):
+    """A run in the list. Nothing in it depends on the time it is read (the cache keeps it while the journal does
+    not change): the list's `now` says what live or silent means."""
     events, bad = read_journal(folder)
     begin, end, first, last = head(events)
     tokens = {k: 0 for k in TOKEN_KEYS}
+    types = {}
     for e in events:
         got = tokens_of(e)
         if got:
             add_tokens(tokens, got)
+        about = e.get("agent")
+        if agent_id(e) and isinstance(about.get("type"), str):
+            types.setdefault(agent_id(e), about["type"])
     agents = {a for e in events for a in (agent_id(e), e.get("actor")) if isinstance(a, str) and a.startswith("agent:")}
+    names = dict({a: short(types.get(a)) for a in agents}, you="You", session="main session")   # as lanes_of names them
     size = sum(s[0] for s in stamp(folder) if s)
     return {"id": name, "run": begin.get("run") or (events[0].get("run") if events else None),
             "workflow": begin.get("workflow"), "mode": begin.get("mode"), "level": begin.get("level"),
             "repos": begin.get("repos") or [], "start": first, "end": end["t"] if end else None, "duration_ms": last,
             "outcome": (end.get("outcome") or "ended") if end else "open", "agents": len(agents), "events": len(events),
-            "bad_lines": bad, "tokens": tokens, "size": size}
+            "bad_lines": bad, "tokens": tokens, "size": size,
+            # what happened last, run.end aside: what a stopped run was doing when it stopped
+            "last": next(({"t": e["t"], "label": label_of(e, names)} for e in reversed(events) if e["type"] != "run.end"), None),
+            "guard_denied": sum(1 for e in events if e["type"] == "guard" and e.get("decision") == "deny"),
+            "agent_names": sorted({short(t) for t in types.values()}), "pr": pr_of(events)}
 
 
 # ── one run, normalized ───────────────────────────────────────────────────────────────────────────────────────────
@@ -525,7 +558,8 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(url.path)
         try:
             if path == "/api/runs":
-                return self.reply(200, {"runs": self.summaries()})
+                return self.reply(200, {"runs": self.summaries(), "now": datetime.now(timezone.utc).isoformat(
+                    timespec="milliseconds").replace("+00:00", "Z")})
             if path == "/api/memory":
                 return self.reply(200, memory_of(self.runs, self.profile, self.memory, self.scans))
             if path.startswith("/api/runs/"):
@@ -598,7 +632,7 @@ def serve(port, runs, viewer, profile=None, memory=None):
         print(f"kit serve: cannot listen on 127.0.0.1:{port} ({e.strerror}): pass another --port", file=sys.stderr)
         return 1
     bound = server.server_address[1]
-    Handler.runs, Handler.static = os.path.realpath(runs), static_files(viewer)
+    Handler.runs, Handler.static = os.path.realpath(runs), {**static_files(viewer), "/icon.svg": ICON}
     Handler.profile, Handler.memory = profile, memory
     Handler.hosts = (f"127.0.0.1:{bound}", f"localhost:{bound}")
     print(f"http://127.0.0.1:{bound}/", flush=True)

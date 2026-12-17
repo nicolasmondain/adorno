@@ -1,23 +1,50 @@
-/* The only file that holds colours, fonts and sizes: "Das Neue Frankfurt" — paper, black rules, one signal red.
-   Everything else reads these through var(--…). Jost and IBM Plex Mono are named first and fall back to the
-   system's own until their files are added next to this one (fonts/ + @font-face here). */
+/* The only file that holds colours, fonts, radii and shadows: "Soft tool", in two themes taken from the adorno icon
+   (docs/assets/icon/adorno.svg): its background #141413, its light #FAF9F5, its jacket's terracotta (suit-grad) as
+   the one accent. Dark is the default; light when <html data-theme="light"> (theme.js). Every text colour passes
+   4.5:1 on its theme's background and surface; the signal (a refusal, a failure) is a rose, apart from the accent,
+   and always comes with a shape or a weight of its own. Inter and JetBrains Mono are named first and fall back to
+   the system's own: no font is downloaded. Everything else reads these through var(--…). */
 :root {
-  --paper: #f3f0e8;
-  --paper-deep: #e8e4d8;
-  --ink: #111111;
-  --ink-soft: #5a564c;
-  --rule-soft: #c8c3b4;
-  --red: #c8231a;
+  color-scheme: dark;
+  --bg: #141413;          /* the icon's background */
+  --surface: #1c1a18;     /* a card, raised */
+  --surface-2: #2b2825;   /* hover, a silence in the diagram */
+  --ink: #faf9f5;         /* 17.5:1 on --bg */
+  --ink-soft: #a89e8e;    /* 7.0:1 on --bg, 6.6:1 on --surface */
+  --line: #2b2825;        /* 1 px rules */
+  --line-strong: #756c60; /* a control's edge: 3.6:1 on --bg, 3.4:1 on --surface (WCAG 1.4.11) */
+  --accent: #d97757;      /* suit-grad 55 %: 5.9:1 on --bg, 5.6:1 on --surface */
+  --on-accent: #141413;   /* 5.9:1 on --accent */
+  --accent-tint: color-mix(in srgb, var(--accent) 18%, transparent); /* a current row: --ink-soft still passes 4.5:1 */
+  --signal: #ff6f8e;      /* 7.0:1 on --bg, 6.5:1 on --surface */
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 16px rgb(0 0 0 / 0.25);
   --forced-mark: Highlight; /* a system colour: forced-colors mode keeps it where it replaces the others */
 
-  --font-sans: "Jost", "Futura", "Avenir Next", "Century Gothic", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --size: 15px;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --size: 14px;
   --size-small: 12px;
 
-  --rule: 1.5px;
-  --rule-heavy: 3px;
+  --radius: 10px;
+  --radius-small: 6px;
+  --rule: 1px;
+  --rule-heavy: 2px;
   --gap: 12px;
   --head-w: 200px;
   --panel-w: 380px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #faf9f5;
+  --surface: #ffffff;
+  --surface-2: #eae3d5;
+  --ink: #141413;         /* 17.5:1 on --bg */
+  --ink-soft: #5e574e;    /* 6.8:1 on --bg, 7.1:1 on --surface */
+  --line: #e5dfd3;
+  --line-strong: #8c8272; /* 3.6:1 on --bg, 3.8:1 on --surface */
+  --accent: #9e482e;      /* the jacket's shade (#B85A3D gives 4.4:1 here): 5.8:1 on --bg, 6.1:1 on --surface */
+  --on-accent: #faf9f5;   /* 5.8:1 on --accent */
+  --signal: #b3123b;      /* 6.5:1 on --bg, 6.9:1 on --surface */
+  --shadow: 0 1px 2px rgb(20 20 19 / 0.06), 0 6px 16px rgb(20 20 19 / 0.07);
 }

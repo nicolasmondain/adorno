@@ -4,6 +4,7 @@
 import { el } from "./dom.js";
 import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, tOf, tokenPrefix, uOf, visible } from "./model.js";
+import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, showFile } from "./ui.js";
 
@@ -14,7 +15,9 @@ const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead a
 
 const state = {
   runs: [],        // the list (GET /api/runs)
-  filters: {},
+  now: 0,          // its `now`, in ms: what live, silent and today are told against
+  home: { workflow: "", query: "", days: {} }, // the home's chip, its search and the days the reader opened or closed
+  find: false,     // ⌘K away from the home: focus the search once the home is drawn
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
   diagrams: [],
   prefix: null,    // token prefix sums of the first run
@@ -58,26 +61,30 @@ function go(ids) {
   else location.hash = hash;
 }
 
+function nav(current) {
+  for (const link of document.querySelectorAll(".top nav a")) {
+    if (link.id === current) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+// The list a run is compared with.
 function picker() {
-  renderPicker($("picker"), state.runs, state.filters, state.open[0]?.id, {
+  renderPicker($("picker"), state.runs, state.open[0]?.id, {
     onOpen: (id) => go([id]),
     onCompare: (id) => go([state.open[0].id, id]),
-    onFilter: (key, value) => {
-      state.filters[key] = value;
-      picker();
-      $("picker").querySelector(`[data-filter="${key}"]`)?.focus();
-    },
   });
 }
 
 async function loadRuns() {
   try {
-    state.runs = (await (await api("/api/runs")).json()).runs;
+    const list = await (await api("/api/runs")).json();
+    state.runs = list.runs;
+    state.now = Date.parse(list.now);
     say("");
   } catch (error) {
     say(`The runs could not be read (${error.message}).`);
   }
-  picker();
 }
 
 async function route() {
@@ -85,9 +92,10 @@ async function route() {
   closePanel();
   const onMemory = location.hash === "#memory";
   $("memory").hidden = !onMemory;
+  $("runs").hidden = true;
   if (onMemory) {
     // the owner's memory, read only (validated in /adorno-profile-learn); no run is open there
-    $("to-memory").setAttribute("aria-current", "page");
+    nav("to-memory");
     state.open = [];
     $("stage").hidden = true;
     $("picker").hidden = true;
@@ -102,13 +110,16 @@ async function route() {
     $("memory").querySelector("h2").focus();
     return;
   }
-  $("to-memory").removeAttribute("aria-current");
   const ids = hashRuns();
+  nav(ids.length ? null : "to-runs");
   if (!ids.length) {
     state.open = [];
     $("stage").hidden = true;
-    $("picker").hidden = false;
-    picker();
+    $("picker").hidden = true;
+    $("runs").hidden = false;
+    renderHome($("runs"), state.runs, state.now, state.home);
+    if (state.find) $("search").focus();
+    state.find = false;
     return;
   }
   try {
@@ -342,6 +353,15 @@ function setSpeed(speed) {
 }
 
 function keyboard(event) {
+  // ⌘K / Ctrl+K: the home's search, from any view
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if ($("runs").hidden) {
+      state.find = true;
+      go([]);
+    } else $("search").focus();
+    return;
+  }
   const typing = event.target.closest("input, select, textarea, dialog");
   if (event.key === "Escape") {
     closePanel();
@@ -382,7 +402,7 @@ function keyboard(event) {
 function start() {
   $("speed").replaceChildren(...SPEEDS.map((s) => el("option", { value: String(s), text: `${s}×`, selected: s === 1 || null })));
   $("keys").replaceChildren(...KEYS.flatMap(([key, does]) => [el("dt", { text: key }), el("dd", { text: does })]));
-  $("home").addEventListener("click", (event) => { event.preventDefault(); go([]); });
+  for (const home of [$("home"), $("to-runs")]) home.addEventListener("click", (event) => { event.preventDefault(); go([]); });
   $("play").addEventListener("click", () => (state.playing ? pause() : play()));
   $("back").addEventListener("click", () => step(-1));
   $("forward").addEventListener("click", () => step(1));
