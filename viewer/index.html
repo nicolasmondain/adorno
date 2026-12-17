@@ -4,19 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>adorno — run journal</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="viewer.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <header class="top">
+    <img class="logo" src="icon.svg" alt="adorno icon" width="28" height="28">
     <h1><a href="#" id="home">adorno</a> <span>run journal</span></h1>
     <p id="status" role="status"></p>
-    <a href="#memory" id="to-memory">memory</a>
+    <nav aria-label="Views"><a href="#" id="to-runs">Runs</a> <a href="#memory" id="to-memory">Memory</a></nav>
+    <button id="theme" type="button" aria-pressed="false">Light theme</button>
   </header>
 
   <main>
-    <section id="picker" aria-label="Runs"></section>
+    <section id="runs" aria-label="Runs" hidden></section>
+
+    <section id="picker" aria-label="Compare with" hidden></section>
 
     <section id="memory" aria-label="Memory" hidden></section>
 

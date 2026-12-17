@@ -4,18 +4,22 @@
 # ///
 """Browser smoke test of the journal viewer (viewer/), driven by the keyboard, against a running `kit serve`.
 
-Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN SCREENSHOT.png
+Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN STOPPED_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
-A second screenshot, the text log with a focused row, goes next to the first as viewer-log-focus.png.
+LIVE_RUN and SILENT_RUN are open runs dated from now, STOPPED_RUN a run stopped today (tests/fixtures/journal/gen-recent.py).
+Three more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
+viewer-home-light.png, the text log with a focused row as viewer-log-focus.png.
 Exit: 0 every check passed, 1 a check failed, 77 no browser to run them in (tests/journal-viewer.test.sh says so).
 The one place where the Playwright version is pinned; the test runs it with `uv run --offline`, so nothing is
 downloaded behind your back.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 NO_BROWSER = 77
 passed = failed = 0
@@ -40,10 +44,10 @@ def main(argv):
     if argv == ["--install"]:
         extra = ["--with-deps"] if os.environ.get("GITHUB_ACTIONS") and sys.platform.startswith("linux") else []
         return subprocess.run([sys.executable, "-m", "playwright", "install", *extra, "chromium"]).returncode
-    if len(argv) != 5:
+    if len(argv) != 8:
         print(__doc__, file=sys.stderr)
         return 2
-    base, run_id, other_id, large_id, shot = argv
+    base, run_id, other_id, large_id, live_id, silent_id, stopped_id, shot = argv
     try:
         from playwright.sync_api import Error, expect, sync_playwright
     except ImportError:
@@ -56,6 +60,10 @@ def main(argv):
             print(f"no browser: {str(e).splitlines()[0]}", file=sys.stderr)
             return NO_BROWSER
         problems, elsewhere = [], []
+        # Every page reads the clock in the zone where it is now about noon: the runs gen-recent.py dates up to two
+        # hours back start today at any hour the test runs (CI runs in UTC), midnight included.
+        offset = 12 - datetime.now(timezone.utc).hour
+        zone, here = f"Etc/GMT{-offset:+d}", timezone(timedelta(hours=offset))
 
         def retried(assertion):
             """A state the page reaches in time (a retried Playwright assertion: the page's policy forbids the eval a
@@ -75,18 +83,306 @@ def main(argv):
             page.on("request", lambda r: None if r.url.startswith(base) else elsewhere.append(r.url))
             return page
 
-        page = watch(browser.new_page(viewport={"width": 1280, "height": 800}))
+        page = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}))
         stage = page.locator("#stage")
 
-        print("the runs")
+        print("the home")
+        got = api(base, "/api/runs")
+        listed, now = got["runs"], datetime.fromisoformat(got["now"].replace("Z", "+00:00"))
         page.goto(base + "/")
-        page.wait_for_selector("table.runs tbody tr")
-        check("the page lists the runs", page.locator("table.runs tbody tr").count() >= 3)
-        page.select_option('[data-filter="outcome"]', "open")
-        check("a filter narrows the list", page.locator("table.runs tbody tr").count() == 2,
-              str(page.locator("table.runs tbody tr").count()))
-        page.select_option('[data-filter="outcome"]', "")
-        page.focus(f'tr[data-run="{run_id}"] button.open')
+        page.wait_for_selector("#runs .day")
+        check(f"the page reads the clock at about noon ({zone}), whatever the hour the test runs at",
+              page.evaluate("new Date().getHours()") in (12, 13), str(page.evaluate("new Date().toString()")))
+        page.mouse.move(0, 0)
+        page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home.png"), full_page=True)
+        toggles = page.locator(".day-toggle")
+        days = toggles.evaluate_all("(ts) => ts.map((t) => [t.textContent, t.getAttribute('aria-expanded'), t.querySelector('.count').textContent])")
+        check("the header's nav says the runs are the page shown",
+              page.locator("#to-runs").get_attribute("aria-current") == "page" and page.locator("#to-memory").get_attribute("aria-current") is None)
+        check("today's group comes first and open, every earlier day collapsed with its count",
+              days[0][0].startswith("Today") and days[0][1] == "true" and len(days) >= 3
+              and all(d[1] == "false" and (d[2].endswith(" runs") or d[2] == "1 run") for d in days[1:]), str(days))
+        check("... and only the rows of the open day are in the page",
+              page.locator("tr[data-run]").count() == page.locator(".day").first.locator("tr[data-run]").count() == int(days[0][2].split()[0]),
+              str(page.locator("tr[data-run]").count()))
+        earlier = toggles.nth(1)
+        earlier.focus()
+        page.keyboard.press("Enter")
+        check("Enter on an earlier day opens it, its rows in the page",
+              earlier.get_attribute("aria-expanded") == "true"
+              and page.locator(".day").nth(1).locator("tr[data-run]").count() == int(days[1][2].split()[0]))
+        page.keyboard.press("Space")
+        check("... and Space closes it again", earlier.get_attribute("aria-expanded") == "false"
+              and page.locator(".day").nth(1).locator("tr[data-run]").count() == 0)
+        for i in range(1, len(days)):
+            toggles.nth(i).focus()
+            page.keyboard.press("Enter")
+        check("every day open, every run is a row", page.locator("tr[data-run]").count() == len(listed))
+        lefts = page.evaluate("[...document.querySelectorAll('#runs tr[data-run]')].map((r) => [...r.cells].map((c) => Math.round(c.getBoundingClientRect().left)).join(' '))")
+        check("... its columns lined up from one day to the next", len(set(lefts)) == 1, str(sorted(set(lefts))))
+        # between the phone and the desk: a row still names its workflow on one line, whichever layout draws it (a run
+        # with no workflow shows its id, which a table's column may wrap)
+        for width in (760, 800, 961):   # 961: the narrowest window that still draws the table
+            page.set_viewport_size({"width": width, "height": 800})
+            rows = page.evaluate("""[...document.querySelectorAll('#runs tr[data-run]')].map((r) => {
+              const cell = r.cells[0], link = cell.querySelector('a');
+              return { named: link.textContent !== link.title, cell: Math.round(cell.getBoundingClientRect().width), link: Math.round(link.getBoundingClientRect().width), lines: link.getClientRects().length,
+                       row: Math.round(r.getBoundingClientRect().height), table: getComputedStyle(cell).display === 'table-cell',
+                       lefts: [...r.cells].map((c) => Math.round(c.getBoundingClientRect().left)).join(' ') };
+            })""")
+            named = [r for r in rows if r["named"]]
+            worst = [max(named, key=lambda r: r["lines"]), min(named, key=lambda r: r["cell"] - r["link"]), max(named, key=lambda r: r["row"])]
+            check(f"at {width} px a workflow's link to its run is on one line, in a cell wide enough for it, the row at most 60 px tall",
+                  len(named) >= 5 and all(r["lines"] == 1 and r["cell"] >= r["link"] and r["row"] <= 60 for r in named), str(worst))
+            check(f"... and at {width} px a row drawn as a table leaves its workflow 120 px, lined up from day to day",
+                  any(r["table"] for r in rows) == (width > 960) and all(not r["table"] or r["cell"] >= 120 for r in rows) and len({r["lefts"] for r in rows if r["table"]}) <= 1, str(worst[1]))
+            check(f"... and at {width} px the page never scrolls sideways",
+                  page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        page.set_viewport_size({"width": 1280, "height": 800})
+        named = page.locator(".day-toggle").evaluate_all("(ts) => ts.map((t) => getComputedStyle(t, '::before').content)")
+        check("a day's name is its label and count, the triangle is not read",
+              page.get_by_role("button", name=re.compile(r"^Today · ")).count() == 1
+              and page.get_by_role("button", name=re.compile(r"^[▸▾]")).count() == 0, str(named[:2]))
+        agents = next(r["agents"] for r in listed if r["id"] == run_id)
+        check("a wide window reads agents and tokens out under their column heads, as bare figures",
+              page.locator(f'tr[data-run="{run_id}"] td:nth-child(6)').inner_text() == str(agents), page.locator(f'tr[data-run="{run_id}"] td:nth-child(6)').inner_text())
+        check("the workflow is a link to the run, not a button",
+              page.locator(f'tr[data-run="{run_id}"] td:first-child a[href="#run={run_id}"]').count() == 1
+              and page.locator("#runs tr button").count() == 0)
+        state = lambda rid: page.locator(f'tr[data-run="{rid}"] .badge').first.text_content()
+        check("an open run whose last event is minutes old reads live, one silent for over an hour with no token reads silent",
+              state(live_id) == "live" and state(silent_id) == "silent"
+              and page.locator(f'tr[data-run="{silent_id}"] .meter.dashed').count() == 1, f"{state(live_id)} {state(silent_id)}")
+        denied = {r["id"]: r["guard_denied"] for r in listed}
+        check("a run's guard refusals show as a count on its row",
+              page.locator(f'tr[data-run="{live_id}"] .guard').text_content() == f"{denied[live_id]} refused"
+              and page.locator(f'tr[data-run="{other_id}"] .guard').count() == 0 and denied[live_id] == 1)
+        check("duration and tokens out are a bar and a text", page.locator(f'tr[data-run="{run_id}"] .measure .meter').count() == 2)
+        chosen = next(r["workflow"] for r in listed if r["id"] == other_id)
+        counted_runs = sum(1 for r in listed if r["workflow"] == chosen)
+        page.focus(f'.chip[data-workflow="{chosen}"]')
+        page.keyboard.press("Enter")
+        chip = page.locator(f'.chip[data-workflow="{chosen}"]')
+        check("a workflow chip shows its count, and Enter on it narrows the rows to that workflow",
+              chip.get_attribute("aria-pressed") == "true" and chip.locator(".count").text_content() == str(counted_runs)
+              and page.locator("tr[data-run]").count() == counted_runs
+              and page.evaluate("document.activeElement.matches('.chip[aria-pressed=true]')"),
+              str(page.locator("tr[data-run]").count()))
+        page.focus('.chip[data-workflow=""]')
+        page.keyboard.press("Enter")
+        check("... and the chip 'all' gives every run back", page.locator("tr[data-run]").count() == len(listed))
+
+        print("the search")
+        def holds(r, q):
+            pr = [f'{r["pr"]["repo"]}#{r["pr"]["number"]}', r["pr"]["url"]] if r["pr"] else []
+            return any(q.lower() in (t or "").lower() for t in [r["id"], r["workflow"], *r["repos"], *r["agent_names"], *pr])
+        for i in range(1, len(days)):   # every earlier day closed again, as on arrival
+            toggles.nth(i).click()
+        page.keyboard.press("Control+k")
+        check("Ctrl+K puts the focus in the search field", page.evaluate("document.activeElement.id") == "search")
+        page.keyboard.press("Meta+k")
+        check("... and so does ⌘K", page.evaluate("document.activeElement.id") == "search")
+        other = next(r for r in listed if r["id"] == other_id)
+        repo = next(x for r in listed for x in r["repos"] if sum(holds(o, x) for o in listed) < len(listed))
+        agent = next(a for r in listed for a in r["agent_names"] if sum(holds(o, a) for o in listed) < len(listed))
+        for kind, query in (("run id", other_id), ("workflow", other["workflow"].replace("workflow:", "")), ("repo", repo), ("agent name", agent)):
+            page.fill("#search", "")
+            page.keyboard.type(query)
+            want = sum(1 for r in listed if holds(r, query))
+            check(f"typing a {kind} narrows the rows to the runs that hold it, their days open ({query})",
+                  0 < want < len(listed) and page.locator("tr[data-run]").count() == want
+                  and page.locator("#runs .search .count").text_content() == f"{want} of {len(listed)} runs",
+                  str(page.locator("tr[data-run]").count()))
+        page.fill("#search", "")
+        check("clearing the search gives the days back as they were: today open, the earlier ones closed",
+              toggles.evaluate_all("(ts) => ts.map((t) => t.getAttribute('aria-expanded'))") == [d[1] for d in days]
+              and page.locator("tr[data-run]").count() == int(days[0][2].split()[0]))
+        page.keyboard.type("no run holds this")
+        check("a search that holds nothing says so", page.locator("tr[data-run]").count() == 0
+              and "holds that text" in page.locator("#runs .empty").text_content())
+        page.fill("#search", "")
+        page.mouse.move(0, 0)
+        page.fill("#search", other["workflow"].replace("workflow:", ""))
+        page.screenshot(path=os.path.join(os.path.dirname(shot), "1.4-search.png"), full_page=True)
+        page.fill("#search", "")
+        searched = page.evaluate("""async () => {
+            const { renderHome } = await import('/home.js');
+            const run = (id, workflow, repos, agent_names, pr) => ({ id, workflow, repos, agent_names, pr, start: new Date().toISOString(),
+              duration_ms: 1000, outcome: 'done', agents: 1, tokens: { in: 0, out: 1, cache_read: 0, cache_write: 0 }, bad_lines: 0,
+              guard_denied: 0, last: null });
+            const runs = [run('feature-build-1', 'workflow:feature:build', ['acme/app'], ['feat-front'], null),
+              run('pr-review-2', 'workflow:pr:review', ['acme/api'], ['review-code'],
+                { repo: 'acme/api', number: 42, url: 'https://github.com/acme/api/pull/42' })];
+            const box = document.createElement('div');
+            const view = { workflow: '', query: '', days: {} };
+            return ['BUILD-1', 'pr:review', 'acme/app', 'review-code', 'acme/api#42', 'github.com/acme/api/pull/42', 'acme/', 'workflow'].map((q) => {
+              view.query = q;
+              renderHome(box, runs, Date.now(), view);
+              return [...box.querySelectorAll('tr[data-run]')].map((r) => r.dataset.run).join(' ');
+            });
+        }""")
+        check("the search reads a run's id (any case), workflow as the row shows it, repo, agent name and PR (owner/repo#N or its url)",
+              searched == ["feature-build-1", "pr-review-2", "feature-build-1", "pr-review-2", "pr-review-2", "pr-review-2",
+                           "feature-build-1 pr-review-2", ""], str(searched))
+        page.fill("#search", "   ")
+        check("a query of spaces is no query: no count, the days as they were",
+              page.locator("#runs .search .count").text_content() == ""
+              and page.locator("tr[data-run]").count() == int(days[0][2].split()[0]), str(page.locator("tr[data-run]").count()))
+        page.fill("#search", "")
+        for i in range(1, len(days)):   # every day open again, for what follows
+            toggles.nth(i).click()
+        bounded = page.evaluate("""async () => {
+            const { renderHome } = await import('/home.js');
+            const noon = new Date();
+            noon.setHours(12, 0, 0, 0);
+            const runs = Array.from({ length: 1200 }, (_, i) => ({ id: `r${i}`, workflow: `workflow:w${i % 5}`, repos: ['acme/app'], agent_names: [],
+              start: new Date(noon - Math.floor(i / 40) * 86400000 - (i % 40) * 1000).toISOString(), duration_ms: 1000,
+              outcome: 'done', agents: 1, tokens: { in: 0, out: 10, cache_read: 0, cache_write: 0 }, bad_lines: 0, guard_denied: 0,
+              last: null, pr: null }));
+            const box = document.createElement('div');
+            const drawn = (query, some = runs) => {
+              renderHome(box, some, Date.now(), { workflow: '', query, days: {} });
+              return [box.querySelectorAll('.day-toggle[aria-expanded=true]').length, box.querySelectorAll('tr[data-run]').length,
+                      [...box.querySelectorAll('.more')].map((b) => b.textContent).join(' ')];
+            };
+            // what an open day's tbody holds besides its rows (a null child once drew a literal "null" text)
+            const stray = () => [...box.querySelectorAll('.day tbody')].flatMap((b) => [...b.childNodes])
+              .filter((n) => n.nodeName !== 'TR').map((n) => n.textContent);
+            const all = [drawn(''), box.querySelectorAll('.day').length];
+            const strays = [stray()];
+            const everyRun = drawn('acme');
+            const oneDay = drawn('acme', runs.map((r) => ({ ...r, start: new Date(noon).toISOString() })).slice(0, 250));
+            strays.push(stray());
+            box.querySelector('.more').click();
+            strays.push(stray());
+            return [all, everyRun, oneDay, box.querySelectorAll('tr[data-run]').length,
+                    box.querySelectorAll('.more').length, strays];
+        }""")
+        check("1200 runs over 30 days: only today's 40 rows are in the page", bounded[0] == [[1, 40, ""], 30], str(bounded))
+        check("... a query every run holds draws 200 rows, the days past them collapsed",
+              bounded[1] == [5, 200, ""], str(bounded))
+        check("... and a day cut by that bound says so, its button drawing the whole day",
+              bounded[2] == [1, 200, "Show all 250 runs of this day"] and bounded[3:5] == [250, 0], str(bounded))
+        check("an open day's table holds its rows only, no stray text, whether fully drawn, cut, or shown whole",
+              bounded[5] == [[], [], []], str(bounded[5]))
+        told = page.evaluate("""async () => {
+            const { liveness } = await import('/model.js');
+            const now = Date.parse('2026-12-16T12:00:00Z');
+            const run = (outcome, t, out) => ({ outcome, last: { t, label: '' }, tokens: { in: 0, out, cache_read: 0, cache_write: 0 } });
+            return [run('open', '2026-12-16T11:30:00Z', 0), run('open', '2026-12-16T10:00:00Z', 0),
+                    run('open', '2026-12-16T10:00:00Z', 5), run('done', '2026-12-16T11:59:00Z', 0)].map((r) => liveness(r, now));
+        }""")
+        check("live under an hour, silent over it with no token, neither once it spent some or ended",
+              told == ["live", "silent", None, None], str(told))
+        labels = page.evaluate("""async () => {
+            const { dayLabel } = await import('/model.js');
+            const now = new Date(2026, 11, 16, 0, 30).getTime();
+            return ['2026-12-16', '2026-12-15', '2026-12-14', ''].map((d) => dayLabel(d, now));
+        }""")
+        check("a day reads Today, Yesterday, its date, or that no start was recorded",
+              labels == ["Today · Wed 16 Dec", "Yesterday · Tue 15 Dec", "Mon 14 Dec", "No start recorded"], str(labels))
+
+        print("what needs you, and today")
+        local = lambda at: datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(here)
+        today = [r for r in listed if r["start"] and local(r["start"]).date() == now.astimezone(here).date()]
+        silent = [r["id"] for r in listed if r["outcome"] == "open" and (now - local(r["last"]["t"])).total_seconds() > 3600
+                  and sum(r["tokens"].values()) == 0]
+        refused = [r for r in today if r["guard_denied"]]
+        card = lambda kind: page.locator(f'.need[data-need="{kind}"]')
+        links = lambda kind: card(kind).locator("a").evaluate_all("(as) => as.map((a) => a.getAttribute('href'))")
+        stopped = next(r for r in listed if r["id"] == stopped_id)
+        check("the stopped run of today has a card: its count, its link, the label of what it did last",
+              card("stopped").locator(".need-count").text_content() == "1" and links("stopped") == [f"#run={stopped_id}"]
+              and stopped["last"]["label"] in card("stopped").text_content() and stopped["outcome"] == "stopped",
+              card("stopped").text_content())
+        check("the silent open runs have a card: their count, a link to each, a hint and no control",
+              card("silent").locator(".need-count").text_content() == str(len(silent)) and silent_id in silent
+              and sorted(links("silent")) == sorted(f"#run={i}" for i in silent) and "run-end" in card("silent").text_content(),
+              f"{card('silent').text_content()} {silent}")
+        check("today's guard refusals have a card: their count, a link to each run that had one",
+              card("guard").locator(".need-count").text_content() == str(sum(r["guard_denied"] for r in refused))
+              and links("guard") == [f"#run={r['id']}" for r in refused] and refused[0]["id"] == live_id
+              and "1 guard refusal today" in card("guard").text_content(),
+              card("guard").text_content())
+        check("no card holds a button", page.locator(".needs button").count() == 0 and page.locator(".need").count() == 3)
+        page.focus(f'.need[data-need="stopped"] a')
+        check("a card's link is reachable by keyboard", page.evaluate("document.activeElement.getAttribute('href')") == f"#run={stopped_id}")
+        quiet = page.evaluate("""async () => {
+            const { renderHome } = await import('/home.js');
+            const now = Date.now();
+            const ago = (ms) => new Date(now - ms).toISOString();
+            const run = (id, outcome, start, last, out) => ({ id, workflow: 'workflow:w', repos: ['acme/app'], start, duration_ms: 1000,
+              outcome, agents: 1, tokens: { in: 0, out, cache_read: 0, cache_write: 0 }, bad_lines: 0, guard_denied: 0,
+              last: { t: last, label: '' }, pr: null });
+            const box = document.createElement('div');
+            renderHome(box, [run('a', 'done', ago(60000), ago(1000), 5), run('b', 'open', ago(60000), ago(1000), 0),
+              run('c', 'open', ago(7200000), ago(7200000), 9), run('d', 'stopped', ago(4 * 86400000), ago(4 * 86400000), 0)],
+              now, { workflow: '', days: {} });
+            return [box.querySelectorAll('.need').length, box.querySelector('.needs').textContent];
+        }""")
+        check("with no stopped run of today or yesterday, no silent run and no refusal today, the strip says so in a sentence",
+              quiet == [0, "Needs youNothing needs you: no run stopped today or yesterday, none silent, no guard refusal today."], str(quiet))
+        empty = page.evaluate("""async () => {
+            const { renderHome } = await import('/home.js');
+            const box = document.createElement('div');
+            renderHome(box, [], Date.now(), { workflow: '', query: '', days: {} });
+            return [box.querySelectorAll('.needs, .kpis, .day').length, box.querySelector('.chip').textContent, box.querySelector('.empty')?.textContent];
+        }""")
+        check("with no run at all, the home has no strip, no band and no day, only a sentence saying where journals come from",
+              empty == [0, "all 0", "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs."], str(empty))
+        needs = page.evaluate("""async () => {
+            const { needsYou } = await import('/model.js');
+            const { renderHome } = await import('/home.js');
+            const now = new Date(2026, 11, 16, 12).getTime();
+            const at = (days, hours = 9) => new Date(2026, 11, 16 - days, hours).toISOString();
+            const run = (id, outcome, start, guard_denied = 0) => ({ id, workflow: 'workflow:w', repos: [], start, duration_ms: 1000,
+              outcome, agents: 0, tokens: { in: 0, out: 1, cache_read: 0, cache_write: 0 }, bad_lines: 0, guard_denied,
+              last: { t: start, label: '' }, pr: null });
+            const kinds = needsYou([run('a', 'stopped', at(0)), run('b', 'failed', at(1, 23)), run('c', 'stopped', at(2, 23)),
+              run('d', 'done', at(0), 2), run('e', 'done', at(1), 3)], now).map((n) => [n.kind, n.runs.map((r) => r.id)]);
+            const box = document.createElement('div');
+            renderHome(box, Array.from({ length: 7 }, (_, i) => run(`s${i}`, 'stopped', at(0))), now, { workflow: '', days: {} });
+            const card = box.querySelector('.need');
+            return [kinds, card.querySelector('.need-count').textContent, card.querySelectorAll('a').length];
+        }""")
+        check("stopped or failed today or yesterday, not before; refusals of today only; a card links every one of its runs",
+              needs == [[["stopped", ["a", "b"]], ["guard", ["d"]]], "7", 7], str(needs))
+        band = page.locator(".kpis")
+        figures = dict(zip(band.locator("dt").all_text_contents(), band.locator("dd").all_text_contents()))
+        outcome = lambda *o: sum(1 for r in today if r["outcome"] in o)
+        check("the band shows today's runs, done / stopped / open, median duration and tokens out",
+              list(figures) == ["runs today", "done / stopped / open", "median duration", "tokens out"]
+              and figures["runs today"] == str(len(today))
+              and figures["done / stopped / open"] == f"{len(today) - outcome('stopped', 'failed', 'open')} / {outcome('stopped', 'failed')} / {outcome('open')}"
+              and figures["tokens out"] == str(sum(r["tokens"]["out"] for r in today)) and figures["median duration"] == "5 min 00 s",
+              str(figures))
+        check("... and no price", not any(w in band.text_content().lower() for w in ("$", "usd", "€", "cost", "price")), band.text_content())
+        kpis = page.evaluate("""async () => {
+            const { todayKpis } = await import('/model.js');
+            const now = new Date(2026, 11, 16, 12).getTime();
+            const run = (outcome, start, duration_ms, out) => ({ outcome, start: new Date(start).toISOString(), duration_ms, tokens: { out } });
+            const today = new Date(2026, 11, 16, 9).getTime();
+            return [todayKpis([run('done', today, 4000, 10), run('draft', today, 1000, 0), run('failed', today, 9000, 5),
+                    run('open', today, 99000, 1), run('stopped', today, 2000, 0), run('done', today - 86400000, 7000, 100)], now),
+                    todayKpis([run('open', today, 1000, 0)], now)];
+        }""")
+        check("the band's figures: a draft or ended run is done, a failed one stopped, the median of the ended runs only, a day's tokens",
+              kpis == [{"runs": 5, "done": 2, "stopped": 2, "open": 1, "median_ms": 3000, "out": 16},
+                       {"runs": 1, "done": 0, "stopped": 0, "open": 1, "median_ms": None, "out": 0}], str(kpis))
+        midnight = page.evaluate("""async () => {
+            const { byDay, needsYou, todayKpis } = await import('/model.js');
+            const now = new Date(2026, 11, 16, 0, 30).getTime();
+            const run = (id, outcome, start) => ({ id, outcome, start: new Date(start).toISOString(), duration_ms: 300000,
+              tokens: { in: 0, out: 7, cache_read: 0, cache_write: 0 }, guard_denied: 1, last: { t: new Date(start + 300000).toISOString(), label: '' } });
+            const runs = [run('after', 'open', new Date(2026, 11, 16, 0, 10).getTime()), run('before', 'stopped', new Date(2026, 11, 15, 23, 50).getTime())];
+            return [byDay(runs).map((d) => [d.day, d.runs.map((r) => r.id)]), needsYou(runs, now).map((n) => [n.kind, n.runs.map((r) => r.id)]),
+                    todayKpis(runs, now)];
+        }""")
+        check("at 00:30, a run started at 23:50 belongs to yesterday: its own day, a stopped card, not today's refusals nor figures",
+              midnight == [[["2026-12-16", ["after"]], ["2026-12-15", ["before"]]], [["stopped", ["before"]], ["guard", ["after"]]],
+                           {"runs": 1, "done": 0, "stopped": 0, "open": 1, "median_ms": None, "out": 7}], str(midnight))
+
+        page.focus(f'tr[data-run="{run_id}"] a')
         page.keyboard.press("Enter")
         page.wait_for_selector(".diagram .mark", state="attached")
 
@@ -249,9 +545,21 @@ def main(argv):
         page.focus("#home")
         page.keyboard.press("Enter")
         page.wait_for_timeout(200)
-        check("Enter on the home link goes back to the list", page.locator("#picker").is_visible() and page.locator("#stage").is_hidden())
+        check("Enter on the home link goes back to the list", page.locator("#runs").is_visible() and page.locator("#stage").is_hidden())
 
         print("two runs")
+        page.goto(f"{base}/#run={run_id}")
+        page.wait_for_selector(".diagram .mark", state="attached")
+        page.click("#choose")
+        check("the runs to compare with have no select nor field left: the search and chips replace them",
+              page.locator("#picker select, #picker input, [data-filter]").count() == 0 and page.locator("#picker tr[data-run]").count() == len(listed))
+        page.click(f'#picker tr[data-run="{other_id}"] .compare')
+        expect(page.locator(".diagram")).to_have_count(2)
+        check("compare with… then compare on a row draws the two runs", page.locator(".delta tbody tr").count() == 8)
+        page.keyboard.press("Control+k")
+        page.wait_for_selector("#runs:not([hidden])")
+        check("Ctrl+K from a run goes back to the home, the focus in its search",
+              page.locator("#stage").is_hidden() and page.evaluate("document.activeElement.id") == "search")
         page.goto(f"{base}/#run={run_id}&b={other_id}")
         expect(page.locator(".diagram")).to_have_count(2)
         check("two runs are drawn one next to the other, with what differs", page.locator(".delta tbody tr").count() == 8)
@@ -307,12 +615,13 @@ def main(argv):
         memory = api(base, "/api/memory")
         view = page.locator("#memory")
         page.goto(base + "/")
-        page.wait_for_selector("table.runs tbody tr")
+        page.wait_for_selector("#runs .day")
         page.focus("#to-memory")
         page.keyboard.press("Enter")
         page.wait_for_selector("#memory tr[data-rule]")
         check("Enter on the header's memory link opens the view, in place of the runs, its title focused",
-              page.locator("#picker").is_hidden() and page.locator("#stage").is_hidden()
+              page.locator("#runs").is_hidden() and page.locator("#stage").is_hidden()
+              and page.locator("#to-runs").get_attribute("aria-current") is None
               and page.locator("#to-memory").get_attribute("aria-current") == "page"
               and page.evaluate("document.activeElement.matches('#memory h2')"))
         rows = view.locator("tr[data-rule]")
@@ -399,7 +708,7 @@ def main(argv):
         page.keyboard.press("Escape")
 
         print("reduced motion, forced colours, narrow window")
-        calm = watch(browser.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce"))
+        calm = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, reduced_motion="reduce"))
         calm.goto(f"{base}/#run={run_id}")
         calm.wait_for_selector(".diagram .mark", state="attached")
         calm.focus(".diagram .scroll")
@@ -431,21 +740,103 @@ def main(argv):
               at_last == str(shown[-1]) and calm_stage.get_attribute("data-index") == str(shown[0])
               and calm_stage.get_attribute("data-state") == "paused",
               f'{at_last} → {calm_stage.get_attribute("data-index")} {calm_stage.get_attribute("data-state")}')
-        contrast = watch(browser.new_page(viewport={"width": 1280, "height": 800}, forced_colors="active"))
+        contrast = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, forced_colors="active"))
         contrast.goto(f"{base}/#run={run_id}")
         contrast.wait_for_selector(".diagram .mark", state="attached")
         contrast.keyboard.press("l")
         current = contrast.locator("#log li[aria-current] > button")
         found = retried(lambda: expect(current).to_have_count(1))
-        check("in forced colours, where a shadow is not drawn, the current row of the text log keeps a mark",
+        check("in forced colours, where the tint is replaced, the current row of the text log keeps a mark",
               found[0] and current.evaluate("(b) => getComputedStyle(b).outlineStyle") != "none", found[1])
-        small = watch(browser.new_page(viewport={"width": 480, "height": 800}))
+        small = watch(browser.new_page(timezone_id=zone, viewport={"width": 480, "height": 800}))
         small.goto(f"{base}/#run={run_id}")
         small.wait_for_selector("#log li")
         check("on a narrow window the text log comes first", small.locator("#diagrams").is_hidden())
         check("... and the page never scrolls sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        small.set_viewport_size({"width": 320, "height": 800})
+        small.goto(base + "/")
+        small.wait_for_selector("#runs tr[data-run]")
+        check("the home at 320 px never scrolls sideways, its header included",
+              small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+              str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        cells = small.locator("#runs tr[data-run]").first.locator("td")
+        check("... and with no column heads, a row says what its agents and tokens out are",
+              cells.nth(5).inner_text().endswith((" agent", " agents")) and cells.nth(6).inner_text().endswith(" out"),
+              f"{cells.nth(5).inner_text()!r} {cells.nth(6).inner_text()!r}")
+
+        print("the theme, the icon")
+        themed = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, color_scheme="light"))
+        themed.goto(base + "/")
+        themed.wait_for_selector("#runs .need")
+        toggle = themed.locator("#theme")
+
+        def colours():
+            """The computed colours the reader reads, as [r, g, b]: page, card, body text, soft text, accent, signal; and
+            what marks a control: the search field's edge, the chosen chip, the focus ring."""
+            return themed.evaluate("""() => {
+                const c = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop].match(/\\d+/g).slice(0, 3).map(Number);
+                const field = document.querySelector('#search');
+                field.focus();
+                const ring = c('#search', 'outlineColor');
+                field.blur();
+                return { bg: c('body', 'backgroundColor'), card: c('.need', 'backgroundColor'), ink: c('body', 'color'),
+                         soft: c('.kpis dt', 'color'), accent: c('#to-runs', 'color'), signal: c('.need-count', 'color'),
+                         edge: c('#search', 'borderTopColor'), chip: c('.chip[aria-pressed=true]', 'backgroundColor'), ring };
+            }""")
+
+        def ratio(a, b):
+            lum = lambda rgb: sum(w * (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4)
+                                  for w, v in zip((0.2126, 0.7152, 0.0722), (x / 255 for x in rgb)))
+            hi, lo = sorted((lum(a), lum(b)), reverse=True)
+            return (hi + 0.05) / (lo + 0.05)
+
+        def readable(c):
+            got = {f"{t} on {g}": round(ratio(c[t], c[g]), 2) for t in ("ink", "soft", "accent", "signal") for g in ("bg", "card")}
+            return all(v >= 4.5 for v in got.values()), str(got)
+
+        def marked(c):   # WCAG 1.4.11: what tells a control apart passes 3:1 against what is next to it
+            got = {f"{t} on {g}": round(ratio(c[t], c[g]), 2) for t in ("edge", "chip", "ring") for g in ("bg", "card")}
+            return all(v >= 3 for v in got.values()), str(got)
+
+        dark = colours()
+        check("with nothing stored the page is dark, even when the system asks for light",
+              themed.evaluate("document.documentElement.dataset.theme") is None and dark["bg"] == [20, 20, 19]
+              and toggle.get_attribute("aria-pressed") == "false", str(dark["bg"]))
+        check("dark: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(dark))
+        check("dark: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(dark))
+        check("the signal is not the accent", dark["signal"] != dark["accent"])
+        logo = themed.locator("header.top > img.logo")
+        check("the header opens on the adorno icon, with a text alternative, loaded from this server",
+              themed.locator("header.top > :first-child").evaluate("(e) => e.matches('img.logo')")
+              and (logo.get_attribute("alt") or "").strip() != "" and logo.get_attribute("src") == "icon.svg"
+              and logo.evaluate("(i) => i.complete && i.naturalWidth > 0"))
+        check("... and it is the page's icon too", themed.evaluate(
+            "[...document.querySelectorAll('link[rel=icon]')].map((l) => l.href)") == [base + "/icon.svg"])
+        toggle.focus()
+        themed.keyboard.press("Enter")
+        light = colours()
+        check("the theme button turns the page light by keyboard, and says it is pressed",
+              themed.evaluate("document.documentElement.dataset.theme") == "light" and light["bg"] == [250, 249, 245]
+              and toggle.get_attribute("aria-pressed") == "true", str(light["bg"]))
+        check("light: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(light))
+        check("light: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(light))
+        themed.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home-light.png"), full_page=True)
+        themed.reload()
+        themed.wait_for_selector("#runs .need")
+        check("the choice survives a reload", colours()["bg"] == [250, 249, 245] and toggle.get_attribute("aria-pressed") == "true")
+        toggle.focus()
+        themed.keyboard.press("Space")
+        themed.reload()
+        themed.wait_for_selector("#runs .need")
+        check("... and so does going back to dark", colours()["bg"] == [20, 20, 19] and toggle.get_attribute("aria-pressed") == "false")
+        themed.evaluate("localStorage.setItem('adorno-viewer-theme', 'banana')")
+        themed.reload()
+        themed.wait_for_selector("#runs .need")
+        check("a stored value that is not 'light' gives the dark theme, the button not pressed",
+              themed.evaluate("document.documentElement.dataset.theme") is None and colours()["bg"] == [20, 20, 19]
+              and toggle.get_attribute("aria-pressed") == "false", str(colours()["bg"]))
 
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))
