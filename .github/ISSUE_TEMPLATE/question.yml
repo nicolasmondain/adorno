@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Read [SUPPORT.md](https://github.com/nicolasmondain/adorno/blob/master/SUPPORT.md) first. Redact secrets and
-        anything private. For a security problem, do not use this form: see
+        anything private. For a security problem, put no detail here: see
         [SECURITY.md](https://github.com/nicolasmondain/adorno/blob/master/SECURITY.md).
   - type: textarea
     id: question
