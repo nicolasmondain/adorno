@@ -1,0 +1,21 @@
+name: Question
+description: Ask for help after reading the README and docs/.
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [SUPPORT.md](https://github.com/nicolasmondain/adorno/blob/master/SUPPORT.md) first. Redact secrets and
+        anything private. For a security problem, do not use this form: see
+        [SECURITY.md](https://github.com/nicolasmondain/adorno/blob/master/SECURITY.md).
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: textarea
+    id: read
+    attributes:
+      label: What you already read
+      description: The pages or files you checked, so the answer does not repeat them.

@@ -6,6 +6,5 @@
 
 ## Checklist
 
-- [ ] `bin/kit check && bin/kit build && for t in tests/*.test.sh; do $t || break; done` passes
-- [ ] `src/`, `dist/`, `vendor/`, `kit.yaml`, `kit.lock` and `repos.yaml` changes are committed together; `dist/` and `vendor/` not edited by hand
+- [ ] The checks in [AGENTS.md](https://github.com/nicolasmondain/adorno/blob/master/AGENTS.md#after-every-change) › After every change pass
 - [ ] No secret, personal data or private journal in the diff

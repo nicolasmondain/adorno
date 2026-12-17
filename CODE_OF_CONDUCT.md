@@ -37,7 +37,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement through a [private report](https://github.com/nicolasmondain/adorno/security/advisories/new) on this repository, which only the repository owner ([@nicolasmondain](https://github.com/nicolasmondain)) can read. All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement through a [private report](https://github.com/nicolasmondain/adorno/security/advisories/new) on this repository, which only the repository owner ([@nicolasmondain](https://github.com/nicolasmondain)) can read. If that page is not available, open a question with the [question form](https://github.com/nicolasmondain/adorno/issues/new?template=question.yml) saying only that you have a conduct report and need a private channel. All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
