@@ -36,8 +36,8 @@ flowchart LR
 | `docs` | `write` | `docs` |
 
 Which agent builds, fixes, optimizes, reviews and checks a change, and which skills it loads, is decided per code area
-by `repos.yaml` › `areas`, neutral by default, with stack presets (`node`, `mongodb`, `sql`, `python`, `go`, `rails`, `spring`)
-called per repo with `use:`, and overridable per repo ([setup](setup.md#areas-and-roles)).
+by `repos.yaml` › `areas`, neutral by default, with stack presets (`node`, `mongodb`, `sql`, `python`, `go`,
+`rails`, `spring`) called per repo with `use:`, and overridable per repo ([setup](setup.md#areas-and-roles)).
 
 ## Skills
 

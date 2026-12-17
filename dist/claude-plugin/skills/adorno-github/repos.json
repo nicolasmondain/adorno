@@ -215,7 +215,15 @@
           "*/go.sum",
           "Gemfile",
           "*/Gemfile",
-          "*.gemspec"
+          "*.gemspec",
+          "pom.xml",
+          "*/pom.xml",
+          "build.gradle*",
+          "*/build.gradle*",
+          "gradle/libs.versions.toml",
+          "*/gradle/libs.versions.toml",
+          "gradle.lockfile",
+          "*/gradle.lockfile"
         ],
         "build": "agent:chore:deps",
         "fix": "agent:chore:deps",
@@ -450,16 +458,9 @@
             "jpa": {
               "paths": [
                 "*/db/migration/*",
-                "*/db/changelog/*",
-                "*Repository.java",
-                "*Repository.kt"
+                "*/db/changelog/*"
               ],
-              "content": "@Query\\(|JdbcTemplate|\\.createQuery\\(|\\.createNativeQuery\\(|JpaRepository|CrudRepository",
-              "review": [
-                "agent:review:sql"
-              ]
-            },
-            "migration": {
+              "content": "@Query\\(|JdbcTemplate|\\.createQuery\\(|\\.createNativeQuery\\(|JpaRepository",
               "review": [
                 "agent:review:sql"
               ]
@@ -472,18 +473,6 @@
               "paths": [
                 "*Controller.java",
                 "*Controller.kt"
-              ]
-            }
-          }
-        },
-        "deps": {
-          "sub": {
-            "spring": {
-              "paths": [
-                "pom.xml",
-                "*/pom.xml",
-                "build.gradle*",
-                "*/build.gradle*"
               ]
             }
           }

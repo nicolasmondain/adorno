@@ -924,12 +924,30 @@ if [ -f "$REAL" ]; then
 
   expect_exit 0 "spring + sql" -- "$S/pr-areas" acme/java "$A/spring.diff"
   expect_jq "spring: every file lands in an area" '.other == []'
-  expect_jq "spring: .java/.kt are back, JPA/JDBC queries, repositories and Flyway/Liquibase files are back.jpa, not a GraphQL createQuery( in TypeScript" \
-    "$(has back.spring '["src/main/java/com/acme/order/Order.java","src/main/java/com/acme/order/OrderRepository.java","src/main/java/com/acme/order/OrderService.java","src/main/java/com/acme/order/OrderController.java","src/main/kotlin/com/acme/health/HealthController.kt"]') and $(is back.jpa '["src/main/java/com/acme/order/OrderRepository.java","src/main/java/com/acme/order/OrderService.java","src/main/resources/db/migration/V2__add_total.sql","src/main/resources/db/changelog/002-add-total.yaml"]') and .areas[\"back.migration\"] == [\"src/main/resources/db/migration/V2__add_total.sql\"]"
+  expect_jq "spring: .java/.kt are back, one file per SQL signal (@Query(, JdbcTemplate, .createQuery(, JpaRepository)
+    and Flyway/Liquibase files are back.jpa, a MongoRepository and a GraphQL createQuery( in TypeScript are not" \
+    "$(has back.spring '["src/main/java/com/acme/order/Order.java","src/main/java/com/acme/order/OrderQueries.java",
+      "src/main/java/com/acme/order/OrderJdbc.java","src/main/java/com/acme/order/OrderSearch.java",
+      "src/main/java/com/acme/order/OrderRepository.java","src/main/java/com/acme/user/UserRepository.java",
+      "src/main/java/com/acme/order/OrderController.java","src/main/kotlin/com/acme/health/HealthController.kt"]')
+     and $(is back.jpa '["src/main/java/com/acme/order/OrderQueries.java","src/main/java/com/acme/order/OrderJdbc.java",
+      "src/main/java/com/acme/order/OrderSearch.java","src/main/java/com/acme/order/OrderRepository.java",
+      "src/main/resources/db/migration/V2__add_total.sql","src/main/resources/db/changelog/002-add-total.yaml"]')
+     and .areas[\"back.migration\"] == [\"src/main/resources/db/migration/V2__add_total.sql\"]"
   expect_jq "spring: controllers are api, src/test is tests, pom.xml is deps" \
-    "$(is api.spring '["src/main/java/com/acme/order/OrderController.java","src/main/kotlin/com/acme/health/HealthController.kt"]') and .areas.tests == [\"src/test/java/com/acme/order/OrderServiceTest.java\"] and .areas[\"deps.spring\"] == [\"pom.xml\"]"
+    "$(is api.spring '["src/main/java/com/acme/order/OrderController.java",
+      "src/main/kotlin/com/acme/health/HealthController.kt"]')
+     and .areas.tests == [\"src/test/java/com/acme/order/OrderServiceTest.java\"] and .areas.deps == [\"pom.xml\"]"
   expect_jq "spring: sql reviewer, never the mongodb one" \
     '(.review | index("agent:review:sql")) and (.review | index("agent:review:mongodb") | not) and .build == "agent:feat:back"'
+  expect_exit 0 "a test-only java change" -- "$S/pr-areas" acme/java \
+    --files src/test/java/com/acme/order/OrderServiceTest.java
+  expect_jq "today back.spring and tests tie and config order gives build and fix to back
+    (pinned: a follow-up gives a test-only change to tests)" \
+    '.areas["back.spring"] == ["src/test/java/com/acme/order/OrderServiceTest.java"]
+     and .areas.tests == ["src/test/java/com/acme/order/OrderServiceTest.java"]
+     and .build == "agent:feat:back" and .fix == "agent:fix:patch" and .perf == "agent:fix:patch"
+     and (.skills | index("performance-optimization"))'
 
   expect_exit 0 "test naming conventions at the root, without a preset" -- "$S/pr-areas" acme/bare --files test/x.js tests/x.py x_test.go spec/a_spec.rb
   expect_jq "every one is tests" '(.areas.tests | length) == 4 and .other == []'
