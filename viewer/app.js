@@ -6,12 +6,13 @@ import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
-import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, showFile } from "./ui.js";
+import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const narrow = matchMedia("(max-width: 720px)");
 const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead at most this often
+const MODES = ["lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
 
 const state = {
   runs: [],        // the list (GET /api/runs)
@@ -26,7 +27,7 @@ const state = {
   playing: false,
   p: 1,            // progress of the replay
   index: -1,       // the event of the first run the reader is on
-  tab: "diagram",
+  tab: "lanes",    // the mode shown: one of MODES
   logRows: [],     // the text log's rows by event index
   logMarked: null, // the row marked current
   logScrolledAt: 0,
@@ -52,10 +53,18 @@ function hashRuns() {
   return [params.get("run"), params.get("b")].filter(Boolean);
 }
 
+// The mode the hash asks for, else Lanes (the raw log on a narrow window).
+function hashMode() {
+  const view = new URLSearchParams(location.hash.slice(1)).get("view");
+  return MODES.includes(view) ? view : narrow.matches ? "log" : "lanes";
+}
+
+// To the home (no id), one run or two; from a run, in the mode it is shown in.
 function go(ids) {
   const params = new URLSearchParams();
   if (ids[0]) params.set("run", ids[0]);
   if (ids[1]) params.set("b", ids[1]);
+  if (ids[0] && state.open.length) params.set("view", state.tab);
   const hash = params.toString();
   if (hash === location.hash.slice(1)) route();
   else location.hash = hash;
@@ -131,7 +140,7 @@ async function route() {
   }
   state.p = 1;
   state.index = state.open[0].events.length - 1;
-  if (narrow.matches) state.tab = "log";
+  state.tab = hashMode();
   stage();
 }
 
@@ -147,6 +156,7 @@ function stage() {
   $("diagrams").replaceChildren();
   $("diagrams").classList.toggle("compare", Boolean(b));
   state.diagrams = state.open.map((run, i) => new Diagram($("diagrams"), run, (indices) => select(indices, i)));
+  renderSummary($("summary"), a);
   renderDelta($("delta"), a, b);
   const notes = [];
   if (a.open) notes.push("This run is still open: reload to read what it wrote since.");
@@ -162,11 +172,17 @@ function stage() {
   seek(state.p, { index: state.index });
 }
 
+// Shows a mode and writes it in the hash, without a hashchange (that would read the run again): a reload reopens it.
 function tab(name) {
   state.tab = name;
-  $("tab-diagram").setAttribute("aria-selected", String(name === "diagram"));
-  $("tab-log").setAttribute("aria-selected", String(name === "log"));
-  $("diagrams").hidden = name !== "diagram";
+  for (const mode of MODES) {
+    $(`tab-${mode}`).setAttribute("aria-selected", String(mode === name));
+    $(`tab-${mode}`).tabIndex = mode === name ? 0 : -1;   // one tab in the Tab order; the arrows move along the others
+  }
+  const params = new URLSearchParams(location.hash.slice(1));
+  params.set("view", name);
+  history.replaceState(null, "", `#${params}`);
+  $("diagrams").hidden = name !== "lanes";
   $("log").hidden = name !== "log";
   if (name === "log") {
     state.logRows = renderLog($("log"), state.open[0], state.view, select);
@@ -368,6 +384,18 @@ function keyboard(event) {
     return;
   }
   if (typing || event.metaKey || event.ctrlKey || event.altKey || !state.open.length) return;
+  // on the switch, the arrows, Home and End move between its tabs and show the one they land on
+  if (event.target.matches("[role=tab]")) {
+    const at = MODES.indexOf(state.tab);
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: MODES.length - 1 }[event.key];
+    if (to !== undefined) {
+      event.preventDefault();
+      const mode = MODES[(to + MODES.length) % MODES.length];
+      tab(mode);
+      $(`tab-${mode}`).focus();
+      return;
+    }
+  }
   // what activates itself on Enter or Space (a button, a link, a disclosure) keeps those keys
   const onControl = event.target.closest("button, a[href], summary, [role=tab]");
   const speedAt = SPEEDS.indexOf(state.speed);
@@ -390,7 +418,7 @@ function keyboard(event) {
     "[": () => jump(-1),
     "]": () => jump(1),
     Enter: () => (onControl || state.index < 0 ? null : select([state.index])),
-    l: () => tab(state.tab === "log" ? "diagram" : "log"),
+    l: () => tab(state.tab === "log" ? "lanes" : "log"),
     r: () => reload(),
     "?": () => $("help").showModal(),
   };
@@ -412,8 +440,7 @@ function start() {
   $("zoom-in").addEventListener("click", () => zoom(1.5));
   $("zoom-out").addEventListener("click", () => zoom(1 / 1.5));
   $("zoom-fit").addEventListener("click", () => zoom(0));
-  $("tab-diagram").addEventListener("click", () => tab("diagram"));
-  $("tab-log").addEventListener("click", () => tab("log"));
+  for (const mode of MODES) $(`tab-${mode}`).addEventListener("click", () => tab(mode));
   $("reload").addEventListener("click", reload);
   $("choose").addEventListener("click", () => {
     $("picker").hidden = !$("picker").hidden;

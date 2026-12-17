@@ -1,10 +1,31 @@
-// Everything around the diagram: the list of runs to compare with, the text log, the detail panel,
+// Everything around the diagram: the run's summary, the list of runs to compare with, the text log, the detail panel,
 // the comparison table. Each function fills an element from data and calls back; none keeps state.
 
 import { el } from "./dom.js";
-import { compareRows, formatClock, formatCount, formatDuration, formatTokens, visible } from "./model.js";
+import { compareRows, dayOf, formatClock, formatCount, formatDuration, formatTokens, visible } from "./model.js";
 
 const LOG_CHUNK = 200; // rows of the text log added per tick, so a long run never freezes the page
+
+// The run in one band, above every mode: when, which, how it ended, what it spent, its refusals and its PR, each as
+// GET /api/runs/<id> gives it (a PR it does not name is not drawn).
+export function renderSummary(root, run) {
+  const clock = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const at = (d, withDay) => el("time", { datetime: d.toISOString(), text: withDay ? `${dayOf(d)} ${clock(d)}` : clock(d) });
+  const start = run.t0 ? new Date(run.t0) : null;
+  const end = start && new Date(start.getTime() + run.duration_ms);
+  const figure = (name, value) => el("div", {}, el("dt", { text: name }), el("dd", {}, value));
+  root.replaceChildren(
+    el("p", { class: "when" }, ...(start ? [at(start, true), "–", at(end, dayOf(end) !== dayOf(start)), " · "] : []), el("code", { text: run.id })),
+    el("div", { class: "band" },
+      el("p", {}, el("strong", { text: run.open ? `Open, ${formatDuration(run.duration_ms)} recorded` : `Done in ${formatDuration(run.duration_ms)}` }),
+        " ", el("span", { class: `badge ${run.open ? "open" : ""}`, text: run.outcome })),
+      el("dl", {},
+        figure("agents", String(run.lanes.filter((l) => l.kind === "agent").length)),
+        figure("tokens out", formatCount(run.totals.tokens.out)),
+        figure("cache read", formatCount(run.totals.tokens.cache_read)),
+        figure("guard refusals", String(run.guard_denied)),
+        run.pr ? figure("PR", el("a", { href: run.pr.url, text: `${run.pr.repo}#${run.pr.number}` })) : null)));
+}
 
 // The runs a run can be compared with (the home is home.js), one row each. onOpen(id), onCompare(id).
 // shortcut: every run is listed, not narrowed, though a folder of a thousand runs outgrows a screenful; narrow it with
@@ -147,5 +168,5 @@ export const KEYS = [
   ["Space", "play or pause"], ["← →", "previous or next event"], ["Home End", "start, end"], ["< >", "slower, faster"],
   ["+ − 0", "zoom in, out, fit"], ["1 2 3 4", "views: everything, agents only, tokens, workflow"],
   ["[ ]", "previous or next step or round"], ["Enter", "detail of the current event"], ["Esc", "close the detail"],
-  ["L", "diagram or text log"], ["R", "reload the run"], ["⌘K Ctrl+K", "find a run, on the home"], ["?", "this help"],
+  ["L", "lanes or raw log"], ["R", "reload the run"], ["⌘K Ctrl+K", "find a run, on the home"], ["?", "this help"],
 ];

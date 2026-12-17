@@ -570,6 +570,79 @@ def main(argv):
               "still open" in page.locator("#note").text_content() and "derived" in page.locator("#note").text_content())
         check("an agent seen without its spawn is marked", page.locator(".head.orphan").count() == 1)
 
+        print("the summary, the switch")
+        def figure(n):   # model.js formatCount
+            return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{round(n / 1e3)}k" if n >= 1e4 else f"{n / 1e3:.1f}k" if n >= 1e3 else str(n)
+
+        def lasted(ms):   # model.js formatDuration
+            s = round(ms / 1000)
+            return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s" if s < 3600 else f"{s // 3600} h {(s % 3600) // 60:02d} min"
+
+        summary = page.locator("#summary")
+        facts = lambda: dict(summary.locator("dl > div").evaluate_all(
+            "(ds) => ds.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent])"))
+        page.goto(f"{base}/#run={run_id}")
+        page.wait_for_selector(f'.diagram[data-run="{run_id}"] .mark', state="attached")
+        began = datetime.fromisoformat(run["t0"].replace("Z", "+00:00")).astimezone(here)
+        ended = began + timedelta(milliseconds=run["duration_ms"])
+        check("above the content, the summary gives the run's time range and its id",
+              f"{began:%Y-%m-%d %H:%M}–{ended:%H:%M}" in summary.text_content() and summary.locator("code").text_content() == run_id,
+              summary.text_content())
+        check("... 'Done in' with the outcome",
+              f'Done in {lasted(run["duration_ms"])}' in summary.text_content() and summary.locator(".badge").text_content() == run["outcome"],
+              summary.text_content())
+        got = facts()
+        check("... the agents, tokens out, cache read and guard refusals the API gives, and no PR link on a run that names none",
+              got == {"agents": str(sum(1 for lane in run["lanes"] if lane["kind"] == "agent")), "tokens out": figure(run["totals"]["tokens"]["out"]),
+                      "cache read": figure(run["totals"]["tokens"]["cache_read"]), "guard refusals": str(run["guard_denied"])}
+              and run["pr"] is None and summary.locator("a").count() == 0, str(got))
+        between = page.evaluate("""() => {
+            const summary = document.querySelector('#summary'), content = document.querySelector('#diagrams');
+            const after = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+            const tops = [...document.querySelectorAll('#stage button, #stage select, #stage input')]
+              .filter((c) => c.getClientRects().length && after(summary, c) && after(c, content))
+              .map((c) => c.getBoundingClientRect()).map((r) => r.top + r.height / 2);
+            const playback = document.querySelector('#stage [role=toolbar][aria-label=Playback]');
+            return [tops.length, Math.max(...tops) - Math.min(...tops), after(content, playback)];
+        }""")
+        check("one toolbar row at most between the summary and the content, the playback controls after it",
+              between[0] > 0 and between[1] < 12 and between[2], str(between))
+        switch = page.locator("#stage [role=tablist] [role=tab]")
+        check("the switch is a tablist, Lanes then Raw log, Lanes chosen, only the chosen tab in the Tab order",
+              switch.all_text_contents() == ["Lanes", "Raw log"]
+              and switch.evaluate_all("(ts) => ts.map((t) => [t.getAttribute('aria-selected'), t.tabIndex])") == [["true", 0], ["false", -1]],
+              str(switch.all_text_contents()))
+        at = stage.get_attribute("data-index")
+        page.focus("#tab-lanes")
+        page.keyboard.press("ArrowRight")
+        check("→ on the switch moves to Raw log and shows it, the mode in the hash, the replay where it was",
+              page.evaluate("document.activeElement.id") == "tab-log" and page.get_attribute("#tab-log", "aria-selected") == "true"
+              and page.locator("#log").is_visible() and page.locator("#diagrams").is_hidden()
+              and "view=log" in page.url and stage.get_attribute("data-index") == at, f"{page.url} {stage.get_attribute('data-index')}")
+        page.keyboard.press("ArrowLeft")
+        check("... ← goes back to Lanes", page.evaluate("document.activeElement.id") == "tab-lanes"
+              and page.locator("#diagrams").is_visible() and "view=lanes" in page.url, page.url)
+        page.keyboard.press("End")
+        check("... End to the last tab, Home to the first, the replay where it was",
+              page.evaluate("document.activeElement.id") == "tab-log" and stage.get_attribute("data-index") == at, page.url)
+        page.reload()
+        page.wait_for_selector("#log li")
+        check("view=log survives a reload", page.get_attribute("#tab-log", "aria-selected") == "true"
+              and page.locator("#log").is_visible() and page.locator("#diagrams").is_hidden())
+        page.goto(f"{base}/#run={run_id}&view=lanes")   # the diagram is in the page, hidden, while the raw log shows
+        check("... and so does view=lanes", *retried(lambda: (expect(page.locator("#diagrams")).to_be_visible(),
+                                                              expect(page.locator("#tab-lanes")).to_have_attribute("aria-selected", "true"),
+                                                              expect(page.locator("#log")).to_be_hidden())))
+        live = api(base, f"/api/runs/{live_id}")
+        page.goto(f"{base}/#run={live_id}")
+        page.wait_for_selector(f'.diagram[data-run="{live_id}"]', state="attached")
+        link = summary.locator("a")
+        check("a run that names a PR links it in the summary; an open run says it is open, not done; its refusal is counted",
+              live["pr"] is not None and link.get_attribute("href") == live["pr"]["url"]
+              and link.text_content() == f'{live["pr"]["repo"]}#{live["pr"]["number"]}'
+              and "Done in" not in summary.text_content() and summary.locator(".badge").text_content() == "open"
+              and facts()["guard refusals"] == "1", summary.text_content())
+
         print("a large run")
         page.goto(f"{base}/#run={large_id}")
         page.wait_for_selector(f'.diagram[data-run="{large_id}"] .mark', state="attached")
@@ -755,7 +828,15 @@ def main(argv):
         check("... and the page never scrolls sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        small.goto(f"{base}/#run={run_id}&view=lanes")
+        check("... unless the hash asks for the lanes", *retried(lambda: (expect(small.locator("#diagrams")).to_be_visible(),
+                                                                         expect(small.locator("#log")).to_be_hidden())))
         small.set_viewport_size({"width": 320, "height": 800})
+        small.goto(f"{base}/#run={run_id}")
+        small.wait_for_selector("#summary code")
+        check("the run's summary at 320 px never scrolls sideways",
+              small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+              str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
         small.goto(base + "/")
         small.wait_for_selector("#runs tr[data-run]")
         check("the home at 320 px never scrolls sideways, its header included",

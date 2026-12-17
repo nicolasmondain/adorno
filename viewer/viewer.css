@@ -114,10 +114,23 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .badge.open { border-color: var(--accent); color: var(--accent); }
 .badge.signal { border-color: var(--signal); color: var(--signal); font-weight: 600; }
 
-/* the replay */
+/* the run: its summary, then one row (the switch, the view's tools), the content, the playback under it */
+.summary { margin-bottom: 8px; }
+.summary .when { margin: 0 0 4px; color: var(--ink-soft); }
+.summary code { overflow-wrap: anywhere; }
+.summary .band { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px calc(2 * var(--gap)); padding: 6px 0;
+  border-top: var(--rule) solid var(--line); border-bottom: var(--rule) solid var(--line); }
+.summary .band p, .summary dl { margin: 0; }
+.summary dl { display: flex; flex-wrap: wrap; gap: 6px calc(2 * var(--gap)); }
+.summary dl div { display: flex; align-items: baseline; gap: 8px; }
+.summary dd { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
+.modes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.modes .bar { margin: 0 0 0 auto; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+/* under the content, held at the bottom of the window while a long run or log scrolls past */
+.playback { position: sticky; bottom: 0; margin: 8px 0 0; padding: 8px 0; background: var(--bg); border-top: var(--rule) solid var(--line); }
 #scrub { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); }
-.tabs { display: inline-flex; margin-left: auto; }
+.tabs { display: inline-flex; }
 .tabs button { border-radius: 0; }
 .tabs button:first-child { border-radius: var(--radius-small) 0 0 var(--radius-small); }
 .tabs button:last-child { border-radius: 0 var(--radius-small) var(--radius-small) 0; }
@@ -260,7 +273,7 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
   .runs td { display: inline-block; border: 0; padding: 0 8px 0 0; }
   .log-rows button { grid-template-columns: 52px 1fr; }
   .log-rows .who { display: none; }
-  .tabs { margin-left: 0; }
+  .modes .bar { margin-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
