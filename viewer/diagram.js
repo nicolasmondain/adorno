@@ -99,6 +99,8 @@ export class Diagram {
             class: `lifeline ${lane.kind}`, "data-lane": lane.id, y1: this.mid[lane.id], y2: this.mid[lane.id],
             x1, x2: this.x(lived ? uOf(run, lane.end) : run.time.width),
           }));
+        // shortcut: the label runs right from the bar's start and is clipped at the canvas's edge for an agent started
+        // near the run's end; anchor it to the end of the bar when a reader misses one
         if (facts) this.layers.lanes.append(svg("text", { class: "bar-label", "data-lane": lane.id, x: x1 + 4, y: this.mid[lane.id] - 5, text: facts }));
         y += h;
       }

@@ -431,6 +431,13 @@ def main(argv):
         }""")
         check("... a recorded 0 is told, an absent fact left out, never null nor an estimate",
               labelled == ["round 1 · 2 major · 1 minor · self-review fixed 0", "", "", "3 question"], str(labelled))
+        grouped = page.evaluate("""async () => {
+            const { groupLanes } = await import('/model.js');
+            return groupLanes([{ id: 'a', group: 'next-year' }, { id: 'b', group: 'system' }, { id: 'c', group: 'session' }])
+              .map((g) => [g.label, g.lanes.map((l) => l.id)]);
+        }""")
+        check("a lane of a group the viewer does not know goes under Other, an empty group is not drawn",
+              grouped == [["Session", ["c"]], ["Other", ["a"]], ["System", ["b"]]], str(grouped))
         strokes = page.evaluate("""() => [...document.querySelectorAll('.diagram .t-guard')].map((m) => [m.classList.contains('refused'),
             getComputedStyle(m.querySelector('.shaft')).stroke, getComputedStyle(m.querySelector('.tip')).fill,
             getComputedStyle(m.querySelector('.cross, .ring')).stroke])""")
