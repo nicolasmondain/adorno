@@ -1,0 +1,37 @@
+name: Feature request
+description: Propose an agent, workflow, skill or change.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Where a new item goes is in the "Where to put what" table of
+        [AGENTS.md](https://github.com/nicolasmondain/adorno/blob/master/AGENTS.md). A question is not a feature
+        request: see [SUPPORT.md](https://github.com/nicolasmondain/adorno/blob/master/SUPPORT.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you cannot do today, or what is costly.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Your proposal
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: dropdown
+    id: pr
+    attributes:
+      label: Would you open the pull request?
+      options:
+        - "Yes"
+        - "Yes, with some guidance"
+        - "No"
+    validations:
+      required: true

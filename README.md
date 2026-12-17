@@ -273,8 +273,10 @@ A code request can be an idea, a clear prompt or links (Slack thread, Notion pag
 
 ## Contributing
 
-The rules for a change are in [AGENTS.md](AGENTS.md), the kit commands and the tests in
-[docs/contributing.md](docs/contributing.md).
+The rules for a change are in [AGENTS.md](AGENTS.md), how to contribute, the kit commands and the tests in
+[docs/contributing.md](docs/contributing.md). Taking part means following the
+[code of conduct](CODE_OF_CONDUCT.md). Questions and help: [SUPPORT.md](SUPPORT.md). A vulnerability goes through
+[SECURITY.md](SECURITY.md), never a public issue.
 
 ## License
 
