@@ -14,14 +14,24 @@ diff --git a/src/main/java/com/acme/order/OrderQueries.java b/src/main/java/com/
 diff --git a/src/main/java/com/acme/order/OrderJdbc.java b/src/main/java/com/acme/order/OrderJdbc.java
 --- a/src/main/java/com/acme/order/OrderJdbc.java
 +++ b/src/main/java/com/acme/order/OrderJdbc.java
-@@ -1,0 +1,2 @@
-+  private final JdbcTemplate jdbc;
+@@ -1,2 +1,2 @@
+   private final JdbcTemplate jdbc;
 +  long count() { return jdbc.queryForObject("select count(*) from orders", Long.class); }
+diff --git a/src/main/java/com/acme/order/OrderJdbcTemplate.java b/src/main/java/com/acme/order/OrderJdbcTemplate.java
+--- a/src/main/java/com/acme/order/OrderJdbcTemplate.java
++++ b/src/main/java/com/acme/order/OrderJdbcTemplate.java
+@@ -1,0 +1,1 @@
++  private final JdbcTemplate jdbc;
 diff --git a/src/main/java/com/acme/order/OrderSearch.java b/src/main/java/com/acme/order/OrderSearch.java
 --- a/src/main/java/com/acme/order/OrderSearch.java
 +++ b/src/main/java/com/acme/order/OrderSearch.java
 @@ -1,0 +1,1 @@
 +  List<Order> all() { return em.createQuery("select o from Order o", Order.class).getResultList(); }
+diff --git a/src/main/java/com/acme/order/OrderNative.java b/src/main/java/com/acme/order/OrderNative.java
+--- a/src/main/java/com/acme/order/OrderNative.java
++++ b/src/main/java/com/acme/order/OrderNative.java
+@@ -1,0 +1,1 @@
++  List all() { return em.createNativeQuery("select * from orders").getResultList(); }
 diff --git a/src/main/java/com/acme/order/OrderRepository.java b/src/main/java/com/acme/order/OrderRepository.java
 --- a/src/main/java/com/acme/order/OrderRepository.java
 +++ b/src/main/java/com/acme/order/OrderRepository.java
@@ -30,8 +40,10 @@ diff --git a/src/main/java/com/acme/order/OrderRepository.java b/src/main/java/c
 diff --git a/src/main/java/com/acme/user/UserRepository.java b/src/main/java/com/acme/user/UserRepository.java
 --- a/src/main/java/com/acme/user/UserRepository.java
 +++ b/src/main/java/com/acme/user/UserRepository.java
-@@ -1,0 +1,1 @@
-+public interface UserRepository extends MongoRepository<User, String> { }
+@@ -1,0 +1,3 @@
++public interface UserRepository extends MongoRepository<User, String> {
++  @Query("{ 'status': ?0 }")
++  List<User> byStatus(String status); }
 diff --git a/src/main/java/com/acme/order/OrderController.java b/src/main/java/com/acme/order/OrderController.java
 --- a/src/main/java/com/acme/order/OrderController.java
 +++ b/src/main/java/com/acme/order/OrderController.java
@@ -48,9 +60,14 @@ diff --git a/src/main/resources/db/migration/V2__add_total.sql b/src/main/resour
 +++ b/src/main/resources/db/migration/V2__add_total.sql
 @@ -1,0 +1,1 @@
 +ALTER TABLE orders ADD COLUMN total numeric;
-diff --git a/src/main/resources/db/changelog/002-add-total.yaml b/src/main/resources/db/changelog/002-add-total.yaml
---- a/src/main/resources/db/changelog/002-add-total.yaml
-+++ b/src/main/resources/db/changelog/002-add-total.yaml
+diff --git a/db/migration/V1__create_orders.sql b/db/migration/V1__create_orders.sql
+--- a/db/migration/V1__create_orders.sql
++++ b/db/migration/V1__create_orders.sql
+@@ -1,0 +1,1 @@
++CREATE TABLE orders (id bigint);
+diff --git a/db/changelog/002-add-total.yaml b/db/changelog/002-add-total.yaml
+--- a/db/changelog/002-add-total.yaml
++++ b/db/changelog/002-add-total.yaml
 @@ -1,0 +1,1 @@
 +databaseChangeLog: []
 diff --git a/src/test/java/com/acme/order/OrderServiceTest.java b/src/test/java/com/acme/order/OrderServiceTest.java
@@ -63,8 +80,38 @@ diff --git a/pom.xml b/pom.xml
 +++ b/pom.xml
 @@ -1,0 +1,1 @@
 +<artifactId>spring-boot-starter-web</artifactId>
+diff --git a/build.gradle.kts b/build.gradle.kts
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -1,0 +1,1 @@
++plugins { java }
+diff --git a/gradlew b/gradlew
+--- a/gradlew
++++ b/gradlew
+@@ -1,0 +1,1 @@
++#!/bin/sh
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -1,0 +1,1 @@
++rootProject.name = "orders"
+diff --git a/gradle/wrapper/gradle-wrapper.properties b/gradle/wrapper/gradle-wrapper.properties
+--- a/gradle/wrapper/gradle-wrapper.properties
++++ b/gradle/wrapper/gradle-wrapper.properties
+@@ -1,0 +1,1 @@
++distributionUrl=https\://services.gradle.org/distributions/gradle-8.0-bin.zip
+diff --git a/mvnw b/mvnw
+--- a/mvnw
++++ b/mvnw
+@@ -1,0 +1,1 @@
++#!/bin/sh
+diff --git a/.mvn/wrapper/maven-wrapper.properties b/.mvn/wrapper/maven-wrapper.properties
+--- a/.mvn/wrapper/maven-wrapper.properties
++++ b/.mvn/wrapper/maven-wrapper.properties
+@@ -1,0 +1,1 @@
++distributionUrl=https://repo.maven.apache.org/maven2/
 diff --git a/web/src/orders.ts b/web/src/orders.ts
 --- a/web/src/orders.ts
 +++ b/web/src/orders.ts
 @@ -1,0 +1,1 @@
-+const q = createQuery(OrdersDocument)
++const q = client.createQuery(OrdersDocument)

@@ -79,9 +79,22 @@ for area in $units; do
   fi
   regex="$(jq -r --arg a "$area" "$unit_rule | .content // empty" <<<"$conf")"
   if [ -n "$regex" ] && [ -s "$tmp/added" ]; then
+    # content_paths scopes the regex to matching files (e.g. a Spring query matcher must not fire on TypeScript)
+    added="$tmp/added"
+    cglobs="$(jq -r --arg a "$area" "$unit_rule | .content_paths // [] | .[]" <<<"$conf")"
+    if [ -n "$cglobs" ]; then
+      added="$tmp/scoped-$area"; : >"$added"
+      cg=(); while IFS= read -r g; do cg+=("$g"); done <<<"$cglobs"
+      while IFS="$(printf '\t')" read -r f line; do
+        for g in "${cg[@]}"; do
+          # shellcheck disable=SC2053  # $g is a glob on purpose
+          if [[ "$f" == $g ]]; then printf '%s\t%s\n' "$f" "$line" >>"$added"; break; fi
+        done
+      done <"$tmp/added"
+    fi
     AREA_RE="$regex" awk -F'\t' -v area="$area" '
       { line = $0; sub(/^[^\t]*\t/, "", line); if (line ~ ENVIRON["AREA_RE"]) print area "\t" $1 }
-    ' "$tmp/added" >>"$tmp/hits"
+    ' "$added" >>"$tmp/hits"
   fi
 done
 

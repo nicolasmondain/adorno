@@ -8,10 +8,10 @@
 # Merge: objects merge key by key, arrays and scalars are replaced, except `context` and `vision`, which accumulate,
 # and `permissions`, whose lists (`deny`, `claude.allow|ask|deny`) accumulate too: a more specific scope can add a
 # restriction, never silently drop one. Repo names match case-insensitively, as on GitHub.
-# `areas` and `fallbacks` merge per area (and per sub-area under `sub`): `paths`, `content` and single roles (`build`,
+# `areas` and `fallbacks` merge per area (and per sub-area under `sub`): `paths`, `content`, `content_paths` and single roles (`build`,
 # `fix`, `perf`, `qa`) are replaced; list roles (`review`, `skills`) accumulate, and an entry `-x` in the newer layer
 # removes `x` (the markers never appear in the result). Once every layer is merged, each sub-area inherits its parent's
-# roles: single role = its own else the parent's, list = parent's + its own; `paths` and `content` are not inherited.
+# roles: single role = its own else the parent's, list = parent's + its own; `paths`, `content` and `content_paths` are not inherited.
 # Shared by adorno-github/scripts/_lib.sh and bin/kit (kit conf, kit install): keep it the single source of truth.
 
 def glob_re: "^" + (gsub("(?<c>[.+?^${}()|\\[\\]\\\\])"; "\\\(.c)") | gsub("\\*\\*"; "\u0001") | gsub("\\*"; "[^/]*")

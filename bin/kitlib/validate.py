@@ -88,7 +88,7 @@ def validate(cfg: Config, items: dict[str, dict[str, Item]]) -> list[str]:
 # agent roles of an area, and the agent families each may come from (single place)
 ROLE_FAMILIES = {"build": ("feat", "test", "docs", "chore"), "fix": ("fix", "test", "refactor", "ci", "docs", "chore"),
                  "perf": ("perf",), "review": ("review",), "qa": ("test",)}
-AREA_KEYS = {"paths", "content", *ROLE_FAMILIES, "skills", "sub"}
+AREA_KEYS = {"paths", "content", "content_paths", *ROLE_FAMILIES, "skills", "sub"}
 # a repo's own skill in an area list: checked on shape only, the kit has no checkout of the repo
 REPO_SKILL_RE = re.compile(r"/[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?")
 # the families a fallback may come from: a nit is a fix, a missing test a test, a perf point a perf agent, or a fixer
@@ -276,9 +276,10 @@ def validate_areas(conf: dict, where: str, scope: str, agent_ids: set, skill_nam
         for key in a:
             if key not in keys:
                 errors.append(f"{where}: {path}.{key}: unknown key (known: {', '.join(sorted(keys))})")
-        if a.get("paths") is not None and not (isinstance(a["paths"], list)
-                                               and all(isinstance(x, str) for x in a["paths"])):
-            errors.append(f"{where}: {path}.paths must be a list of strings")
+        for key in ("paths", "content_paths"):
+            if a.get(key) is not None and not (isinstance(a[key], list)
+                                               and all(isinstance(x, str) for x in a[key])):
+                errors.append(f"{where}: {path}.{key} must be a list of strings")
         if a.get("content") is not None:
             regex(f"{path}.content", a["content"])
         for r in (*ROLE_FAMILIES, "skills"):

@@ -367,6 +367,7 @@ expect_exit 0 "a repo skill /name (and -/name) in an area, a sub-area, always an
 bad "an unknown area key" $'  ghost/repo:\n    areas: {back: {reviewers: []}}' "areas.back.reviewers: unknown key"
 bad "a nested sub-area" $'  ghost/repo:\n    areas: {back: {sub: {q: {sub: {x: {}}}}}}' "areas.back.sub.q.sub: unknown key"
 bad "a role in always other than review and skills" $'  ghost/repo:\n    areas: {always: {build: "agent:feat:back"}}' "areas.always.build: unknown key"
+bad "non-string content_paths" $'  ghost/repo:\n    areas: {back: {content_paths: [3]}}' "areas.back.content_paths must be a list of strings"
 bad "an invalid content regex" $'  ghost/repo:\n    areas: {back: {content: "(unclosed"}}' "areas.back.content is an invalid regex"
 # (?i) is Oniguruma-only: BWK awk (macOS) rejects it, gawk / mawk (Linux CI) accept it. kit check runs the awk that
 # pr-areas will run on the same machine, so the case only applies where that awk rejects it.

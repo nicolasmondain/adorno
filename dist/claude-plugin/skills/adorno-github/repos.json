@@ -223,7 +223,17 @@
           "gradle/libs.versions.toml",
           "*/gradle/libs.versions.toml",
           "gradle.lockfile",
-          "*/gradle.lockfile"
+          "*/gradle.lockfile",
+          "gradlew",
+          "*/gradlew",
+          "settings.gradle*",
+          "*/settings.gradle*",
+          "gradle/wrapper/*",
+          "*/gradle/wrapper/*",
+          "mvnw",
+          "*/mvnw",
+          ".mvn/wrapper/*",
+          "*/.mvn/wrapper/*"
         ],
         "build": "agent:chore:deps",
         "fix": "agent:chore:deps",
@@ -457,10 +467,16 @@
             },
             "jpa": {
               "paths": [
+                "db/migration/*",
                 "*/db/migration/*",
+                "db/changelog/*",
                 "*/db/changelog/*"
               ],
-              "content": "@Query\\(|JdbcTemplate|\\.createQuery\\(|\\.createNativeQuery\\(|JpaRepository",
+              "content_paths": [
+                "*.java",
+                "*.kt"
+              ],
+              "content": "@Query\\((value[[:space:]]*=[[:space:]]*)?\"[^{]|JdbcTemplate|\\.queryFor(Object|List|Map)\\(|\\.create(Native)?Query\\(|JpaRepository",
               "review": [
                 "agent:review:sql"
               ]

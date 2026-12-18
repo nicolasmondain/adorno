@@ -870,7 +870,7 @@ if [ -f "$REAL" ]; then
   echo "pr-areas: stack presets (a sample diff per stack)"
   jq '.repos = {"acme/node": {"use": ["node", "mongodb"]}, "acme/py": {"use": ["python", "sql"]},
                 "acme/go": {"use": ["go", "sql"]}, "acme/rb": {"use": ["rails", "sql"]},
-                "acme/java": {"use": ["spring", "sql"]},
+                "acme/java": {"use": ["spring", "sql"]}, "acme/spring": {"use": ["spring"]},
                 "acme/poly": {"use": ["node", "mongodb", "sql"]}, "acme/bare": {}}' "$REAL" >"$TMP/stack-repos.json"
   reg "$TMP/stack-repos.json"
   A="$ROOT/tests/fixtures/areas"
@@ -924,22 +924,36 @@ if [ -f "$REAL" ]; then
 
   expect_exit 0 "spring + sql" -- "$S/pr-areas" acme/java "$A/spring.diff"
   expect_jq "spring: every file lands in an area" '.other == []'
-  expect_jq "spring: .java/.kt are back, one file per SQL signal (@Query(, JdbcTemplate, .createQuery(, JpaRepository)
-    and Flyway/Liquibase files are back.jpa, a MongoRepository and a GraphQL createQuery( in TypeScript are not" \
+  expect_jq "spring: .java/.kt are back, one file per SQL signal (non-JSON @Query(, JdbcTemplate,
+    .queryForObject( on a context-declared field, .createQuery(, .createNativeQuery(, JpaRepository) and
+    root/nested Flyway/Liquibase files are back.jpa; a MongoRepository with a JSON @Query( and a dotted
+    client.createQuery( in TypeScript are not" \
     "$(has back.spring '["src/main/java/com/acme/order/Order.java","src/main/java/com/acme/order/OrderQueries.java",
-      "src/main/java/com/acme/order/OrderJdbc.java","src/main/java/com/acme/order/OrderSearch.java",
+      "src/main/java/com/acme/order/OrderJdbc.java","src/main/java/com/acme/order/OrderJdbcTemplate.java",
+      "src/main/java/com/acme/order/OrderSearch.java","src/main/java/com/acme/order/OrderNative.java",
       "src/main/java/com/acme/order/OrderRepository.java","src/main/java/com/acme/user/UserRepository.java",
       "src/main/java/com/acme/order/OrderController.java","src/main/kotlin/com/acme/health/HealthController.kt"]')
      and $(is back.jpa '["src/main/java/com/acme/order/OrderQueries.java","src/main/java/com/acme/order/OrderJdbc.java",
-      "src/main/java/com/acme/order/OrderSearch.java","src/main/java/com/acme/order/OrderRepository.java",
-      "src/main/resources/db/migration/V2__add_total.sql","src/main/resources/db/changelog/002-add-total.yaml"]')
-     and .areas[\"back.migration\"] == [\"src/main/resources/db/migration/V2__add_total.sql\"]"
-  expect_jq "spring: controllers are api, src/test is tests, pom.xml is deps" \
+      "src/main/java/com/acme/order/OrderJdbcTemplate.java","src/main/java/com/acme/order/OrderSearch.java",
+      "src/main/java/com/acme/order/OrderNative.java","src/main/java/com/acme/order/OrderRepository.java",
+      "src/main/resources/db/migration/V2__add_total.sql","db/migration/V1__create_orders.sql",
+      "db/changelog/002-add-total.yaml"]')
+     and (.areas[\"back.migration\"] | sort) == ([\"src/main/resources/db/migration/V2__add_total.sql\",
+      \"db/migration/V1__create_orders.sql\"] | sort)"
+  expect_jq "spring: controllers are api, src/test is tests, manifests and build wrappers are deps" \
     "$(is api.spring '["src/main/java/com/acme/order/OrderController.java",
       "src/main/kotlin/com/acme/health/HealthController.kt"]')
-     and .areas.tests == [\"src/test/java/com/acme/order/OrderServiceTest.java\"] and .areas.deps == [\"pom.xml\"]"
-  expect_jq "spring: sql reviewer, never the mongodb one" \
-    '(.review | index("agent:review:sql")) and (.review | index("agent:review:mongodb") | not) and .build == "agent:feat:back"'
+     and .areas.tests == [\"src/test/java/com/acme/order/OrderServiceTest.java\"]
+     and $(is deps '["pom.xml","build.gradle.kts","gradlew","settings.gradle.kts",
+      "gradle/wrapper/gradle-wrapper.properties","mvnw",".mvn/wrapper/maven-wrapper.properties"]')"
+  expect_jq "spring: back.jpa itself brings the sql reviewer, never the mongodb one" \
+    '(.by_area["back.jpa"].review | index("agent:review:sql"))
+     and (.review | index("agent:review:mongodb") | not) and .build == "agent:feat:back"'
+  expect_exit 0 "a root Liquibase changelog, spring alone" -- "$S/pr-areas" acme/spring \
+    --files db/changelog/002-add-total.yaml
+  expect_jq "spring alone: the root changelog is back.jpa with the sql reviewer, not other" \
+    '.areas["back.jpa"] == ["db/changelog/002-add-total.yaml"] and .other == []
+     and (.by_area["back.jpa"].review | index("agent:review:sql"))'
   expect_exit 0 "a test-only java change" -- "$S/pr-areas" acme/java \
     --files src/test/java/com/acme/order/OrderServiceTest.java
   expect_jq "today back.spring and tests tie and config order gives build and fix to back

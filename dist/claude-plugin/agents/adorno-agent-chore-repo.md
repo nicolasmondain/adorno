@@ -35,7 +35,8 @@ result), what you left out and why (a bump that turned the checks red, a command
    - `spring`: a `pom.xml` or `build.gradle*` declaring `spring-boot`;
    - `sql`: a relational driver or ORM (`pg`, `mysql2`, `sqlite3`, `knex`, `prisma`, `psycopg`, `django`,
      `sqlalchemy`, `database/sql`, `sqlx`, `gorm`, `pgx`, `activerecord`, `spring-boot-starter-data-jpa`,
-     `spring-boot-starter-jdbc`).
+     `spring-boot-starter-jdbc`, `spring-boot-starter-data-jdbc`, `spring-boot-starter-data-r2dbc`, or a JDBC
+     driver declared alone (`org.postgresql:postgresql`, `mysql-connector-j`)).
    No stack matches → no `use:`, and say that only the neutral areas apply. The user copies the entry themselves; you
    never modify the adorno repo.
 

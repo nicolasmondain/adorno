@@ -168,8 +168,9 @@ What depends on the stack comes from a [stack preset](#stack-presets) the repo c
 | `docs` | `*.md`, `*.mdx`, `docs/*` | `docs:write` | `docs:write` | | | | `documentation-and-adrs` |
 
 Agents without their `agent:` prefix; the exact patterns are in `repos.yaml`. `paths` are bash globs (`*` crosses
-folders), `content` a regex on the diff's added lines (`pr-areas --files`, used before any code exists, has no
-`content`). `build`, `fix`, `perf` and `qa` name one agent, `review` and `skills` are lists. `bin/kit check` refuses an
+folders), `content` a regex on the diff's added lines, optionally scoped by `content_paths` globs
+(`pr-areas --files`, used before any code exists, has no `content`). `build`, `fix`, `perf` and `qa` name one
+agent, `review` and `skills` are lists. `bin/kit check` refuses an
 agent outside its role's families (`build`: feat, test, docs, chore; `fix`: fix, test, refactor, ci, docs, chore;
 `perf`: perf; `review`: review; `qa`: test), an unknown agent, skill or key, and an invalid regex. A `skills` entry `/name` (`/acme-style-guide`) is the repo's own
 skill: `bin/kit check` only checks its shape, the kit has no checkout of the repo; `adorno-github/scripts/repo-skill
@@ -201,7 +202,7 @@ skill: `bin/kit check` only checks its shape, the kit has no checkout of the rep
 | `python` | `back.python` (`manage.py`, `views.py`, `tasks.py`, `management/`, `*settings*.py`), `back.django-orm` (`models.py`, `.objects.`, `select_related(`…), `api.python` (`urls.py`, `serializers.py`, `routers/`), `front.python` (`static/`) | + `review:sql` on `back.django-orm` |
 | `go` | `back.go` (`*.go`), `back.go-sql` (`.QueryContext(…`, `.Exec(…`, `sqlx.`, `gorm.`, `pgx.`), `api.go` (`handler/`, `handlers/`) | + `review:sql` on `back.go-sql` |
 | `rails` | `back.rails` (`app/models/`, `app/controllers/`, `app/mailers/`, `lib/`), `back.activerecord` (`.where(`, `.includes(:x)` / `.includes(x: :y)`, `.joins("…")`, `add_column`, `db/schema.rb`…), `api.rails` (`config/routes.rb`, `app/serializers/`), `front.rails` (`app/views/`, `app/javascript/`, `app/assets/`) | + `review:sql` on `back.activerecord` |
-| `spring` | `back.spring` (`*.java`, `*.kt`), `back.jpa` (`@Query(`, `JdbcTemplate`, `.createQuery(`, `JpaRepository`, `db/migration/`, `db/changelog/`…), `api.spring` (`*Controller.java`, `*Controller.kt`) | + `review:sql` on `back.jpa` |
+| `spring` | `back.spring` (`*.java`, `*.kt`), `back.jpa` (non-JSON `@Query(`, `JdbcTemplate`, `.queryForObject(`, `.createQuery(`, `.createNativeQuery(`, `JpaRepository`, `db/migration/`, `db/changelog/`…, content scoped to `*.java`/`*.kt`), `api.spring` (`*Controller.java`, `*Controller.kt`) | + `review:sql` on `back.jpa` |
 
 ```yaml
 workspaces:
@@ -224,7 +225,7 @@ combine (`use: [node, mongodb, sql]`). Without a preset, `perf` falls back to `f
 `bin/kit check` refuses it; give yours another name and `use:` the public one inside it. No `perf:` agent exists yet
 for Python, Go, Ruby, Java or SQL: the fallback covers them.
 
-**Overriding an area for a repo**, at any level of `local/adorno.yaml`: `paths`, `content` and the single roles
+**Overriding an area for a repo**, at any level of `local/adorno.yaml`: `paths`, `content`, `content_paths` and the single roles
 replace; `review` and `skills` add to the public list, and an entry `-x` removes `x`.
 
 ```yaml
