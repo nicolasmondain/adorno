@@ -90,20 +90,33 @@ function tokensTable(tokens) {
       .map(([name, n]) => el("tr", {}, el("th", { text: name, scope: "row" }), el("td", { text: formatCount(n || 0) })))));
 }
 
-// The detail of what the reader selected: one event, or the events one mark stands for. onClose(), onPick(indices),
-// onFile(path).
+// The inspector: the run when nothing is selected (indices empty), else what the reader selected: one event, or the
+// events one mark stands for. onClose(), onPick(indices), onFile(path), onLog(index) (absent: no "Text log" link).
 export function renderPanel(root, run, indices, handlers) {
   const lanes = Object.fromEntries(run.lanes.map((l) => [l.id, l]));
-  const head = el("header", {}, el("h2", { text: indices.length > 1 ? `${indices.length} events` : "Detail", tabindex: "-1" }),
+  const files = run.files.length ? el("section", { class: "files" }, el("h3", { text: "Files of the run" }),
+    el("ul", {}, ...run.files.map((f) => el("li", {}, el("button", { class: "file", text: f.path, on: { click: () => handlers.onFile(f.path) } })))))
+    : null;
+  if (!indices.length) {
+    root.replaceChildren(...[el("header", {}, el("h2", { text: "This run", tabindex: "-1" })),
+      el("p", { class: "hint", text: "Select a mark, or press Enter on the current event, to see its detail here." }),
+      el("dl", {}, ...[field("workflow", run.workflow), field("mode", run.mode), field("level", run.level),
+        field("repos", run.repos.join(", "))].filter(Boolean).flat()),
+      files, el("pre", { class: "file-view", hidden: true })].filter(Boolean));
+    return;
+  }
+  const e = indices.length > 1 ? null : run.events[indices[0]];
+  const head = el("header", {}, el("h2", { text: e ? e.type : `${indices.length} events`, tabindex: "-1" }),
     el("button", { class: "close", text: "close", "aria-label": "Close the detail", on: { click: handlers.onClose } }));
-  if (indices.length > 1) {
+  if (!e) {
     root.replaceChildren(head, el("ol", { class: "group" }, ...indices.map((i) => el("li", {},
       el("button", { text: `${formatClock(run.events[i].t)} ${run.events[i].label}`, on: { click: () => handlers.onPick([i]) } })))));
     return;
   }
-  const e = run.events[indices[0]];
   const d = e.d;
   const about = d.agent ? lanes[`agent:${d.agent.id}`] : lanes[e.from];
+  // a guard refusal: its command and reason in a box of their own, out of the list below
+  const refused = e.type === "guard" && d.decision === "deny";
   const rows = [
     field("when", `${formatClock(e.t)} after the start${e.dur ? `, lasted ${formatDuration(e.dur)}` : ""}`),
     field("who", e.to ? `${lanes[e.from]?.label || e.from} → ${lanes[e.to]?.label || e.to}` : lanes[e.from]?.label || e.from),
@@ -112,7 +125,7 @@ export function renderPanel(root, run, indices, handlers) {
     field("tool", d.tool), field("input", d.input), field("script", d.script), field("arguments", d.args?.join(" ")),
     field("exit code", d.exit), field("failed", d.error ? "yes" : null),
     field("level asked", d.level), field("action", d.action), field("dry run", d.dry_run === undefined ? null : d.dry_run ? "yes" : "no"),
-    field("decision", d.decision), field("reason", d.reason), field("command", d.command),
+    field("decision", d.decision), field("reason", refused ? null : d.reason), field("command", refused ? null : d.command),
     field("question", d.question), field("answer", d.answer), field("answered by", d.by),
     field("severity", d.severity), field("finding", d.title), field("stage", d.stage), field("reviewer", d.reviewer), field("rules", d.rules?.join(", ")),
     field("at", d.file && d.line ? `${d.file}:${d.line}` : null),
@@ -125,6 +138,9 @@ export function renderPanel(root, run, indices, handlers) {
   const wrote = e.type === "agent.return" ? about?.wrote || [] : [];
   root.replaceChildren(...[head,
     el("p", { class: "label", text: e.label }),
+    refused ? el("section", { class: "refusal" }, el("h3", { text: "Refused by the guard" }),
+      el("dl", {}, ...[field("command", d.command), field("reason", d.reason)].filter(Boolean).flat())) : null,
+    handlers.onLog ? el("p", {}, el("button", { class: "moment", text: "Text log at this moment", on: { click: () => handlers.onLog(e.i) } })) : null,
     el("dl", {}, ...rows),
     e.tokens ? tokensTable(e.tokens) : null,
     d.reasoning ? el("details", {}, el("summary", { text: "reasoning" }), el("pre", { text: d.reasoning })) : null,
@@ -132,9 +148,7 @@ export function renderPanel(root, run, indices, handlers) {
       el("ul", {}, ...wrote.map((w) => el("li", {}, w.file
         ? el("button", { class: "file", text: w.path, on: { click: () => handlers.onFile(w.file) } }) : el("code", { text: w.path })))))
       : null,
-    run.files.length ? el("section", { class: "files" }, el("h3", { text: "Files of the run" }),
-      el("ul", {}, ...run.files.map((f) => el("li", {}, el("button", { class: "file", text: f.path, on: { click: () => handlers.onFile(f.path) } })))))
-      : null,
+    files,
     el("pre", { class: "file-view", hidden: true })].filter(Boolean));
 }
 

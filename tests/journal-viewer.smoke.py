@@ -83,7 +83,8 @@ def main(argv):
             page.on("request", lambda r: None if r.url.startswith(base) else elsewhere.append(r.url))
             return page
 
-        page = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}))
+        page = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800},
+                                      permissions=["clipboard-read", "clipboard-write"]))
         stage = page.locator("#stage")
 
         print("the home")
@@ -480,12 +481,12 @@ def main(argv):
         check("→ steps one event at a time", stage.get_attribute("data-index") == "2", stage.get_attribute("data-index"))
         check("the current event is announced", page.locator("#live").text_content() == run["events"][2]["label"])
         page.keyboard.press("Enter")
-        page.wait_for_selector("#panel:not([hidden])")
+        page.wait_for_selector('#panel[data-shows="event"]')
         check("Enter opens the detail of the current event", page.locator("#panel .label").text_content() == run["events"][2]["label"])
         check("focus moves into the detail", page.evaluate("document.activeElement.closest('#panel') !== null"))
         page.keyboard.press("Escape")
-        check("Esc closes it and gives the focus back to the diagram",
-              page.locator("#panel").is_hidden() and page.evaluate("document.activeElement.classList.contains('scroll')"))
+        check("Esc closes it, the inspector back on the run, and gives the focus back to the diagram",
+              page.locator("#panel").get_attribute("data-shows") == "run" and page.evaluate("document.activeElement.classList.contains('scroll')"))
         page.keyboard.press("]")
         check("] jumps to the next step", int(stage.get_attribute("data-index")) > 2, stage.get_attribute("data-index"))
         reasoned = next(e["i"] for e in run["events"] if e["d"].get("reasoning"))
@@ -505,7 +506,7 @@ def main(argv):
         print("detail, views, text log")
         page.keyboard.press("End")
         page.locator(".t-agent-return").first.click()
-        page.wait_for_selector("#panel:not([hidden])")
+        page.wait_for_selector('#panel[data-shows="event"]')
         check("a click on a mark opens its detail", "returns" in page.locator("#panel .label").text_content())
         check("... and a part it has nothing for is left out, not printed as null",
               "null" not in page.locator("#panel").text_content(), page.locator("#panel").text_content()[:200])
@@ -610,7 +611,7 @@ def main(argv):
               page.locator("#picker select, #picker input, [data-filter]").count() == 0 and page.locator("#picker tr[data-run]").count() == len(listed))
         page.click(f'#picker tr[data-run="{other_id}"] .compare')
         expect(page.locator(".diagram")).to_have_count(2)
-        check("compare with… then compare on a row draws the two runs", page.locator(".delta tbody tr").count() == 8)
+        check("Compare… then compare on a row draws the two runs", page.locator(".delta tbody tr").count() == 8)
         page.keyboard.press("Control+k")
         page.wait_for_selector("#runs:not([hidden])")
         check("Ctrl+K from a run goes back to the home, the focus in its search",
@@ -632,6 +633,63 @@ def main(argv):
               and page.evaluate("[...document.querySelectorAll('.diagram .heads h3')].find((h) => h.textContent === 'Other')"
                                 ".nextElementSibling.matches('.head.orphan')"),
               str(page.locator(".diagram .heads h3").all_text_contents()))
+
+        print("the inspector")
+        page.goto(f"{base}/#run={run_id}")
+        page.wait_for_selector(f'.diagram[data-run="{run_id}"] .mark', state="attached")
+        panel = page.locator("#panel")
+        check("beside the lanes, before any selection, the inspector shows the run's summary and its files",
+              panel.is_visible() and panel.get_attribute("data-shows") == "run" and panel.locator("h2").text_content() == "This run"
+              and run["workflow"] in panel.text_content() and "null" not in panel.text_content()
+              and panel.locator(".files button").count() == len(run["files"]) > 0, panel.text_content()[:200])
+        check("... beside them, not over them",
+              page.evaluate("document.querySelector('#diagrams').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
+        check("... and the header's controls stay uncovered",
+              page.evaluate("document.querySelector('#theme').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
+        panel.locator(".files button", has_text="plan.md").click()
+        page.wait_for_selector("#panel .file-view:not([hidden])")
+        check("a file of the run opens as text from the summary", "paginate the teams list" in panel.locator(".file-view").text_content())
+        page.keyboard.press("Escape")
+        check("Esc with nothing selected leaves the summary", panel.get_attribute("data-shows") == "run" and panel.is_visible())
+        refusal = next(e for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny")
+        page.focus(".diagram .scroll")
+        page.keyboard.press("Home")
+        for _ in range(refusal["i"] + 1):
+            page.keyboard.press("ArrowRight")
+        page.keyboard.press("Enter")
+        page.wait_for_selector('#panel[data-shows="event"]')
+        box = panel.locator(".refusal")
+        check("a selected refusal shows its command and reason, apart",
+              box.count() == 1 and refusal["d"]["command"] in box.text_content() and refusal["d"]["reason"] in box.text_content()
+              and panel.locator("h2").text_content() == "guard", panel.text_content()[:300])
+        check("... and an event that is no refusal has no such box", *retried(lambda: (
+            page.keyboard.press("ArrowRight"), page.keyboard.press("Enter"),
+            expect(panel.locator(".label")).to_have_text(run["events"][refusal["i"] + 1]["label"]),
+            expect(panel.locator(".refusal")).to_have_count(0))))
+        page.keyboard.press("ArrowLeft")
+        page.keyboard.press("Enter")
+        page.get_by_role("button", name="Text log at this moment").click()
+        row = page.locator(f'#log li[data-i="{refusal["i"]}"]')
+        check("'Text log at this moment' switches to the raw log, on that row, focused",
+              *retried(lambda: (expect(page.locator("#log")).to_be_visible(), expect(page.locator("#tab-log")).to_have_attribute("aria-selected", "true"),
+                                expect(row).to_have_attribute("aria-current", "true"), expect(row.locator("button")).to_be_focused())))
+        check("... where the detail stays open, the hash on the raw log, and Compare… is not offered",
+              panel.get_attribute("data-shows") == "event" and "view=log" in page.url and page.locator("#choose").is_hidden(), page.url)
+        page.keyboard.press("Escape")
+        check("Esc in the raw log closes the detail, the focus back on the row",
+              panel.is_hidden() and page.evaluate(f"document.activeElement.closest('li')?.dataset.i") == str(refusal["i"]))
+        page.keyboard.press("l")
+        check("back in the lanes, the inspector shows the run again, and Compare… with it",
+              panel.get_attribute("data-shows") == "run" and panel.is_visible() and page.locator("#choose").is_visible()
+              and page.locator("#choose").text_content() == "Compare…", page.locator("#choose").text_content())
+        page.keyboard.press("End")
+        page.locator(".t-agent-return").first.click()
+        returned = next(e for e in run["events"] if e["type"] == "agent.return")["d"]
+        transcript = (returned.get("ref") or {}).get("file") or returned["transcript"]
+        panel.locator("dd", has_text=transcript).locator(".copy").click()
+        check("the transcript's path is copied", *retried(lambda: expect(panel.locator("dd", has_text=transcript).locator(".copy")).to_have_text("copied")))
+        check("... the path itself, nothing else", page.evaluate("navigator.clipboard.readText()") == transcript)
+        page.keyboard.press("Escape")
 
         print("the summary, the switch")
         def figure(n):   # model.js formatCount
@@ -823,6 +881,20 @@ def main(argv):
         page.keyboard.press("+")
         nodes = page.evaluate("document.querySelectorAll('.diagram .marks *').length")
         check("... zoomed in too: only what is near the window is in the page", 0 < nodes <= 1500, str(nodes))
+        big = api(base, f"/api/runs/{large_id}")
+        last_tool = max(e["i"] for e in big["events"] if e["type"] == "tool.call")
+        page.focus(".diagram .scroll")
+        page.keyboard.press("End")
+        for _ in range(len(big["events"]) - 1 - last_tool):
+            page.keyboard.press("ArrowLeft")
+        page.keyboard.press("Enter")
+        page.keyboard.press("2")   # the agents-only view hides the tool call the detail is on
+        page.get_by_role("button", name="Text log at this moment").click()
+        check("'Text log at this moment' on an event the view hides, past the log's first chunk: every event shown, its row focused",
+              *retried(lambda: (expect(page.locator(f'#log li[data-i="{last_tool}"] button')).to_be_focused(timeout=30000),   # 10,000 rows to add first
+                                expect(page.locator("#view")).to_have_value("everything"))))
+        page.keyboard.press("Escape")
+        page.keyboard.press("l")
         # played fast in its text log, the current row runs ahead of the log's throttled scroll
         page.keyboard.press("l")
         page.wait_for_selector("#log li", state="attached")
@@ -921,7 +993,7 @@ def main(argv):
         for _ in range(finding["i"] + 1):
             page.keyboard.press("ArrowRight")
         page.keyboard.press("Enter")
-        page.wait_for_selector("#panel:not([hidden])")
+        page.wait_for_selector('#panel[data-shows="event"]')
         detail = page.locator("#panel dl").evaluate("(dl) => [...dl.querySelectorAll('dt')].map((t) => [t.textContent, t.nextElementSibling.textContent])")
         check("the detail of a finding lists the profile rules it names", ["rules", ", ".join(finding["d"]["rules"])] in detail, str(detail))
         page.keyboard.press("Escape")
@@ -930,7 +1002,7 @@ def main(argv):
         for _ in range(plain["i"] + 1):
             page.keyboard.press("ArrowRight")
         page.keyboard.press("Enter")
-        page.wait_for_selector("#panel:not([hidden])")
+        page.wait_for_selector('#panel[data-shows="event"]')
         check("... and a finding that names none has no rules row",
               "rules" not in page.locator("#panel dl dt").all_text_contents() and plain["d"]["title"] in page.locator("#panel").text_content())
         page.keyboard.press("Escape")
@@ -982,7 +1054,8 @@ def main(argv):
         small = watch(browser.new_page(timezone_id=zone, viewport={"width": 480, "height": 800}))
         small.goto(f"{base}/#run={run_id}")
         small.wait_for_selector("#log li")
-        check("on a narrow window the text log comes first", small.locator("#diagrams").is_hidden())
+        check("on a narrow window the text log comes first, no inspector before a selection",
+              small.locator("#diagrams").is_hidden() and small.locator("#panel").is_hidden())
         check("... and the page never scrolls sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))

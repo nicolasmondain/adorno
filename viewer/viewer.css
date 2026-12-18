@@ -43,7 +43,8 @@ code, pre, time, output, small, .count, .badge { font-family: var(--font-mono); 
 #status { margin: 0; color: var(--ink-soft); }
 
 main { padding: var(--gap); }
-body.with-panel main { margin-right: var(--panel-w); }
+/* the inspector is beside the page, its header included, never over it */
+body.with-panel { padding-right: var(--panel-w); }
 
 /* the header's views */
 .top nav { margin-left: auto; display: flex; gap: var(--gap); }
@@ -239,6 +240,11 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 #panel header { display: flex; align-items: baseline; justify-content: space-between; }
 #panel h2, #panel h3, #help h2 { margin: 0 0 8px; font-size: var(--size); font-weight: 600; }
 #panel .label { margin: 0 0 var(--gap); border-bottom: var(--rule) solid var(--line); padding-bottom: 8px; }
+#panel .hint { margin: 0 0 var(--gap); color: var(--ink-soft); }
+/* a guard refusal: its command and reason apart, edged with the signal of its red mark */
+.refusal { margin: 0 0 var(--gap); padding: 4px 0 4px 10px; border-left: var(--rule-heavy) solid var(--signal); }
+.refusal dl { margin: 0; }
+.refusal h3 { color: var(--signal); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 var(--gap); }
 dt { color: var(--ink-soft); }
 dd { margin: 0; overflow-wrap: anywhere; }
@@ -292,7 +298,7 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
   :root { --head-w: 110px; }
   .flag { white-space: normal; }
   .listing th, .listing td { padding-right: 6px; }
-  body.with-panel main { margin-right: 0; margin-bottom: 45vh; }
+  body.with-panel { padding-right: 0; padding-bottom: 45vh; }
   #panel { top: auto; left: 0; width: auto; height: 45vh; border-left: 0; border-top: var(--rule) solid var(--line); }
   .runs thead { display: none; }
   .runs tr { display: block; padding: 6px 0; border-bottom: var(--rule) solid var(--line); }
