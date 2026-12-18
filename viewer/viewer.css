@@ -166,6 +166,21 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .head.active small { color: var(--bg); }
 .head.orphan strong::after { content: " ?"; color: var(--signal); }
 .scroll { overflow-x: auto; overflow-y: hidden; }
+/* the phase rail: a row of its own above the ruler, the same height in the heads and on the canvas (diagram.js RAIL) */
+.rail-head {
+  display: flex; align-items: center; padding: 0 8px; border-bottom: var(--rule) solid var(--line);
+  color: var(--ink-soft); font: 600 var(--size-small) / 1 var(--font-sans);
+}
+.rail { position: relative; border-bottom: var(--rule) solid var(--line); }
+.phase {
+  position: absolute; top: 3px; bottom: 3px; min-width: 0; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  border-radius: var(--radius-small); font-size: var(--size-small); line-height: 1; text-align: left;
+}
+/* drawn, not marked by the run: a dashed edge, said in words by the note above the lanes */
+.rail.derived .phase { border-style: dashed; }
+/* the scroll clips above and below the rail: the focus ring is drawn inside the button */
+.phase:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
+.rail-note { margin: 0 0 4px; color: var(--ink-soft); font-size: var(--size-small); }
 .canvas { display: block; }
 
 .lane-rule { stroke: var(--line); stroke-width: 1; }

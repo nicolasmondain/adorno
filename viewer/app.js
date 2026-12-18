@@ -161,7 +161,6 @@ function stage() {
   const notes = [];
   if (a.open) notes.push("This run is still open: reload to read what it wrote since.");
   if (a.bad_lines) notes.push(`${a.bad_lines} unreadable line(s) of the journal were skipped.`);
-  if (a.steps.some((s) => s.source === "derived")) notes.push("This run did not mark its steps: in the workflow view, phases are derived from the delegations.");
   $("note").textContent = notes.join(" ");
   picker();
   tab(state.tab);

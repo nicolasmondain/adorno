@@ -34,14 +34,6 @@
           <button id="tab-log" role="tab" aria-selected="false" aria-controls="log" tabindex="-1">Raw log</button>
         </div>
         <div class="bar" role="toolbar" aria-label="View">
-          <label>view
-            <select id="view">
-              <option value="everything">everything</option>
-              <option value="agents">agents only</option>
-              <option value="tokens">tokens</option>
-              <option value="workflow">workflow</option>
-            </select>
-          </label>
           <button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button>
           <button id="zoom-fit" title="Fit the whole run (0)">fit</button>
           <button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
@@ -61,6 +53,14 @@
         <button id="forward" aria-label="Next event" title="Next event (→)">▸</button>
         <label>speed
           <select id="speed"></select>
+        </label>
+        <label>view
+          <select id="view">
+            <option value="everything">everything</option>
+            <option value="agents">agents only</option>
+            <option value="tokens">tokens</option>
+            <option value="workflow">workflow</option>
+          </select>
         </label>
         <input id="scrub" type="range" min="0" max="1000" value="1000" step="1" aria-label="Position in the run">
         <output id="clock" aria-live="off" aria-label="Elapsed time"></output>

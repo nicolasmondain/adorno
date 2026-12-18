@@ -7,8 +7,8 @@
 Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN STOPPED_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
 LIVE_RUN and SILENT_RUN are open runs dated from now, STOPPED_RUN a run stopped today (tests/fixtures/journal/gen-recent.py).
-Three more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
-viewer-home-light.png, the text log with a focused row as viewer-log-focus.png.
+Four more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
+viewer-home-light.png, the text log with a focused row as viewer-log-focus.png, the lanes at 320 px as viewer-lanes-320.png.
 Exit: 0 every check passed, 1 a check failed, 77 no browser to run them in (tests/journal-viewer.test.sh says so).
 The one place where the Playwright version is pinned; the test runs it with `uv run --offline`, so nothing is
 downloaded behind your back.
@@ -624,8 +624,8 @@ def main(argv):
         page.goto(f"{base}/#run={other_id}")
         expect(page.locator(".diagram")).to_have_count(1)
         page.wait_for_selector("#summary .badge.open")
-        check("an open run says so, and that its steps are derived",
-              "still open" in page.locator("#note").text_content() and "derived" in page.locator("#note").text_content())
+        check("an open run says so, and its rail that its phases are derived",
+              "still open" in page.locator("#note").text_content() and "derived" in page.locator(".diagram .rail-note").text_content())
         check("an agent seen without its spawn is marked", page.locator(".head.orphan").count() == 1)
         check("... and an agent of no known family goes under Other, before System",
               page.locator(".diagram .heads h3").all_text_contents()[-2:] == ["Other", "System"]
@@ -696,6 +696,70 @@ def main(argv):
         check("... and so does view=lanes", *retried(lambda: (expect(page.locator("#diagrams")).to_be_visible(),
                                                               expect(page.locator("#tab-lanes")).to_have_attribute("aria-selected", "true"),
                                                               expect(page.locator("#log")).to_be_hidden())))
+
+        print("the phase rail, the controls under the lanes")
+        rail = page.locator(".diagram .rail button")
+        seen = "(() => { const s = document.querySelector('.diagram .scroll'); return [s.scrollLeft, s.scrollLeft + s.clientWidth]; })()"
+        spans = "(b) => [b.offsetLeft, b.offsetLeft + b.offsetWidth]"
+        check("the rail names the steps the run marked, in order, and does not call them derived",
+              *retried(lambda: expect(rail).to_have_text([s["name"] for s in run["steps"]])))
+        check("... marked by the run itself (source: journal), so no derived sentence",
+              {s["source"] for s in run["steps"]} == {"journal"} and page.locator(".diagram .rail-note").count() == 0
+              and "derived" not in page.locator(".diagram").text_content())
+        page.keyboard.press("4")
+        axis = page.evaluate("""() => [
+            [...document.querySelectorAll('.diagram rect.step')].map((r) => [+r.getAttribute('x'), +r.getAttribute('x') + +r.getAttribute('width')]),
+            [...document.querySelectorAll('.diagram .rail button')].map((b) => [b.offsetLeft, b.offsetLeft + b.offsetWidth])]""")
+        check("... each phase on the lanes' time axis: where its step starts and ends in the workflow view",
+              len(axis[0]) == len(axis[1]) == 3 and all(abs(a - b) <= 1 for s, p in zip(*axis) for a, b in zip(s, p)), str(axis))
+        page.keyboard.press("1")
+        before, at = page.evaluate(seen), stage.get_attribute("data-index")
+        rail.nth(1).focus()
+        page.keyboard.press("Enter")
+        after, phase = page.evaluate(seen), rail.nth(1).evaluate(spans)
+        check("Enter on a phase zooms the lanes to it, the replay where it was, the focus on the phase",
+              after != before and all(abs(a - b) <= 2 for a, b in zip(after, phase)) and stage.get_attribute("data-index") == at
+              and page.evaluate("document.activeElement.textContent") == run["steps"][1]["name"], f"{before} → {after}, phase {phase}")
+        page.keyboard.press("0")
+        check("... and 0 fits the whole run again", page.evaluate(seen) == before, str(page.evaluate(seen)))
+        derived = api(base, f"/api/runs/{other_id}")
+        page.goto(f"{base}/#run={other_id}&view=lanes")
+        check("on a run that marked no step, the rail names the phases derived by the server",
+              *retried(lambda: expect(rail).to_have_text([s["name"] for s in derived["steps"]])))
+        check("... and says they are derived from the delegations",
+              {s["source"] for s in derived["steps"]} == {"derived"}
+              and "derived from the delegations" in page.locator(".diagram .rail-note").text_content())
+        rail.last.click()
+        after, phase = page.evaluate(seen), rail.last.evaluate(spans)
+        check("a click on a phase zooms the lanes to it", all(abs(a - b) <= 2 for a, b in zip(after, phase)), f"{after}, phase {phase}")
+        placed = page.evaluate("""() => {
+            const content = document.querySelector('#diagrams'), bar = document.querySelector('#stage [role=toolbar][aria-label=Playback]');
+            return ['back', 'play', 'forward', 'speed', 'scrub', 'clock', 'view'].filter((id) => { const c = document.getElementById(id);
+              return !(bar.contains(c) && content.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); });
+        }""")
+        check("play, step, speed, scrub, clock and view sit in the playback bar, after the lanes", placed == [], str(placed))
+        page.focus("#view")
+        page.keyboard.press("a")   # type-ahead: ArrowDown opens the list on macOS instead of choosing
+        check("... the view select still works from the keyboard",
+              page.input_value("#view") == "agents" and page.locator(".diagram .mark.t-tool-call").count() == 0, page.input_value("#view"))
+        page.evaluate("document.activeElement.blur()")
+        page.keyboard.press("1")
+        check("... and follows the 1-4 shortcuts", page.input_value("#view") == "everything")
+        page.keyboard.press("End")
+        at = int(stage.get_attribute("data-index"))
+        page.focus("#back")
+        page.keyboard.press("Enter")
+        check("... Enter on the previous-event button steps back", int(stage.get_attribute("data-index")) < at, stage.get_attribute("data-index"))
+        page.focus("#scrub")
+        page.keyboard.press("Home")
+        check("... Home on the scrubber goes to the start", page.input_value("#scrub") == "0" and int(stage.get_attribute("data-index")) <= 0,
+              f'{page.input_value("#scrub")} {stage.get_attribute("data-index")}')
+        page.focus("#play")
+        page.keyboard.press("Enter")
+        check("... Enter on Play plays", stage.get_attribute("data-state") == "playing", stage.get_attribute("data-state"))
+        page.keyboard.press("Enter")
+        check("... and pauses", stage.get_attribute("data-state") == "paused", stage.get_attribute("data-state"))
+
         live = api(base, f"/api/runs/{live_id}")
         page.goto(f"{base}/#run={live_id}")
         page.wait_for_selector(f'.diagram[data-run="{live_id}"]', state="attached")
@@ -911,6 +975,12 @@ def main(argv):
         small.goto(f"{base}/#run={run_id}")
         small.wait_for_selector("#summary code")
         check("the run's summary at 320 px never scrolls sideways",
+              small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+              str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        small.goto(f"{base}/#run={other_id}&view=lanes")
+        small.wait_for_selector(".diagram .rail-note")
+        small.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-lanes-320.png"), full_page=True)
+        check("... nor do its lanes, the derived rail and the playback bar included",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
         small.goto(base + "/")

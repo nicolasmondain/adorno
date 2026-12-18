@@ -5,6 +5,7 @@
 import { el, svg } from "./dom.js";
 import { CHAR_W, cursorAt, factsLabel, formatDuration, formatTokens, groupLanes, laneHeights, marksFor, tOf, uOf, upperBound } from "./model.js";
 
+const RAIL = 26;  // px, the phase rail above the ruler: the run's marked steps, else the phases the server derived
 const RULER = 24; // px above the lanes: the steps of the plan, the labels of the gaps
 const GROUP_H = 20; // px, the row that names a group of lanes
 const PAD = 12;   // px left and right of the drawing
@@ -25,6 +26,13 @@ export class Diagram {
     for (const e of run.events) if (e.type === "model.turn") this.reach = Math.max(this.reach, uOf(run, e.t + e.dur) - e.u);
 
     this.heads = el("div", { class: "heads" });
+    // kept from one layout to the next, only moved: a zoom leaves the focus on the phase it came from
+    this.phases = run.steps.map((step) => el("button", {
+      type: "button", class: "phase", text: step.name || `step ${step.index}`, title: "Zoom the lanes to this phase",
+      on: { click: () => this.zoomTo(step) },
+    }));
+    const derived = run.steps.some((s) => s.source === "derived");
+    this.rail = this.phases.length ? el("div", { class: `rail${derived ? " derived" : ""}`, role: "group", "aria-label": "Phases" }, ...this.phases) : null;
     this.layers = Object.fromEntries(["bands", "lanes", "gaps", "rounds", "marks"].map((name) => [name, svg("g", { class: name })]));
     this.playhead = svg("line", { class: "playhead", y1: 0 });
     this.canvas = svg("svg", { class: "canvas", "aria-hidden": "true" }, ...Object.values(this.layers), this.playhead);
@@ -32,10 +40,11 @@ export class Diagram {
       class: "scroll", tabindex: "0", role: "group",
       "aria-label": `Sequence diagram of ${run.workflow || run.id}. Arrow keys step through its events; L shows them as a text log.`,
       on: { scroll: () => this.schedule() },
-    }, this.canvas);
+    }, this.rail, this.canvas);
     this.root = el("section", { class: "diagram", "data-run": run.id },
       // the summary above tells the run; its id here only tells two compared diagrams apart (viewer.css)
       el("h2", {}, el("span", { text: run.workflow || "run" }), " ", el("small", { text: run.id })),
+      derived ? el("p", { class: "rail-note", text: "Phases derived from the delegations: this run did not mark its steps." }) : null,
       el("div", { class: "frame" }, this.heads, this.scroll));
     parent.append(this.root);
   }
@@ -56,6 +65,15 @@ export class Diagram {
     this.draw();
   }
 
+  // The lanes zoomed so the phase fills the visible width, from its start.
+  zoomTo(step) {
+    const u0 = uOf(this.run, step.start);
+    this.zoom = Math.min(2, Math.max(1e-7, this.scroll.clientWidth / Math.max(1, uOf(this.run, step.end) - u0)));
+    this.layout();
+    this.scroll.scrollLeft = this.x(u0);
+    this.draw();
+  }
+
   setView(view) {
     this.view = view;
     this.layout();
@@ -73,6 +91,18 @@ export class Diagram {
     this.heads.replaceChildren(el("div", { class: "ruler" }));
     this.layers.lanes.replaceChildren();
     const width = this.x(run.time.width) + PAD;
+    if (this.rail) {
+      const name = el("div", { class: "rail-head", text: "Phases" });
+      name.style.height = `${RAIL}px`;
+      this.heads.prepend(name);
+      this.rail.style.width = `${width}px`;
+      this.rail.style.height = `${RAIL}px`;
+      run.steps.forEach((step, i) => {
+        const x0 = this.x(uOf(run, step.start));
+        this.phases[i].style.left = `${x0}px`;
+        this.phases[i].style.width = `${Math.max(2, this.x(uOf(run, step.end)) - x0)}px`;
+      });
+    }
     for (const group of groupLanes(run.lanes)) {
       const name = el("h3", { class: "lane-group", text: group.label });
       name.style.height = `${GROUP_H}px`;
