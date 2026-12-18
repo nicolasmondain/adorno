@@ -801,6 +801,24 @@ def main(argv):
         }""", large_id)
         check("a guard mark that stands for a question then a refusal shows the refusal's cross",
               shapes == [["ask", "deny"], ["cross"]], str(shapes))
+        railed = page.evaluate("""async (id) => {
+            const { Diagram } = await import('/diagram.js');
+            const run = await (await fetch('/api/runs/' + id)).json();
+            const box = document.createElement('div');
+            document.body.append(box);
+            const told = (steps) => {
+              const d = new Diagram(box, { ...run, steps }, () => {});
+              d.layout();
+              const got = [[...d.root.querySelectorAll('.rail button')].map((b) => b.textContent), d.root.querySelectorAll('.rail-head, .rail-note').length];
+              d.root.remove();
+              return got;
+            };
+            const got = [told([{ index: 2, name: null, start: 0, end: 10, source: 'journal' }]), told([])];
+            box.remove();
+            return got;
+        }""", large_id)
+        check("a marked step with no name is called by its number on the rail; a run with no phase has no rail",
+              railed == [[["step 2"], 1], [[], 0]], str(railed))
         page.keyboard.press("+")
         page.keyboard.press("+")
         nodes = page.evaluate("document.querySelectorAll('.diagram .marks *').length")
