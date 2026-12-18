@@ -619,6 +619,11 @@ def main(argv):
         page.goto(f"{base}/#run={run_id}&b={other_id}")
         expect(page.locator(".diagram")).to_have_count(2)
         check("two runs are drawn one next to the other, with what differs", page.locator(".delta tbody tr").count() == 8)
+        page.locator(f'.diagram[data-run="{other_id}"] .t-agent-return').first.click()
+        check("the detail of the run compared with offers no 'Text log at this moment': the raw log shows the first run only",
+              *retried(lambda: (expect(page.locator('#panel[data-shows="event"]')).to_have_count(1),
+                                expect(page.get_by_role("button", name="Text log at this moment")).to_have_count(0))))
+        page.keyboard.press("Escape")
         check("... each diagram's title naming its run, as the summary holds the first one only",
               page.locator(".diagram h2").all_inner_texts() == [f'{run["workflow"]} {run_id}', f'{other["workflow"]} {other_id}'],
               str(page.locator(".diagram h2").all_inner_texts()))

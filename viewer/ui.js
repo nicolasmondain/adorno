@@ -140,7 +140,7 @@ export function renderPanel(root, run, indices, handlers) {
     el("p", { class: "label", text: e.label }),
     refused ? el("section", { class: "refusal" }, el("h3", { text: "Refused by the guard" }),
       el("dl", {}, ...[field("command", d.command), field("reason", d.reason)].filter(Boolean).flat())) : null,
-    handlers.onLog ? el("p", {}, el("button", { class: "moment", text: "Text log at this moment", on: { click: () => handlers.onLog(e.i) } })) : null,
+    handlers.onLog ? el("p", {}, el("button", { text: "Text log at this moment", on: { click: () => handlers.onLog(e.i) } })) : null,
     el("dl", {}, ...rows),
     e.tokens ? tokensTable(e.tokens) : null,
     d.reasoning ? el("details", {}, el("summary", { text: "reasoning" }), el("pre", { text: d.reasoning })) : null,
