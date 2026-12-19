@@ -416,10 +416,21 @@ def facts_of(events, lanes, rounds, t0):
         for lane in r["lanes"]:
             by_id[lane]["facts"]["round"] = r["round"]
 
+    by_name = {}   # {logical agent: its lanes in start order}
+    for a in agents:
+        if a["agent"]:
+            by_name.setdefault(mem.agent_name(a["agent"]), []).append(a)
+
+    def on(lane, model):
+        """review-merge tags a panel run with the model as named in the panel: a tier alias (`opus`), a second run's
+        file tag (`opus-2`) or a runner (`astra`); a lane holds the resolved id (`claude-opus-5-5`). A runner matches
+        no lane: its findings stay unattributed, never guessed."""
+        alias = re.sub(r"-\d+$", "", model)
+        return isinstance(lane["model"], str) and (lane["model"] == model or lane["model"].startswith(f"claude-{alias}-"))
+
     def owner(name, at):
         logical, _, model = name.partition("@")
-        found = [a for a in agents if a["agent"] and mem.agent_name(a["agent"]) == logical and a["start"] <= at
-                 and (not model or a["model"] == model)]
+        found = [a for a in by_name.get(logical, []) if a["start"] <= at and (not model or on(a, model))]
         return found[-1] if found else None
 
     for e in events:
