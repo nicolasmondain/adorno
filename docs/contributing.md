@@ -1,7 +1,18 @@
 # Working on adorno
 
 The rules for a change to this repo (where to put what, the checks to run, branches and pull requests) are in
-[AGENTS.md](../AGENTS.md). This page lists the commands.
+[AGENTS.md](../AGENTS.md). This page says how to contribute, then lists the commands.
+
+## How to contribute
+
+- **A feature**: open an issue with the feature form before a large change, so the approach is agreed before you build
+  it. [AGENTS.md](../AGENTS.md) › "Where to put what" tells you which file a new item goes in.
+- **A pull request**: keep it small and focused. Branch, title and checks:
+  [AGENTS.md](../AGENTS.md) › Branches and pull requests, After every change.
+
+Bugs, questions and vulnerabilities: see [SUPPORT.md](../SUPPORT.md).
+
+Everyone taking part follows the [code of conduct](../CODE_OF_CONDUCT.md).
 
 ## Kit commands
 

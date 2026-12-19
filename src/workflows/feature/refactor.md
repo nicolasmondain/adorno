@@ -13,7 +13,7 @@ Input: {{args}}
 
 **Run** — as in `workflow:feature:build`, with `--workflow workflow:feature:refactor`.
 
-`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 1. **Scope** — as `workflow:feature:build` step 1 (checkpoint 1): `workflow:spec:new {{args}}`, where
    `agent:core:intake` writes the refactor shape (§ Why, § Perimeter, § Invariants, § Measures, branch
@@ -33,8 +33,12 @@ Input: {{args}}
    4. sub-step 1 again on HEAD: that commit is the baseline, its SHA → `<run>/baseline/sha`;
    5. the videos before: each screen of the perimeter, or that reaches it (the page that calls its route, the one
       that shows its job's result) → `<run>/qa/journeys.md`, recorded on the baseline by the `qa` agent of its area
-      (`by_area.<a>.qa`, null: `agent:test:e2e`) → `<run>/qa/before-<journey>.<ext>`. A path no screen reaches: no
-      video (`agent:test:e2e` § No interface), its characterization tests stand for it. A screen that cannot be
+      (`by_area.<a>.qa`, null: `fallbacks.qa`) → `<run>/qa/before-<journey>.<ext>`. Every refactor is `depth: deep`
+      (its spec § Invariants is a deep signal of `agent:core:intake` § QA): its journeys include the error and empty
+      states, each role and the `<journey>-mobile` journeys (`workflow:pr:ship` step 5). The repo has an `e2e`
+      command: each `before-` is the run, video on, of the committed spec of its journey on the baseline
+      (`agent:test:e2e` § The repo's e2e suite). A path no screen reaches: no video (`agent:test:e2e` § No
+      interface), its characterization tests stand for it. A screen that cannot be
       recorded: `status.md` says why, and the PR will go out as draft (`workflow:pr:ship` step 5).
 3. **Plan** — `agent:core:planner` (§ Refactor) writes `plan.md`; no router. A blocking deviation from a provided
    plan stops as in `workflow:feature:build` step 3. You write `run-plan.yaml` yourself:

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Stand-in for `codex` in review-run tests: calls no model. Logs every call (FAKE_CODEX_LOG: one JSON array of
+# arguments per line), keeps the prompt it got on stdin (FAKE_CODEX_DIR/stdin), and plays the scenario of
+# FAKE_CODEX_DIR for its Nth call, the numbered file first (1.answer), else the plain one (answer):
+#   N.answer | answer   the last message, written to the file of -o
+#   N.fail | fail       its text on stderr, exit 1, no message
+#   N.hang | hang       sleeps that many seconds in a child process (its PID in N.pid), then answers as above
+set -euo pipefail
+# The call count and the hang's PID come first, before the slow jq logging: a short --timeout must find them written.
+d="${FAKE_CODEX_DIR:?}"
+n=$(($(cat "$d/calls" 2>/dev/null || echo 0) + 1)); echo "$n" >"$d/calls"
+pick() { if [ -f "$d/$n.$1" ]; then echo "$d/$n.$1"; elif [ -f "$d/$1" ]; then echo "$d/$1"; fi; }
+hang="$(pick hang)"
+if [ -n "$hang" ]; then sleep "$(cat "$hang")" & echo "$!" >"$d/$n.pid"; fi
+log="[" sep=""
+for arg in "$@"; do log="$log$sep$(printf '%s' "$arg" | jq -Rs .)"; sep=","; done
+printf '%s]\n' "$log" >>"${FAKE_CODEX_LOG:?}"
+cat >"$d/stdin"
+last=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) last="$2"; shift 2 ;; *) shift ;; esac
+done
+[ -z "$hang" ] || wait
+f="$(pick fail)"
+if [ -n "$f" ]; then cat "$f" >&2; exit 1; fi
+f="$(pick answer)"
+[ -z "$f" ] || cp "$f" "$last"

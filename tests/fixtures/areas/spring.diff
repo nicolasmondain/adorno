@@ -9,13 +9,14 @@ diff --git a/src/main/java/com/acme/order/OrderQueries.java b/src/main/java/com/
 +++ b/src/main/java/com/acme/order/OrderQueries.java
 @@ -1,0 +1,3 @@
 +public interface OrderQueries {
-+  @Query("select o from Order o where o.total > :min")
++  @Query( value = " select o from Order o where o.total > :min")
 +  List<Order> findBig(BigDecimal min); }
 diff --git a/src/main/java/com/acme/order/OrderJdbc.java b/src/main/java/com/acme/order/OrderJdbc.java
 --- a/src/main/java/com/acme/order/OrderJdbc.java
 +++ b/src/main/java/com/acme/order/OrderJdbc.java
 @@ -1,2 +1,2 @@
    private final JdbcTemplate jdbc;
+-  long count() { return jdbc.queryForObject("select count(*) from orders where archived = false", Long.class); }
 +  long count() { return jdbc.queryForObject("select count(*) from orders", Long.class); }
 diff --git a/src/main/java/com/acme/order/OrderJdbcTemplate.java b/src/main/java/com/acme/order/OrderJdbcTemplate.java
 --- a/src/main/java/com/acme/order/OrderJdbcTemplate.java
@@ -42,7 +43,7 @@ diff --git a/src/main/java/com/acme/user/UserRepository.java b/src/main/java/com
 +++ b/src/main/java/com/acme/user/UserRepository.java
 @@ -1,0 +1,3 @@
 +public interface UserRepository extends MongoRepository<User, String> {
-+  @Query("{ 'status': ?0 }")
++  @Query( value = " { 'status': ?0 }")
 +  List<User> byStatus(String status); }
 diff --git a/src/main/java/com/acme/order/OrderController.java b/src/main/java/com/acme/order/OrderController.java
 --- a/src/main/java/com/acme/order/OrderController.java
@@ -60,6 +61,11 @@ diff --git a/src/main/resources/db/migration/V2__add_total.sql b/src/main/resour
 +++ b/src/main/resources/db/migration/V2__add_total.sql
 @@ -1,0 +1,1 @@
 +ALTER TABLE orders ADD COLUMN total numeric;
+diff --git a/src/main/resources/db/changelog/003-add-currency.yaml b/src/main/resources/db/changelog/003-add-currency.yaml
+--- a/src/main/resources/db/changelog/003-add-currency.yaml
++++ b/src/main/resources/db/changelog/003-add-currency.yaml
+@@ -1,0 +1,1 @@
++databaseChangeLog: []
 diff --git a/db/migration/V1__create_orders.sql b/db/migration/V1__create_orders.sql
 --- a/db/migration/V1__create_orders.sql
 +++ b/db/migration/V1__create_orders.sql

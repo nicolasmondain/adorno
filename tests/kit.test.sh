@@ -57,6 +57,12 @@ expect_exit 1 "an undeclared repo" -- "${KIT[@]}" conf nobody/repo
 check "kit list | head: no traceback" '! grep -q Traceback "$TMP/err"'
 check "no workflow puts the request in input-refs' command line" '! grep -rn --exclude=input-refs "input-refs [\"'\''\$]" "$ROOT/src"'
 check "the challenge gate's grid lives in one file under src/" '[ "$(grep -rl "No admissible default" "$ROOT/src" | wc -l)" -eq 1 ]'
+for f in workflows/pr/ship.md workflows/pr/review.md skills/adorno-run-plan/SKILL.md; do
+  check "$f starts runner runs through review-run" 'grep -q "scripts/review-run" "$ROOT/src/$f"'
+done
+for f in ci/red feature/build feature/refactor issue/fix review/received review/requested pr/review pr/ship; do
+  check "workflows/$f.md: --review-panel names the runners" 'grep -q "^\`--review-panel.*runners of \`models.runners\`" "$ROOT/src/workflows/$f.md"'
+done
 
 bad() {  # bad NAME YAML-APPENDED — the layer with YAML appended must fail check with a message
   mkdir -p "$TMP/bad"
@@ -69,6 +75,7 @@ echo "validation"
 bad "unknown preset" $'  ghost/repo:\n    use: [nope]' "unknown preset 'nope'"
 bad "bad level" $'  ghost/repo:\n    max_level: L9' "max_level must be one of"
 bad "bad ponytail level" $'  ghost/repo:\n    ponytail: max' "ponytail must be one of"
+bad "bad qa_depth" $'  ghost/repo:\n    qa_depth: max' "qa_depth must be one of"
 OKP="$TMP/okp"; mkdir -p "$OKP"
 for level in lite ultra; do
   printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    ponytail: %s\n' "$level" >"$OKP/adorno.yaml"
@@ -138,6 +145,28 @@ expect_jq "... review resolved: panel and agents kept, the repo's workflow list 
   '.review.panel == ["deep","balanced"] and .review.agents == ["agent:review:code"]
    and .review.workflows["workflow:feature:build"].panel == ["deep","balanced","frontier"]
    and .review.workflows["workflow:pr:review"].panel == []'
+bad "a runner with an unknown cli" $'  ghost/repo:\n    models: {runners: {gem: {cli: gemini, model: m}}}' "runners.gem.cli must be one of claude, codex"
+bad "a runner without model" $'  ghost/repo:\n    models: {runners: {astra: {cli: codex}}}' "runners.astra needs .model."
+bad "a runner on plain http" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "http://llm.example"}}}' "runners.ds.base_url must be https://host"
+bad "a runner token_env that is not a model key" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, token_env: GH_TOKEN}}}' "runners.ds.token_env must name a model key variable"
+bad "a literal key in a runner" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, api_key: sk-x}}}' "runners.ds.api_key: never put a key here"
+bad "a literal token in a runner" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, auth_token: x}}}' "runners.ds.auth_token: never put a key here"
+bad "an unknown runner key" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, effort: high}}}' "runners.ds: unknown key 'effort'"
+bad "a runner named after a tier" $'  ghost/repo:\n    models: {runners: {deep: {cli: codex, model: m}}}' "runners.deep: 'deep' is a tier"
+bad "a runner name with an uppercase letter" $'  ghost/repo:\n    models: {runners: {Astra: {cli: codex, model: m}}}' "runners.Astra: a runner name is lowercase"
+bad "a runner base_url without token_env" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "https://llm.example"}}}' "runners.ds: .base_url. and .token_env. go together, .token_env. is missing"
+bad "a runner token_env without base_url" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, token_env: OPENROUTER_API_KEY}}}' "runners.ds: .base_url. and .token_env. go together, .base_url. is missing"
+bad "base_url on a codex runner" $'  ghost/repo:\n    models: {runners: {astra: {cli: codex, model: m, base_url: "https://x.example"}}}' "runners.astra.base_url: only a claude runner takes it"
+bad "a panel entry declared nowhere" $'  ghost/repo:\n    review: {panel: [deep, ghost]}' "review.panel: 'ghost' is not a tier (tiers are fast, balanced, deep, frontier) nor a runner of models.runners"
+printf 'owner: {name: T, github: t, language: fr}\ndefaults:\n  models:\n    runners:\n      astra: {cli: codex, model: gpt-6.2-astra}\n      deepseek: {cli: claude, model: "@preset/ds", base_url: "https://host.example/api", token_env: OPENROUTER_API_KEY}\nrepos:\n  ghost/repo:\n    review: {panel: [astra, frontier, deepseek]}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "runners in defaults, a panel mixing them with a tier, is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+expect_exit 0 "conf of a repo whose panel names runners" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/repo
+expect_jq "... runners resolved, the panel kept in its order" \
+  '.models.runners.astra.cli == "codex" and .models.runners.deepseek.token_env == "OPENROUTER_API_KEY"
+   and .review.panel == ["astra","frontier","deepseek"]'
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/other:\n    models: {runners: {astra: {cli: codex, model: m}}}\n  ghost/repo:\n    review: {panel: [astra]}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "a panel naming a runner of another repo's scope is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+check "... with a warning" 'grep -q "runner .astra. is not declared in a scope this one sees" "$TMP/err"'
 bad "a negative price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: -1}' "prices.claude-x: numbers >= 0"
 bad "an incomplete price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: 1, output: 5}' "prices.claude-x: numbers >= 0"
 bad "an unknown tier" $'  ghost/repo:\n    models: {tiers: {claude: {huge: x}}}' "tiers are inherit, fast, balanced, deep, frontier"
@@ -378,6 +407,10 @@ bad "an unknown fallback" $'  ghost/repo:\n    fallbacks: {lint: "agent:fix:patc
 bad "a fallback from the wrong family" $'  ghost/repo:\n    fallbacks: {perf: {agent: "agent:test:unit"}}' "fallbacks.perf.agent: 'agent:test:unit' is not a perf/fix agent"
 bad "a test fallback from another family" $'  ghost/repo:\n    fallbacks: {test: "agent:fix:patch"}' "fallbacks.test: 'agent:fix:patch' is not a test agent"
 bad "a nit fallback from another family" $'  ghost/repo:\n    fallbacks: {nit: "agent:perf:nodejs"}' "fallbacks.nit: 'agent:perf:nodejs' is not a fix/test/refactor/ci/docs/chore agent"
+bad "a qa fallback from another family" $'  ghost/repo:\n    fallbacks: {qa: "agent:fix:patch"}' "fallbacks.qa: 'agent:fix:patch' is not a test agent"
+bad "an area e2e that is not a string" $'  ghost/repo:\n    areas: {front: {e2e: 3}}' "areas.front.e2e must be a string"
+printf '%s\n' 'owner: {name: T, github: t, language: fr}' 'repos:' '  ghost/repo:' '    qa_depth: deep' '    areas: {front: {e2e: "e2e/checkout*"}}' >"$OKR/adorno.yaml"
+expect_exit 0 "qa_depth: deep and a string areas.front.e2e are accepted" -- env ADORNO_LOCAL="$OKR" "${KIT[@]}" check
 bad "area_reviewers is refused with the migration hint" $'  ghost/repo:\n    area_reviewers: {docs: ["agent:review:security"]}' "bin/kit migrate areas"
 OKL="$TMP/okl"; mkdir -p "$OKL"
 printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    areas: {back: {review: ["-agent:review:tests"]}}\n' >"$OKL/adorno.yaml"
@@ -668,6 +701,18 @@ cp "$TMP/notices.bak" "$PL/THIRD_PARTY_NOTICES.md"
 expect_exit 0 "the real registry passes with every dispatcher's roles covered" -- env ADORNO_LOCAL="$TMP/none" "${KIT[@]}" check
 check "no area_reviewers reader is left in src/" '[ -d "$ROOT/src" ] && [ -f "$ROOT/bin/kit" ] && [ -f "$ROOT/bin/kitlib/validate.py" ] && [ -f "$ROOT/bin/kitlib/commands.py" ] && ! grep -rn --exclude-dir=__pycache__ "area_reviewers" "$ROOT/src" "$ROOT/bin/kit" "$ROOT/bin/kitlib" | grep -v -e "src/skills/adorno-setup/" -e "bin/kitlib/validate.py:.*area_reviewers\|bin/kitlib/commands.py:.*area_reviewers" -e SCHEMA.md | grep .'
 check "pr:ship leaves no family agent of its subject" '! grep -q "family agent of its subject" "$ROOT/src/workflows/pr/ship.md"'
+one_marker() {  # one_marker FILE MARKER: the marker is there, and in no other case
+  local n
+  n="$(grep -cF -- "$2" "$1")" || return 1
+  [ "$(grep -ciF -- "$2" "$1")" = "$n" ]
+}
+for f in src/agents/test/e2e.md src/workflows/pr/ship.md src/workflows/pr/open.md src/skills/adorno-github/scripts/qa-check; do
+  for m in "No interface:" "Proof missing:"; do
+    check "$m in $f, one spelling" "one_marker '$ROOT/$f' '$m'"
+  done
+done
+check "fix:investigate writes intake's ## QA section into diagnosis.md, before ## Gate" \
+  'grep -qF -- "\`## QA\` (depth, signals, e2e" "$ROOT/src/agents/fix/investigate.md" && grep -qE -- "\`## QA\`.*\`## Gate\`" "$ROOT/src/agents/fix/investigate.md"'
 RF="$ROOT/src/workflows/feature/refactor.md"
 refactor_ends_ship_watch() {  # top-level numbered steps (indented and blank lines continue one); last two
   awk '/^[0-9]+\. /{n++; b[n]=$0; on=1; next} /^$/{next} on && /^ /{b[n]=b[n] " " $0; next} {on=0}
@@ -1083,7 +1128,7 @@ expect_jq "... resolves that repo" '(.scopes | index("repos:acme/app")) != null'
 echo "doctor"
 FAKE="$TMP/fake-tools"; mkdir -p "$FAKE"
 fake() { printf '#!/bin/sh\necho "%s"\n' "$2" >"$FAKE/$1"; chmod +x "$FAKE/$1"; }  # fake TOOL "VERSION LINE"
-fakes() { fake jq "$1"; fake python3 "$2"; fake gh "$3"; fake uv "$4"; }
+fakes() { fake jq "$1"; fake python3 "$2"; fake gh "$3"; fake uv "$4"; fake ffprobe "ffprobe version 7.1"; fake playwright-cli "1.0.0"; }
 doctor() { expect_exit "$1" "$2" -- env PATH="$FAKE" "${KIT[@]}" doctor; }  # only the fakes on PATH
 fakes jq-1.7 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 doctor 0 "doctor: every tool exactly at its minimum"
@@ -1174,6 +1219,16 @@ fake_gh_auth 0
 doctor 0 "T4 doctor: gh authenticated"
 check "... asked once, nothing more than the four ok: lines" \
   '[ "$(grep -cx "auth status --hostname github.com" "$TMP/gh.log")" = 1 ] && [ "$(wc -l <<<"$out")" -eq 4 ] && [ "$(grep -c "^ok: " <<<"$out")" = 4 ] && [ ! -s "$TMP/err" ]'
+rm "$FAKE/ffprobe" "$FAKE/playwright-cli"
+doctor 0 "doctor: the optional ffprobe and playwright missing are warnings, not errors"
+check "... two warnings: ffprobe names qa-check and the draft, playwright names webapp-testing" \
+  '[ "$(grep -c "^warning: " "$TMP/err")" = 2 ] && grep -q "^warning: ffprobe .*qa-check.*goes draft" "$TMP/err" && grep -q "^warning: playwright.*webapp-testing" "$TMP/err"'
+check "... the four ok: lines, no error, no hint" \
+  '[ "$(grep -c "^ok: " <<<"$out")" = 4 ] && ! grep -q "^error:" "$TMP/err" && ! grep -q "^hint:" "$TMP/err"'
+fake ffprobe "ffprobe version 7.1"; fake playwright "Version 1.50.0"
+doctor 0 "doctor: playwright on PATH instead of playwright-cli"
+check "... nothing more to say" '[ ! -s "$TMP/err" ]'
+rm "$FAKE/playwright"; fake playwright-cli "1.0.0"
 NOUV="$TMP/no-uv"; mkdir -p "$NOUV"  # bin/kit run as a program, as the docs say, on a PATH with no uv
 # shellcheck disable=SC2034  # UV_PAGE is read by check's eval; bin/kit's sh block copies INSTALL_PAGES['uv']
 UV_PAGE="$(sed -n 's/^ *"uv": "\(.*\)",$/\1/p' "$ROOT/bin/kitlib/commands.py")"
@@ -1193,6 +1248,12 @@ fakes jq-1.6 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 init 1 "init: a too-old jq stops it" "$FAKE"
 check "... on doctor's jq refusal" 'grep -q "^error: jq 1\.6 is too old" "$TMP/err"'
 check "... before any write: no layer, no ~/.adorno" '[ ! -e "$IN/local" ] && [ ! -e "$IH/.adorno" ]'
+fake jq jq-1.7; rm "$FAKE/ffprobe" "$FAKE/playwright-cli"
+# only the fakes on PATH: what follows the layer (check, install) may fail; the case is that doctor lets init write
+env -u ADORNO_LOCAL HOME="$IH" PATH="$FAKE" "${INKIT[@]}" init >/dev/null 2>"$TMP/err" </dev/null
+check "init: the optional tools missing do not stop it: it writes the layer after doctor's two warnings" \
+  '[ -d "$IN/local" ] && [ "$(grep -c "^warning: .* (optional): " "$TMP/err")" = 2 ] && ! grep -q "prerequisite" "$TMP/err"'
+rm -rf "$IN/local" "$IH/.adorno"; fakes jq-1.6 "Python 3.9" "gh version 2.99.0" "uv 0.4.19"
 rm "$FAKE/jq"  # the real jq: the install validates the layer's regexes with it
 init 0 "init: a fresh home and no layer" "$FAKE:$PATH"
 check "... copies the template as the layer" 'diff -r "$ROOT/local.example" "$IN/local"'

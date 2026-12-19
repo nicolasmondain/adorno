@@ -6,6 +6,7 @@
     "reply_language": "en",
     "max_level": "L3",
     "ponytail": "full",
+    "qa_depth": null,
     "review_checks": "none",
     "allow_approve": false,
     "max_inline": 8,
@@ -277,7 +278,8 @@
         "skills": [
           "performance-optimization"
         ]
-      }
+      },
+      "qa": "agent:test:e2e"
     }
   },
   "presets": {
@@ -476,7 +478,7 @@
                 "*.java",
                 "*.kt"
               ],
-              "content": "@Query\\((value[[:space:]]*=[[:space:]]*)?\"[^{]|JdbcTemplate|\\.queryFor(Object|List|Map)\\(|\\.create(Native)?Query\\(|JpaRepository",
+              "content": "@Query\\([[:space:]]*(value[[:space:]]*=[[:space:]]*)?\"[[:space:]]*[^[:space:]{]|JdbcTemplate|\\.queryFor(Object|List|Map)\\(|\\.create(Native)?Query\\(|JpaRepository",
               "review": [
                 "agent:review:sql"
               ]

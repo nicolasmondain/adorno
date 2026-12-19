@@ -37,11 +37,14 @@ defaults:                              # your settings for all repos (on top of 
     routes:                            # OpenAI-compatible endpoints: OpenRouter, OpenAI, Google, your own models
       openrouter-small: {base_url: https://openrouter.ai/api/v1, model: qwen/qwen3-coder, api_key_env: OPENROUTER_API_KEY}
       ours: {base_url: https://llm.acme.internal/v1, model: acme-coder, api_key_env: ACME_LLM_KEY}
+    # runners:                         # other models as review panel members, through their own CLI (docs/setup.md › Review panel)
+    #   astra: {cli: codex, model: <codex model id>}
+    #   deepseek: {cli: claude, model: <endpoint model id>, base_url: https://llm.example.com/anthropic, token_env: EXAMPLE_API_KEY}
     # claude_env:                      # all of Claude Code through a gateway: written to .claude/settings.local.json
     #   ANTHROPIC_BASE_URL: https://openrouter.ai/api       # the key itself stays in your shell profile
     #   ANTHROPIC_DEFAULT_HAIKU_MODEL: qwen/qwen3-coder
   # review:                            # a panel: each reviewer of `agents` runs once per tier, in parallel (docs/setup.md › Review panel)
-  #   panel: [deep, balanced]          # none by default: one run per reviewer, on its own tier
+  #   panel: [deep, balanced]          # none by default: one run per reviewer, on its own tier (an entry may be a runner)
   #   agents: [agent:review:code]      # default: the `areas.always.review` reviewers
   #   workflows:
   #     workflow:pr:review: {panel: [deep, frontier]}

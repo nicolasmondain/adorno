@@ -105,6 +105,84 @@ export function marksFor(run, view, from, to, zoom) {
   }
 }
 
+export const LIVE_MS = 3600000; // an open run whose last event is younger than this is live (spec A4, A6)
+const DAY_NAME = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+
+// The browser's local day of an instant (an ISO string or ms), "YYYY-MM-DD".
+export function dayOf(at) {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// "Today · Wed 16 Dec", "Yesterday · Tue 15 Dec", "Mon 14 Dec"; now in ms.
+// shortcut: no year in the label, add it when the runs folder holds runs over a year apart
+export function dayLabel(day, now) {
+  if (!day) return "No start recorded";
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const name = DAY_NAME.format(new Date(`${day}T12:00:00`));
+  if (day === dayOf(now)) return `Today · ${name}`;
+  return day === dayOf(yesterday) ? `Yesterday · ${name}` : name;
+}
+
+// The runs of GET /api/runs (newest first) by local day, in that order: [{day, runs}].
+export function byDay(runs) {
+  const days = [];
+  for (const run of runs) {
+    const day = run.start ? dayOf(run.start) : "";
+    if (days.at(-1)?.day !== day) days.push({ day, runs: [] });
+    days.at(-1).runs.push(run);
+  }
+  return days;
+}
+
+// "live" or "silent" for an open run at now (ms), else null: live, its last event under LIVE_MS old; silent, older
+// than that with no token spent. An older open run that spent tokens is neither: it reads "open".
+export function liveness(run, now) {
+  if (run.outcome !== "open" || !run.last) return null;
+  if (now - Date.parse(run.last.t) < LIVE_MS) return "live";
+  return sumTokens(run.tokens) === 0 ? "silent" : null;
+}
+
+// What needs the owner at now (ms), in the strip's order, a kind with no run left out: the runs stopped or failed that
+// started today or yesterday, the silent open runs, the runs of today the guard refused something to (spec A5-A7).
+export function needsYou(runs, now) {
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const recent = [dayOf(now), dayOf(yesterday)];
+  return [
+    { kind: "stopped", runs: runs.filter((r) => (r.outcome === "stopped" || r.outcome === "failed") && r.start && recent.includes(dayOf(r.start))) },
+    { kind: "silent", runs: runs.filter((r) => liveness(r, now) === "silent") },
+    { kind: "guard", runs: runs.filter((r) => r.guard_denied && r.start && dayOf(r.start) === recent[0]) },
+  ].filter((need) => need.runs.length);
+}
+
+// A workflow's name as a row shows it: workflow:feature:build reads feature:build.
+export const shortName = (workflow) => (workflow || "").replace(/^workflow:/, "");
+
+// The home's search (spec A10): a run holds the query, case aside, in its id, workflow (as shortName shows it), a
+// repo, an agent's name or its PR (owner/repo#N, or the PR's url).
+export function holds(run, query) {
+  const q = query.trim().toLowerCase();
+  const pr = run.pr ? [`${run.pr.repo}#${run.pr.number}`, run.pr.url] : [];
+  return [run.id, shortName(run.workflow), ...run.repos, ...run.agent_names, ...pr].some((text) => (text || "").toLowerCase().includes(q));
+}
+
+// Today's figures (spec criterion 7, no price: A2). stopped holds the failed runs; done, every other ended run (draft,
+// ended); the median duration is the ended runs' (an open run's is still growing), null when none has ended.
+export function todayKpis(runs, now) {
+  const today = runs.filter((r) => r.start && dayOf(r.start) === dayOf(now));
+  const stopped = today.filter((r) => r.outcome === "stopped" || r.outcome === "failed").length;
+  const open = today.filter((r) => r.outcome === "open").length;
+  const ended = today.filter((r) => r.outcome !== "open").map((r) => r.duration_ms).sort((a, b) => a - b);
+  const mid = ended.length >> 1;
+  return {
+    runs: today.length, done: today.length - stopped - open, stopped, open,
+    median_ms: ended.length ? (ended.length % 2 ? ended[mid] : (ended[mid - 1] + ended[mid]) / 2) : null,
+    out: today.reduce((n, r) => n + (r.tokens.out || 0), 0),
+  };
+}
+
 export function formatDuration(ms) {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s} s`;

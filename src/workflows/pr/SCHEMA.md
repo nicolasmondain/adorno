@@ -27,9 +27,9 @@ flowchart TD
 flowchart TD
   A["Called by workflow:pr:ship: owner/repo, branch, optional .agent-run folder (alone: run workflow:pr:ship)"] --> C["Local checks: branch_pattern, diff vs base, commits, tests, lint, typecheck"]
   C -->|"fail"| X["Stop and report"]
-  C -->|"ok"| G{"Verdict clean and proof complete?"}
+  C -->|"ok"| G{"Verdict clean and proof complete? (tests.log; qa-check.json ok and no refused in verdict.md, when ship ran qa-check)"}
   G -->|"yes"| H["agent:adorno: title + description (What / How / mermaid / Verification / Shortcuts / Sources / Proof)"]
-  G -->|"no: cap reached or proof missing"| GH["Open points head the description"]
+  G -->|"no: cap reached or proof missing"| GH["Proof missing lines, then the red and orange points, head the description"]
   GH --> H
   H --> K["git-push owner/repo branch (no checkpoint)"]
   K --> L["pr-open --attach qa media: ready for review if clean, --draft otherwise"]
@@ -52,7 +52,7 @@ flowchart TD
   F -->|"no"| X["Nothing to ship: say so"]
   F -->|"yes"| G
   G --> RP["pr-areas, then review-panel: one run per reviewer, per panel entry when a review panel is set"]
-  RP --> R["Reviewers in parallel into reviews/agent[@model].json (a failed run: one retry, then a failed marker), review-merge --expect, agent:adorno checks code rules and the request (spec, issue)"]
+  RP --> R["Reviewers in parallel (a runner entry: review-run in the background) into reviews/agent[@model].json (a failed run: one retry, then a failed marker), review-merge --expect, agent:adorno checks code rules and the request (spec, issue)"]
   R --> CM{"complete: false?"}
   CM -->|"yes"| MR["Not clean: draft, Missing review: first in the description and status.md"]
   CM -->|"no"| V{"Red or orange left?"}
@@ -60,10 +60,14 @@ flowchart TD
   V -->|"yes, under 2 rounds"| FX["pr-areas --files: by_area fix or perf of the file (nit, test: fallbacks), commit_skill commits"]
   FX --> SR["Self-review of the fixer: one pass, section copied into status.md"]
   SR --> RP
-  V -->|"no"| PF["Proof in qa/: tests.log always, screenshots and video if visible (qa agent); videos of the interface by workflow (Playwright, never a terminal; none if no screen reaches the path): fix and refactor before/after, feature final; checked by agent:adorno for secrets"]
+  V -->|"no"| DP["Depth from spec QA (smoke, standard, deep); a red or orange front finding raises it to deep, said in status.md"]
+  DP --> E2["Repo has e2e: impacted specs (areas e2e, then spec files touched; full if empty or deep) into qa/e2e.log; red spec: fix of its area, 2 rounds; a fail or skip mark added on the branch: Proof missing"]
+  E2 --> PF["Proof in qa/: tests.log always; from standard, journeys recorded by workflow (Playwright, never a terminal; none if no screen reaches the path): fix and refactor before/after, feature final; deep adds states, roles, -mobile journeys, axe in observed"]
   V -->|"cap reached"| DR["No PR yet: draft, open points first; PR open: not pushed; status.md"]
-  PF -->|"complete"| OK["Clean: ready for review"]
-  PF -->|"missing"| DR
+  PF --> QC["qa-check (issue:fix, feature:build, feature:refactor or visible change; --spec when the run has spec.md or diagnosis.md) into qa/qa-check.json"]
+  QC --> AD["agent:adorno: No interface claims, frames at scene changes into qa/verdict.md, deep: -mobile twin and axe; secrets on 1 frame per second of the whole video"]
+  AD -->|"exit 0 and no refused"| OK["Clean: ready for review"]
+  AD -->|"gap, exit 2 (video check unavailable), refused or e2e red: Proof missing"| DR
   OK --> P{"PR open?"}
   DR --> P
   P -->|"no"| H["pr_skill (default workflow:pr:open), proof attached"]
@@ -91,7 +95,7 @@ flowchart TD
   F -->|"none"| H["Specialists in parallel"]
   G --> H
   H --> HP["review-panel: runs per reviewer, per panel entry when a review panel is set"]
-  HP --> I["reviews/agent[@model].json, a failed run rerun once then a failed marker"]
+  HP --> I["reviews/agent[@model].json (a runner entry: review-run in the background, its own retry and marker), a failed run rerun once then a failed marker"]
   I --> J["review-merge --expect: review.json (raised_by, runs, complete)"]
   J --> K["agent:adorno with --mode and --post: recheck, max 8 inline comments (situation 2)"]
   K -->|"consult requests"| L["Run specialists, recall adorno once"]

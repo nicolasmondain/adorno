@@ -16,7 +16,7 @@ you), `auto` (submitted, never `APPROVE` if `allow_approve` is false). `--post b
 other value: stop and say so) is passed as is to each PR's steps: with `blocking`, only the 🔴 kept by Adorno are
 posted, and a PR with none gets nothing on GitHub.
 
-`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:review`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
+`--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:review`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 1. **List** — `adorno-github/scripts/pr-review-requested [owner/repo]`. Drop and cite in the report:
    - unregistered repos (`registered: false`);

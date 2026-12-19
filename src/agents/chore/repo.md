@@ -5,8 +5,9 @@ entry: [workflow:repo:onboard]
 
 ## Specialty: repo
 
-1. **Detect** (skill `context-engineering`): package manager and lockfile, `install`, `test`, `lint`, `typecheck`
-   commands (`package.json` scripts, `Makefile`…), CI workflows and check names, default branch, visible conventions
+1. **Detect** (skill `context-engineering`): package manager and lockfile, `install`, `test`, `lint`, `typecheck`, `e2e`
+   commands (`package.json` scripts, `Makefile`…; `e2e`: a `package.json` script `e2e` or `test:e2e`, a
+   `playwright.config.*` or a `cypress.config.*`), CI workflows and check names, default branch, visible conventions
    (existing `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`).
 2. **Verify** each command by running it; a command that fails does not go in the registry.
 3. **Write**: the repo's `AGENTS.md` (what an agent needs to know, completing what exists without overwriting it) and

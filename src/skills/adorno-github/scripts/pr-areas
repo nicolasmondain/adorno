@@ -85,10 +85,11 @@ for area in $units; do
     if [ -n "$cglobs" ]; then
       added="$tmp/scoped-$area"; : >"$added"
       cg=(); while IFS= read -r g; do cg+=("$g"); done <<<"$cglobs"
-      while IFS="$(printf '\t')" read -r f line; do
+      while IFS= read -r entry; do
+        f="${entry%%$'\t'*}"
         for g in "${cg[@]}"; do
           # shellcheck disable=SC2053  # $g is a glob on purpose
-          if [[ "$f" == $g ]]; then printf '%s\t%s\n' "$f" "$line" >>"$added"; break; fi
+          if [[ "$f" == $g ]]; then printf '%s\n' "$entry" >>"$added"; break; fi
         done
       done <"$tmp/added"
     fi
@@ -124,8 +125,8 @@ jq -n --rawfile files "$tmp/files" --rawfile hits "$tmp/hits" --argjson conf "$c
       areas: $areas,
       other: [$all[] | select($hit[.] | not)],
       by_area: ($areas | with_entries(.value = (.key | rules
-          | {build, fix, perf, qa, review: lst("review"), skills: lst("skills")}))),
-      build: pick("build"), fix: pick("fix"), perf: ($perf // $fb.perf.agent), qa: pick("qa"),
+          | {build, fix, perf, qa, e2e, review: lst("review"), skills: lst("skills")}))),
+      build: pick("build"), fix: pick("fix"), perf: ($perf // $fb.perf.agent), qa: (pick("qa") // $fb.qa),
       review: ([$always | lst("review")] + [$found[] | rules | lst("review")] | add // [] | uniq),
       skills: ([$always | lst("skills")] + [$found[] | rules | lst("skills")]
                + [if $perf != null then empty else ($fb.perf.skills // []) end] | add // [] | uniq),

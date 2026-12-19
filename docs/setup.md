@@ -37,6 +37,8 @@ Prerequisites: [uv](https://docs.astral.sh/uv/) >= 0.4.19 (`brew install uv`; `b
 provides), authenticated `gh` >= 2.99.0 (`gh auth status`; an older one only loses
 `--attach`), `jq` >= 1.7, `python3` >= 3.9 on PATH, `git`.
 `bin/kit doctor` checks the versions and says how to install what is missing.
+Optional, `bin/kit doctor` only warns: `ffprobe` lets `qa-check` verify the video proof (without it the PR goes draft),
+`playwright-cli` lets `agent:test:e2e` record exploratory journeys (without it, `webapp-testing` is used).
 
 Windows: not supported natively (bash scripts, hooks that run `python3`); under WSL 2 it is the Linux path.
 CI covers Ubuntu and macOS, not WSL itself.
@@ -638,8 +640,49 @@ not clean: the PR opens or stays draft with `Missing review: <agent> (<reason>)`
 
 A panel multiplies the review cost by its size (`run-budget` is checked before each batch) and changes models, never
 rights. On Codex and Gemini the Agent tool takes no model per call: the panel reduces to one run per reviewer on the
-session's model, said in the report. Other models and providers as panel members (external runners) are not supported yet.
-Measures and limits: [models.md](models.md#known-limits).
+session's model, said in the report. Measures and limits: [models.md](models.md#known-limits).
+
+**Other models as panel members: runners.** A panel entry may also name a *runner* of `models.runners`, a model
+reached through its own CLI, headless, instead of the Agent tool:
+
+```yaml
+defaults:
+  models:
+    runners:
+      astra: {cli: codex, model: <codex model id>}         # the Codex CLI, on your own login
+      deepseek:                                            # a Claude-compatible endpoint, through `claude -p`
+        cli: claude
+        model: <model id of that endpoint>
+        base_url: https://llm.example.com/anthropic        # https only
+        token_env: EXAMPLE_API_KEY                         # the NAME of a variable in your shell profile
+repos:
+  acme/payments:
+    review: {panel: [astra, frontier, deepseek]}           # tiers and runners mix; a runner is not a tier name
+```
+
+`bin/kit check` refuses a literal key (only the variable name goes in the file), a `token_env` that does not end in
+`_API_KEY` or `_LLM_KEY`, a `base_url` without `token_env` (or the reverse), both on a `codex` runner, and a panel entry
+that is neither a tier nor a runner. The review of a runner is `reviews/<agent>@<runner>.json`, `raised_by` shows
+`agent@<runner>`, and a runner that fails twice is a `failed` marker like any other run (`Missing review:` on the PR).
+
+- **What leaves the machine.** `review-run` sends the runner's provider (OpenAI for a `codex` runner, the host of
+  `base_url` for a `claude` runner) the diff of the change, the `spec.md` of the run, the agent's instructions, the
+  session's brief, and whatever the CLI reads while it reviews: a `claude` runner, the worktree and adorno's skills
+  folder only (your profile included when the agent reads it); a `codex` runner, any file your user can read. The
+  report says it once. `models.external: false` on a repo drops its runners from the panel (one line on stderr) and
+  `review-run` refuses to run (exit 4), as for routes: nothing leaves it. On a PR from a fork (`untrusted`), a `codex`
+  runner does not start (it cannot be made tool-less: `untrusted` marker). Every `claude` runner runs `--restricted`:
+  `Read`, `Grep` and `Glob` only, no `Bash`, none of your settings nor the worktree's (so none of its hooks).
+- **Never asks for approval.** A runner never stops on a prompt, so a run unattended is not blocked by one:
+  `codex -a never exec -s read-only --ignore-user-config --ignore-rules` (a command the sandbox refuses fails back to
+  the model; none of your `config.toml`: its MCP servers, plugins and trusted projects stay off) and
+  `claude -p --permission-mode dontAsk`. Both are read-only on your code and offline: the `codex` sandbox cuts the
+  network, and a `claude` runner has no tool that reaches it.
+- **The token** stays in the shell profile (`export EXAMPLE_API_KEY=…`), reaches the CLI through its environment only
+  (never argv, a file, a log or the journal), and a `claude` runner with a `base_url` does not receive your own
+  `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. A declared and unset variable is a `token_env not set` marker.
+- **Cost.** A `claude` runner reports `cost_usd` (the endpoint's price): the `Panel:` line sums it. It is outside
+  `run-budget`'s cap, which counts the session's own transcripts. A `codex` runner reports no cost.
 
 ## Adding your own agents and skills
 

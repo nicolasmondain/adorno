@@ -742,7 +742,7 @@ rm -f "$AF"
 echo "pr-areas (public default rules from repos.yaml)"
 REAL="$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"
 if [ -f "$REAL" ]; then
-  jq '.repos = {"acme/app": {"use": ["node", "mongodb"]}, "acme/bare": {}, "acme/leak": {"areas": {"back": {"sub": {"n": {"review": ["-agent:review:tests", "agent:review:code"], "skills": ["-typescript-pro"]}}}, "newa": {"review": ["-agent:review:api", "agent:review:code"]}}}, "acme/docs": {"ponytail": "ultra", "areas": {"back": {"review": ["-agent:review:tests", "agent:review:security"]}}}}' "$REAL" >"$TMP/areas-repos.json"
+  jq '.repos = {"acme/app": {"use": ["node", "mongodb"]}, "acme/bare": {}, "acme/leak": {"areas": {"back": {"sub": {"n": {"review": ["-agent:review:tests", "agent:review:code"], "skills": ["-typescript-pro"]}}}, "newa": {"review": ["-agent:review:api", "agent:review:code"]}}}, "acme/e2e": {"areas": {"front": {"e2e": "e2e/checkout*"}}}, "acme/docs": {"ponytail": "ultra", "areas": {"back": {"review": ["-agent:review:tests", "agent:review:security"]}}}}' "$REAL" >"$TMP/areas-repos.json"
   reg "$TMP/areas-repos.json"
   expect_exit 0 "classifies a diff" -- "$S/pr-areas" acme/app "$ROOT/tests/fixtures/sample.diff"
   expect_jq "front by extension, with typescript" '.areas.front == ["client/app.tsx"] and .areas.typescript == ["client/app.tsx"] and (.skills | index("typescript-pro"))'
@@ -809,12 +809,18 @@ if [ -f "$REAL" ]; then
   expect_exit 0 "docs only" -- "$S/pr-areas" acme/app --files docs/guide.md
   expect_jq "perf falls back to the fallback agent and its skills" \
     '.perf == "agent:fix:patch" and (.skills | index("performance-optimization")) and .by_area.docs.perf == null and .fallbacks.perf.agent == "agent:fix:patch" and (.fallbacks.perf.skills | index("performance-optimization")) and .build == "agent:docs:write"'
+  expect_jq "no qa area: qa falls back to fallbacks.qa, returned in fallbacks" \
+    '.qa == "agent:test:e2e" and .fallbacks.qa == "agent:test:e2e" and .by_area.docs.qa == null and .by_area.docs.e2e == null'
+  expect_exit 0 "a repo naming the e2e specs of its front area" -- "$S/pr-areas" acme/e2e --files client/a.tsx
+  expect_jq "by_area carries the area's e2e pattern" '.by_area.front.e2e == "e2e/checkout*" and .by_area.typescript.e2e == null'
   echo "pr-areas: overrides across layers, ranking and sub-area inheritance"
   jq '.workspaces = {"ovr-ws": {"repos": ["ovr/layers"], "areas": {"back": {"review": ["agent:review:extra"], "skills": ["extra-skill"]}}}}
     | .repos = {"ovr/single": {"areas": {"back": {"build": "agent:feat:custom"}, "front": {"skills": ["-frontend-ui-engineering"]}}},
                 "ovr/layers": {"areas": {"back": {"review": ["-agent:review:extra", "-agent:review:tests"], "skills": ["-extra-skill"]}}},
                 "ovr/sub": {"areas": {"back": {"fix": "agent:fix:custom"}}},
-                "ovr/plain": {}, "ovr/node": {"use": ["node", "mongodb"]}}' "$REAL" >"$TMP/ovr-repos.json"
+                "ovr/plain": {}, "ovr/node": {"use": ["node", "mongodb"]},
+                "ovr/scoped": {"areas": {"back": {"content": "^[[:blank:]]+scoped", "content_paths": ["*.java"]}}}}' \
+    "$REAL" >"$TMP/ovr-repos.json"
   reg "$TMP/ovr-repos.json"
   expect_exit 0 "a repo replaces one role of an area" -- "$S/repo-conf" ovr/single
   expect_jq "the replaced role changes, its siblings keep the public value" \
@@ -847,6 +853,11 @@ if [ -f "$REAL" ]; then
   expect_exit 0 "an override of a parent role" -- "$S/repo-conf" ovr/sub
   expect_jq "reaches the sub-areas, whose own roles still win" \
     '.areas.back.sub.migration.fix == "agent:fix:custom" and (.areas.back.sub | has("mongodb") | not)'
+
+  printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n+\tscoped\n' \
+    Scoped.java Scoped.java Scoped.java Scoped.java scoped.ts scoped.ts scoped.ts scoped.ts >"$TMP/scoped.diff"
+  expect_exit 0 "content_paths limits which files are checked" -- "$S/pr-areas" ovr/scoped "$TMP/scoped.diff"
+  expect_jq "scoped matching still sees the leading tab" '.areas.back == ["Scoped.java"]'
 
   echo "pr-areas: a repo skill by reference (/name)"
   jq '.workspaces = {"rs-ws": {"repos": ["rs/*"], "areas": {"front": {"skills": ["/acme-design"]}}}}
@@ -937,7 +948,7 @@ if [ -f "$REAL" ]; then
       "src/main/java/com/acme/order/OrderJdbcTemplate.java","src/main/java/com/acme/order/OrderSearch.java",
       "src/main/java/com/acme/order/OrderNative.java","src/main/java/com/acme/order/OrderRepository.java",
       "src/main/resources/db/migration/V2__add_total.sql","db/migration/V1__create_orders.sql",
-      "db/changelog/002-add-total.yaml"]')
+      "src/main/resources/db/changelog/003-add-currency.yaml","db/changelog/002-add-total.yaml"]')
      and (.areas[\"back.migration\"] | sort) == ([\"src/main/resources/db/migration/V2__add_total.sql\",
       \"db/migration/V1__create_orders.sql\"] | sort)"
   expect_jq "spring: controllers are api, src/test is tests, manifests and build wrappers are deps" \
@@ -1039,9 +1050,313 @@ if [ -f "$REAL" ]; then
   expect_exit 1 "a panel on a registry without tiers" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
   grep -q "bin/kit install" "$TMP/err" && ok "... names bin/kit install" || ko "... names bin/kit install" "$(cat "$TMP/err")"
   expect_exit 0 "... no panel there still works" -- "$RP" acme/app --workflow workflow:pr:ship --panel off <"$TMP/rp-areas.json"
+  echo "review-panel: runners of models.runners"
+  jq '.repos = {"acme/app": {}, "acme/closed": {"models": {"external": false}},
+                "acme/closedonly": {"models": {"external": false}, "review": {"panel": ["astra", "deepseek"]}}}
+      | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"},
+          "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
+                       "token_env": "OPENROUTER_API_KEY"}}
+      | .defaults.review = {"panel": ["astra", "frontier", "deepseek"]}' "$REAL" >"$TMP/rp-runners.json"
+  reg "$TMP/rp-runners.json"
+  expect_exit 0 "a panel [astra, frontier, deepseek]" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... three runs in panel order, runner on the runner runs only, base_url and token_env on deepseek only" \
+    '[.[] | select(.agent == "agent:review:code")] as $c
+     | ($c | map([.model, .file])) == [["astra", "reviews/review-code@astra.json"], ["fable", "reviews/review-code@fable.json"],
+                                        ["deepseek", "reviews/review-code@deepseek.json"]]
+       and $c[0].runner == {cli: "codex", model: "gpt-6.2-astra"} and ($c[1] | has("runner") | not)
+       and $c[2].runner == {cli: "claude", model: "@preset/dev-deepseek", base_url: "https://llm.example/api", token_env: "OPENROUTER_API_KEY"}
+       and ($c[0] | keys_unsorted) == ["agent", "model", "runner", "file", "skills", "ponytail"]'
+  printf '%s\n' "$out" >"$TMP/rp-runners-panel.json"
+  mkdir -p "$TMP/rp-runners-reviews"
+  expect_exit 0 "review-merge --expect takes a panel with runners" -- "$S/review-merge" --expect "$TMP/rp-runners-panel.json" "$TMP/rp-runners-reviews"
+  expect_jq "... every run expected, none invalid" '(.runs.missing | length) == 7 and .invalid == []'
+  expect_exit 0 "--panel astra,astra" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra,astra <"$TMP/rp-areas.json"
+  expect_jq "... @astra then @astra-2" '[.[] | select(.agent == "agent:review:code") | .file] == ["reviews/review-code@astra.json", "reviews/review-code@astra-2.json"]'
+  expect_exit 0 "--panel astra over the config panel" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra <"$TMP/rp-areas.json"
+  expect_jq "... one runner run per multiplied reviewer" '[.[] | select(.agent == "agent:review:code") | .model] == ["astra"]'
+  expect_exit 2 "an entry that is neither a tier nor a runner" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra,ghost <"$TMP/rp-areas.json"
+  grep -q "tiers: .*runners: astra, deepseek" "$TMP/err" && ok "... names both lists" || ko "... names both lists" "$(cat "$TMP/err")"
+  expect_exit 0 "models.external: false" -- "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... only the tier run left" '[.[] | select(.agent == "agent:review:code") | .model] == ["fable"] and all(.[]; has("runner") | not)'
+  grep -qx "review-panel: models.external is false for acme/closed: runners dropped: astra, deepseek" "$TMP/err" \
+    && ok "... one stderr line names the dropped runners" || ko "... one stderr line names the dropped runners" "$(cat "$TMP/err")"
+  expect_exit 0 "models.external: false, a runners-only panel" -- "$RP" acme/closedonly --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no panel: one run per reviewer, model null" 'all(.[]; .model == null) and length == 3'
+  jq 'del(.tiers)' "$TMP/rp-runners.json" >"$TMP/rp-runners-stale.json"; reg "$TMP/rp-runners-stale.json"
+  expect_exit 0 "a runners-only panel on a registry without tiers" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra,deepseek <"$TMP/rp-areas.json"
+  expect_jq "... no tier needed" '[.[] | select(.agent == "agent:review:code") | .model] == ["astra", "deepseek"]'
   reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"
+fi
+
+echo "review-run: a review on a codex runner (fake codex)"
+RR="$ROOT/dist/claude-plugin/skills/adorno-github/scripts/review-run"  # the built copy: the rendered agents are there
+if [ -x "$RR" ]; then
+  jq '.repos += {"acme/app": {}, "acme/closed": {"models": {"external": false}}}
+      | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"},
+          "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
+                       "token_env": "OPENROUTER_API_KEY"},
+          "leaky": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "GH_TOKEN"},
+          "loose": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api"},
+          "keyonly": {"cli": "claude", "model": "m", "token_env": "OPENROUTER_API_KEY"},
+          "odd": {"cli": "gemini", "model": "m"},
+          "anthkey": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "ANTHROPIC_API_KEY"}}' \
+    "$ROOT/tests/fixtures/repos.json" >"$TMP/rr-reg.json"
+  reg "$TMP/rr-reg.json"
+  W="$TMP/rr-wt"; mkdir -p "$W"
+  git -C "$W" init -q; echo a >"$W/a.txt"; git -C "$W" add a.txt; git -C "$W" commit -qm "chore: base"
+  RR_BASE="$(git -C "$W" rev-parse HEAD)"
+  echo RR_DIFF_LINE >>"$W/a.txt"; git -C "$W" commit -qam "feat: change"
+  printf 'RR_BRIEF_TEXT: review the change\n' >"$TMP/rr-brief.md"; printf 'RR_SPEC_TEXT\n' >"$TMP/rr-spec.md"
+  mkdir -p "$TMP/rr-out" "$TMP/rr-bin"; ln -s "$ROOT/tests/fake-codex" "$TMP/rr-bin/codex"
+  export FAKE_CODEX_DIR="$TMP/rr-codex" FAKE_CODEX_LOG="$TMP/rr-codex.log"
+  rr_case() { rm -rf "$FAKE_CODEX_DIR" "$FAKE_CODEX_LOG" "$TMP/rr-out"/*; mkdir -p "$FAKE_CODEX_DIR"; : >"$FAKE_CODEX_LOG"; }
+  rr() { PATH="$TMP/rr-bin:$PATH" "$RR" "$@"; }
+  RRF="$TMP/rr-out/review-code@astra.json"
+  RRA=(astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE")
+  calls() { wc -l <"$FAKE_CODEX_LOG" | tr -d ' '; }
+
+  rr_case
+  printf '%s\n' '{"agent": "agent:review:other", "model": "x", "verdict": "fix", "findings": [{"severity": "major", "file": "a.txt", "line": 2, "title": "t"}], "extra": 1}' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "a review: exit 0" -- rr "${RRA[@]}" --spec "$TMP/rr-spec.md"
+  expect_jq "... prints the file" ".file == \"$RRF\" and (has(\"failed\") | not)"
+  out="$(cat "$RRF")"
+  expect_jq "... agent and model set by the script, whatever the model answered" \
+    '. == {agent: "agent:review:code", model: "astra", verdict: "fix", findings: [{severity: "major", file: "a.txt", line: 2, title: "t"}]}'
+  [ "$(calls)" = 1 ] && ok "... one call" || ko "... one call" "$(calls)"
+  stdin_text="$(cat "$FAKE_CODEX_DIR/stdin")"
+  case "$stdin_text" in *"Rules of the \`review\` family"*RR_BRIEF_TEXT*RR_SPEC_TEXT*+RR_DIFF_LINE*'"verdict": "pass | fix | block"'*)
+    ok "... the prompt on stdin: agent body, brief, spec, diff, format" ;;
+    *) ko "... the prompt on stdin: agent body, brief, spec, diff, format" "$(head -c 300 <<<"$stdin_text")" ;; esac
+  case "$stdin_text" in *'${CLAUDE_PLUGIN_ROOT}'*|---*) ko "... front matter stripped, plugin paths resolved" ;;
+    *) grep -q "$ROOT/dist/claude-plugin/skills/adorno-instructions/SKILL.md" <<<"$stdin_text" \
+         && ok "... front matter stripped, plugin paths resolved" || ko "... front matter stripped, plugin paths resolved" ;; esac
+  out="$(head -n 1 "$FAKE_CODEX_LOG")"
+  expect_jq "... argv: -a never before exec, -s read-only, no user config nor rules, ephemeral, the worktree, the model, stdin" \
+    ".[0:9] == [\"-a\", \"never\", \"exec\", \"-s\", \"read-only\", \"--ignore-user-config\", \"--ignore-rules\", \"--ephemeral\", \"-C\"]
+     and .[9] == \"$W\" and .[10:12] == [\"-m\", \"gpt-6.2-astra\"] and .[12] == \"-o\" and .[-1] == \"-\""
+  expect_jq "... never a writable sandbox nor a bypass, never the prompt" \
+    'all(.[]; IN("workspace-write", "danger-full-access", "--dangerously-bypass-approvals-and-sandbox") | not)
+     and all(.[]; test("RR_BRIEF_TEXT|RR_DIFF_LINE") | not)'
+
+  rr_case
+  printf 'Here is the review.\n```json\n{"verdict": "pass", "findings": []}\n```\nDone.\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "an answer in prose around a fenced json block" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... the block is the review" '. == {agent: "agent:review:code", model: "astra", verdict: "pass", findings: []}'
+
+  rr_case
+  printf 'ERROR: 429 Too Many Requests\n' >"$FAKE_CODEX_DIR/1.fail"
+  printf '{"verdict": "pass", "findings": []}\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "a rate limit, then the retry answers" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... a review" '.verdict == "pass" and (has("failed") | not)'
+  [ "$(calls)" = 2 ] && ok "... two calls" || ko "... two calls" "$(calls)"
+
+  rr_case
+  printf 'stream error: rate limit reached for gpt-6.2-astra\n' >"$FAKE_CODEX_DIR/fail"
+  expect_exit 0 "a rate limit twice" -- rr "${RRA[@]}"
+  expect_jq "... prints the reason" '.failed == "rate limit"'
+  out="$(cat "$RRF")"; expect_jq "... the marker" '. == {agent: "agent:review:code", model: "astra", failed: "rate limit"}'
+  [ "$(calls)" = 2 ] && ok "... exactly two calls" || ko "... exactly two calls" "$(calls)"
+  expect_exit 0 "review-merge reads the marker" -- "$S/review-merge" "$TMP/rr-out"
+  expect_jq "... as a failed run, not invalid" '.invalid == [] and .runs.failed == [{agent: "agent:review:code", model: "astra", file: "review-code@astra.json", reason: "rate limit"}]'
+
+  rr_case
+  printf 'error: input exceeds the context window of this model\n' >"$FAKE_CODEX_DIR/fail"
+  expect_exit 0 "a prompt past the context, twice" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... marker tokens" '.failed == "tokens"'
+  rr_case
+  printf '\nfatal: the model went away\nsecond line\n' >"$FAKE_CODEX_DIR/fail"
+  expect_exit 0 "an unknown CLI error, twice" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... marker error: its first line" '.failed == "error: fatal: the model went away"'
+
+  rr_case
+  printf 'I looked at the diff and it seems fine.\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "prose twice" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... marker invalid json" '.failed == "invalid json"'
+  [ "$(calls)" = 2 ] && ok "... retried once" || ko "... retried once" "$(calls)"
+  rr_case
+  printf '%s\n' '{"verdict": "maybe", "findings": []}' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "JSON that is not a review" -- rr "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... invalid json too" '.failed == "invalid json"'
+
+  rr_case
+  echo 30 >"$FAKE_CODEX_DIR/hang"
+  expect_exit 0 "a CLI past --timeout 3" -- rr "${RRA[@]}" --timeout 3
+  out="$(cat "$RRF")"; expect_jq "... marker timeout" '.failed == "timeout"'
+  [ "$(calls)" = 2 ] && ok "... retried once" || ko "... retried once" "$(calls)"
+  left=""
+  for p in "$FAKE_CODEX_DIR"/*.pid; do ! kill -0 "$(cat "$p")" 2>/dev/null || left="$left $(cat "$p")"; done
+  [ -z "$left" ] && [ -f "$FAKE_CODEX_DIR/1.pid" ] && ok "... no process left (the CLI's children killed too)" \
+    || ko "... no process left (the CLI's children killed too)" "alive:$left"
+
+  rr_case
+  mkdir -p "$TMP/rr-nocodex"
+  for b in jq git python3 gh; do ln -sf "$(command -v "$b")" "$TMP/rr-nocodex/$b"; done
+  expect_exit 0 "codex absent from PATH" -- env PATH="$TMP/rr-nocodex:/usr/bin:/bin" "$RR" "${RRA[@]}"
+  out="$(cat "$RRF")"; expect_jq "... marker missing cli" '.failed == "missing cli"'
+  [ "$(calls)" = 0 ] && ok "... no call" || ko "... no call" "$(calls)"
+
+  rr_case
+  expect_exit 0 "--untrusted" -- rr "${RRA[@]}" --untrusted
+  out="$(cat "$RRF")"; expect_jq "... marker untrusted" '.failed == "untrusted"'
+  [ "$(calls)" = 0 ] && ok "... codex never started" || ko "... codex never started" "$(calls)"
+  rr_case
+  RR_MARK="$(git -C "$W" rev-parse --absolute-git-dir)/adorno-untrusted"; : >"$RR_MARK"
+  expect_exit 0 "a fork's workspace (pr-workspace's marker), no --untrusted" -- rr "${RRA[@]}"
+  rm -f "$RR_MARK"
+  out="$(cat "$RRF")"; expect_jq "... marker untrusted" '.failed == "untrusted"'
+  [ "$(calls)" = 0 ] && ok "... codex never started" || ko "... codex never started" "$(calls)"
+
+  rr_case
+  expect_exit 0 "ADORNO_DRY_RUN=1" -- env ADORNO_DRY_RUN=1 PATH="$TMP/rr-bin:$PATH" "$RR" "${RRA[@]}"
+  expect_jq "... prints the command" '.dryRun == true and .argv[0:3] == ["codex", "-a", "never"] and .prompt_bytes > 0'
+  [ ! -f "$RRF" ] && [ "$(calls)" = 0 ] && ok "... writes nothing, starts nothing" || ko "... writes nothing, starts nothing"
+
+  rr_case
+  expect_exit 2 "an unknown runner" -- rr ghost agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  grep -q "models.runners: astra, deepseek" "$TMP/err" && ok "... names the runners" || ko "... names the runners" "$(cat "$TMP/err")"
+  expect_exit 2 "an unknown agent" -- rr astra agent:review:ghost "$RRF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  expect_exit 2 "no --repo" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --dir "$W" --base "$RR_BASE"
+  expect_exit 2 "a missing brief" -- rr astra agent:review:code "$RRF" "$TMP/none.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  expect_exit 2 "a base git cannot diff" -- rr "${RRA[@]:0:8}" --base nope
+  expect_exit 2 "a --base that is an option (git diff would read --output=)" -- rr "${RRA[@]:0:8}" --base "--output=$TMP/rr-pwn"
+  [ ! -e "$TMP/rr-pwn...HEAD" ] && ok "... git writes no file" || ko "... git writes no file"
+  expect_exit 2 "a --timeout that is not seconds" -- rr "${RRA[@]}" --timeout 0
+  expect_exit 2 "an unknown flag" -- rr "${RRA[@]}" --sandbox workspace-write
+  expect_exit 2 "an OUT_JSON in no folder" -- rr astra agent:review:code "$TMP/none/r.json" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  expect_exit 3 "an undeclared repo" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo nobody/repo --dir "$W" --base "$RR_BASE"
+  expect_exit 4 "models.external: false" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/closed --dir "$W" --base "$RR_BASE"
+  [ -z "$(ls "$TMP/rr-out")" ] && [ "$(calls)" = 0 ] && ok "... no file, no call on any refusal" || ko "... no file, no call on any refusal" "$(ls "$TMP/rr-out")"
+
+  echo "review-run: a review on a claude runner (fake claude)"
+  ln -s "$ROOT/tests/fake-claude-runner" "$TMP/rr-bin/claude"
+  export FAKE_CLAUDE_DIR="$TMP/rr-claude" FAKE_CLAUDE_LOG="$TMP/rr-claude.log"
+  RC_TOKEN="rr-fake-token-$RANDOM$RANDOM"  # a known value: it must reach the fake's environment, and nothing else
+  rc_case() { rm -rf "$FAKE_CLAUDE_DIR" "$FAKE_CLAUDE_LOG" "$TMP/rr-out"/*; mkdir -p "$FAKE_CLAUDE_DIR"; : >"$FAKE_CLAUDE_LOG"; }
+  rc() { OPENROUTER_API_KEY="$RC_TOKEN" ANTHROPIC_API_KEY=rr-caller-own-key PATH="$TMP/rr-bin:$PATH" "$RR" "$@"; }
+  ccalls() { wc -l <"$FAKE_CLAUDE_LOG" | tr -d ' '; }
+  envelope() { jq "$1" "$ROOT/tests/fixtures/bench/claude-result.json"; }  # envelope FILTER: the captured one, changed
+  RCF="$TMP/rr-out/review-code@deepseek.json"
+  RCA=(deepseek agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE")
+  RC_REVIEW='{"agent": "agent:review:other", "verdict": "fix", "findings": [{"severity": "major", "file": "a.txt", "line": 2, "title": "t"}]}'
+
+  rc_case
+  envelope ".result = $(jq -Rs . <<<"$RC_REVIEW")" >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "a review: exit 0" -- rc "${RCA[@]}" --spec "$TMP/rr-spec.md"
+  printf '%s\n%s\n' "$out" "$(cat "$TMP/err")" >"$TMP/rc-printed"
+  out="$(cat "$RCF")"
+  expect_jq "... model the runner's name, usage and cost_usd from the envelope" \
+    '. == {agent: "agent:review:code", model: "deepseek", verdict: "fix",
+           findings: [{severity: "major", file: "a.txt", line: 2, title: "t"}],
+           usage: {model: "claude-haiku-5-5", input: 1554, output: 1902, cache_read: 49887, cache_write: 18571},
+           cost_usd: 0.00531947}'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... the CLI's environment: the runner's base_url, the token of token_env, not the caller's own key, in the worktree" \
+    ".base_url == \"https://llm.example/api\" and .token == \"$RC_TOKEN\" and .api_key == \"\" and .pwd == \"$W\""
+  case "$(cat "$FAKE_CLAUDE_DIR/stdin")" in *RR_BRIEF_TEXT*RR_SPEC_TEXT*+RR_DIFF_LINE*'"verdict": "pass | fix | block"'*)
+    ok "... the prompt on stdin" ;; *) ko "... the prompt on stdin" ;; esac
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... argv: -p, json envelope, dontAsk, the model; restricted, Read, Grep, Glob, the skills folder, no Bash" \
+    '.[0] == "-p" and (index(["--output-format", "json"]) != null) and (index(["--permission-mode", "dontAsk"]) != null)
+     and (index(["--model", "@preset/dev-deepseek"]) != null) and (index("--restricted") != null)
+     and (index("--setting-sources") == null) and (.[index("--add-dir") + 1] | endswith("/skills"))
+     and (index(["--tools", "Read,Grep,Glob"]) != null) and (index(["--allowedTools", "Read,Grep,Glob"]) != null)
+     and all(.[]; split(",") | any(. == "Bash") | not)'
+  expect_jq "... never the prompt, a bypass nor an edit tool" \
+    'all(.[]; test("RR_BRIEF_TEXT|RR_DIFF_LINE|bypassPermissions|dangerously|Edit|Write") | not)'
+  JD_RC="$(jq -r 'select(.workflow == "workflow:test:suite") | .journal' "$KH"/runs/active/*.json)"
+  grep -q '"script": *"review-run"' "$JD_RC/events.jsonl" && ok "... the journal records the call" || ko "... the journal records the call"
+  leaked="$(grep -rlF "$RC_TOKEN" "$FAKE_CLAUDE_LOG" "$TMP/rc-printed" "$RCF" "$JD_RC" || true)"
+  [ -z "$leaked" ] && ok "... the token in no argv, output, review file nor journal" || ko "... the token in no argv, output, review file nor journal" "$leaked"
+
+  rc_case
+  envelope '.is_error = true | .result = "API Error: 429 {\"error\":{\"type\":\"rate_limit_error\"}}" | .api_error_status = 429' >"$FAKE_CLAUDE_DIR/1.envelope"
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "an is_error rate limit, then the retry answers" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... a review" '.verdict == "pass" and .cost_usd == 0.00531947 and (has("failed") | not)'
+  [ "$(ccalls)" = 2 ] && ok "... two calls" || ko "... two calls" "$(ccalls)"
+
+  rc_case
+  envelope '.is_error = true | .result = "API Error: prompt is too long: 1204331 tokens > 1000000 maximum context"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "a prompt past the context, twice" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... marker tokens" '. == {agent: "agent:review:code", model: "deepseek", failed: "tokens"}'
+  [ "$(ccalls)" = 2 ] && ok "... exactly two calls" || ko "... exactly two calls" "$(ccalls)"
+  rc_case
+  printf 'Error: connect ECONNREFUSED llm.example\n' >"$FAKE_CLAUDE_DIR/fail"
+  expect_exit 0 "a CLI that fails without an envelope, twice" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... marker error: its first line" '.failed == "error: Error: connect ECONNREFUSED llm.example"'
+
+  rc_case
+  envelope '.result = "Looks fine to me."' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "prose twice" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... marker invalid json, no cost kept" '. == {agent: "agent:review:code", model: "deepseek", failed: "invalid json"}'
+  [ "$(ccalls)" = 2 ] && ok "... retried once" || ko "... retried once" "$(ccalls)"
+
+  rc_case
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}" | del(.total_cost_usd, .modelUsage)' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "an endpoint that reports no cost" -- rc "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... no usage, no cost_usd" '. == {agent: "agent:review:code", model: "deepseek", verdict: "pass", findings: []}'
+
+  rc_case
+  expect_exit 0 "token_env not set" -- env -u OPENROUTER_API_KEY PATH="$TMP/rr-bin:$PATH" "$RR" "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... the marker" '. == {agent: "agent:review:code", model: "deepseek", failed: "token_env not set"}'
+  grep -q 'OPENROUTER_API_KEY is not set' "$TMP/err" && ok "... stderr names the variable" || ko "... stderr names the variable" "$(cat "$TMP/err")"
+  [ "$(ccalls)" = 0 ] && ok "... no call" || ko "... no call" "$(ccalls)"
+
+  rc_case
+  GH_TOKEN=rr-gh expect_exit 4 "a token_env that names no model key variable" -- rc leaky agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... no file, no call" || ko "... no file, no call"
+  expect_exit 4 "a base_url without token_env (the CLI would fall back on the owner's login)" -- rc loose agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  grep -q "runner 'loose': base_url without token_env" "$TMP/err" && [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... named, no file, no call" || ko "... named, no file, no call" "$(cat "$TMP/err")"
+  OPENROUTER_API_KEY=rr-k expect_exit 4 "a token_env without base_url" -- rc keyonly agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  grep -q "runner 'keyonly': token_env without base_url" "$TMP/err" && [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... named, no file, no call" || ko "... named, no file, no call" "$(cat "$TMP/err")"
+  expect_exit 2 "a cli review-run does not know (a registry kit check would refuse)" -- rc odd agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  grep -q "unknown cli 'gemini'" "$TMP/err" && [ ! -f "$RCF" ] && ok "... named, no file" || ko "... named, no file" "$(cat "$TMP/err")"
+
+  rc_case
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "--untrusted: the claude runner still runs" -- rc "${RCA[@]}" --untrusted
+  out="$(cat "$RCF")"; expect_jq "... a review" '.verdict == "pass"'
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... restricted, no Bash, no setting file of the worktree" \
+    '(index(["--tools", "Read,Grep,Glob"]) != null) and (index(["--allowedTools", "Read,Grep,Glob"]) != null)
+     and (index("--restricted") != null) and (index("--setting-sources") == null) and all(.[]; split(",") | any(. == "Bash") | not)'
+
+  rc_case
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "token_env: ANTHROPIC_API_KEY" -- env ANTHROPIC_API_KEY="$RC_TOKEN" PATH="$TMP/rr-bin:$PATH" "$RR" anthkey agent:review:code "$RCF" "$TMP/rr-brief.md" --repo acme/app --dir "$W" --base "$RR_BASE"
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... its value reaches the CLI as the token, not as the API key" ".token == \"$RC_TOKEN\" and .api_key == \"\""
+
+  rc_case
+  expect_exit 0 "claude absent from PATH" -- env OPENROUTER_API_KEY="$RC_TOKEN" PATH="$TMP/rr-nocodex:/usr/bin:/bin" "$RR" "${RCA[@]}"
+  out="$(cat "$RCF")"; expect_jq "... marker missing cli" '.failed == "missing cli"'
+
+  rc_case
+  expect_exit 0 "ADORNO_DRY_RUN=1" -- env ADORNO_DRY_RUN=1 OPENROUTER_API_KEY="$RC_TOKEN" PATH="$TMP/rr-bin:$PATH" "$RR" "${RCA[@]}"
+  expect_jq "... prints the command, without the token" ".argv[0:2] == [\"claude\", \"-p\"] and (tostring | contains(\"$RC_TOKEN\") | not)"
+  [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... writes nothing, starts nothing" || ko "... writes nothing, starts nothing"
+
+  echo "review-merge: a runner's cost"
+  rm -rf "$TMP/rm-cost"; mkdir -p "$TMP/rm-cost"
+  printf '%s\n' '{"agent": "agent:review:code", "model": "astra", "verdict": "fix", "findings": [{"severity": "major", "file": "a.txt", "line": 2, "title": "t"}], "usage": {"model": "gpt-6.2-astra", "input": 10, "output": 5}, "cost_usd": 0.12}' >"$TMP/rm-cost/review-code@astra.json"
+  printf '%s\n' '{"agent": "agent:review:code", "model": "opus", "verdict": "fix", "findings": [{"severity": "major", "file": "a.txt", "line": 2, "title": "t"}]}' >"$TMP/rm-cost/review-code@opus.json"
+  expect_exit 0 "a runner's review next to a native one" -- "$S/review-merge" "$TMP/rm-cost"
+  expect_jq "... raised_by names the runner, cost_usd on the runner's run only" \
+    '.findings[0].raised_by == ["agent:review:code@astra", "agent:review:code@opus"] and .invalid == []
+     and .runs.ok == [{agent: "agent:review:code", model: "astra", file: "review-code@astra.json", cost_usd: 0.12},
+                      {agent: "agent:review:code", model: "opus", file: "review-code@opus.json"}]'
+  unset FAKE_CLAUDE_DIR FAKE_CLAUDE_LOG
+
+  fmt() { awk '/^```json$/ { p = 1; next } p && /^```$/ { exit } p' "$1"; }
+  [ -n "$(fmt "$ROOT/src/instructions/10-orchestration.md")" ] \
+    && [ "$(fmt "$ROOT/src/skills/adorno-github/references/review-prompt.md")" = "$(fmt "$ROOT/src/instructions/10-orchestration.md")" ] \
+    && ok "the prompt's review format is the one of the instructions" || ko "the prompt's review format is the one of the instructions"
+  unset FAKE_CODEX_DIR FAKE_CODEX_LOG
+  reg "$ROOT/tests/fixtures/repos.json"
+else
+  ko "review-run tests need dist/ — run bin/kit build first"
 fi
 
 echo "pr-shortcuts"
@@ -1301,6 +1616,200 @@ if [ -f "$REAL" ]; then
 else
   ko "refactor-gate tests need dist/ — run bin/kit build first"
 fi
+
+echo "qa-check"
+# Videos are generated with ffmpeg. Without it, a stub ffprobe first on PATH reads any file as 3 s: the checks that do
+# not depend on the media still run, the ones that do are skipped with one line.
+qa_path="$PATH" qa_media=true
+if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+  qa_media=false; qa_path="$TMP/qa-stub:$PATH"; mkdir -p "$TMP/qa-stub"
+  printf '#!/bin/sh\ncase "$1" in -version) echo "ffprobe version 0-stub" ;; *) echo 3.000000 ;; esac\n' >"$TMP/qa-stub/ffprobe"
+  chmod +x "$TMP/qa-stub/ffprobe"
+fi
+qa() { env PATH="$qa_path" "$S/qa-check" "$@"; }
+qa_run() {  # qa_run CASE — sets QR to a run folder whose qa/ is a copy of tests/fixtures/qa/CASE
+  QR="$TMP/qa/$1"; rm -rf "$QR"; mkdir -p "$QR"; cp -R "$ROOT/tests/fixtures/qa/$1" "$QR/qa"
+}
+# qa_video FILE SECONDS [stream] — a test video; `stream` writes it to a pipe, so it has no duration in its header,
+# like Playwright's WebM
+qa_video() {
+  if ! $qa_media; then printf 'stub video\n' >"$1"
+  elif [ "${3:-}" = stream ]; then ffmpeg -v error -f lavfi -i "testsrc=duration=$2:size=320x240:rate=10" -c:v mpeg4 -f matroska - >"$1"
+  else ffmpeg -v error -y -f lavfi -i "testsrc=duration=$2:size=320x240:rate=10" -c:v mpeg4 -f mp4 "$1"
+  fi
+}
+gaps='[.gaps[] | [.kind, .journey // null, .moment // null]] | sort'
+expect_exit 2 "no argument is a usage error" -- qa
+expect_jq "... said as a cannot-check gap, in JSON" '.ok == false and ([.gaps[].kind] == ["cannot-check"]) and (.gaps[0].detail | test("usage"))'
+expect_exit 2 "an unknown option" -- qa "$TMP/qa" --workflow workflow:issue:fix --head abc1234 --verbose
+expect_exit 2 "no --head" -- qa "$TMP/qa" --workflow workflow:issue:fix
+expect_exit 2 "a run folder that does not exist" -- qa "$TMP/qa/none" --workflow workflow:issue:fix --head abc1234
+expect_jq "... cannot-check naming it, workflow and head echoed" \
+  '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("qa/none")) and .workflow == "workflow:issue:fix" and .head == "abc1234"'
+mkdir -p "$TMP/qa/noqa"
+expect_exit 2 "a run folder without qa/" -- qa "$TMP/qa/noqa" --workflow workflow:issue:fix --head abc1234
+expect_jq "... cannot-check" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("qa/"))'
+mkdir -p "$TMP/qa/noqa/qa"
+expect_exit 2 "a qa/ without qa.md" -- qa "$TMP/qa/noqa" --workflow workflow:issue:fix --head abc1234
+expect_jq "... cannot-check naming qa.md" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("qa.md"))'
+qa_run prose
+expect_exit 2 "a qa.md in free prose (no table, no No interface line: a run older than the format)" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... row-malformed" '[.gaps[].kind] == ["row-malformed"]'
+qa_run build; sed 's/console errors |$/console errors | verdict |/' "$ROOT/tests/fixtures/qa/build/qa.md" >"$QR/qa/qa.md"
+expect_exit 2 "a qa.md table with another header (a verdict column)" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... row-malformed naming the header" '[.gaps[].kind] == ["row-malformed"] and (.gaps[0].detail | test("header"))'
+# a PATH with what the script needs, without ffprobe
+mkdir -p "$TMP/qa-noff"
+for t in bash dirname basename jq gh grep sed awk find cat; do ln -sf "$(command -v "$t")" "$TMP/qa-noff/$t"; done
+qa_run no-interface
+expect_exit 2 "no ffprobe on PATH: nothing checked" -- env PATH="$TMP/qa-noff" "$S/qa-check" "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... cannot-check naming ffprobe, tool null" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("ffprobe")) and .tool == null'
+mkdir -p "$TMP/qa-broken"; printf '#!/bin/sh\nexit 1\n' >"$TMP/qa-broken/ffprobe"; chmod +x "$TMP/qa-broken/ffprobe"
+expect_exit 2 "an ffprobe that fails: nothing checked" -- env PATH="$TMP/qa-broken:$PATH" "$S/qa-check" "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... cannot-check naming it" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("ffprobe -version"))'
+
+expect_exit 0 "a run whose only proof is a No interface line with its reason and tests passes" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... ok, no journey, the line parsed, depth standard, tool named" \
+  '.ok == true and .gaps == [] and .journeys == [] and .uncovered_criteria == [] and .depth == "standard"
+   and .no_interface == [{journey: "cli-run", why: "a CLI with no screen", tests: "tests/cli.test.sh"}] and (.tool | startswith("ffprobe "))'
+rm "$QR/qa/tests.log"
+expect_exit 1 "no tests.log" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... tests-log-missing" "$gaps"' == [["tests-log-missing", null, null]]'
+qa_run no-proof
+expect_exit 1 "No interface lines without proof: or without a reason" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... no-interface-no-tests and no-interface-no-reason, per journey" \
+  "$gaps"' == [["no-interface-no-reason", "job-run", null], ["no-interface-no-tests", "api-call", null], ["no-interface-no-tests", "cli-run", null]]'
+
+qa_run build; qa_video "$QR/qa/feature-checkout.webm" 3 stream
+expect_exit 1 "feature:build: a journey without its feature row" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... recording-missing for that journey only (the No interface one needs none)" \
+  '[.gaps[] | select(.kind == "recording-missing") | [.journey, .moment]] == [["cart", "feature"]]'
+expect_jq "... the journeys parsed, with their recordings" \
+  '[.journeys[].id] == ["checkout", "cart", "export-csv"] and .journeys[0].criterion == "1 — the buyer pays a cart"
+   and .journeys[0].recordings.feature.file == "feature-checkout.webm" and .journeys[0].recordings.feature.sha == "abc1234"
+   and .journeys[1].recordings == {}'
+expect_exit 1 "issue:fix: each journey needs before and after" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... recording-missing before and after" \
+  '[.gaps[] | select(.kind == "recording-missing") | [.journey, .moment]] | sort == [["cart", "after"], ["cart", "before"], ["checkout", "after"], ["checkout", "before"]]'
+expect_exit 1 "feature:refactor too" -- qa "$QR" --workflow feature:refactor --head abc1234
+expect_exit 0 "another workflow needs no recording" -- qa "$QR" --workflow workflow:ci:red --head abc1234
+rm "$QR/qa/feature-checkout.webm"
+expect_exit 1 "a row whose file is not in qa/" -- qa "$QR" --workflow workflow:feature:build --head abc1234
+expect_jq "... recording-missing naming the file" \
+  '[.gaps[] | select(.kind == "recording-missing" and .journey == "checkout") | [.moment, .file]] == [["feature", "feature-checkout.webm"]]'
+
+qa_run malformed
+expect_exit 1 "malformed rows and journeys" -- qa "$QR" --workflow workflow:ci:red --head abc1234
+expect_jq "... one row-malformed per bad row (cells, moment, assertions, console errors, unknown journey, file outside qa/)" \
+  '[.gaps[] | select(.kind == "row-malformed")] | length == 6 and all(.[]; .detail | test("qa.md line [0-9]+: ")) and (.[0].detail | endswith(": 7 cells, want 8"))'
+expect_jq "... journey-malformed for the id, a line out of order, a line missing at the end" \
+  '[.gaps[] | select(.kind == "journey-malformed") | [.journey, .detail]] | sort
+   == [["Bad_Id", "id Bad_Id is not kebab-case"], ["late-steps", "Expected: where Steps: was expected"],
+       ["no-data", "Steps: where Data: was expected"], ["no-expected", "missing Expected:"]]'
+expect_jq "... and tests-log-missing" '[.gaps[] | select(.kind == "tests-log-missing")] | length == 1'
+
+qa_fix() {  # a complete fix run: before (no header duration) and after, 3 s each, after at the head
+  qa_run fix; qa_video "$QR/qa/before-checkout.webm" 3 stream; qa_video "$QR/qa/after-checkout.mp4" 3
+}
+qa_fix
+expect_exit 0 "issue:fix: before and after, 2 s or more, after at the head" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... ok, each recording with its file, size, duration and sha" \
+  '.ok == true and .gaps == [] and (.journeys[0].recordings | keys == ["after", "before"]
+   and all(.[]; (keys == ["bytes", "duration_s", "file", "sha"]) and .bytes > 0 and .duration_s >= 2))
+   and .journeys[0].recordings.after == (.journeys[0].recordings.after + {file: "after-checkout.mp4", sha: "abc1234"})'
+expect_exit 0 "a full head sha matches a row's short one" -- qa "$QR" --workflow workflow:issue:fix --head abc1234def567890
+expect_exit 1 "a head under 7 characters matches no row" -- qa "$QR" --workflow workflow:issue:fix --head abc
+expect_exit 1 "another head: the after row is stale" -- qa "$QR" --workflow workflow:issue:fix --head def5678
+expect_jq "... recording-stale for after only (a before row is never stale)" \
+  "($gaps)"' == [["recording-stale", "checkout", "after"]] and (.gaps[0].detail | test("abc1234") and test("def5678"))'
+rm "$QR/qa/after-checkout.mp4"
+expect_exit 1 "no after- recording" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... recording-missing" "$gaps"' == [["recording-missing", "checkout", "after"]]'
+: >"$QR/qa/after-checkout.mp4"
+expect_exit 1 "a 0-byte recording" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... recording-empty" "($gaps)"' == [["recording-empty", "checkout", "after"]] and .journeys[0].recordings.after.bytes == 0'
+qa_fix; qa_video "$QR/qa/extra.webm" 3; printf 'png\n' >"$QR/qa/step-1.png"
+expect_exit 1 "a video in qa/ with no row" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... recording-unlisted for the video only, not the step screenshot" \
+  '[.gaps[] | [.kind, .file]] == [["recording-unlisted", "extra.webm"]]'
+sed 's/after-checkout.mp4/step-1.png/' "$ROOT/tests/fixtures/qa/fix/qa.md" >"$QR/qa/qa.md"
+expect_exit 1 "a row naming a screenshot, not a video" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+expect_jq "... row-malformed, and its video now unlisted" \
+  '[.gaps[] | .kind] | sort == ["recording-missing", "recording-unlisted", "recording-unlisted", "row-malformed"]'
+if $qa_media; then
+  qa_fix; printf 'not a video\n' >"$QR/qa/after-checkout.mp4"
+  expect_exit 1 "a recording ffprobe cannot read" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+  expect_jq "... recording-empty, no duration" \
+    "($gaps)"' == [["recording-empty", "checkout", "after"]] and .journeys[0].recordings.after.duration_s == null'
+  qa_fix; qa_video "$QR/qa/after-checkout.mp4" 1
+  expect_exit 1 "a 1 s recording" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+  expect_jq "... recording-short" "$gaps"' == [["recording-short", "checkout", "after"]]'
+  qa_fix; qa_video "$QR/qa/before-checkout.webm" 1 stream
+  expect_exit 1 "a 1 s recording with no header duration (read from its last frame)" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+  expect_jq "... recording-short" "$gaps"' == [["recording-short", "checkout", "before"]]'
+else
+  echo "  skip media checks: no ffmpeg on PATH"
+fi
+
+# --spec: the depth of its `## QA`, the numbered items of its `## Acceptance criteria`
+qa_spec() {  # qa_spec SED — writes $TMP/qa/spec.md, the fixture spec edited by SED
+  sed "$1" "$ROOT/tests/fixtures/qa/spec.md" >"$TMP/qa/spec.md"
+}
+qa_run build; qa_video "$QR/qa/feature-checkout.webm" 3 stream; qa_video "$QR/qa/feature-cart.webm" 3 stream
+printf '| cart | feature | abc1234 | feature-cart.webm | two rows | two rows | 1/1 passed | 0 |\n' >>"$QR/qa/qa.md"
+qa_spec 's/^4\. .*//'
+expect_exit 0 "--spec: each criterion has a journey (3 through its No interface one)" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... depth read from § QA, nothing uncovered" '.ok == true and .depth == "standard" and .uncovered_criteria == []'
+expect_exit 1 "--spec: a criterion no journey names" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$ROOT/tests/fixtures/qa/spec.md"
+expect_jq "... criterion-uncovered for it alone (items outside § Acceptance criteria or nested are not criteria)" \
+  "($gaps)"' == [["criterion-uncovered", null, null]] and .uncovered_criteria == [4] and (.gaps[0].detail | test("4"))'
+printf '# Diagnosis\n\n## Cause\n\n1. a step of the cause\n' >"$TMP/qa/diagnosis.md"
+qa_fix
+expect_exit 0 "--spec a diagnosis: no § QA, no numbered criterion" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/diagnosis.md"
+expect_jq "... depth standard, nothing uncovered" '.depth == "standard" and .uncovered_criteria == []'
+expect_exit 2 "--spec a file that does not exist" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/none.md"
+expect_jq "... cannot-check naming it" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("none.md"))'
+qa_spec 's/^depth: .*/depth: thorough/'
+expect_exit 2 "--spec: a depth that is not smoke, standard or deep" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... cannot-check naming the value" '[.gaps[].kind] == ["cannot-check"] and (.gaps[0].detail | test("thorough")) and .depth == null'
+qa_spec 's/^depth: .*//'
+expect_exit 2 "--spec: a § QA without its depth: line" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/spec.md"
+
+# smoke: qa/tests.log only
+qa_spec 's/^depth: .*/depth: smoke/'
+qa_run build
+expect_exit 0 "smoke: recordings missing and a criterion uncovered do not count" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... ok, no gap, the journeys still reported" '.ok == true and .gaps == [] and .depth == "smoke" and (.journeys | length) == 3'
+rm "$QR/qa/qa.md" "$QR/qa/journeys.md"
+expect_exit 0 "smoke: no qa.md and no ffprobe on PATH" -- env PATH="$TMP/qa-noff" "$S/qa-check" "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... no video read, tool null" '.ok == true and .tool == null'
+rm "$QR/qa/tests.log"
+expect_exit 1 "smoke: no tests.log" -- qa "$QR" --workflow workflow:feature:build --head abc1234 --spec "$TMP/qa/spec.md"
+expect_jq "... tests-log-missing" "$gaps"' == [["tests-log-missing", null, null]]'
+
+# deep: plus qa/e2e.log and no console error after the change
+printf '# Diagnosis\n\n## QA\n\ndepth: deep\nsignals: a regression already fixed once\ne2e: npm run e2e\n' >"$TMP/qa/deep.md"
+qa_fix
+expect_exit 1 "deep: no qa/e2e.log" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/deep.md"
+expect_jq "... e2e-log-missing only (the before row's console error is the bug, not a gap)" \
+  '.depth == "deep" and '"($gaps)"' == [["e2e-log-missing", null, null]]'
+printf 'e2e: 4 passed\n' >"$QR/qa/e2e.log"
+expect_exit 0 "deep: qa/e2e.log there" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/deep.md"
+sed 's/1\/1 passed | 0 |$/1\/1 passed | 2 |/' "$ROOT/tests/fixtures/qa/fix/qa.md" >"$QR/qa/qa.md"
+expect_exit 1 "deep: an after row with 2 console errors" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/deep.md"
+expect_jq "... console-errors" "($gaps)"' == [["console-errors", "checkout", "after"]] and (.gaps[0].detail | test("2 console errors"))'
+expect_exit 0 "standard: console errors are not checked" -- qa "$QR" --workflow workflow:issue:fix --head abc1234
+rm "$QR/qa/e2e.log"; cp "$ROOT/tests/fixtures/qa/fix/qa.md" "$QR/qa/qa.md"
+sed 's/^e2e: .*/e2e: none/' "$TMP/qa/deep.md" >"$TMP/qa/deep-none.md"
+expect_exit 0 "deep on a repo without e2e (e2e: none): no qa/e2e.log needed" -- qa "$QR" --workflow workflow:issue:fix --head abc1234 --spec "$TMP/qa/deep-none.md"
+
+# the header's gap kinds are the ones the script emits (`kind: "…"` in jq, `cannot <kind> "…"` for exit 2)
+qa_header="$(sed -n '/^# Gap kinds/,/^# Prints/p' "$S/qa-check" | grep -oE '^#   [a-z][a-z0-9-]*' | cut -c5- | sort -u)"
+qa_emitted="$( (grep -oE 'kind: "[a-z0-9-]+"' "$S/qa-check" | cut -d'"' -f2; grep -oE 'cannot [a-z][a-z0-9-]* "' "$S/qa-check" | cut -d' ' -f2) | sort -u)"
+[ -n "$qa_header" ] && [ "$qa_header" = "$qa_emitted" ] && ok "qa-check's header lists exactly the gap kinds it emits" \
+  || ko "qa-check's header lists exactly the gap kinds it emits" "header: $(tr "\n" " " <<<"$qa_header")/ emitted: $(tr "\n" " " <<<"$qa_emitted")"
+[ "$(grep -c 'Proof missing:\|No interface:' "$S/qa-check")" -ge 2 ] && ok "qa-check spells the Proof missing: and No interface: markers" \
+  || ko "qa-check spells the Proof missing: and No interface: markers"
 
 echo "implicit scope (the public registry, no personal layer)"
 if [ -f "$REAL" ]; then
@@ -2034,9 +2543,11 @@ export FAKE_ORIGIN="$O" FAKE_HEAD_SHA="$headsha"
 expect_exit 0 "creates the workspace" -- "$S/pr-workspace" acme/docs#42
 expect_jq "detached at the PR head, diff base = merge-base" \
   ".headSha == \"$headsha\" and .diffBase == \"$basesha\" and .changedFiles == 1 and .mine"
+expect_jq "commands carry the repo's e2e command (null when unset)" '.commands | has("e2e") and .e2e == null'
 ws="$(jq -r .dir <<<"$out")"
 [ "$(git -C "$ws" rev-parse HEAD)" = "$headsha" ] && ok "workspace HEAD is the PR head" || ko "workspace HEAD is the PR head"
 case "$ws" in "$KH/workspaces/acme__docs/pr-42") ok "lives under the kit home" ;; *) ko "lives under the kit home" "$ws" ;; esac
+[ ! -e "$(git -C "$ws" rev-parse --absolute-git-dir)/adorno-untrusted" ] && ok "not a fork: no untrusted marker" || ko "not a fork: no untrusted marker"
 
 git -C "$ws" config user.email t@t; git -C "$ws" config user.name t
 mkdir -p "$ws/.agent-run/x"; echo notes >"$ws/.agent-run/x/status.md"
@@ -2466,6 +2977,9 @@ guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --
 guard_at allow "$C" "" "$S/review-merge .agent-run/x/reviews"
 guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:feature:build --areas .agent-run/x/areas.json"
 guard_at allow "$C" "" "$S/review-merge --expect .agent-run/x/panel.json .agent-run/x/reviews"
+# review-run takes no destination argument (the runner comes from local/ only): allowed, its file arguments safe
+guard_at allow "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
+guard_at allow "$C" "" "$S/qa-check .agent-run/x --workflow workflow:issue:fix --head abc1234"
 guard_at pass "$C" "" "$TMP/fake/adorno-github/scripts/repo-conf"
 mkdir -p "$TMP/plugin"; cp -R "$ROOT/dist/claude-plugin/skills" "$TMP/plugin/skills"
 S_SRC="$S"; S="$TMP/plugin/skills/adorno-github/scripts"
@@ -2573,6 +3087,12 @@ mkdir -p "$HOME/.ssh"; echo secret >"$HOME/.ssh/id_rsa"; echo x >"$TMP/loose.txt
 guard_at pass "$C" "" "$S/pr-edit acme/docs#42 'feat: x' ~/.ssh/id_rsa"
 guard_at pass "$C" "" "$S/pr-open acme/docs fix/lem-8-x 'fix: x' $TMP/loose.txt"
 guard_at pass "$C" "" "$S/pr-workspace acme/docs#42 --dir /etc"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/review-code@astra.json ~/.ssh/id_rsa --repo acme/docs --dir . --base abc123"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir /etc --base abc123"
+# review-run writes OUT_JSON: checked even when it does not exist yet, in the run folder like the brief
+guard_at pass "$C" "" "$S/review-run astra agent:review:code ~/x.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code /tmp/other/x.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
+guard_at pass "$C" "" "$S/review-run astra --base abc123 agent:review:code --untrusted ~/x.json .agent-run/x/brief.md --repo acme/docs --dir ."
 guard_at pass "$C" "" "git commit --file=$TMP/loose.txt"
 guard_at pass "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --areas $TMP/loose.txt"
 guard_at pass "$C" "" "$S/review-merge --expect $TMP/loose.txt .agent-run/x/reviews"
@@ -2717,6 +3237,10 @@ git -C "$ws" reset -q --hard "refs/adorno/pr-42"
 newsha="$(git -C "$O" rev-parse nm/pagination)"; git -C "$O" update-ref refs/pull/42/head "$newsha"
 FAKE_HEAD_SHA="$newsha" expect_exit 0 "refresh follows the new head" -- "$S/pr-workspace" acme/docs#42
 [ "$(git -C "$ws" rev-parse HEAD)" = "$newsha" ] && ok "workspace moved to the new head" || ko "workspace moved to the new head"
+FAKE_CROSS=true FAKE_HEAD_SHA="$newsha" expect_exit 0 "a fork's workspace" -- "$S/pr-workspace" acme/docs#42
+expect_jq "... untrusted" '.untrusted'
+[ -f "$(git -C "$ws" rev-parse --absolute-git-dir)/adorno-untrusted" ] \
+  && ok "... the untrusted marker in the worktree's git dir" || ko "... the untrusted marker in the worktree's git dir"
 FAKE_PR_STATE=MERGED expect_exit 0 "clean removes merged PRs' workspaces" -- "$S/pr-workspace" --clean
 expect_jq "workspace removed" '(.removed | length) == 1'
 [ ! -d "$ws" ] && ok "directory gone" || ko "directory gone"

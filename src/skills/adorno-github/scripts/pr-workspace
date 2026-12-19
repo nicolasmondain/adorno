@@ -9,7 +9,8 @@
 # Anyone else's PR, a fork, or no clone of the repo in the current directory: a git worktree of a dedicated clone under
 # ~/.adorno, detached at the PR head, never your own working copies. Refuses to move it while it has unpushed work.
 # Prints JSON: dir, worktree (branch | detached), head and base, diffBase (merge-base), the repo's commands, whether
-# the PR is yours. A PR from a fork is `untrusted`: its code is read, never run (review_checks forced to none).
+# the PR is yours. A PR from a fork is `untrusted`: its code is read, never run (review_checks forced to none), and its
+# worktree's git dir holds an `adorno-untrusted` marker (review-run reads it).
 . "$(dirname "$0")/_lib.sh"
 need git
 
@@ -118,6 +119,9 @@ else
     fi
   }
   with_lock "cache-${OWNER}__${NAME}" sync_workspace
+  # a fork's workspace says so itself, in the worktree's own git dir (a checkout never touches it): review-run reads
+  # it, whether the session passes --untrusted or not
+  [ "$(jq -r .isCrossRepository <<<"$info")" != true ] || touch "$(git -C "$dir" rev-parse --absolute-git-dir)/adorno-untrusted"
   fetched="$(git -C "$cache" rev-parse "$ref")"
   exclude_agent_run "$dir"
 fi
@@ -135,6 +139,6 @@ jq -n --arg repo "$REPO" --argjson num "$NUM" --arg dir "$dir" --arg mode "$mode
     changedFiles: $changed, author: $author, mine: ($author == $me),
     crossRepository: $info.isCrossRepository, state: $info.state,
     untrusted: $info.isCrossRepository,
-    commands: ($conf | {install, test, lint, typecheck, review_checks}
+    commands: ($conf | {install, test, lint, typecheck, e2e, review_checks}
       | if $info.isCrossRepository then .review_checks = "none" else . end)
   }'
