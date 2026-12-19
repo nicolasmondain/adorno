@@ -894,10 +894,18 @@ def main(argv):
             page.keyboard.press("ArrowLeft")
         page.keyboard.press("Enter")
         page.keyboard.press("2")   # the agents-only view hides the tool call the detail is on
+        # a slow CI runner, made reproducible: the CPU throttled while 10,000 rows go in
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 6})
         page.get_by_role("button", name="Text log at this moment").click()
+        # 10,000 rows to add first: waited for with a selector, as an expect() polling a row not there yet takes an aria
+        # snapshot of the whole page at each try and starves the chunks that would add it
+        page.wait_for_selector(f'#log li[data-i="{last_tool}"]', state="attached", timeout=30000)
         check("'Text log at this moment' on an event the view hides, past the log's first chunk: every event shown, its row focused",
-              *retried(lambda: (expect(page.locator(f'#log li[data-i="{last_tool}"] button')).to_be_focused(timeout=30000),   # 10,000 rows to add first
+              *retried(lambda: (expect(page.locator(f'#log li[data-i="{last_tool}"] button')).to_be_focused(),
                                 expect(page.locator("#view")).to_have_value("everything"))))
+        cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+        cdp.detach()
         page.keyboard.press("Escape")
         page.keyboard.press("l")
         # played fast in its text log, the current row runs ahead of the log's throttled scroll
