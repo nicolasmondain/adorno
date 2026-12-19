@@ -116,17 +116,33 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   (`guard_denied`), the agents' names (`agent_names`) and its PR (`pr`), plus the server's `now`, so that "today" and
   "silent" follow the server's clock.
 
-  Pick a run to open it; "compare with…" draws a second one next to it, with a table of what differs.
-- **The diagram**: one lane per actor — you, the main session, each agent instance with its model, scripts, the
-  guard, GitHub. A red `?` after a lane's name marks an agent seen without its spawn (the hooks missed it, or the run
-  opened after it started): it still gets a lane, labelled `agent` and without a model when nothing else named it.
+  Pick a run to open it. Above it, a summary: when it ran, its id, "Done in …" (or "Open, … recorded") with its
+  outcome, the agents, tokens out, cache read, the guard's refusals and, when the run has one, a link to its PR. A
+  switch under it, `Lanes` | `Raw log` (arrow keys move along it), is kept in the hash (`view=lanes`, `view=log`), so a
+  reload reopens the same mode. `Compare…` draws a second run next to the first, with a table of what differs; it is
+  offered in Lanes only.
+- **Lanes**: one lane per actor — you, the main session, each agent instance with its model, scripts, the guard,
+  GitHub — under a heading for its role: Session, Framing, Build, Review, Fix & decide, Other (an agent of no known
+  family), System. A red `?` after a lane's name marks an agent seen without its spawn (the hooks missed it, or the
+  run opened after it started): it still gets a lane, labelled `agent` and without a model when nothing else named it.
   Time runs left to right, idle time shortened (a grey band, with its real length). An arrow is an exchange; a framed
   block is a fix round; a red disc on your lane is a question asked to you; a red cross on the guard's lane is a
-  refusal.
-- **Replay**: play, pause, speed (0.5× to 8×), step, a scrubber. Elapsed time and tokens add up as it plays.
-- **Detail**: click a mark (or press Enter on the current event) for its prompt excerpt, model, tokens, tool call,
-  exit code, and the run's files (reviews, plan, status), opened as text. The return of an agent also lists the files
-  it wrote, read from its own Write, Edit and NotebookEdit calls that did not fail.
+  refusal. An agent's bar is labelled with what its journal recorded and nothing else: its fix round, its findings by
+  severity, what its self-review fixed. No such event, no label; the label runs right from the bar's start and is
+  cut at the edge of the drawing for an agent that started near the end of the run.
+- **Phases**: a rail above the time axis, one block per step of the run plan or, when the run did not mark any, per
+  phase derived from the agents' families (Frame, Build, Fix, Review, Decide, then Ship for the GitHub writes after
+  the last agent; a phase with no agent or write is not drawn), with a line saying so. A click, or Enter, on a phase
+  zooms the lanes to it.
+- **Replay**: under the lanes, play, pause, speed (0.5× to 8×), step, the view (below), a scrubber and the clock.
+  Elapsed time and tokens add up as it plays.
+- **Inspector**: from 1100 px wide, always beside the lanes: the run (workflow, mode, level, repos, files) while
+  nothing is selected, else the selected event. Click a mark (or press Enter on the current event) for its prompt
+  excerpt, model, tokens, tool call, exit code, and the run's files (reviews, plan, status), opened as text; a refusal
+  shows its command and reason in a box of their own. The return of an agent also lists the files it wrote, read from
+  its own Write, Edit and NotebookEdit calls that did not fail. "Text log at this moment" opens the Raw log on that
+  event. The transcript's path is there to copy. On a narrower window the inspector shows only while an event is
+  selected, and closes with Esc.
 - **Views**: everything; agents only (no tool calls); tokens (a lane is as tall as in the other views, plus what it
   spent); workflow (the steps of the run plan, or phases derived from the delegations when the run did not mark them).
 - **Memory** (the `Memory` link of the header, `#memory`): what the profile does, read only. The rules, most cited
@@ -135,7 +151,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   ready to validate; the memory files (profile, voice, auto-memory) with size, date and loads; and, for the rule
   picked, a small graph of the points that landed on it and the runs that cited it. A point is validated in
   `/adorno-profile-learn`, never here. With no profile found, the page says so.
-- **Text log**: the same events, one per row, for a screen reader or a narrow window.
+- **Raw log**: the same events, one per row, for a screen reader or a narrow window; it shows the first run only.
 
 | Key | Does |
 | --- | --- |
@@ -147,7 +163,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
 | `1` `2` `3` `4` | the four views |
 | `[` `]` | previous or next step or round |
 | Enter, Esc | open, close the detail |
-| `L` | diagram or text log |
+| `L` | Lanes or Raw log |
 | `R` | read the run again (a run still open grows) |
 | `?` | the keys |
 | ⌘K, Ctrl+K | find a run, on the home |
@@ -157,6 +173,9 @@ nothing animates: Space advances one event, from the start when the run is at it
 
 The server is read-only and listens on `127.0.0.1` only. It serves a run's files from its journal folder, and from
 the run's own folder only when that is an `.agent-run/` folder; never a transcript: the viewer shows its path, to copy.
+
+`GET /api/runs/<id>` carries what the lanes draw: each lane's `group` and, for an agent, the `facts` its journal records;
+each step's `source` (`journal` when marked, `derived` otherwise); the run's `pr` and `guard_denied`.
 
 `GET /api/memory` is the memory view's data, computed by the code behind `learn-rules`, `learn-usage` and
 `learn-list --ready` (`adorno-learn/scripts/memory.py`), so the page and the commands agree: the rules with their
