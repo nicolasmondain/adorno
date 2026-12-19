@@ -299,6 +299,7 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
   .flag { white-space: normal; }
   .listing th, .listing td { padding-right: 6px; }
   body.with-panel { padding-right: 0; padding-bottom: 45vh; }
+  body.with-panel .playback { bottom: 45vh; } /* held above the inspector, never under it */
   #panel { top: auto; left: 0; width: auto; height: 45vh; border-left: 0; border-top: var(--rule) solid var(--line); }
   .runs thead { display: none; }
   .runs tr { display: block; padding: 6px 0; border-bottom: var(--rule) solid var(--line); }

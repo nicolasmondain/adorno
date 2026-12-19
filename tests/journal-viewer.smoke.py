@@ -1073,6 +1073,12 @@ def main(argv):
         check("the run's summary at 320 px never scrolls sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        small.locator("#log li button").first.click()
+        small.wait_for_selector("#panel:not([hidden])")
+        hit = small.evaluate("""() => { const r = document.getElementById('scrub').getBoundingClientRect();
+            const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return [at && at.id, Math.round(r.bottom), Math.round(document.getElementById('panel').getBoundingClientRect().top)]; }""")
+        check("... and with an event selected, the inspector never covers the playback bar", hit[0] == "scrub" and hit[1] <= hit[2], str(hit))
         small.goto(f"{base}/#run={other_id}&view=lanes")
         small.wait_for_selector(".diagram .rail-note")
         small.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-lanes-320.png"), full_page=True)
