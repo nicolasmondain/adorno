@@ -284,8 +284,11 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
   #memory-graph { position: sticky; top: var(--gap); }
 }
 @media (forced-colors: active) {
-  .pick[aria-pressed="true"], .chip[aria-pressed="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
+  .pick[aria-pressed="true"], .chip[aria-pressed="true"], [role=tab][aria-selected="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
   .meter > span { background: var(--forced-mark); }
+  /* an SVG fill is not forced: a theme band would hide the arrows crossing it, a soft label lose its contrast */
+  .group-band { fill: var(--forced-bg); }
+  .bar-label { fill: var(--forced-ink); }
 }
 
 @media (max-width: 960px) {

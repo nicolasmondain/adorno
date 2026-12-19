@@ -1051,6 +1051,17 @@ def main(argv):
         refusal = contrast.locator(".diagram .mark.refused .cross")
         check("in forced colours, a guard refusal keeps its cross, stroked",
               refusal.count() == 1 and refusal.evaluate("(c) => getComputedStyle(c).stroke") != "none")
+        system = contrast.evaluate("""() => { const probe = document.createElement('i'); document.body.append(probe);
+            const read = (c) => { probe.style.color = c; return getComputedStyle(probe).color; };
+            const out = [read('Canvas'), read('CanvasText')]; probe.remove(); return out; }""")
+        bands = contrast.locator(".diagram .group-band").evaluate_all("(rs) => rs.map((r) => getComputedStyle(r).fill)")
+        labels = contrast.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => getComputedStyle(t).fill)")
+        check("in forced colours, the group bands are the forced Canvas, never a theme bar over the arrows, and the bar labels CanvasText",
+              bands and labels and set(bands) == {system[0]} and set(labels) == {system[1]}, f"{system} {bands} {labels}")
+        contrast.evaluate("document.activeElement && document.activeElement.blur()")
+        selected = contrast.locator('[role=tab][aria-selected="true"]')
+        check("in forced colours, the selected view tab keeps a mark",
+              selected.count() == 1 and selected.evaluate("(t) => getComputedStyle(t).outlineStyle") != "none")
         contrast.keyboard.press("l")
         current = contrast.locator("#log li[aria-current] > button")
         found = retried(lambda: expect(current).to_have_count(1))
