@@ -1,5 +1,5 @@
 ---
-description: agent:core:triage — Sorts the review feedback on a PR (category, area, specialist to consult, likely fixer) into triage.json. Never replies itself, agent:adorno rules and replies. Use in workflow:review:received.
+description: agent:core:triage — Ranks the daily queue in workflow:day:triage or classifies PR feedback in workflow:review:received. Writes triage.json and takes no action.
 argument-hint: <request>
 disable-model-invocation: true
 ---

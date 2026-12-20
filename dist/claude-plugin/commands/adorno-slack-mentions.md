@@ -25,6 +25,10 @@ answers, the run ends on its TTL, 24h). While it is open, the guard hook lets Sl
 and sends or drafts only to `slack.user_id` (pass it as `channel_id`). Every connector call of the run, at any step:
 skill `adorno-watch` › Connector failure (no `touch`, report at the top with the replay command).
 
+When dispatched by `workflow:day:triage`, keep the watch run and apply step 2 to its selected mention only.
+Recheck eligibility and seen state. Skip a stale ID. Keep the report and draft local (`notify: none`).
+Mark only that ID after completing the local report. Omit every `touch` for this partial window.
+
 1. **Settings** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-watch/scripts/watch-conf slack-mentions` (exit code 3 → skill `adorno-setup`).
    `user_id` missing: find it with the connector (your profile) and offer to add it.
 2. **Search** — with the Slack connector, the messages that contain `<@user_id>` (and each group in `groups`) since

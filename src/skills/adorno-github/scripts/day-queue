@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Usage: day-queue [MENTIONS_JSON DOCS_JSON]
+# Assemble read-only GitHub results and normalised watch items. Never mark, notify or open a run.
+. "$(dirname "$0")/_lib.sh"
+[ "$#" = 0 ] || [ "$#" = 2 ] || die "usage: day-queue [MENTIONS_JSON DOCS_JSON]" "$E_USAGE"
+tmp="$(work_dir)/day"; mkdir -p "$tmp"; trap '_journal_exit $? "$tmp"' EXIT
+seen="$ADORNO_GITHUB_DIR/../../adorno-watch/scripts/watch-seen"
+
+"$ADORNO_GITHUB_DIR/pr-review-requested" | jq -c '
+  .[] | select(.isDraft or .pendingReview or .reviewedHead or .analyzedHead | not)
+  | .kind = "review"' >"$tmp/prs"
+"$ADORNO_GITHUB_DIR/pr-status" --ready | jq -c '
+  .[] | select(.isDraft | not) | .kind = "feedback"' >>"$tmp/prs"
+
+# Keep a single row per owned PR. The feedback workflow already handles a failing check.
+while IFS= read -r pr; do
+  repo="$(jq -r .repo <<<"$pr")"
+  skip="" pending="[]"
+  if ! jq -e .registered >/dev/null <<<"$pr"; then
+    skip="undeclared repo"
+  else
+    conf="$(repo_conf "$repo")"
+    if jq -e .implicit >/dev/null <<<"$conf"; then
+      skip="undeclared repo"
+    elif jq -e '.kind == "feedback"' >/dev/null <<<"$pr"; then
+      ref="$(jq -r '.repo + "#" + (.number | tostring)' <<<"$pr")"
+      if ! pending="$("$ADORNO_GITHUB_DIR/pr-feedback-fetch" "$ref" |
+        jq -e 'if .pr.mine and (.pr.isDraft | not) and (.truncated | not) then .pending else error("check PR") end' |
+        "$seen" filter review-received -)"; then
+        skip="feedback unavailable"; pending="[]"
+      elif [ "$pending" = "[]" ]; then
+        continue
+      fi
+    fi
+  fi
+  jq -c --arg skip "$skip" --argjson pending "$pending" '
+    {source: "github", repo, ref: (.repo + "#" + (.number | tostring)), title, waiting_since: .updatedAt,
+     who_waits: .author, kind}
+    | if $skip != "" then .skip = $skip
+      elif .kind == "feedback" then .pending = $pending
+        | if all($pending[]; .id | contains("/ci@")) then .kind = "ci" else . end
+      else . end' <<<"$pr"
+done <"$tmp/prs" >"$tmp/rows"
+
+if [ "$#" = 2 ]; then
+  "$seen" filter slack-mentions "$1" | jq -c '.[] |
+    {source: "slack", repo: null, ref: .id, title: (.text[:120]), waiting_since: (.ts | tonumber | floor | todate),
+     who_waits: .user, kind: "mention"}' >>"$tmp/rows"
+  "$seen" filter notion-assigned "$2" | jq -c '.[] |
+    {source: "notion", repo: null, ref: .id, title, waiting_since: .last_edited,
+     who_waits: .assigned_by, kind: "document"}' >>"$tmp/rows"
+fi
+jq -s '.' "$tmp/rows"

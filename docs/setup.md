@@ -402,6 +402,7 @@ skills.
 | To | Ask |
 | --- | --- |
 | review all the PRs where your review is requested | `workflow:review:requested` (pending reviews by default) |
+| rank GitHub, Slack and Notion work together | `workflow:day:triage` reports by default. `--mode run [--max-usd N]` checks the total between items. Zero skips all items. |
 | handle the reviews received on your PRs | `workflow:review:received` (`--mode report`, `draft` by default, `auto`) |
 | open your branch's PR | `workflow:pr:open` |
 | see where your PRs stand | `workflow:pr:status` |

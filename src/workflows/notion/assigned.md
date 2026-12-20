@@ -35,6 +35,10 @@ answers, the run ends on its TTL, 24h). While it is open, the guard hook lets No
 read only, and sends or drafts only to `slack.user_id` (pass it as `channel_id`). Every connector call of the run, at
 any step: skill `adorno-watch` › Connector failure (no `touch`, report at the top with the replay command).
 
+When dispatched by `workflow:day:triage`, keep the watch run and recheck only its selected page in steps 2–3.
+Skip a stale ID. Keep all trust checks. Use `--mode report` and `notify: none` regardless of configured defaults.
+Mark only that ID after completing its local report. Omit every `touch` for this partial window.
+
 1. **Settings** — `adorno-watch/scripts/watch-conf notion-assigned` (exit code 3 → skill `adorno-setup`); `--mode` and
    `--since` override them. You in Notion: the connector (your user).
 2. **Find** — with the Notion connector: in each database of `databases`, the pages where a property from

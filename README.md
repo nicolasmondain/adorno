@@ -223,6 +223,7 @@ Claude Code takes the plugin or `bin/kit install`; Codex and Gemini CLI take `bi
 
 | Workflow | Does |
 | --- | --- |
+| `workflow:day:triage` | rank requested reviews, feedback, failing CI, Slack mentions and Notion assignments. Report by default, or use `--mode run` with an optional `--max-usd N` across child runs |
 | `workflow:spec:new` | discussion, challenge, spec and permissions with `agent:core:intake` |
 | `workflow:feature:build` | from the request to a ready PR: spec, plan in slices, agents per commit type, QA by depth (smoke / standard / deep) with a committed e2e test as proof when the repo has a suite, review, PR, follow-up; you merge |
 | `workflow:feature:refactor` | from the request to a ready PR, behavior unchanged: refactor spec, green baseline and characterization tests, sliced plan, each slice gated by `refactor-gate` (no existing test changed or lost), review, PR, follow-up; you merge |
