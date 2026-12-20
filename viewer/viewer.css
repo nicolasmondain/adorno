@@ -232,6 +232,26 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
   .log-rows li[aria-current] > button { outline: var(--rule-heavy) solid var(--forced-mark); outline-offset: calc(-1 * var(--rule-heavy)); }
 }
 
+/* Story: the minimap of the phases (held at the top while the story scrolls), then one section per phase */
+.minimap {
+  position: sticky; top: 0; z-index: 1; height: 30px; margin: 0 0 var(--gap);
+  background: var(--surface); border: var(--rule) solid var(--line); border-radius: var(--radius-small);
+}
+/* a refusal: a tick across the whole minimap, a border so forced colours keep it */
+.refusal-mark { position: absolute; top: 0; bottom: 0; width: 0; border-left: var(--rule-heavy) solid var(--signal); pointer-events: none; }
+.story-phase { margin: 0 0 calc(2 * var(--gap)); }
+.story-phase h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0 0 4px; font-size: var(--size); font-weight: 600; scroll-margin-top: 46px; }
+.story-phase h3 .range { color: var(--ink-soft); font-weight: 400; }
+.story-lines { list-style: none; margin: 0; padding: 0; border-top: var(--rule) solid var(--line); }
+.story-lines > li {
+  display: grid; grid-template-columns: 64px minmax(120px, 240px) minmax(0, 1fr); gap: 2px 8px; padding: 4px 0 4px 9px;
+  border-bottom: var(--rule) solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 30px;
+}
+.story-lines .who { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-lines .what { overflow-wrap: anywhere; }
+.story-lines .meta, .story-lines .wrote { grid-column: 3; margin: 0; display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--ink-soft); }
+.story-lines .file-view { grid-column: 1 / -1; }
+
 /* the detail */
 #panel {
   position: fixed; top: 0; right: 0; bottom: 0; width: var(--panel-w); overflow: auto;
@@ -309,6 +329,9 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
   .runs td { display: inline-block; border: 0; padding: 0 8px 0 0; }
   .log-rows button { grid-template-columns: 52px 1fr; }
   .log-rows .who { display: none; }
+  .story-lines > li { grid-template-columns: 52px minmax(0, 1fr); }
+  .story-lines > li > :not(time) { grid-column: 2; }
+  .story-lines .file-view { grid-column: 1 / -1; }
   .modes .bar { margin-left: 0; }
 }
 

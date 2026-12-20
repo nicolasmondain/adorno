@@ -6,14 +6,14 @@ import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
+import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const narrow = matchMedia("(max-width: 720px)");
 const wide = matchMedia("(min-width: 1100px)");   // room for the inspector beside the lanes (the memory's two columns too)
 const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead at most this often
-const MODES = ["lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
+const MODES = ["story", "lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
 
 const state = {
   runs: [],        // the list (GET /api/runs)
@@ -28,7 +28,7 @@ const state = {
   playing: false,
   p: 1,            // progress of the replay
   index: -1,       // the event of the first run the reader is on
-  tab: "lanes",    // the mode shown: one of MODES
+  tab: "story",    // the mode shown: one of MODES
   logRows: [],     // the text log's rows by event index
   logMarked: null, // the row marked current
   logScrolledAt: 0,
@@ -55,10 +55,11 @@ function hashRuns() {
   return [params.get("run"), params.get("b")].filter(Boolean);
 }
 
-// The mode the hash asks for, else Lanes (the raw log on a narrow window).
+// The mode the hash asks for, else Story (on a narrow window too); Lanes when comparing, which only Lanes draws.
 function hashMode() {
-  const view = new URLSearchParams(location.hash.slice(1)).get("view");
-  return MODES.includes(view) ? view : narrow.matches ? "log" : "lanes";
+  const params = new URLSearchParams(location.hash.slice(1));
+  const view = params.get("view");
+  return MODES.includes(view) ? view : params.get("b") ? "lanes" : "story";
 }
 
 // To the home (no id), one run or two; from a run, in the mode it is shown in.
@@ -184,8 +185,11 @@ function tab(name) {
   const params = new URLSearchParams(location.hash.slice(1));
   params.set("view", name);
   history.replaceState(null, "", `#${params}`);
+  $("story").hidden = name !== "story";
   $("diagrams").hidden = name !== "lanes";
   $("log").hidden = name !== "log";
+  // the replay and the zoom drive the lanes and the raw log: Story has neither
+  for (const id of ["playback", "zoom-out", "zoom-fit", "zoom-in"]) $(id).hidden = name === "story";
   // comparing draws two runs' lanes: offered in Lanes only
   $("choose").hidden = name !== "lanes";
   $("uncompare").hidden = name !== "lanes" || state.open.length < 2;
@@ -198,6 +202,8 @@ function tab(name) {
     state.logRows = renderLog($("log"), state.open[0], state.view, select);
     state.logMarked = null;
     setTimeout(() => markLog(true), 0);
+  } else if (name === "story") {
+    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line));
   } else {
     for (const d of state.diagrams) d.fit();
     seek(state.p, { index: state.index });
@@ -357,16 +363,20 @@ function fillPanel(indices, which) {
   renderPanel($("panel"), run, indices, {
     onClose: closePanel,
     onPick: (picked) => select(picked, which),
-    onFile: async (path) => {
-      try {
-        showFile($("panel"), path, await (await api(`/api/runs/${encodeURIComponent(run.id)}/file?path=${encodeURIComponent(path)}`)).text());
-      } catch (error) {
-        say(`That file could not be read (${error.message}).`);
-      }
-    },
+    onFile: (path) => openFile(run, path, $("panel")),
     onLog: which === 0 ? atThisMoment : null,   // the raw log shows the first run only
   });
   $("panel").dataset.shows = indices.length ? "event" : "run";
+}
+
+// A file of the run, as text, in `root` (the inspector, or a line of Story, which gets a place for it).
+async function openFile(run, path, root) {
+  if (!root.querySelector(".file-view")) root.append(el("pre", { class: "file-view", hidden: true }));
+  try {
+    showFile(root, path, await (await api(`/api/runs/${encodeURIComponent(run.id)}/file?path=${encodeURIComponent(path)}`)).text());
+  } catch (error) {
+    say(`That file could not be read (${error.message}).`);
+  }
 }
 
 // indices: events of the run `which` (0, or 1 for the run compared with): one event, or those one mark stands for.
@@ -445,6 +455,8 @@ function keyboard(event) {
       return;
     }
   }
+  // Story replays nothing: of the run's keys, only L, R and ? act there
+  if (state.tab === "story" && !["l", "L", "r", "R", "?"].includes(event.key)) return;
   // what activates itself on Enter or Space (a button, a link, a disclosure) keeps those keys
   const onControl = event.target.closest("button, a[href], summary, [role=tab]");
   const speedAt = SPEEDS.indexOf(state.speed);

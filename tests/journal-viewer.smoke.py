@@ -385,6 +385,75 @@ def main(argv):
 
         page.focus(f'tr[data-run="{run_id}"] a')
         page.keyboard.press("Enter")
+        page.wait_for_selector("#story .story-phase")
+
+        def figure(n):   # model.js formatCount
+            return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{round(n / 1e3)}k" if n >= 1e4 else f"{n / 1e3:.1f}k" if n >= 1e3 else str(n)
+
+        def lasted(ms):   # model.js formatDuration
+            s = round(ms / 1000)
+            return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s" if s < 3600 else f"{s // 3600} h {(s % 3600) // 60:02d} min"
+
+        def clock(ms):   # model.js formatClock
+            s = ms // 1000
+            rest = f"{(s % 3600) // 60:02d}:{s % 60:02d}"
+            return f"{s // 3600}:{rest}" if s >= 3600 else rest
+
+        print("the story")
+        story = page.locator("#story")
+        check("a run opens on Story, chosen in the switch and in the hash",
+              story.is_visible() and page.locator("#diagrams").is_hidden() and page.locator("#log").is_hidden()
+              and page.get_attribute("#tab-story", "aria-selected") == "true" and "view=story" in page.url, page.url)
+        phases = sorted(run["steps"], key=lambda s: (s["start"], s["index"]))
+        sections = [[h.locator("span").text_content(), h.locator(".range").text_content()]
+                    for h in story.locator(".story-phase h3").all() if h.locator("span").text_content() != "Outside the phases"]
+        check("one section per phase, in order, each with its time range",
+              sections == [[s["name"], f'{clock(s["start"])}–{clock(s["end"])}'] for s in phases] and len(sections) == 3, str(sections))
+        lines = {}
+        for head, held in story.locator(".story-phase").evaluate_all(
+                "(ss) => ss.map((s) => [s.querySelector('h3 span').textContent, [...s.querySelectorAll('.story-lines > li')].map((l) => +l.dataset.i)])"):
+            lines.setdefault(head, []).extend(held)
+        check("... holding the events of its step, in time order; the others under 'Outside the phases'",
+              all(lines[s["name"]] == [e["i"] for e in run["events"] if e.get("step") == s["index"]] for s in phases)
+              and sorted(lines.get("Outside the phases", [])) == [e["i"] for e in run["events"] if e.get("step") is None] != [],
+              str({k: len(v) for k, v in lines.items()}))
+        lanes = {lane["id"]: lane for lane in run["lanes"]}
+        turn = next(e for e in run["events"] if e["type"] == "model.turn" and e["from"].startswith("agent:") and e["tokens"])
+        row = story.locator(f'.story-lines > li[data-i="{turn["i"]}"]')
+        tokens = turn["tokens"]
+        check("a line gives its time, its agent, what it did, its model and its tokens",
+              [row.locator(c).text_content() for c in ("time", ".who", ".what", ".line-model", ".line-tokens")]
+              == [clock(turn["t"]), lanes[turn["from"]]["label"], turn["label"], turn["d"]["model"],
+                  f'{figure(tokens["in"])} in · {figure(tokens["out"])} out · {figure(tokens["cache_read"] + tokens["cache_write"])} cache'],
+              row.text_content())
+        check("... and a line of yours, with no model nor tokens, prints neither, never null",
+              story.locator(f'.story-lines > li[data-i="{next(e["i"] for e in run["events"] if e["from"] == "you")}"] .meta').count() == 0 and "null" not in story.text_content())
+        back = next(e for e in run["events"] if e["type"] == "agent.return" and any(w["file"] for w in lanes[e["from"]]["wrote"]))
+        link = story.locator(f'.story-lines > li[data-i="{back["i"]}"] .wrote button')
+        check("an agent's return links the files of the run it wrote",
+              link.all_text_contents() == [w["path"] for w in lanes[back["from"]]["wrote"] if w["file"]], str(link.all_text_contents()))
+        link.first.focus()
+        page.keyboard.press("Enter")
+        check("... Enter on one opens it as text, in its line",
+              *retried(lambda: expect(story.locator(f'.story-lines > li[data-i="{back["i"]}"] .file-view')).to_contain_text("paginate the teams list")))
+        minimap = story.locator(".minimap")
+        refusals = [e for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny"]
+        check("the minimap names the phases and marks the guard's refusals, with their time",
+              minimap.locator(".phase").all_text_contents() == [s["name"] for s in run["steps"]]
+              and minimap.locator(".refusal-mark").all_text_contents() == [f'guard refusal at {clock(e["t"])}' for e in refusals] != [],
+              str(minimap.locator(".refusal-mark").all_text_contents()))
+        place = minimap.evaluate("""(m) => { const box = m.getBoundingClientRect();
+            return [...m.querySelectorAll('.phase, .refusal-mark')].map((n) => (n.getBoundingClientRect().left - box.left) / box.width); }""")
+        width = max(1, run["time"]["width"])
+        check("... each where it happens on the run's drawn time",
+              all(abs(x - e["u"] / width) < 0.02 for x, e in zip(place[len(run["steps"]):], refusals))
+              and place[:len(run["steps"])] == sorted(place[:len(run["steps"])]), str(place))
+        minimap.locator(".phase").nth(1).focus()
+        page.keyboard.press("Enter")
+        check("Enter on a phase of the minimap moves to its section",
+              page.evaluate("document.activeElement.matches('.story-phase h3')")
+              and page.evaluate("document.activeElement.querySelector('span').textContent") == run["steps"][1]["name"])
+        page.click("#tab-lanes")
         page.wait_for_selector(".diagram .mark", state="attached")
 
         print("the diagram")
@@ -604,7 +673,7 @@ def main(argv):
         check("Enter on the home link goes back to the list", page.locator("#runs").is_visible() and page.locator("#stage").is_hidden())
 
         print("two runs")
-        page.goto(f"{base}/#run={run_id}")
+        page.goto(f"{base}/#run={run_id}&view=lanes")
         page.wait_for_selector(".diagram .mark", state="attached")
         page.click("#choose")
         check("the runs to compare with have no select nor field left: the search and chips replace them",
@@ -627,7 +696,7 @@ def main(argv):
         check("... each diagram's title naming its run, as the summary holds the first one only",
               page.locator(".diagram h2").all_inner_texts() == [f'{run["workflow"]} {run_id}', f'{other["workflow"]} {other_id}'],
               str(page.locator(".diagram h2").all_inner_texts()))
-        page.goto(f"{base}/#run={other_id}")
+        page.goto(f"{base}/#run={other_id}&view=lanes")
         expect(page.locator(".diagram")).to_have_count(1)
         page.wait_for_selector("#summary .badge.open")
         check("an open run says so, and its rail that its phases are derived",
@@ -640,7 +709,7 @@ def main(argv):
               str(page.locator(".diagram .heads h3").all_text_contents()))
 
         print("the inspector")
-        page.goto(f"{base}/#run={run_id}")
+        page.goto(f"{base}/#run={run_id}&view=lanes")
         page.wait_for_selector(f'.diagram[data-run="{run_id}"] .mark', state="attached")
         panel = page.locator("#panel")
         check("beside the lanes, before any selection, the inspector shows the run's summary and its files",
@@ -697,18 +766,11 @@ def main(argv):
         page.keyboard.press("Escape")
 
         print("the summary, the switch")
-        def figure(n):   # model.js formatCount
-            return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{round(n / 1e3)}k" if n >= 1e4 else f"{n / 1e3:.1f}k" if n >= 1e3 else str(n)
-
-        def lasted(ms):   # model.js formatDuration
-            s = round(ms / 1000)
-            return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s" if s < 3600 else f"{s // 3600} h {(s % 3600) // 60:02d} min"
-
         summary = page.locator("#summary")
         facts = lambda: dict(summary.locator("dl > div").evaluate_all(
             "(ds) => ds.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent])"))
         page.goto(f"{base}/#run={run_id}")
-        page.wait_for_selector(f'.diagram[data-run="{run_id}"] .mark', state="attached")
+        page.wait_for_selector("#story .story-phase")
         began = datetime.fromisoformat(run["t0"].replace("Z", "+00:00")).astimezone(here)
         ended = began + timedelta(milliseconds=run["duration_ms"])
         check("above the content, the summary gives the run's time range and its id",
@@ -722,6 +784,15 @@ def main(argv):
               got == {"agents": str(sum(1 for lane in run["lanes"] if lane["kind"] == "agent")), "tokens out": figure(run["totals"]["tokens"]["out"]),
                       "cache read": figure(run["totals"]["tokens"]["cache_read"]), "guard refusals": str(run["guard_denied"])}
               and run["pr"] is None and summary.locator("a").count() == 0, str(got))
+        switch = page.locator("#stage [role=tablist] [role=tab]")
+        check("the switch is a tablist, Story, Lanes then Raw log, Story chosen, only the chosen tab in the Tab order",
+              switch.all_text_contents() == ["Story", "Lanes", "Raw log"]
+              and switch.evaluate_all("(ts) => ts.map((t) => [t.getAttribute('aria-selected'), t.tabIndex])") == [["true", 0], ["false", -1], ["false", -1]],
+              str(switch.all_text_contents()))
+        check("... Story offers no replay controls: they drive the lanes and the raw log",
+              page.locator("#stage [role=toolbar][aria-label=Playback]").is_hidden() and page.locator("#zoom-in").is_hidden()
+              and page.locator("#reload").is_visible())
+        page.click("#tab-lanes")
         between = page.evaluate("""() => {
             const summary = document.querySelector('#summary'), content = document.querySelector('#diagrams');
             const after = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -733,11 +804,6 @@ def main(argv):
         }""")
         check("one toolbar row at most between the summary and the content, the playback controls after it",
               between[0] > 0 and between[1] < 12 and between[2], str(between))
-        switch = page.locator("#stage [role=tablist] [role=tab]")
-        check("the switch is a tablist, Lanes then Raw log, Lanes chosen, only the chosen tab in the Tab order",
-              switch.all_text_contents() == ["Lanes", "Raw log"]
-              and switch.evaluate_all("(ts) => ts.map((t) => [t.getAttribute('aria-selected'), t.tabIndex])") == [["true", 0], ["false", -1]],
-              str(switch.all_text_contents()))
         at = stage.get_attribute("data-index")
         page.focus("#tab-lanes")
         page.keyboard.press("ArrowRight")
@@ -749,13 +815,22 @@ def main(argv):
         check("... ← goes back to Lanes", page.evaluate("document.activeElement.id") == "tab-lanes"
               and page.locator("#diagrams").is_visible() and "view=lanes" in page.url, page.url)
         page.keyboard.press("End")
-        check("... End to the last tab, Home to the first, the replay where it was",
+        check("... End to the last tab, the replay where it was",
               page.evaluate("document.activeElement.id") == "tab-log" and stage.get_attribute("data-index") == at, page.url)
+        page.keyboard.press("Home")
+        check("... Home to the first, Story", page.evaluate("document.activeElement.id") == "tab-story"
+              and page.locator("#story").is_visible() and page.locator("#log").is_hidden() and "view=story" in page.url, page.url)
+        page.keyboard.press("End")
         page.reload()
         page.wait_for_selector("#log li")
         check("view=log survives a reload", page.get_attribute("#tab-log", "aria-selected") == "true"
               and page.locator("#log").is_visible() and page.locator("#diagrams").is_hidden())
-        page.goto(f"{base}/#run={run_id}&view=lanes")   # the diagram is in the page, hidden, while the raw log shows
+        page.goto(f"{base}/#run={run_id}&view=story")
+        page.reload()
+        check("... and so does view=story", *retried(lambda: (expect(page.locator("#story .story-phase").first).to_be_visible(),
+                                                              expect(page.locator("#tab-story")).to_have_attribute("aria-selected", "true"),
+                                                              expect(page.locator("#diagrams")).to_be_hidden())))
+        page.goto(f"{base}/#run={run_id}&view=lanes")   # the diagram is in the page, hidden, while Story shows
         check("... and so does view=lanes", *retried(lambda: (expect(page.locator("#diagrams")).to_be_visible(),
                                                               expect(page.locator("#tab-lanes")).to_have_attribute("aria-selected", "true"),
                                                               expect(page.locator("#log")).to_be_hidden())))
@@ -844,7 +919,7 @@ def main(argv):
               when == ["r", "2026-01-01 23:50–2026-01-02 00:10 · r"], str(when))
 
         print("a large run")
-        page.goto(f"{base}/#run={large_id}")
+        page.goto(f"{base}/#run={large_id}&view=lanes")
         page.wait_for_selector(f'.diagram[data-run="{large_id}"] .mark', state="attached")
         nodes = page.evaluate("document.querySelectorAll('.diagram .marks *').length")
         check("thousands of events stay within the drawing budget", 0 < nodes <= 1500, str(nodes))
@@ -924,6 +999,27 @@ def main(argv):
               stage.get_attribute("data-state") == "paused" and retried(lambda: expect(marked).to_be_in_viewport())[0],
               f'{stage.get_attribute("data-state")} at {stage.get_attribute("data-index")}')
 
+        chunks = page.evaluate("""async (id) => {
+            const { renderStory } = await import('/story.js');
+            const run = await (await fetch('/api/runs/' + id)).json();
+            const box = document.createElement('div');
+            document.body.append(box);
+            renderStory(box, run, () => {});
+            const lines = () => box.querySelectorAll('.story-lines > li').length;
+            const first = lines();
+            await new Promise((done) => setTimeout(done, 0));
+            const got = [first, lines(), +box.dataset.lines, run.events.length];
+            box.remove();
+            return got;
+        }""", large_id)
+        check("Story adds a large run's lines by chunks, as the text log does: never all of them at once",
+              chunks[0] == 200 and chunks[1] == 400 and chunks[2] == chunks[3] > 9000, str(chunks))
+        page.goto(f"{base}/#run={large_id}&view=story")
+        check("... and in the page, every line is in once the chunks are added", *counted(page.locator("#story .story-lines > li"), len(big["events"])))
+        check("... the minimap marking each refusal of the large run",
+              page.locator("#story .minimap .refusal-mark").count()
+              == sum(1 for e in big["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny") > 0)
+
         print("the memory, keyboard only")
         memory = api(base, "/api/memory")
         view = page.locator("#memory")
@@ -997,8 +1093,10 @@ def main(argv):
         cited_in = run_link.get_attribute("href").removeprefix("#run=")
         run_link.focus()
         page.keyboard.press("Enter")
-        page.wait_for_selector(f'.diagram[data-run="{cited_in}"] .mark', state="attached")
-        check("Enter on a run of the graph opens its replay", view.is_hidden() and page.locator("#to-memory").get_attribute("aria-current") is None)
+        page.wait_for_selector("#story .story-phase")
+        check("Enter on a run of the graph opens it, on Story", view.is_hidden() and page.locator("#to-memory").get_attribute("aria-current") is None
+              and page.locator("#story").is_visible())
+        page.click("#tab-lanes")
         cited = api(base, f"/api/runs/{cited_in}")
         finding = next(e for e in cited["events"] if e["type"] == "finding" and chosen in e["d"].get("rules", []))
         page.focus(".diagram .scroll")
@@ -1022,7 +1120,7 @@ def main(argv):
 
         print("reduced motion, forced colours, narrow window")
         calm = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, reduced_motion="reduce"))
-        calm.goto(f"{base}/#run={run_id}")
+        calm.goto(f"{base}/#run={run_id}&view=lanes")
         calm.wait_for_selector(".diagram .mark", state="attached")
         calm.focus(".diagram .scroll")
         calm.keyboard.press("Space")   # right after opening: the playhead is at the end
@@ -1040,7 +1138,7 @@ def main(argv):
             return r
         calm.route(f"{base}/api/runs/{other_id}", lambda route: route.fulfill(json=ends_on_tools(route.fetch().json())))
         shown = [e["i"] for e in ends_on_tools(api(base, f"/api/runs/{other_id}"))["events"] if e["type"] != "tool.call"]
-        calm.goto(f"{base}/#run={other_id}")
+        calm.goto(f"{base}/#run={other_id}&view=lanes")
         calm.wait_for_selector(f'.diagram[data-run="{other_id}"] .mark', state="attached")
         calm.focus(".diagram .scroll")
         calm.keyboard.press("2")
@@ -1054,7 +1152,7 @@ def main(argv):
               and calm_stage.get_attribute("data-state") == "paused",
               f'{at_last} → {calm_stage.get_attribute("data-index")} {calm_stage.get_attribute("data-state")}')
         contrast = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, forced_colors="active"))
-        contrast.goto(f"{base}/#run={run_id}")
+        contrast.goto(f"{base}/#run={run_id}&view=lanes")
         contrast.wait_for_selector(".diagram .mark", state="attached")
         refusal = contrast.locator(".diagram .mark.refused .cross")
         check("in forced colours, a guard refusal keeps its cross, stroked",
@@ -1077,9 +1175,10 @@ def main(argv):
               found[0] and current.evaluate("(b) => getComputedStyle(b).outlineStyle") != "none", found[1])
         small = watch(browser.new_page(timezone_id=zone, viewport={"width": 480, "height": 800}))
         small.goto(f"{base}/#run={run_id}")
-        small.wait_for_selector("#log li")
-        check("on a narrow window the text log comes first, no inspector before a selection",
-              small.locator("#diagrams").is_hidden() and small.locator("#panel").is_hidden())
+        small.wait_for_selector("#story .story-lines > li")
+        check("on a narrow window Story comes first too, no inspector before a selection",
+              small.locator("#story").is_visible() and small.locator("#diagrams").is_hidden() and small.locator("#log").is_hidden()
+              and small.locator("#panel").is_hidden())
         check("... and the page never scrolls sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
@@ -1088,10 +1187,12 @@ def main(argv):
                                                                          expect(small.locator("#log")).to_be_hidden())))
         small.set_viewport_size({"width": 320, "height": 800})
         small.goto(f"{base}/#run={run_id}")
-        small.wait_for_selector("#summary code")
-        check("the run's summary at 320 px never scrolls sideways",
+        small.wait_for_selector("#story .story-lines > li")
+        check("the run's summary and its Story at 320 px never scroll sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        small.goto(f"{base}/#run={run_id}&view=log")
+        small.wait_for_selector("#log li")
         small.locator("#log li button").first.click()
         small.wait_for_selector("#panel:not([hidden])")
         hit = small.evaluate("""() => { const r = document.getElementById('scrub').getBoundingClientRect();

@@ -30,7 +30,8 @@
       <header id="summary" class="summary"></header>
       <div class="modes">
         <div class="tabs" role="tablist" aria-label="Mode">
-          <button id="tab-lanes" role="tab" aria-selected="true" aria-controls="diagrams">Lanes</button>
+          <button id="tab-story" role="tab" aria-selected="true" aria-controls="story">Story</button>
+          <button id="tab-lanes" role="tab" aria-selected="false" aria-controls="diagrams" tabindex="-1">Lanes</button>
           <button id="tab-log" role="tab" aria-selected="false" aria-controls="log" tabindex="-1">Raw log</button>
         </div>
         <div class="bar" role="toolbar" aria-label="View">
@@ -45,9 +46,10 @@
       </div>
       <p id="note" class="note"></p>
       <div id="delta"></div>
+      <div id="story" role="tabpanel" aria-labelledby="tab-story"></div>
       <div id="diagrams" role="tabpanel" aria-labelledby="tab-lanes"></div>
       <div id="log" role="tabpanel" aria-labelledby="tab-log" hidden></div>
-      <div class="bar playback" role="toolbar" aria-label="Playback">
+      <div id="playback" class="bar playback" role="toolbar" aria-label="Playback">
         <button id="back" aria-label="Previous event" title="Previous event (←)">◂</button>
         <button id="play" title="Play or pause (Space)">Play</button>
         <button id="forward" aria-label="Next event" title="Next event (→)">▸</button>
