@@ -146,6 +146,11 @@ expect_jq "session drift, repository agent override, actual and projected charge
 expect_jq "two projections, 1h cache writes at the right price" \
   '(.what_if | length) == 2 and any(.what_if[]; .to == "deep" and (.usd_then * 1e6 | round) == 140080)
     and (.warning | contains("upper bound") and contains("rework"))'
+expect_exit 0 "repeat the same projection" -- report --what-if agent:review:code=deep \
+  --what-if agent:review:code=fast --what-if agent:review:code=deep
+expect_jq "each distinct pair is priced once, in request order" \
+  '(.what_if | map(.to)) == ["deep","fast"] and (.what_if[0].usd_now * 1e6 | round) == 92040
+    and (.what_if[0].usd_then * 1e6 | round) == 140080'
 expect_exit 0 "inclusive window" -- report --since 2026-01-01T12:00:00Z --until 2026-01-01T12:00:00Z
 expect_jq "one matched by time" '.runs == 1 and .declared_vs_ran == []'
 expect_exit 0 "repo and workflow together" -- report --repo ACME/app --workflow workflow:feature:build
@@ -164,6 +169,38 @@ reg "$TMP/no-price.json"
 expect_exit 0 "missing price" -- report
 expect_jq "unpriced and never free" \
   '(.unpriced | index("claude-sonnet-5-5")) != null and .usd == null and any(.declared_vs_ran[]; .agent == "agent:review:code")'
+reg "$TMP/declared.json"
+mv "$reports/$second/usage.json" "$TMP/intact"
+for damage in 'del(.agents[0].model)' '.agents[0].tokens = []' '.session_usage.models = null' \
+  '.source = "unavailable" | .totals.usd = "bad"' '.session_usage.models["claude-opus-5-5"].cache_read = null' \
+  '.totals.models["claude-opus-5-5"].usd = "secret"' '.agents[0].tokens.output = false' '.unpriced = "bad"'; do
+  jq "$damage" "$TMP/intact" >"$reports/$second/usage.json"
+  expect_exit 2 "malformed usage: $damage" -- report
+  [ -z "$out" ] && grep -qx 'run-usage report: invalid usage.json' "$TMP/err" \
+    && ok "controlled error, no partial report" || ko "unexpected usage error" "$(cat "$TMP/err")"
+done
+# The same session reused a worktree folder. Only the second journal owns its remaining summary.
+reports="$TMP/reused"; shared="$TMP/.agent-run/review"; mkdir -p "$reports/first" "$reports/second" "$shared"
+cp "$TMP/intact" "$shared/usage.json"
+jq -cn --arg dir "$shared" '{type:"run.begin",session:"sess-usage",run:"20260101T100000-1000-1",
+  workflow:"workflow:feature:build",repos:["old/app"],t:"2026-01-01T10:00:00.342Z",dir:$dir},
+  {type:"run.end",outcome:"stopped"}' >"$reports/first/events.jsonl"
+jq -cn --arg dir "$shared" '{type:"run.begin",session:"sess-usage",run:"20260101T120000-1001-2",
+  workflow:"workflow:pr:review",repos:["acme/app"],t:"2026-01-01T12:00:00.981Z",dir:$dir},
+  {type:"run.end",outcome:"done"}' >"$reports/second/events.jsonl"
+expect_exit 0 "external usage shared in one session" -- report
+expect_jq "the right attempt gets the charge" \
+  '.runs == 1 and (.outcomes.done.usd * 1e6 | round) == 111060 and .outcomes.stopped == null'
+expect_exit 0 "filter by latest workflow and repo" -- report --workflow workflow:pr:review --repo acme/app
+expect_jq "preserve filters on reused folders" '.runs == 1 and .by_workflow["workflow:pr:review"].runs == 1'
+sed 's/T12:00:00.981Z/T12:00:01.013Z/' "$reports/second/events.jsonl" >"$TMP/delayed"
+mv "$TMP/delayed" "$reports/second/events.jsonl"
+expect_exit 0 "the journal write crossed a second boundary" -- report
+expect_jq "the run id matches the grant start" '.runs == 1 and .outcomes.done.runs == 1'
+sed 's/T10:00:00.342Z/T12:00:00.123Z/;s/T100000-/T120000-/' "$reports/first/events.jsonl" >"$TMP/same-time"
+mv "$TMP/same-time" "$reports/first/events.jsonl"
+expect_exit 2 "no guessed outcome for two matches in the same second" -- report
+grep -qx 'run-usage report: ambiguous usage.json' "$TMP/err" && ok "explicit ambiguity" || ko "ambiguous usage"
 reg "$ROOT/tests/fixtures/repos.json"
 
 # The overlap tests compare dates: pin them, never read the wall clock.

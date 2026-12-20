@@ -387,6 +387,10 @@ jq -en --argjson cli "$cli" --argjson api "$out" '$cli == $api' >/dev/null && ok
 status 200 "/api/usage?runs=/elsewhere"
 expect_jq "the request cannot change the root" '.runs == 1'
 status 403 /api/usage -H 'Host: bad.invalid'
+echo '{"totals":{"usd":1},"agents":[{"type":"private-agent","usd":1,
+  "tokens":{"input":0,"cache_read":0,"cache_write":0,"output":1}}]}' >"$MEM/$M1/usage.json"
+status 500 /api/usage
+expect_jq "incomplete agent yields a generic error" '. == {"error":"could not read"}'
 status 200 "/api/runs/$M1"
 expect_jq "a finding keeps the profile rules it names, at every stage; one that names none has no rules key" \
   '[.events[] | select(.type == "finding") | [.d.stage, .d.rules]]

@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -32,9 +33,54 @@ def models_for(repo, reg):
     return reg.get("defaults", {}).get("models", {})
 
 
+def read_usage(path):
+    """Validate the fields used for aggregation before returning any costs to either caller."""
+    def count(value):
+        return type(value) is int and value >= 0
+
+    def priced(detail):
+        if not isinstance(detail, dict) or "usd" not in detail:
+            return False
+        usd = detail["usd"]
+        return usd is None or count(usd) or (type(usd) is float and math.isfinite(usd) and usd >= 0)
+
+    def tokens(detail):
+        if not isinstance(detail, dict):
+            return False
+        keys = ("input", "cache_read", "output", "cache_write")
+        if "cache_write_5m" in detail or "cache_write_1h" in detail:
+            keys += ("cache_write_5m", "cache_write_1h")
+        return all(count(detail.get(key)) for key in keys)
+
+    row = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(row, dict):
+        raise ValueError("invalid usage.json")
+    totals, session = row.get("totals", {}), row.get("session_usage", {})
+    calls, unpriced = row.get("agents", []), row.get("unpriced", [])
+    if (not isinstance(totals, dict) or not isinstance(session, dict)
+            or not isinstance(calls, list) or not isinstance(unpriced, list)
+            or not all(isinstance(model, str) for model in unpriced)
+            or not count(session.get("messages", 0))
+            or ("started" in row and not isinstance(row["started"], str))
+            or ("totals" in row and not priced(totals))
+            or ("totals" not in row and row.get("source") not in ("unavailable", "error"))):
+        raise ValueError("invalid usage.json")
+    for group in (totals, session):
+        models = group.get("models", {})
+        if not isinstance(models, dict) or not all(priced(value) for value in models.values()):
+            raise ValueError("invalid usage.json")
+    if not all(tokens(value) for value in session.get("models", {}).values()):
+        raise ValueError("invalid usage.json")
+    for call in calls:
+        if (not priced(call) or not tokens(call.get("tokens"))
+                or not all(isinstance(call.get(key), str) and call[key] for key in ("model", "type"))):
+            raise ValueError("invalid usage.json")
+    return row
+
+
 def summaries(root):
     """Only run.begin and run.end provide metadata. The index repeats charges and can outlive the runs."""
-    seen = set()
+    sources = {}
     for folder in sorted(root.iterdir()) if root.is_dir() else ():
         if folder.name == "active" or folder.is_symlink() or not folder.is_dir():
             continue
@@ -61,19 +107,35 @@ def summaries(root):
             actual = Path(begin["dir"])
             if actual.is_absolute() and actual.resolve().parent.name == ".agent-run" and not actual.is_symlink():
                 path = actual.resolve() / "usage.json"
-        if path.is_symlink() or not path.is_file() or path in seen:
+        if path.is_symlink() or not path.is_file():
             continue
-        row = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(row, dict):
-            raise ValueError("invalid usage.json")
-        if path.parent != folder and row.get("session") != begin.get("session"):
-            continue
-        seen.add(path)
-        yield row, begin, end.get("outcome", "unknown")
+        sources.setdefault(path, []).append((folder, begin, end.get("outcome", "unknown")))
+
+    for path, candidates in sources.items():
+        row = read_usage(path)
+        matches = [(begin, outcome) for folder, begin, outcome in candidates if folder == path.parent]
+        if not matches and row.get("started") and isinstance(row.get("session"), str):
+            # A shared worktree holds only its latest summary. The grant is stamped in seconds and
+            # run.begin in milliseconds. The run ID covers a journal write crossing a second boundary.
+            start = instant(row["started"]).replace(microsecond=0)
+            for _, begin, outcome in candidates:
+                if begin.get("session") != row.get("session") or not isinstance(begin.get("t"), str):
+                    continue
+                if (instant(begin["t"]).replace(microsecond=0) == start
+                        or str(begin.get("run")).startswith(f"{start:%Y%m%dT%H%M%S}-")):
+                    matches.append((begin, outcome))
+        if len(matches) > 1:
+            raise ValueError("ambiguous usage.json")
+        for begin, outcome in matches:
+            repos = begin.get("repos", [])
+            if (not isinstance(repos, list) or not all(isinstance(r, str) for r in repos)
+                    or not isinstance(begin.get("workflow", ""), str) or not isinstance(outcome, str)):
+                raise ValueError("invalid run metadata")
+            yield row, begin, outcome
 
 
 def instant(text):
-    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", text):
+    if not isinstance(text, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", text):
         raise ValueError("expected an ISO UTC timestamp")
     return datetime.fromisoformat(text[:-1])
 
@@ -107,6 +169,7 @@ def estimate(tokens, rates):
 
 def report(runs, agent_name, since=None, until=None, workflow=None, repo=None, what_if=()):
     reg = registry()
+    what_if = dict.fromkeys(tuple(pair) for pair in what_if)
     native = reg.get("tiers", {}).get("claude", {})
     if any(tier == "inherit" or tier not in native for _, tier in what_if):
         raise ValueError("expected a priced tier from the installed registry")

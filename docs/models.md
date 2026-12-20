@@ -114,6 +114,8 @@ scripts/run-usage report --since 2026-11-01T00:00:00Z --until 2026-11-30T23:59:5
 Both UTC bounds include the stated instant and apply to the start of each run. `--runs DIR` replaces
 `~/.adorno/runs`. The local server's `GET /api/usage` returns the unfiltered report for its own runs directory.
 The report uses journal metadata for workflows, repositories and outcomes. Missing outcomes stay unknown.
+If several journals refer to a shared worktree file, the session and grant start identify the attempt.
+An ambiguous match or a malformed summary stops the report. Repeating an identical `--what-if` counts once.
 Divide `outcomes.done.usd` by `outcomes.done.runs` for the mean cost per finished task.
 
 `by_agent` counts invocations, grouped by the recorded primary model. `share` is a fraction of total spend.
