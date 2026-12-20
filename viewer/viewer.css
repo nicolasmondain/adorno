@@ -247,6 +247,14 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
   display: grid; grid-template-columns: 64px minmax(120px, 240px) minmax(0, 1fr); gap: 2px 8px; padding: 4px 0 4px 9px;
   border-bottom: var(--rule) solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 30px;
 }
+/* a line's time, who and what: one button that shows its event in the inspector, on the line's own columns */
+.story-lines .line {
+  grid-column: 1 / -1; display: grid; grid-template-columns: subgrid;
+  border: 0; border-radius: 0; background: none; padding: 0; text-align: left; color: inherit;
+}
+.story-lines .line:hover { background: var(--surface-2); }
+/* a line clips what it paints outside itself (content-visibility): its focus ring is drawn inside the button */
+.story-lines .line:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .story-lines .who { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .story-lines .what { overflow-wrap: anywhere; }
 .story-lines .meta, .story-lines .wrote { grid-column: 3; margin: 0; display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--ink-soft); }
@@ -353,7 +361,7 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
   .log-rows button { grid-template-columns: 52px 1fr; }
   .log-rows .who { display: none; }
   .story-lines > li { grid-template-columns: 52px minmax(0, 1fr); }
-  .story-lines > li > :not(time) { grid-column: 2; }
+  .story-lines > li > :not(time, .line), .story-lines .line > :not(time) { grid-column: 2; }
   .story-lines .file-view { grid-column: 1 / -1; }
   .story-lines .meta, .story-lines .wrote, .story-lines > .refusal-card dl, .story-lines > .refusal-card .moment { grid-column: 2; }
   .modes .bar { margin-left: 0; }

@@ -457,6 +457,19 @@ def main(argv):
         check("on a wide window the inspector is beside Story, on the run, not over it",
               panel.is_visible() and panel.get_attribute("data-shows") == "run"
               and page.evaluate("document.querySelector('#story').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
+        row.locator("button.line").focus()
+        page.keyboard.press("Enter")
+        check("Enter on a line of Story shows its event in the inspector beside it, still in Story",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "event"), expect(panel.locator(".label")).to_have_text(turn["label"]),
+                                expect(story).to_be_visible(), expect(page.locator("#tab-story")).to_have_attribute("aria-selected", "true"))))
+        check("... the hash still on Story", "view=story" in page.url, page.url)
+        panel.get_by_role("button", name="Text log at this moment").click()
+        check("... and 'Text log at this moment' lands on its row of the raw log, focused",
+              *retried(lambda: (expect(page.locator("#log")).to_be_visible(),
+                                expect(page.locator(f'#log li[data-i="{turn["i"]}"] > button')).to_be_focused())))
+        page.keyboard.press("Escape")
+        page.locator("#tab-story").click()
+        page.wait_for_selector("#story .story-phase")
         cards = story.locator(".review-card").evaluate_all(
             "(cs) => cs.map((c) => [c.querySelector('time').textContent, c.querySelector('.who').textContent, c.querySelector('.verdict')?.textContent ?? null, c.querySelector('.found').textContent])")
         check("each review round is a card: when, its round, its findings by severity, no verdict where none was recorded",

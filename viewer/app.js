@@ -205,7 +205,7 @@ function tab(name) {
     state.logMarked = null;
     setTimeout(() => markLog(true), 0);
   } else if (name === "story") {
-    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line), openMoment);
+    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line), openMoment, select);
   } else {
     for (const d of state.diagrams) d.fit();
     seek(state.p, { index: state.index });

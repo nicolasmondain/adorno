@@ -64,8 +64,9 @@ const reviewCard = (r) => el("li", { class: "review-card" },
   el("span", { class: "what" }, r.verdict ? el("span", { class: "badge verdict", text: r.verdict }) : null,
     el("span", { class: "found", text: factsLabel({ findings: r.findings }) || "no finding" })));
 
-// onFile(path, line): a file an agent wrote, to show as text in its line; onMoment(i): event i, shown in Lanes.
-export function renderStory(root, run, onFile, onMoment) {
+// onFile(path, line): a file an agent wrote, to show as text in its line; onMoment(i): event i, shown in Lanes;
+// onSelect([i]): event i, shown in the inspector beside Story.
+export function renderStory(root, run, onFile, onMoment, onSelect) {
   const lanes = Object.fromEntries(run.lanes.map((l) => [l.id, l]));
   const name = (id) => lanes[id]?.label || id;
   const at = (t) => `${(100 * uOf(run, t)) / Math.max(1, run.time.width)}%`;
@@ -115,9 +116,10 @@ export function renderStory(root, run, onFile, onMoment) {
     const wrote = e.type === "agent.return" ? (lane?.wrote || []).filter((w) => w.file) : [];
     const refused = e.type === "guard" && d.decision === "deny";
     const row = el("li", { "data-i": e.i, class: refused ? "refusal-card" : null },
-      el("time", { text: formatClock(e.t) }),
-      el("span", { class: "who", text: e.to ? `${name(e.from)} → ${name(e.to)}` : name(e.from) }),
-      el("span", { class: "what", text: e.label }),
+      el("button", { class: "line", on: { click: () => onSelect([e.i]) } },
+        el("time", { text: formatClock(e.t) }),
+        el("span", { class: "who", text: e.to ? `${name(e.from)} → ${name(e.to)}` : name(e.from) }),
+        el("span", { class: "what", text: e.label })),
       model || e.tokens ? el("p", { class: "meta" },
         model ? el("small", { class: "line-model", text: model }) : null,
         e.tokens ? el("small", { class: "line-tokens", text: formatTokens(e.tokens) }) : null) : null,
