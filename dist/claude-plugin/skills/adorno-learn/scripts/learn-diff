@@ -19,15 +19,15 @@ if [ "$mode" = review ]; then
   fi
   data="$("$fetch" "$ref" review "$url")"
   if [ "$(jq -r .submitted <<<"$data")" != true ]; then echo '{"submitted":false}'; exit 0; fi
-  # Pair identical texts first, then the closest remaining lines. Consume each side at most once.
+  # Equal-width windows expire in line order. Take the earliest fit, unchanged texts first.
   changes="$(jq -c --slurpfile draft "$src" --argjson count "$count" '
     .review.url as $url | (($draft[0].comments // [])[:$count]) as $before | .comments as $after
     | if $count != null and $count > ($before | length) then error("missing draft comments") else . end
     | [ $before|to_entries[] as $d | $after|to_entries[] as $s
         | select($d.value.path == $s.value.path)
         | ($d.value.line - $s.value.line) as $delta | select($delta >= -3 and $delta <= 3)
-        | {i:$d.key,j:$s.key,same:($d.value.body == $s.value.body),distance:($delta*$delta)} ]
-    | sort_by((.same|not), .distance)
+        | {i:$d.key,j:$s.key,same:($d.value.body == $s.value.body)} ]
+    | sort_by((.same|not), $before[.i].line, $after[.j].line)
     | reduce .[] as $pair ({kept:[],reworded:[],old:[],new:[]};
         $pair.i as $i | $pair.j as $j
         | if .old[$i] or .new[$j] then . else .old[$i]=true | .new[$j]=true

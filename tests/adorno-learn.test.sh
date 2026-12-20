@@ -327,6 +327,20 @@ expect_exit 1 "incomplete GitHub page fails closed" -- compare_review
 cp "$TMP/submitted" "$FAKE_INLINE"
 expect_exit 0 "writer deduplicates an observation even after a stale read" -- note --key stale-read --learn-diff "$pr#discussion_r4" --evidence "$pr#discussion_r4"
 cmp -s "$F" "$TMP/post-diff" && ok "no duplicate after stale read" || ko "stale read changed the queue"
+for field in user.login pull_request_review_id; do
+  jq "del(.[2].$field)" "$TMP/submitted" >"$FAKE_INLINE"
+  expect_exit 1 "reject a comment missing $field on a later page" -- compare_review
+  cmp -s "$F" "$TMP/post-diff" && ok "missing $field leaves no candidate" || ko "missing $field wrote state"
+done
+
+jq '.comments |= .[:2] | .comments[1].line=13' "$draft" >"$TMP/overlap"
+mv "$TMP/overlap" "$draft"
+jq '.inline=2 | .folded=false' "$TMP/folded" >"$TMP/pr/review-posted.json"
+jq '.[:2] | .[0].line=12 | .[1].line=16 | reverse' "$TMP/submitted" >"$FAKE_INLINE"
+expect_exit 0 "overlapping windows for identical texts, submitted out of order" -- compare_review
+expect_jq "10 and 13 pair with 12 and 16 without extra changes" '
+  [.kept[].line]==[12,16] and .dropped==[] and .added==[] and .reworded==[] and .candidates==[]'
+cmp -s "$F" "$TMP/post-diff" && ok "no spurious observations" || ko "matching repeated texts wrote state"
 printf '[]\n' >"$FAKE_REVIEWS"
 expect_exit 0 "no review" -- compare_review
 expect_jq "no assumed drops when missing" '.=={submitted:false}'

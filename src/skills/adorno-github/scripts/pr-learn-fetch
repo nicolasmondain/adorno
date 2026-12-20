@@ -13,7 +13,7 @@ dry=false; if dry_run; then dry=true; fi
 # Keep the owner projection in memory. A broken page must never look like deleted comments.
 mine() {
   gh api "repos/$REPO/$1" --paginate | jq -cs --arg me "$me" '
-    if length == 0 or any(.[]; type != "array") or any(.[][]; type != "object" or (has("user") | not))
+    if length == 0 or any(.[]; type != "array") or any(.[][]; (.user.login | type != "string" or length == 0))
     then error("missing GitHub page or comment author") else
       [ .[][] | select(.user.login == $me) ] end' || die "could not read $1"
 }
@@ -33,7 +33,11 @@ footer="$(jq -r '.reply_footer // ""' <<<"$conf")"
 } | jq -es --argjson review "$review" --argjson dry "$dry" --arg footer "$footer" '
   if length != (if $review then 1 else 2 end) then error("incomplete comments") else
     {submitted:true, dryRun:$dry, review:$review, comments:[
-      .[][] | select(if $review then .pull_request_review_id == $review.id else true end)
+      .[][]
+      | if $review then
+          if (.pull_request_review_id | type != "number" or . <= 0 or . != floor) then error("missing review identity")
+          else select(.pull_request_review_id == $review.id) end
+        else . end
       | if (.body|type) != "string" or (.html_url|type) != "string" or .html_url == "" or (.id|type) != "number"
         then error("invalid comment") else . end
       | {id,url:.html_url,body,path,line:(.original_line // .line),parent:.in_reply_to_id,created:.created_at}
