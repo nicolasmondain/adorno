@@ -411,7 +411,7 @@ def main(argv):
               sections == [[s["name"], f'{clock(s["start"])}–{clock(s["end"])}'] for s in phases] and len(sections) == 3, str(sections))
         lines = {}
         for head, held in story.locator(".story-phase").evaluate_all(
-                "(ss) => ss.map((s) => [s.querySelector('h3 span').textContent, [...s.querySelectorAll('.story-lines > li')].map((l) => +l.dataset.i)])"):
+                "(ss) => ss.map((s) => [s.querySelector('h3 span').textContent, [...s.querySelectorAll('.story-lines > li[data-i]')].map((l) => +l.dataset.i)])"):
             lines.setdefault(head, []).extend(held)
         check("... holding the events of its step, in time order; the others under 'Outside the phases'",
               all(lines[s["name"]] == [e["i"] for e in run["events"] if e.get("step") == s["index"]] for s in phases)
@@ -453,7 +453,30 @@ def main(argv):
         check("Enter on a phase of the minimap moves to its section",
               page.evaluate("document.activeElement.matches('.story-phase h3')")
               and page.evaluate("document.activeElement.querySelector('span').textContent") == run["steps"][1]["name"])
-        page.click("#tab-lanes")
+        panel = page.locator("#panel")
+        check("on a wide window the inspector is beside Story, on the run, not over it",
+              panel.is_visible() and panel.get_attribute("data-shows") == "run"
+              and page.evaluate("document.querySelector('#story').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
+        cards = story.locator(".review-card").evaluate_all(
+            "(cs) => cs.map((c) => [c.querySelector('time').textContent, c.querySelector('.who').textContent, c.querySelector('.verdict')?.textContent ?? null, c.querySelector('.found').textContent])")
+        check("each review round is a card: when, its round, its findings by severity, no verdict where none was recorded",
+              cards == [[clock(877100), "Review", None, "1 major · 1 minor · 1 question"], [clock(926100), "Review, round 1", None, "1 minor"]]
+              and [r["t"] for r in run["story"]["reviews"]] == [877100, 926100], str(cards))
+        card = story.locator(f'.story-lines > li.refusal-card[data-i="{refusals[0]["i"]}"]')
+        check("a guard refusal is a highlighted card with its command and its reason",
+              card.count() == 1 and card.locator("dd").all_text_contents() == [refusals[0]["d"]["command"], refusals[0]["d"]["reason"]]
+              and card.evaluate("(c) => getComputedStyle(c).borderLeftStyle") == "solid", card.text_content())
+        card.get_by_role("button", name="Open this moment").focus()
+        page.keyboard.press("Enter")
+        check("... 'Open this moment' goes to Lanes on that event, selected in the inspector",
+              *retried(lambda: (expect(page.locator("#tab-lanes")).to_have_attribute("aria-selected", "true"),
+                                expect(page.locator("#diagrams")).to_be_visible(), expect(stage).to_have_attribute("data-index", str(refusals[0]["i"])),
+                                expect(panel).to_have_attribute("data-shows", "event"),
+                                expect(panel.locator(".refusal")).to_contain_text(refusals[0]["d"]["command"]))))
+        check("... the hash on Lanes", "view=lanes" in page.url, page.url)
+        page.keyboard.press("Escape")
+        check("... Esc closes it, the focus on the lanes", page.evaluate("document.activeElement === document.querySelector('.diagram .scroll')"))
+        page.reload()   # the lanes as they open (the hash is already #run=…&view=lanes): the whole run drawn
         page.wait_for_selector(".diagram .mark", state="attached")
 
         print("the diagram")
@@ -1005,7 +1028,7 @@ def main(argv):
             const box = document.createElement('div');
             document.body.append(box);
             renderStory(box, run, () => {});
-            const lines = () => box.querySelectorAll('.story-lines > li').length;
+            const lines = () => box.querySelectorAll('.story-lines > li[data-i]').length;
             const first = lines();
             await new Promise((done) => setTimeout(done, 0));
             const got = [first, lines(), +box.dataset.lines, run.events.length];
@@ -1015,10 +1038,50 @@ def main(argv):
         check("Story adds a large run's lines by chunks, as the text log does: never all of them at once",
               chunks[0] == 200 and chunks[1] == 400 and chunks[2] == chunks[3] > 9000, str(chunks))
         page.goto(f"{base}/#run={large_id}&view=story")
-        check("... and in the page, every line is in once the chunks are added", *counted(page.locator("#story .story-lines > li"), len(big["events"])))
+        check("... and in the page, every line is in once the chunks are added", *counted(page.locator("#story .story-lines > li[data-i]"), len(big["events"])))
         check("... the minimap marking each refusal of the large run",
               page.locator("#story .minimap .refusal-mark").count()
               == sum(1 for e in big["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny") > 0)
+
+        print("the story's boxes")
+        facts_id = next(r["id"] for r in listed if r["id"].startswith("facts-"))
+        facts_story = api(base, f"/api/runs/{facts_id}")["story"]
+        page.goto(f"{base}/#run={facts_id}")
+        page.wait_for_selector("#story .story-side")
+        side = page.locator("#story .story-side")
+        verdicts = page.locator("#story .review-card").evaluate_all(
+            "(cs) => cs.map((c) => [c.querySelector('.who').textContent, c.querySelector('.verdict').textContent, c.querySelector('.found').textContent])")
+        check("a round's card gives its verdict and its findings by severity",
+              verdicts == [["Review", "fix", "2 major"], ["Review, round 1", "block", "1 blocker · 1 major · 1 minor"]], str(verdicts))
+        outcome = side.locator(".outcome dl > div").evaluate_all("(ds) => ds.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent])")
+        check("Outcome: the PR, the findings decided and left, the tokens",
+              outcome == [["PR", "acme/app#21"], ["findings decided", "2 major · 1 minor"], ["findings left", "1 blocker · 1 major · 1 minor"],
+                          ["tokens", "2.0k in · 450 out · 4.5k cache"]]
+              and side.locator(".outcome a").get_attribute("href") == facts_story["outcome"]["pr"]["url"], str(outcome))
+        shares = side.locator(".time-share li").evaluate_all("(ls) => ls.map((l) => [l.querySelector('.who').textContent, l.querySelector('.share').textContent])")
+        check("'Where the time went': each agent's share, the largest first",
+              shares == [["review-code", "57%"], ["fix-patch", "43%"]], str(shares))
+        cited = side.locator(".rules-cited a")
+        check("'Rules cited': each id a link to that rule in the memory view",
+              cited.all_text_contents() == facts_story["rules_cited"]
+              and cited.first.get_attribute("href") == "#memory&rule=" + facts_story["rules_cited"][0].replace("#", "%23"),
+              str(cited.all_text_contents()))
+        cited.nth(2).focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#memory tr[data-rule]")
+        check("... Enter on one opens the memory with that rule selected, focused",
+              *retried(lambda: (expect(page.locator('#memory .pick[aria-pressed="true"]')).to_have_attribute("data-rule", facts_story["rules_cited"][2]),
+                                expect(page.locator('#memory .pick[aria-pressed="true"]')).to_be_focused())))
+        page.goto(f"{base}/#run={run_id}")
+        page.wait_for_selector("#story .story-side")
+        check("a run with no PR nor rule cited: Outcome holds its tokens only, no 'Rules cited', never null",
+              page.locator("#story .outcome dt").all_text_contents() == ["tokens"] and page.locator("#story .rules-cited").count() == 0
+              and "null" not in page.locator("#story").text_content())
+        broken_id = next(r["id"] for r in listed if r["id"].startswith("broken-"))
+        page.goto(f"{base}/#run={broken_id}")
+        page.wait_for_selector("#story .story-phase")
+        check("a run with no phase is told in one section, 'The run', with no minimap",
+              page.locator("#story .story-phase h3 span").all_text_contents() == ["The run"] and page.locator("#story .minimap").count() == 0)
 
         print("the memory, keyboard only")
         memory = api(base, "/api/memory")

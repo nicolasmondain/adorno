@@ -11,7 +11,7 @@ import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary,
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const wide = matchMedia("(min-width: 1100px)");   // room for the inspector beside the lanes (the memory's two columns too)
+const wide = matchMedia("(min-width: 1100px)");   // room for the inspector beside Story and the lanes (the memory's two columns too)
 const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead at most this often
 const MODES = ["story", "lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
 
@@ -102,7 +102,8 @@ async function loadRuns() {
 async function route() {
   pause();
   state.detail = false;
-  const onMemory = location.hash === "#memory";
+  const params = new URLSearchParams(location.hash.slice(1));
+  const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule selected
   $("memory").hidden = !onMemory;
   $("runs").hidden = true;
   if (onMemory) {
@@ -113,14 +114,15 @@ async function route() {
     $("picker").hidden = true;
     inspect();
     try {
-      renderMemory($("memory"), await (await api("/api/memory")).json());
+      renderMemory($("memory"), await (await api("/api/memory")).json(), params.get("rule"));
       say("");
     } catch (error) {
       $("memory").replaceChildren();
       say(`The memory could not be read (${error.message}).`);
       return;
     }
-    $("memory").querySelector("h2").focus();
+    const rule = params.get("rule");
+    ((rule && $("memory").querySelector(`.pick[data-rule="${CSS.escape(rule)}"]`)) || $("memory").querySelector("h2")).focus();
     return;
   }
   const ids = hashRuns();
@@ -203,7 +205,7 @@ function tab(name) {
     state.logMarked = null;
     setTimeout(() => markLog(true), 0);
   } else if (name === "story") {
-    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line));
+    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line), openMoment);
   } else {
     for (const d of state.diagrams) d.fit();
     seek(state.p, { index: state.index });
@@ -348,11 +350,11 @@ async function reload() {
 
 // ── the detail ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-// The inspector: beside the lanes on a wide window it is always there, showing the run until something is selected;
-// elsewhere (the raw log, a narrower window) it opens on a selection and closes with it.
+// The inspector: beside Story and the lanes on a wide window it is always there, showing the run until something is
+// selected; elsewhere (the raw log, a narrower window) it opens on a selection and closes with it.
 function inspect() {
   if (state.detail) return;
-  const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab === "lanes" && wide.matches;
+  const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab !== "log" && wide.matches;
   if (shown) fillPanel([], 0);
   $("panel").hidden = !shown;
   document.body.classList.toggle("with-panel", shown);
@@ -418,6 +420,16 @@ function atThisMoment(i) {
     state.focusBack.focus();
   };
   land();
+}
+
+// "Open this moment", from a card of Story: Lanes on event i, the playhead on it and the inspector showing it; closing
+// the inspector gives the focus to the lanes.
+function openMoment(i) {
+  const run = state.open[0];
+  tab("lanes");
+  seek(run.events[i].u / Math.max(1, run.time.width), { index: i, follow: true });
+  select([i]);
+  state.focusBack = state.diagrams[0].scroll;
 }
 
 // ── controls ────────────────────────────────────────────────────────────────────────────────────────────────────

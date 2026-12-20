@@ -251,6 +251,23 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .story-lines .what { overflow-wrap: anywhere; }
 .story-lines .meta, .story-lines .wrote { grid-column: 3; margin: 0; display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--ink-soft); }
 .story-lines .file-view { grid-column: 1 / -1; }
+/* a review round and a guard refusal: cards among the lines, a refusal edged with the signal of its red mark */
+.story-lines > .review-card, .story-lines > .refusal-card { background: var(--surface); }
+.story-lines > .review-card .who { color: var(--ink); font-weight: 600; }
+.story-lines > .refusal-card { padding-left: 7px; border-left: var(--rule-heavy) solid var(--signal); }
+.story-lines > .refusal-card .what { color: var(--signal); font-weight: 600; }
+.story-lines > .refusal-card dl, .story-lines > .refusal-card .moment { grid-column: 3; margin: 0; }
+/* beside the phases: the outcome, where the time went, the rules cited (above them on a narrower window) */
+.story-side { display: grid; gap: var(--gap); margin: 0 0 var(--gap); }
+.story-box { background: var(--surface); border: var(--rule) solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.story-box h3 { margin: 0 0 6px; font-size: var(--size); font-weight: 600; }
+.story-box ol, .story-box ul { list-style: none; margin: 0; padding: 0; }
+.outcome dl { margin: 0; }
+.outcome dl > div { display: contents; }
+.time-share li { display: grid; grid-template-columns: minmax(0, 1fr) auto 4ch; align-items: center; }
+.time-share .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.time-share .share { text-align: right; font-family: var(--font-mono); font-size: var(--size-small); }
+.rules-cited code { overflow-wrap: anywhere; }
 
 /* the detail */
 #panel {
@@ -299,6 +316,12 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 a.g-node text { text-decoration: underline; }
 a.g-node:hover rect, a.g-node:focus-visible rect { stroke: var(--accent); stroke-width: var(--rule-heavy); }
 a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
+/* Story in two columns once the inspector beside it still leaves the lines their room; above the phases before that */
+@media (min-width: 1400px) {
+  #story { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: calc(2 * var(--gap)); align-items: start; }
+  .story-main { grid-column: 1; grid-row: 1; min-width: 0; }
+  .story-side { grid-column: 2; grid-row: 1; position: sticky; top: var(--gap); margin: 0; }
+}
 @media (min-width: 1100px) {
   .memory-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   #memory-graph { position: sticky; top: var(--gap); }
@@ -332,6 +355,7 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
   .story-lines > li { grid-template-columns: 52px minmax(0, 1fr); }
   .story-lines > li > :not(time) { grid-column: 2; }
   .story-lines .file-view { grid-column: 1 / -1; }
+  .story-lines .meta, .story-lines .wrote, .story-lines > .refusal-card dl, .story-lines > .refusal-card .moment { grid-column: 2; }
   .modes .bar { margin-left: 0; }
 }
 

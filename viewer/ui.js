@@ -74,7 +74,7 @@ export function renderLog(root, run, view, onSelect) {
   return byIndex;
 }
 
-function field(name, value) {
+export function field(name, value) {
   return value === undefined || value === null || value === "" ? null : [el("dt", { text: name }), el("dd", { text: String(value) })];
 }
 

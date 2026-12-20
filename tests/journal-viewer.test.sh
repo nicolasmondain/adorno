@@ -37,10 +37,10 @@ found="$(grep -n -E '<script(>| [^>]*[^c]>)|<style|\son[a-z]+=|\sstyle=' "$V"/in
 
 echo "the journals"
 RUNS="$TMP/runs"; FIX="$ROOT/tests/fixtures/journal"
-F1=feature-build-20260101T100000-1000-1; F2=pr-review-20260101T120000-1001-2; F3=broken-20260101T130000-1002-3
+F1=feature-build-20260101T100000-1000-1; F2=pr-review-20260101T120000-1001-2; F3=broken-20260101T130000-1002-3; F4=facts-20260101T150000-1003-4
 LARGE=feature-build-20260102T090000-2000-9
 mkdir -p "$RUNS/$LARGE"
-for d in "$F1" "$F2" "$F3"; do
+for d in "$F1" "$F2" "$F3" "$F4"; do
   cp -R "$FIX/$d" "$RUNS/$d"
   for f in "$RUNS/$d"/*.jsonl; do sed -e "s|__RUNS__|$RUNS|g" -e "s|__ROOT__|$TMP|g" "$f" >"$f.tmp" && mv "$f.tmp" "$f"; done
 done
