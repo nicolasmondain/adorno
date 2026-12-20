@@ -1440,6 +1440,23 @@ def main(argv):
         found = retried(lambda: expect(current).to_have_count(1))
         check("in forced colours, where the tint is replaced, the current row of the text log keeps a mark",
               found[0] and current.evaluate("(b) => getComputedStyle(b).outlineStyle") != "none", found[1])
+        contrast.goto(f"{base}/#memory")
+        contrast.wait_for_selector("#memory button.sq.loaded")
+        for scheme in ("dark", "light"):
+            contrast.evaluate(f"document.documentElement.dataset.theme = {scheme!r}")
+            edges = contrast.locator("#memory .sq.loaded, #memory .sq.unloaded").evaluate_all(
+                "(ss) => ss.map((s) => [s.classList[1], getComputedStyle(s).borderTopColor])")
+            check(f"in forced colours ({scheme}), a loaded and an unloaded square are edged in CanvasText, never a theme colour",
+                  {k for k, _ in edges} == {"loaded", "unloaded"} and {c for _, c in edges} == {system[1]}, f"{system[1]} {edges}")
+        square = contrast.locator("#memory button.sq.loaded").first
+        contrast.keyboard.press("Shift")   # a key last, so the focus below shows its ring (:focus-visible)
+        square.focus()
+        mark = contrast.evaluate("""() => { const probe = document.createElement('i'); document.body.append(probe);
+            probe.style.color = 'Highlight'; const out = getComputedStyle(probe).color; probe.remove(); return out; }""")
+        ring = square.evaluate("(s) => [s.matches(':focus-visible'), getComputedStyle(s).outlineColor]")
+        check("... a focused square's ring is Highlight, the accent replaced", ring == [True, mark], f"{mark} {ring}")
+        square.hover()
+        check("... and a hovered one keeps its CanvasText edge", square.evaluate("(s) => getComputedStyle(s).borderTopColor") == system[1])
         small = watch(browser.new_page(timezone_id=zone, viewport={"width": 480, "height": 800}))
         small.goto(f"{base}/#run={run_id}")
         small.wait_for_selector("#story .story-lines > li")

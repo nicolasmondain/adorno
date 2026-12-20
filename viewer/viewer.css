@@ -359,7 +359,9 @@ button.sq:hover { border-color: var(--accent); }
 @media (forced-colors: active) {
   .pick[aria-expanded="true"], .sq[aria-expanded="true"], .chip[aria-pressed="true"], [role=tab][aria-selected="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
   .meter > span { background: var(--forced-mark); }
-  .sq { forced-color-adjust: none; border-color: var(--forced-ink); }
+  .sq { forced-color-adjust: none; }
+  .sq.loaded, .sq.unloaded, button.sq:hover { border-color: var(--forced-ink); } /* as specific as the theme's state rules, so they win here */
+  .sq:focus-visible { outline-color: var(--forced-mark); }
   .sq.cited { background: var(--forced-mark); border-color: var(--forced-mark); }
   /* an SVG fill is not forced: a theme band would hide the arrows crossing it, a soft label lose its contrast */
   .group-band { fill: var(--forced-bg); }
