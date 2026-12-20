@@ -79,6 +79,82 @@ expect_exit 5 "a half-written run file is ignored..." -- "$S/pr-comment" acme/do
 [ -f "$KH/runs/active/20990101T000000-1-1.json" ] && ok "... and not deleted while it may be in progress" || ko "... and not deleted"
 rm -f "$KH/runs/active/20990101T000000-1-1.json"
 
+echo "runs: checkpoints"
+work="$TMP/state repo"; git init -q "$work"
+in_state_repo() { (cd "$work" && "$@"); }
+in_state_repo git commit -qm base --allow-empty
+in_state_repo git commit -qm build --allow-empty
+built="$(in_state_repo git rev-parse HEAD)"
+plan="$work/.agent-run/build"; mkdir -p "$plan"
+printf 'steps:\n  - {name: build}\n  - {name: review}\n' >"$plan/run-plan.yaml"
+expect_exit 0 "mark outside a run" -- in_state_repo "$S/run-mark" step-begin 1 build
+[ ! -e "$plan/state.json" ] && ok "no state without a grant" || ko "state without a grant"
+start_plan() { "$S/run-begin" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs "$@"; }
+run="$(start_plan --dir "$plan")"; rid="$(jq -r .id <<<"$run")"; journal="$(jq -r .journal <<<"$run")"
+other="$(start_plan)"; other_id="$(jq -r .id <<<"$other")"; other_dir="$(jq -r .dir <<<"$other")"
+cp "$plan/run-plan.yaml" "$other_dir/"
+expect_exit 2 "ambiguous mark requires a run id" -- in_state_repo "$S/run-mark" step-begin 1 build
+expect_exit 2 "a mark cannot select another session's run" -- env CLAUDE_CODE_SESSION_ID=elsewhere "$S/run-mark" step-begin 1 build --run "$rid"
+expect_exit 0 "mark a specific run" -- in_state_repo "$S/run-mark" step-begin 1 build --model deep --run "$rid"
+[ ! -f "$other_dir/state.json" ] && ok "the second run was untouched" || ko "second run was marked"
+expect_exit 0 "a plan in the default folder" -- in_state_repo "$S/run-mark" step-begin 1 build --run "$other_id"
+expect_exit 0 "read by the default run id" -- in_state_repo "$S/run-resume" "$other_id"
+expect_jq "first step interrupted" '.resumable and .next.index == 1 and .done == []'
+"$S/run-end" "$other_id" stopped >/dev/null
+expect_exit 0 "mark a round" -- in_state_repo "$S/run-mark" round 1 3 "red tests"
+expect_exit 2 "failed steps have no successor" -- in_state_repo "$S/run-mark" step-end 1 build --status failed --next review
+expect_exit 1 "refuse an out-of-order mark" -- in_state_repo "$S/run-mark" step-end 2 review
+expect_exit 0 "checkpoint before leaving the step" -- in_state_repo "$S/run-mark" step-end 1 build --next review
+expect_exit 0 "resume between steps" -- in_state_repo "$S/run-resume" "$rid"
+expect_jq "next step pending" '.resumable and .next == {index: 2, name: "review"} and .done == [1]'
+expect_exit 0 "second step begins" -- in_state_repo "$S/run-mark" step-begin 2 review
+out="$(cat "$plan/state.json")"
+expect_jq "the checkpoint includes timestamps, rounds, model and worktree commit" \
+  '.v == 1 and .run == "'"$rid"'" and .workflow == "workflow:feature:build" and .updated and .plan_sha and
+   (.steps[0] | .status == "done" and .head == "'"$built"'" and .rounds == 1 and .model == "deep" and .started and .ended)
+   and .steps[1].status == "running"'
+before="$(wc -l <"$journal/events.jsonl")"
+expect_exit 0 "resume by folder" -- in_state_repo "$S/run-resume" "$plan"
+expect_jq "an interrupted step is next" '.resumable and .next.index == 2'
+[ "$(wc -l <"$journal/events.jsonl")" = "$before" ] && ok "read-only even with a grant" || ko "resume wrote to journal"
+cp "$plan/run-plan.yaml" "$TMP/saved-plan"; echo "# changed" >>"$plan/run-plan.yaml"
+expect_exit 0 "changed plan" -- in_state_repo "$S/run-resume" "$plan"
+expect_jq "fingerprint mismatch" '.resumable == false and .reason == "plan changed"'
+expect_exit 1 "a mark cannot overwrite the fingerprint" -- in_state_repo "$S/run-mark" step-end 2 review
+mv "$TMP/saved-plan" "$plan/run-plan.yaml"
+in_state_repo git checkout -q --detach HEAD^
+expect_exit 0 "earlier checkout" -- in_state_repo "$S/run-resume" "$rid"
+expect_jq "refuse to skip a missing commit" '.resumable == false and .reason and .next == null'
+expect_exit 1 "a new mark cannot hide lost history" -- in_state_repo "$S/run-mark" step-end 2 review
+in_state_repo git commit -qm diverged --allow-empty
+expect_exit 0 "diverged checkout" -- in_state_repo "$S/run-resume" "$rid"
+expect_jq "diverged" '.resumable == false'
+in_state_repo git checkout -q --detach "$built"
+in_state_repo git commit -qm descendant --allow-empty
+expect_exit 0 "failed review" -- in_state_repo "$S/run-mark" step-end 2 review --status failed
+"$S/run-end" "$rid" stopped >/dev/null
+cmp -s "$journal/usage.json" "$plan/usage.json" && ok "private usage survives folder reuse" || ko "lost usage on resume"
+expect_exit 0 "closed run by id from a descendant" -- in_state_repo "$S/run-resume" "$rid"
+expect_jq "failed step stays eligible" '.resumable and .done == [1] and .next.index == 2'
+resumed="$(start_plan --dir "$plan" | jq -r .id)"
+expect_exit 0 "fresh grant, same progress" -- in_state_repo "$S/run-mark" step-begin 2 review
+expect_exit 0 "review done" -- in_state_repo "$S/run-mark" step-end 2 review
+"$S/run-end" "$resumed" "done" >/dev/null
+expect_exit 0 "all done" -- in_state_repo "$S/run-resume" "$plan"
+expect_jq "no more work" '.next == null and .done == [1,2]'
+mv "$plan/state.json" "$TMP/saved-state"
+expect_exit 0 "no state" -- in_state_repo "$S/run-resume" "$plan"
+expect_jq "refuse a missing checkpoint" '.resumable == false and .reason'
+printf '{broken' >"$plan/state.json"
+expect_exit 0 "damaged state" -- in_state_repo "$S/run-resume" "$plan"
+expect_jq "refuse a corrupt checkpoint" '.resumable == false and .reason'
+jq '.steps[1].head = "HEAD"' "$TMP/saved-state" >"$plan/state.json"
+expect_exit 0 "invalid state commit" -- in_state_repo "$S/run-resume" "$plan"
+expect_jq "a moving ref is not a recorded commit" '.resumable == false and .reason'
+mv "$TMP/saved-state" "$plan/state.json"; rm "$plan/run-plan.yaml"
+expect_exit 0 "missing plan" -- in_state_repo "$S/run-resume" "$plan"
+expect_jq "refuse a missing plan" '.resumable == false and .reason'
+
 echo "runs: usage"
 mkdir -p "$HOME/.claude"; cp -R "$ROOT/tests/fixtures/claude-projects" "$HOME/.claude/projects"
 U() { "$S/run-usage" collect --session sess-usage --since 2026-11-10T10:00:00Z --until "$1"; }
@@ -3342,6 +3418,7 @@ expect_jq "a self-review is a mark: the agent and what it fixed" \
   '.[-2].type == "self-review" and .[-2].fixed == 0 and .[-1].type == "self-review" and .[-1].name == "agent:feat:back" and .[-1].fixed == 2
    and all(.[]; .script != "run-mark")'
 guard_at allow "$TMP" "" "$S/run-mark step-end 2 build"
+guard_at allow "$TMP" "" "$S/run-resume 20261120T000000-1-1"
 
 echo "journal: recording never breaks a script"
 chmod 500 "$JD"; chmod 400 "$JF"

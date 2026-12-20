@@ -62,6 +62,10 @@ overlap="$(jq -nR --argjson run "$run" --argjson active "$(active_runs)" '
 usage="$(jq --argjson o "$overlap" '. + {overlap: $o}' <<<"$usage")"
 mkdir -p "$dir"
 printf '%s\n' "$usage" >"$dir/usage.json"
+# A resumed plan reuses its folder. Keep each attempt's own usage with its private journal.
+if [ "$dir" != "$journal" ] && [ -f "$dir/state.json" ] && [ -d "$journal" ]; then
+  (umask 077; printf '%s\n' "$usage" >"$journal/usage.json")
+fi
 jq -c --argjson run "$run" '{id: $run.id, workflow: $run.workflow, repos: $run.repos, dir: $run.dir,
   session: ($run.session // ""), started: $run.started, ended, source, duration_s, overlap, usd: .totals.usd,
   tokens: .totals.tokens, agents: [(.agents // [])[] | {type, model, usd}]}' <<<"$usage" >>"$index"
