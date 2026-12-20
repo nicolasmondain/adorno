@@ -332,8 +332,12 @@ expect_jq "... PR url filled, PR link commented" '.properties == {Lifecycle: "In
   and .comment == "PR opened: https://github.com/acme/docs/pull/9"'
 expect_exit 0 "done records pr_opened" -- "$S/notion-step" "done" pr_opened "$RD"
 expect_jq "... with its comment" '.comment == "PR opened: https://github.com/acme/docs/pull/9"'
+expect_exit 0 "a resumed run plans pr_opened" -- "$S/notion-step" plan pr_opened "$RD" acme/docs --pr-url https://github.com/acme/docs/pull/9
+expect_jq "... skips it: no second PR link comment" '(.skip | test("already done")) and (has("comment") | not)'
+expect_exit 0 "--force on pr_opened" -- "$S/notion-step" plan pr_opened "$RD" acme/docs --pr-url https://github.com/acme/docs/pull/9 --force
+expect_jq "... plans the PR link comment again" '.comment == "PR opened: https://github.com/acme/docs/pull/9"'
 expect_exit 0 "start has no comment" -- "$S/notion-step" plan start "$RD" acme/docs
-expect_jq "..." 'has("comment") | not'
+expect_jq "... the start plan carries no comment" 'has("comment") | not'
 expect_exit 2 "unknown step" -- "$S/notion-step" plan merged "$RD" acme/docs
 expect_exit 2 "missing run folder" -- "$S/notion-step" plan start "$TMP/nope" acme/docs
 expect_exit 3 "undeclared repo" -- "$S/notion-step" plan start "$RD" nobody/repo
@@ -366,6 +370,9 @@ NDRAFT="$("$S/run-begin" --workflow workflow:pr:open --mode report --level L3 --
 expect_exit 0 "under a report run" -- "$S/notion-step" plan start "$RD" acme/docs --force
 expect_jq "... dry run: nothing is written" '.dry_run == true'
 expect_exit 2 "done after a dry-run plan is refused" -- "$S/notion-step" "done" start "$RD"
+expect_exit 0 "pr_opened under a report run" -- "$S/notion-step" plan pr_opened "$RD" acme/docs --pr-url https://github.com/acme/docs/pull/9 --force
+expect_jq "... dry run, the PR link comment still shown" '.dry_run == true and .comment == "PR opened: https://github.com/acme/docs/pull/9"'
+expect_exit 2 "... and done pr_opened is refused" -- "$S/notion-step" "done" pr_opened "$RD"
 "$S/run-end" "$NDRAFT" >/dev/null
 NL0="$("$S/run-begin" --workflow workflow:issue:fix --mode auto --level L0 --repo acme/docs | jq -r .id)"
 expect_exit 0 "under an auto run at L0 (untrusted inputs)" -- "$S/notion-step" plan start "$RD" acme/docs --force
