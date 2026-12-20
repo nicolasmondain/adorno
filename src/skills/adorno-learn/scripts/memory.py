@@ -7,9 +7,9 @@ Usage: memory.py rules [--dir DIR]
   rules: every rule of the installed profile (`adorno-profile/references/*.md`, next to this skill; DIR overrides it),
   as a JSON array [{id, file, line, lead, fallback}], in file then document order.
   usage: what the run journals (`--runs`, default ~/.adorno/runs) say of that memory: per rule, how many runs and
-  agents loaded its file and which cited it in a finding; per memory file (profile, voice, Claude Code auto-memory under
-  `--memory`, default ~/.claude/projects), the runs and agents that read it; the ids cited that the profile does not
-  have (`unknown`) and the rules nobody cited (`never_cited`), with the window they are counted over.
+  agents loaded its file or cited it, and which cited it in a finding; per memory file (profile, voice, Claude Code
+  auto-memory under `--memory`, default ~/.claude/projects), the runs and agents that read it; the ids cited that the
+  profile does not have (`unknown`) and the rules nobody cited (`never_cited`), with the window they are counted over.
 
 A rule is a top-level list item (`- ` or `N. ` at column 0); nested bullets, continuation lines and blockquotes are
 not rules. Its id is `<file stem>#<slug>`, the slug of its bold lead (NFKD fold, lowercase, each run outside [a-z0-9]
@@ -20,8 +20,8 @@ Loaded: a `Read` whose path ends with `adorno-profile/references/<file>.md` (tha
 `adorno-voice/references/voice.md`, or lies in `.claude/projects/<project>/memory/` (whatever `--memory` lists: it
 sets the files listed, not the reads counted). Cited: a `produced` or `decided` finding whose `rules` names the id (a
 `merged` one names its reviewers joined, no agent). Each counts once per run and agent, whatever the number of reads or
-stages. No journal: `never_cited` is empty, nothing was counted. A line that does not parse is skipped and counted
-(`bad_lines`).
+stages; the agent is its logical id (a panel run's `<agent>@<model>` reviewer included). No journal: `never_cited` is
+empty, nothing was counted. A line that does not parse is skipped and counted (`bad_lines`).
 
 Reads, never writes; a link under the memory folder is not followed. Exit 0, 2 (wrong usage), 3 (rules: no profile
 folder, `[]` on stdout). The only implementation of the rule ids and of the usage: `learn-rules`, `learn-usage` and
@@ -160,9 +160,10 @@ def scan_run(folder):
                         reads.setdefault(found, set()).add(e["actor"])
                 elif (e["type"] == "finding" and e.get("stage") != "merged"  # merged: the reviewers joined, no agent
                       and isinstance(e.get("rules"), list) and isinstance(e.get("reviewer"), str)):
+                    citer = e["reviewer"].partition("@")[0]  # a panel run's `<agent>@<model>`: its logical id
                     for rule in e["rules"]:
                         if isinstance(rule, str):
-                            cited.setdefault(rule, set()).add(e["reviewer"])
+                            cited.setdefault(rule, set()).add(citer)
     loaded = {}
     for (kind, name), actors in reads.items():  # actors named once the whole journal is read: a spawn may come late
         agents = {agent_name(types[a]) if a in types else a for a in actors}

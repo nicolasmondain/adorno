@@ -285,6 +285,17 @@ expect_jq "a Read in enriched.jsonl counts; an agent type outside adorno's names
    and (.files[] | select(.name == "process.md") | .loaded.by) == [{run: "one", agent: "general-purpose"}]'
 expect_jq "entries that are not strings are no citation; only the .md files of a memory folder are listed" \
   '.unknown == [] and [.files[] | select(.kind == "auto-memory") | .name] == ["p/kept.md"]'
+# a panel run: review-merge names the reviewer `<agent>@<model>`, the spawn its logical id; one agent, counted once
+R4="$TMP/runs-panel"; mkdir -p "$R4/one"
+{ ev 0 '{actor: "session", type: "agent.spawn", agent: {id: "y", type: "adorno-agent-review-code"}}'
+  ev 1 '{actor: "agent:y", type: "tool.call", tool: "Read", input: "/h/.claude/skills/adorno-profile/references/process.md"}'
+  ev 2 '{actor: "session", type: "finding", reviewer: "agent:review:code@opus", stage: "produced", severity: "minor",
+         title: "t", rules: ["process#challenge-the-input"]}'
+} >"$R4/one/events.jsonl"
+expect_exit 0 "a panel run" -- "$S/learn-usage" --runs "$R4" --dir "$FIX" --memory "$TMP/none"
+expect_jq "a panel reviewer is its logical id: loaded once, cited once" \
+  '(.rules[] | select(.id == "process#challenge-the-input")) == {id: "process#challenge-the-input",
+   loaded: {count: 1}, cited: {count: 1, by: [{run: "one", agent: "agent:review:code"}]}}'
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
