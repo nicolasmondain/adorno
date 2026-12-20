@@ -25,7 +25,10 @@ while IFS= read -r pr; do
     elif jq -e '.kind == "feedback"' >/dev/null <<<"$pr"; then
       ref="$(jq -r '.repo + "#" + (.number | tostring)' <<<"$pr")"
       if ! pending="$("$ADORNO_GITHUB_DIR/pr-feedback-fetch" "$ref" |
-        jq -e 'if .pr.mine and (.pr.isDraft | not) and (.truncated | not) then .pending else error("check PR") end' |
+        jq -e 'if .pr.mine and (.pr.isDraft | not) and (.truncated | not) then
+          INDEX((.threads[], .conversation[], .reviews[]); .key) as $items
+          | .pending | map({id, author: ($items[.id] | .author // .comments[-1].author)})
+        else error("check PR") end' |
         "$seen" filter review-received -)"; then
         skip="feedback unavailable"; pending="[]"
       elif [ "$pending" = "[]" ]; then
@@ -37,8 +40,9 @@ while IFS= read -r pr; do
     {source: "github", repo, ref: (.repo + "#" + (.number | tostring)), title, waiting_since: .updatedAt,
      who_waits: .author, kind}
     | if $skip != "" then .skip = $skip
-      elif .kind == "feedback" then .pending = $pending
-        | if all($pending[]; .id | contains("/ci@")) then .kind = "ci" else . end
+      elif .kind == "feedback" then .pending = ($pending | map({id}))
+        | if all($pending[]; .id | contains("/ci@")) then .kind = "ci"
+          else .who_waits = ([$pending[].author // empty] | unique | join(", ")) end
       else . end' <<<"$pr"
 done <"$tmp/prs" >"$tmp/rows"
 
