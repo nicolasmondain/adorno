@@ -1127,14 +1127,78 @@ def main(argv):
               str(view.locator(".flag").all_text_contents()[:2]))
         controls = view.locator("button, a, input, select, textarea, form").evaluate_all(
             "(nodes) => nodes.map((n) => n.matches('button.pick') ? 'pick' : n.matches('a') && n.getAttribute('href').startsWith('#run=') ? 'run'"
-            " : n.tagName)")
-        check("... and nothing in the view acts: a rule is only selected, a run only opened",
-              set(controls) == {"pick", "run"} and controls.count("pick") == len(memory["rules"]), str(sorted(set(controls))))
-        queue = view.locator("section[aria-labelledby=memory-queue]")
-        check("the ready queue, in the server's order",
-              queue.locator("tr[data-key]").evaluate_all("(rows) => rows.map((r) => r.dataset.key)")
-              == [c["key"] for c in memory["candidates"]["items"]] != [])
-        check("... with the command that validates it, as text", queue.locator("p > code").text_content() == "/adorno-profile-learn")
+            " : n.matches('button.chip') ? 'chip' : n.matches('button.copy') ? 'copy' : n.tagName)")
+        check("... and nothing in the view acts: a rule is only selected, a run only opened, the inbox only narrowed or its command copied",
+              set(controls) == {"pick", "run", "chip", "copy"} and controls.count("pick") == len(memory["rules"]), str(sorted(set(controls))))
+
+        print("the learn inbox")
+        waiting = memory["candidates"]["items"]
+        inbox = view.locator("section[aria-labelledby=memory-inbox]")
+        cards = inbox.locator("li.point")
+        check("the inbox comes first in the view, titled with the count of every waiting point",
+              view.locator("section").first.get_attribute("aria-labelledby") == "memory-inbox"
+              and inbox.locator("#memory-inbox").text_content() == f"{len(waiting)} points waiting" and len(waiting) == 6,
+              inbox.locator("#memory-inbox").text_content())
+        check("... one card per point, ready or not, in the server's order",
+              cards.evaluate_all("(cs) => cs.map((c) => c.dataset.key)") == [c["key"] for c in waiting]
+              and {c["key"] for c in waiting} >= {"no-any", "rare-idea", "later-thing"})
+        kinds = {}
+        for c in waiting:
+            kinds[c["kind"]] = kinds.get(c["kind"], 0) + 1
+        chips = inbox.locator(".chip")
+        listed_chips = chips.evaluate_all("(cs) => cs.map((c) => [c.dataset.kind, c.textContent, c.getAttribute('aria-pressed')])")
+        check("kind chips with their counts, most first, after 'all', toggle buttons with 'all' pressed",
+              listed_chips == [["", f"all {len(waiting)}", "true"],
+                               *[[k, f"{k} {n}", "false"] for k, n in sorted(kinds.items(), key=lambda kv: -kv[1])]]
+              and inbox.locator("[role=group] > .chip").count() == len(listed_chips), str(listed_chips))
+        card = lambda key: inbox.locator(f'li.point[data-key="{key}"]')
+        seen = lambda key: card(key).evaluate("(c) => [c.querySelector('h4').textContent, c.querySelector('.route').textContent,"
+                                              " [...c.querySelectorAll('.facts > *')].map((x) => x.textContent).join(' '),"
+                                              " c.querySelector('.proposal').textContent, c.querySelector('.observation').textContent,"
+                                              " c.querySelector('.readiness').textContent]")
+        check("a ready card: its key, kind → target, seen N×, strength, first → last date, proposal, observation, 'ready to propose'",
+              seen("no-any") == ["no-any", "code → engineering-types.md", "seen 1× explicit 2026-01-26 → 2026-01-26",
+                                 "No any, ever.", "Said: never any.", "ready to propose"], str(seen("no-any")))
+        check("a point seen once: 'one more sighting'",
+              seen("rare-idea")[1:3] == ["product → product.md", "seen 1× inferred 2026-01-27 → 2026-01-27"]
+              and seen("rare-idea")[5] == "one more sighting", str(seen("rare-idea")))
+        check("a postponed point is not ready either, and says it was postponed",
+              seen("later-thing")[5] == "one more sighting" and card("later-thing").locator(".facts").text_content().endswith("postponed"),
+              str(seen("later-thing")))
+        check("... each card's readiness is the server's `ready`",
+              cards.evaluate_all("(cs) => cs.map((c) => c.querySelector('.readiness').textContent)")
+              == ["ready to propose" if c["ready"] else "one more sighting" for c in waiting])
+        view.locator("h2").focus()
+        page.keyboard.press("Tab")
+        check("Tab from the title reaches the first chip", page.evaluate("document.activeElement.matches('#memory .chip[data-kind=\"\"]')"))
+        page.focus('#memory .chip[data-kind="code"]')
+        page.keyboard.press("Enter")
+        shown_keys = lambda: cards.evaluate_all("(cs) => cs.filter((c) => !c.hidden).map((c) => c.dataset.key)")
+        check("Enter on a kind chip narrows the cards to that kind, it alone pressed, the focus kept",
+              shown_keys() == [c["key"] for c in waiting if c["kind"] == "code"]
+              and inbox.locator('.chip[aria-pressed="true"]').evaluate_all("(cs) => cs.map((c) => c.dataset.kind)") == ["code"]
+              and page.evaluate("document.activeElement.matches('#memory .chip[data-kind=\"code\"]')"), str(shown_keys()))
+        page.focus('#memory .chip[data-kind=""]')
+        page.keyboard.press("Space")
+        check("... and 'all' gives every card back", shown_keys() == [c["key"] for c in waiting]
+              and inbox.locator('.chip[aria-pressed="true"]').evaluate_all("(cs) => cs.map((c) => c.dataset.kind)") == [""])
+        for _ in range(chips.count()):
+            page.keyboard.press("Tab")
+        check("Tab past the chips reaches the command's copy button",
+              page.evaluate("document.activeElement.matches('#memory .copy')")
+              and inbox.locator(".command code").text_content() == memory["candidates"]["command"] == "/adorno-profile-learn")
+        page.keyboard.press("Enter")
+        check("the command is copied", *retried(lambda: expect(inbox.locator(".copy")).to_have_text("copied")))
+        check("... the command itself, nothing else", page.evaluate("navigator.clipboard.readText()") == "/adorno-profile-learn")
+        empty = page.evaluate("""async () => {
+            const { renderMemory } = await import('/memory.js');
+            const box = document.createElement('div');
+            renderMemory(box, { profile: true, window: { runs: 0, runs_with_rules: 0, first: '', last: '' }, bad_lines: 0, rules: [],
+              never_cited: [], unknown: [], files: [], candidates: { command: '/adorno-profile-learn', items: [] }, graph: { nodes: [], edges: [] } });
+            return [box.querySelector('#memory-inbox').textContent, box.querySelectorAll('.chip, .point').length,
+                    box.querySelector('[aria-labelledby=memory-inbox] .empty')?.textContent || ''];
+        }""")
+        check("no waiting point: '0 points waiting', no chip, no card, and says so", empty[:2] == ["0 points waiting", 0] and empty[2], str(empty))
         check("the memory files: profile, voice and auto-memory",
               view.locator("tr[data-kind]").evaluate_all("(rows) => rows.map((r) => r.dataset.kind)") == [f["kind"] for f in memory["files"]])
         check("the most used rule is selected on arrival",
@@ -1290,6 +1354,13 @@ def main(argv):
         check("the home at 320 px never scrolls sideways, its header included",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        small.goto(base + "/#memory")
+        small.wait_for_selector("#memory li.point", state="attached")
+        check("the memory and its inbox at 320 px never scroll sideways",
+              small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
+              str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        small.goto(base + "/")
+        small.wait_for_selector("#runs tr[data-run]")
         cells = small.locator("#runs tr[data-run]").first.locator("td")
         check("... and with no column heads, a row says what its agents and tokens out are",
               cells.nth(5).inner_text().endswith((" agent", " agents")) and cells.nth(6).inner_text().endswith(" out"),

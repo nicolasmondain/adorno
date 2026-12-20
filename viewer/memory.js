@@ -38,6 +38,49 @@ function table(heads, rows) {
     el("tbody", {}, ...rows));
 }
 
+// A waiting point: where it would land, how often and how strongly it was seen, when, what it proposes, and whether
+// /adorno-profile-learn would propose it now (`ready`, the server's).
+function point(c) {
+  return el("li", { class: "point", "data-key": c.key, "data-kind": c.kind },
+    el("h4", {}, el("code", { text: c.key })),
+    el("p", { class: "route", text: `${c.kind} → ${c.target}` }),
+    el("p", { class: "proposal", text: c.proposal }),
+    el("p", { class: "observation", text: c.observation }),
+    el("p", { class: "facts" }, el("span", { class: "badge", text: `seen ${c.seen}×` }), el("span", { class: "badge", text: c.strength }),
+      el("span", {}, el("time", { datetime: c.first, text: day(c.first) }), " → ", el("time", { datetime: c.last, text: day(c.last) })),
+      c.status === "later" ? el("span", { class: "badge", text: "postponed" }) : null),
+    el("p", { class: `readiness${c.ready ? " ready" : ""}`, text: c.ready ? "ready to propose" : "one more sighting" }));
+}
+
+// The points waiting for /adorno-profile-learn, ready or not, in the server's order; a kind chip narrows the cards.
+function inbox(queue) {
+  const items = queue.items;
+  const counts = new Map();
+  for (const c of items) counts.set(c.kind, (counts.get(c.kind) || 0) + 1);
+  const cards = items.map(point);
+  const chips = [];
+  const narrow = (kind) => {
+    for (const b of chips) b.setAttribute("aria-pressed", String(b.dataset.kind === kind));
+    for (const c of cards) c.hidden = Boolean(kind) && c.dataset.kind !== kind;
+  };
+  const chip = (kind, label, n) => {
+    const b = el("button", { class: "chip", "data-kind": kind, "aria-pressed": String(!kind), "aria-controls": "memory-points",
+      on: { click: () => narrow(kind) } }, label, " ", el("span", { class: "count", text: String(n) }));
+    chips.push(b);
+    return b;
+  };
+  return el("section", { class: "inbox", "aria-labelledby": "memory-inbox" },
+    el("h3", { id: "memory-inbox", text: `${items.length} ${items.length === 1 ? "point" : "points"} waiting` }),
+    el("p", { class: "note", text: "Noted by adorno-learn, not yet in the profile." }),
+    items.length === 0 ? el("p", { class: "empty", text: "No point waits: adorno-learn has nothing new to propose." }) : null,
+    items.length ? el("div", { class: "chips", role: "group", "aria-label": "Kind" }, chip("", "all", items.length),
+      ...[...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, k, n))) : null,
+    items.length ? el("ul", { class: "points", id: "memory-points" }, ...cards) : null,
+    el("p", { class: "command" }, "Decide them in the command ", el("code", { text: queue.command }), " ",
+      el("button", { class: "copy", text: "copy", "aria-label": `Copy ${queue.command}`,
+        on: { click: (e) => navigator.clipboard?.writeText(queue.command).then(() => { e.target.textContent = "copied"; }) } })));
+}
+
 function origin(o) {
   if (!o) return el("span", { class: "empty", text: "none recorded" });
   return el("span", {}, el("code", { text: o.key }), el("br"),
@@ -108,11 +151,11 @@ export function renderMemory(root, memory, rule) {
       el("td", {}, origin(r.origin)));
   });
 
-  const queue = memory.candidates;
   root.replaceChildren(
     el("h2", { text: "Memory", tabindex: "-1" }),
     el("p", { class: "note" }, `Read only. ${counted}`,
       memory.bad_lines ? ` ${memory.bad_lines} unreadable line(s) of the journals were skipped.` : ""),
+    inbox(memory.candidates),
     el("div", { class: "memory-grid" },
       el("section", { "aria-labelledby": "memory-rules" },
         el("h3", { id: "memory-rules", text: "Rules, most used first" }),
@@ -123,13 +166,6 @@ export function renderMemory(root, memory, rule) {
           ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
       rules.length ? el("section", { id: "memory-graph", "aria-labelledby": "memory-graph-title" },
         el("h3", { id: "memory-graph-title", text: "Where the rule comes from, who cited it" }), caption, graph, more) : null),
-    el("section", { "aria-labelledby": "memory-queue" },
-      el("h3", { id: "memory-queue", text: "Ready to validate" }),
-      el("p", {}, "These points wait for your decision in a session: ", el("code", { text: queue.command }), "."),
-      queue.items.length === 0 ? el("p", { class: "empty", text: "No point is ready." })
-        : table(["point", "target", "proposal", "seen"], queue.items.map((c) => el("tr", { "data-key": c.key },
-          el("td", {}, el("code", { text: c.key })), el("td", { text: c.target }), el("td", { text: c.proposal }),
-          el("td", {}, `${c.seen}× · ${c.strength}`, el("br"), el("small", { text: (c.evidence || []).join(", ") })))))),
     el("section", { "aria-labelledby": "memory-files" },
       el("h3", { id: "memory-files", text: "Memory files" }),
       memory.files.length === 0 ? el("p", { class: "empty", text: "No profile, voice or auto-memory file found." })

@@ -57,7 +57,7 @@ body.with-panel { padding-right: var(--panel-w); }
 .needs { margin-bottom: var(--gap); }
 .needs h2 { margin: 0 0 6px; font-size: var(--size); font-weight: 500; }
 .need-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--gap); margin: 0; padding: 0; list-style: none; }
-.need, .frame, .graph-frame { background: var(--surface); border: var(--rule) solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.need, .frame, .graph-frame, .point { background: var(--surface); border: var(--rule) solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .need { padding: 10px 12px; }
 .need h3 { margin: 0 0 6px; font-size: var(--size); font-weight: 500; }
 .need-count { font-family: var(--font-mono); font-weight: 700; color: var(--signal); }
@@ -316,6 +316,20 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 .pick { border: 0; background: none; padding: 0 4px; margin-left: -4px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
 .pick[aria-pressed="true"] { text-decoration: none; }
 .flag { display: inline-block; margin-left: 6px; }
+/* the learn inbox: one card per waiting point, ready ones edged with the accent */
+.points { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--gap); margin: 0; padding: 0; list-style: none; }
+.point { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; min-width: 0; }
+.point h4 { margin: 0; font-size: var(--size); font-weight: 600; }
+.point h4 code { color: var(--ink); font-size: var(--size); overflow-wrap: anywhere; }
+.point p { margin: 0; overflow-wrap: anywhere; }
+.point .route, .point .observation, .point .facts { color: var(--ink-soft); }
+.point .route { font-family: var(--font-mono); font-size: var(--size-small); }
+.point .facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-top: auto; padding-top: 4px; }
+.point .facts span:not(.badge) { font-family: var(--font-mono); font-size: var(--size-small); }
+.readiness { padding-top: 6px; border-top: var(--rule) solid var(--line); color: var(--ink-soft); font-size: var(--size-small); }
+.readiness.ready { color: var(--accent); font-weight: 600; }
+.point:has(.readiness.ready) { border-color: var(--accent); }
+.inbox .command { margin-top: var(--gap); }
 .graph-frame { overflow-x: auto; padding: var(--gap); }
 .graph { display: block; }
 .g-node rect { fill: var(--surface); stroke: var(--ink); stroke-width: var(--rule); }
