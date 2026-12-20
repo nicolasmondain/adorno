@@ -348,6 +348,8 @@ expect_jq "... plans it again" '.properties.Lifecycle == "Ongoing"'
 mkdir -p "$TMP/run-plain"; "$ROOT/src/skills/adorno-inputs/scripts/input-refs" "Add an export on acme/docs" >"$TMP/run-plain/refs.json"
 expect_exit 0 "a request without Notion page" -- "$S/notion-step" plan start "$TMP/run-plain" acme/docs
 expect_jq "... is skipped" '.skip | test("no Notion page")'
+expect_exit 0 "pr_opened without --pr-url on a request without Notion page" -- "$S/notion-step" plan pr_opened "$TMP/run-plain" acme/docs
+expect_jq "... is skipped too" '.skip | test("no Notion page")'
 expect_exit 0 "no refs.json at all" -- "$S/notion-step" plan start "$TMP" acme/docs
 expect_jq "... is skipped, saying refs.json is missing" '.skip | test("no refs.json")'
 mkdir -p "$TMP/run-bad"; printf '{ half' >"$TMP/run-bad/refs.json"

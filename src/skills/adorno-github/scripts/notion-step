@@ -62,13 +62,12 @@ fi
 
 rm -f "$dir/.notion-$step.json"   # `done` records only what this plan returns
 split_repo "${repo:-$(current_repo)}"
-props="$(repo_conf "$REPO" | jq -c --arg s "$step" '.notion_spec[$s] // empty | with_entries(select(.value != null))')"
-[ -n "$props" ] || props='{}'
+props="$(repo_conf "$REPO" | jq -c --arg s "$step" '.notion_spec[$s] // {} | with_entries(select(.value != null))')"
 [ "$step" = pr_opened ] || [ "$props" != "{}" ] || skip "$REPO sets no notion_spec.$step"
-[ "$step" != pr_opened ] || [ -n "$pr_url" ] || die "pr_opened comments the PR URL on the page: pass --pr-url" "$E_USAGE"
 [ -f "$refs" ] || skip "no refs.json in $dir (adorno-inputs saves the output of input-refs there)"
 [ -n "$page" ] || skip "the request has no Notion page ($refs)"
 if ! $force && done_entry; then skip "already done for this run ($log_file; --force to redo)"; fi
+[ "$step" != pr_opened ] || [ -n "$pr_url" ] || die "pr_opened comments the PR URL on the page: pass --pr-url" "$E_USAGE"
 
 g="$(grant "$REPO")"
 [ "$(jq -r .runs <<<"$g")" != 0 ] || die "no active run covers $REPO: start the workflow with run-begin" "$E_LEVEL"
