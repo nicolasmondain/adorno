@@ -78,7 +78,9 @@ contradictions and what to remove.
 `learn-usage` reads the run journals (`~/.adorno/runs`, or `--runs`), each once, as a stream, and prints
 `{profile, window: {runs, runs_with_rules, first, last}, bad_lines, rules: [{id, loaded, cited}], files: [{kind,
 name, loaded}], unknown, never_cited}`, where `cited` and a file's `loaded` are `{count, by: [{run, agent}]}`, sorted,
-and a rule's `loaded` is `{count}`, its file's count (who loaded it: that file's `by`).
+and a rule's `loaded` is `{count}`, its file's loaders united with its citers, once per run and agent (a citer had
+the rule in context, from the always-on summary if not its file), so `cited.count` never exceeds it (who loaded the
+file: that file's `by`).
 
 - **Loaded**, per file: a `Read` of `adorno-profile/references/<file>.md` (kind `profile`; each of its rules counts as
   loaded), of `adorno-voice/references/voice.md` (`voice`), or of a file of `.claude/projects/<project>/memory/`

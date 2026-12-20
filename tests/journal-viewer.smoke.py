@@ -1121,9 +1121,9 @@ def main(argv):
               str(view.locator("section[aria-labelledby=memory-rules] thead th").all_text_contents()))
         usage = {r["id"]: (r["cited"]["count"], r["loaded"]["count"]) for r in memory["rules"]}
         ratios = rows.evaluate_all("(rows) => rows.map((r) => [r.cells[1].firstChild.textContent, r.cells[2].textContent, r.cells[3].textContent])")
-        check("... each row its counts and the share of its loads that cited it, '–' when never loaded",
+        check("... each row its counts and the share of its loads that cited it, '–' when never loaded, never above 100 %",
               ratios == [[str(usage[i][0]), str(usage[i][1]), f"{round(100 * usage[i][0] / usage[i][1])}%" if usage[i][1] else "–"] for i in shown]
-              and any(c for c, _ in usage.values()), str(ratios))
+              and any(c for c, _ in usage.values()) and all(c <= n for c, n in usage.values()), str(ratios))
         flagged = view.locator("tr[data-rule]:has(.flag)")
         runs_counted = memory["window"]["runs"]
         check("a never-cited rule is flagged with the window it is counted over",

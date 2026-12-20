@@ -219,8 +219,9 @@ def usage(scans, profile_rules, files):
         "window": {"runs": len(scans), "runs_with_rules": sum(1 for s in scans if s["has_rules"]),
                    "first": min(firsts, default=None), "last": max(lasts, default=None)},
         "bad_lines": sum(s["bad_lines"] for s in scans),
-        # a rule's loads are its file's: who loaded it is on files[] only, not copied into each rule
-        "rules": [{"id": r["id"], "loaded": {"count": len(loaded.get(("profile", r["file"]), ()))},
+        # a rule's loads are its file's united with its citers (who cites it had it in context, from the always-on
+        # summary if not its file), so it is never more cited than loaded; who loaded the file is on files[] only
+        "rules": [{"id": r["id"], "loaded": {"count": len(loaded.get(("profile", r["file"]), set()) | cited.get(r["id"], set()))},
                    "cited": counted(cited.get(r["id"], ()))} for r in profile_rules or []],
         "files": [{"kind": f["kind"], "name": f["name"], "loaded": counted(loaded.get((f["kind"], f["name"]), ()))}
                   for f in sorted(files, key=lambda f: (KINDS.index(f["kind"]), f["name"]))],

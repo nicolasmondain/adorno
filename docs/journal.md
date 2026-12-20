@@ -82,7 +82,8 @@ carries `rules`, their ids (`<file stem>#<slug>`, e.g. `engineering-scale#tenant
 decisions are recorded as findings of stage `decided` next to the `produced` and `merged` ones. The ids come from
 `adorno-learn/scripts/learn-rules`: the slug of a rule's bold lead, so rewording a lead changes its id and its past
 citations no longer match. `learn-usage` counts, per rule, the runs and agents that cited it and those that loaded
-its file; the viewer's memory view draws the same numbers. Journals written before this carry no `rules`: they cite
+it: its file's loaders and its citers, who had it in context from the always-on summary if not its file, so a rule
+is never more cited than loaded; the viewer's memory view draws the same numbers. Journals written before this carry no `rules`: they cite
 nothing. Format: the [`adorno-journal` skill](../src/skills/adorno-journal/SKILL.md); counting:
 the [`adorno-learn` skill](../src/skills/adorno-learn/SKILL.md#usage).
 
@@ -172,8 +173,8 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   - **Rule health**: the tally (rules, how many cited) and, while some counted runs recorded no citation, a "measure
     still filling" box: for most rules, "never cited" then means "not measured yet". One square per rule, grouped by
     profile file, in three states: cited, loaded but not cited, not loaded. A square opens the rule's side panel.
-  - **Most cited**: the rules, most cited first, each with how many runs and agents cited it, how many loaded it and
-    the ratio of the two. Only a rule nobody cited over the runs counted is flagged (a hint to read, never a reason to
+  - **Most cited**: the rules, most cited first, each with how many runs and agents cited it, how many loaded it (its
+    file's loaders and its citers) and the ratio of the two, never above 100 %. Only a rule nobody cited over the runs counted is flagged (a hint to read, never a reason to
     remove a rule). A row opens the side panel too.
   - **Memory files**, by kind (profile, voice, auto-memory), with size, date and loads.
   - **The rule side panel**, opened from a square or a row, its address `#memory&rule=<id>` (the Story's "Rules

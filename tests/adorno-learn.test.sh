@@ -227,6 +227,11 @@ expect_jq "a finding with rules cites once per run and agent across its stages" 
      {run: "memory-20260202T090000-4001-1", agent: "agent:review:api"}]}
    and (.rules[] | select(.id == "engineering-scale#tenant-key-first") | .cited.by)
      == [{run: "memory-20260201T100000-4000-1", agent: "agent:adorno"}]'
+expect_jq "a rule's citers loaded it too (they had it in context, from the summary if not its file), once per run and agent: never more cited than loaded" \
+  '(.rules[] | select(.id == "personality#opinion-after-the-source") | .loaded) == {count: 3}
+   and (.files[] | select(.name == "personality.md") | .loaded.count) == 2
+   and (.rules[] | select(.id == "process#proof-before-merge") | .loaded) == {count: 2}
+   and all(.rules[]; .cited.count <= .loaded.count)'
 expect_jq "a merged finding cites nothing: the agents credited are the ones that produced or decided it" \
   '[.rules[].cited.by[].agent] | unique == ["agent:adorno", "agent:review:api", "agent:review:code"]'
 expect_jq "an id the profile does not have is unknown; the rules nobody cited are flagged, in learn-rules order" \
@@ -276,7 +281,7 @@ expect_jq "one run: active and a link are not runs" '.window == {runs: 1, runs_w
   first: "2026-03-01T10:00:00.000Z", last: "2026-03-01T10:00:02.000Z"}'
 expect_jq "a Read in enriched.jsonl counts; an agent type outside adorno's names is kept as recorded" \
   '(.rules[] | select(.id == "process#challenge-the-input")) == {id: "process#challenge-the-input",
-   loaded: {count: 1}, cited: {count: 1, by: [{run: "one", agent: "agent:review:code"}]}}
+   loaded: {count: 2}, cited: {count: 1, by: [{run: "one", agent: "agent:review:code"}]}}
    and (.files[] | select(.name == "process.md") | .loaded.by) == [{run: "one", agent: "general-purpose"}]'
 expect_jq "entries that are not strings are no citation; only the .md files of a memory folder are listed" \
   '.unknown == [] and [.files[] | select(.kind == "auto-memory") | .name] == ["p/kept.md"]'
