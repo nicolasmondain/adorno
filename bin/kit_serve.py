@@ -602,9 +602,11 @@ def memory_of(runs, profile, memory, scans):
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as f:
             candidates = json.load(f)
-        # shortcut: the shape only, not each entry's fields (the learn-* scripts write them); check them if a hand edit ever breaks one
+        # shortcut: the shape and the `seen` the sort reads, not each entry's other fields (the learn-* scripts write them); check them if a hand edit ever breaks one
         if not isinstance(candidates, dict) or not all(isinstance(c, dict) for c in candidates.values()):
             raise ValueError("candidates.json: not an object of objects")
+        if any("seen" in c and type(c["seen"]) is not int for c in candidates.values()):  # bool is not a count
+            raise ValueError("candidates.json: a seen that is not a count")
     landed = {}
     for c in sorted(candidates.values(), key=lambda c: c.get("decided") or ""):
         if c.get("status") == "accepted" and isinstance(c.get("landed"), str):

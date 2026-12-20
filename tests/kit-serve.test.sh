@@ -24,7 +24,7 @@ expect_exit() {
 expect_jq() { if jq -e "$2" >/dev/null 2>&1 <<<"$out"; then ok "$1"; else ko "$1" "$2 on: $(head -c 400 <<<"$out")"; fi; }
 # get PATH [curl options…] — the request as written (no path clean-up); status in $code, body in $out, headers in $TMP/head
 get() {
-  local path="$1"; shift
+  local path="$1"; shift; : >"$TMP/body"   # a dropped connection leaves no previous answer to read
   code="$(curl -s --path-as-is -o "$TMP/body" -D "$TMP/head" -w '%{http_code}' "$@" "$URL$path")"
   out="$(cat "$TMP/body")"
 }
@@ -463,6 +463,10 @@ printf '[]' >"$MH/learn/candidates.json"
 status 500 /api/memory; expect_jq "a candidates file of the wrong shape: the same answer, never a dropped connection" '.error == "could not read"'
 grep -q "^kit serve: /api/memory: candidates.json: not an object of objects$" "$TMP/serve5.err" \
   && ok "... and its cause on the server's stderr" || ko "the server dropped the cause of its 500" "$(cat "$TMP/serve5.err")"
+for seen in '"2"' null true; do
+  printf '{"k": {"key": "k", "status": "later", "seen": %s}}' "$seen" >"$MH/learn/candidates.json"
+  status 500 /api/memory; expect_jq "a waiting point whose seen is $seen, not a count: the same answer, never a dropped connection" '.error == "could not read"'
+done
 "${KIT[@]}" serve --port 0 --runs "$TMP/nothing/runs" --profile "$TMP/nothing/profile" --memory "$TMP/nothing/projects" >"$TMP/url6" 2>"$TMP/serve6.err" &
 SERVERS="$SERVERS $!"; URL="$(wait_url "$TMP/url6")"
 status 200 /api/memory
