@@ -74,7 +74,12 @@ function inbox(queue) {
     items.length ? el("ul", { class: "points", id: "memory-points" }, ...cards) : null,
     el("p", { class: "command" }, "Decide them in the command ", el("code", { text: queue.command }), " ",
       el("button", { class: "copy", text: "copy",
-        on: { click: (e) => navigator.clipboard?.writeText(queue.command).then(() => { e.target.textContent = "copied"; }) } })));
+        on: { click: (e) => {
+          const say = (text) => { e.target.textContent = text; };
+          // no clipboard API (an insecure origin) or a refused write: said on the button, never a silent no-op
+          if (!navigator.clipboard) return say("copy refused: select the command");
+          navigator.clipboard.writeText(queue.command).then(() => say("copied"), () => say("copy refused: select the command"));
+        } } })));
 }
 
 // A rule's state over the window: cited, loaded (its file was loaded) but not cited, or not loaded at all.

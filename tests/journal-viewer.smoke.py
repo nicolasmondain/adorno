@@ -1196,6 +1196,15 @@ def main(argv):
         page.keyboard.press("Enter")
         check("the command is copied", *retried(lambda: expect(inbox.locator(".copy")).to_have_text("copied")))
         check("... the command itself, nothing else", page.evaluate("navigator.clipboard.readText()") == "/adorno-profile-learn")
+        for case, stub in (("refused", "navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))"),
+                           ("missing", "Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })")):
+            page.evaluate(f"{stub}; document.querySelector('#memory .command .copy').textContent = 'copy'")
+            before = len(problems)
+            page.keyboard.press("Enter")
+            check(f"a clipboard {case}: the button says it, never a silent no-op",
+                  *retried(lambda: expect(inbox.locator(".copy")).to_have_text("copy refused: select the command")))
+            check("... and no page error", len(problems) == before, str(problems[before:]))
+        page.evaluate("delete navigator.clipboard; delete navigator.clipboard.writeText")  # the real clipboard back
         empty = page.evaluate("""async () => {
             const { renderMemory } = await import('/memory.js');
             const box = document.createElement('div');
