@@ -13,8 +13,8 @@ lanes, totals, the compression of idle time); the viewer only draws.
                                  the agents' families), totals, PR, guard refusals, and its story: reviews (round,
                                  verdict, findings by severity), outcome, time share per agent, rule ids cited
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
-  GET /api/memory                the owner's memory: the profile's rules with their usage and origin, the ready queue,
-                                 the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
+  GET /api/memory                the owner's memory: the profile's rules with their usage and origin, the waiting
+                                 points (each ready or not), the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
   GET /icon.svg                  the adorno icon (docs/assets/icon/adorno.svg, its one copy): the header's and the favicon
   GET /…                         the viewer's own files
 """
@@ -584,10 +584,11 @@ def normalize(name, folder):
 # ── the owner's memory ────────────────────────────────────────────────────────────────────────────────────────────
 
 def memory_of(runs, profile, memory, scans):
-    """What `learn-rules`, `learn-usage` and `learn-list --ready` print, computed by the same code (memory.py), plus
-    what they do not: each rule's `origin` (the first accepted candidate that `landed` on it), the files' size and
-    date, and the graph rule ← candidate, run. The candidates are the ones next to the runs folder; `profile` or
-    `memory` None: that part is empty. `scans`: {folder: (stamp, scan)}, a journal is read again only when it changed."""
+    """What `learn-rules`, `learn-usage` and `learn-list` print, computed by the same code (memory.py), plus what they
+    do not: each waiting point's `ready` (true for the ones `learn-list --ready` lists), each rule's `origin` (the
+    first accepted candidate that `landed` on it), the files' size and date, and the graph rule ← candidate, run. The
+    candidates are the ones next to the runs folder; `profile` or `memory` None: that part is empty. `scans`:
+    {folder: (stamp, scan)}, a journal is read again only when it changed."""
     current = []
     for folder in mem.run_folders(runs).values():
         now = stamp(folder)
@@ -616,8 +617,8 @@ def memory_of(runs, profile, memory, scans):
         st = on_disk[(f["kind"], f["name"])]
         f["size"] = st.st_size
         f["modified"] = datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    # the queue is validated there, never here: the server and the viewer only read
-    out["candidates"] = {"command": "/adorno-profile-learn", "items": mem.ready(candidates)}
+    # the points are decided there, never here: the server and the viewer only read
+    out["candidates"] = {"command": "/adorno-profile-learn", "items": mem.waiting(candidates)}
     nodes, edges = {}, []
     for r in out["rules"]:
         rule = "rule:" + r["id"]

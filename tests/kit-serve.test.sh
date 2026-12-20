@@ -411,8 +411,10 @@ expect_jq "the rules: where they are, how they are used, the candidate each came
 expect_jq "never cited, with the window it is counted over" \
   '.window == {runs: 2, runs_with_rules: 2, first: "2026-02-01T10:00:00.000Z", last: "2026-02-02T09:00:25.000Z"}
    and (.never_cited | index("engineering-scale#batch-never-per-item-i-o")) != null and .unknown == ["process#retired-rule"]'
-expect_jq "the ready queue, with the command that validates it: explicit first, then most seen, ties in file order" \
-  '.candidates.command == "/adorno-profile-learn" and [.candidates.items[].key] == ["no-any", "batch-reads", "page-size", "cursor-tests"]'
+expect_jq "every waiting point (pending, later), with the command that validates them: explicit first, then most seen, ties in file order" \
+  '.candidates.command == "/adorno-profile-learn"
+   and [.candidates.items[] | [.key, .ready]] == [["later-thing", false], ["no-any", true], ["batch-reads", true], ["page-size", true],
+     ["cursor-tests", true], ["rare-idea", false]]'
 expect_jq "the memory files, with their size and date; a link under the memory folder is not followed" \
   '[.files[] | [.kind, .name]] == [["profile", "engineering-scale.md"], ["profile", "personality.md"], ["profile", "process.md"],
      ["voice", "voice.md"], ["auto-memory", "-synthetic-app/MEMORY.md"], ["auto-memory", "-synthetic-app/feedback.md"],
@@ -430,11 +432,12 @@ expect_jq "the graph: every rule, the candidates that landed on one, the runs th
      {from: "run:memory-20260201T100000-4000-1", to: "rule:process#proof-before-merge"},
      {from: "run:memory-20260202T090000-4001-1", to: "rule:personality#opinion-after-the-source"}]'
 "$L/learn-rules" --dir "$MP" >"$TMP/rules.json"; "$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
-HOME="$TMP/memory-home" "$L/learn-list" --ready >"$TMP/ready.json"
-jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/usage.json" --slurpfile q "$TMP/ready.json" \
-  '[$a.rules[] | {id, file, line, lead, fallback}] == $r[0] and $a.candidates.items == $q[0]
+HOME="$TMP/memory-home" "$L/learn-list" >"$TMP/waiting.json"; HOME="$TMP/memory-home" "$L/learn-list" --ready >"$TMP/ready.json"
+jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/usage.json" --slurpfile w "$TMP/waiting.json" --slurpfile q "$TMP/ready.json" \
+  '[$a.rules[] | {id, file, line, lead, fallback}] == $r[0] and ($a.candidates.items | map(del(.ready))) == $w[0]
+   and ($a.candidates.items | map(select(.ready == true) | del(.ready))) == $q[0] and all($a.candidates.items[]; .ready | type == "boolean")
    and ($a | del(.candidates, .graph) | .rules |= map({id, loaded, cited}) | .files |= map(del(.size, .modified))) == $u[0]' >/dev/null \
-  && ok "the same rules as learn-rules, the same usage as learn-usage, the same queue as learn-list --ready" \
+  && ok "the same rules as learn-rules, the same usage as learn-usage, the same points as learn-list, ready exactly as learn-list --ready" \
   || ko "the memory differs from the scripts" "$(head -c 300 <<<"$out")"
 memory="$out"
 for m in "$M1" "$M2"; do

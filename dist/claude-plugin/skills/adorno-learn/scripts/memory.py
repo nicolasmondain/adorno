@@ -229,12 +229,13 @@ def usage(scans, profile_rules, files):
     }
 
 
-def ready(candidates):
-    """The candidates worth proposing now, as `learn-list --ready` lists them (its jq is the other copy, kept equal by
-    tests/kit-serve.test.sh): pending, said explicitly or seen at least twice; explicit first, then most seen, equal
-    ones in the file's order."""
-    found = [c for c in candidates.values()
-             if c.get("status") == "pending" and (c.get("strength") == "explicit" or c.get("seen", 0) >= 2)]
+def waiting(candidates):
+    """The points waiting for a decision, as `learn-list` lists them (pending or later), each with `ready`: true
+    exactly for the ones `learn-list --ready` lists, worth proposing now (pending, said explicitly or seen at least
+    twice). Explicit first, then most seen, equal ones in the file's order. Its jq is the other copy, kept equal by
+    tests/kit-serve.test.sh."""
+    found = [dict(c, ready=c.get("status") == "pending" and (c.get("strength") == "explicit" or c.get("seen", 0) >= 2))
+             for c in candidates.values() if c.get("status") in ("pending", "later")]
     return sorted(found, key=lambda c: (c.get("strength") != "explicit", -c.get("seen", 0)))
 
 
