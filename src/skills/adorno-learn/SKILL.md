@@ -56,7 +56,7 @@ output cites, then what `scripts/learn-list --ready` holds, if anything. Never i
 | `learn-note …` | record or reinforce a candidate |
 | `learn-diff review owner/repo#N review-final.json` | compare the inline draft with the owner's submitted review |
 | `learn-diff replies owner/repo#N PATH/replies` | compare reply drafts with the owner's posted replies |
-| `learn-list [--ready\|--all] [--by-file]` | pending candidates, most supported first; `--ready` = explicit or seen twice; `--by-file` groups them by target file, `#section` dropped: `[{file, points}]` |
+| `learn-list [--ready\|--all\|--key KEY] [--by-file]` | pending candidates, most supported first; `--ready` = explicit or seen twice; `--key` = that one point if pending or later, ready or not, `[]` for an unknown or decided key; `--by-file` groups them by target file, `#section` dropped: `[{file, points}]` |
 | `learn-decide KEY accepted\|rejected\|later [NOTE] [--landed FILE#RULE\|FILE]` | the owner's decision; a rejected key stays rejected; `--landed` (accepted only) stores where the point was written: a rule id from `learn-rules`, or the stem of a file without rule ids (`voice`, `20-owner`) |
 | `learn-purge` | deletes the weak signals (pending, inferred, seen once) not seen for 90 days; lists the stale `later` points, never deleted |
 | `learn-rules [--dir DIR]` | the profile's rules with their stable ids, `[{id, file, line, lead, fallback}]`; read-only; exit 3 and `[]` without a profile |

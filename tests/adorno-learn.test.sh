@@ -410,6 +410,27 @@ expect_jq "two shortened texts share a voice key" '[.[] | select(.origin=="learn
 printf '%s\n' '{"repo":"acme/docs","pr":{"number":41}}' >"$TMP/pr/feedback.json"
 expect_exit 1 "refuses feedback from another PR" -- "$S/learn-diff" replies acme/docs#42 "$replies"
 
+echo "one point, by key"
+cp "$MEMFIX/learn/candidates.json" "$F"
+expect_exit 0 "a pending point that is ready" -- "$S/learn-list" --key batch-reads
+if jq -e --slurpfile c "$F" '. == [$c[0]["batch-reads"]]' >/dev/null 2>&1 <<<"$out"
+then ok "that point alone, whole, in an array"; else ko "that point alone, whole, in an array" "$out"; fi
+expect_exit 0 "a pending point not ready yet" -- "$S/learn-list" --key rare-idea
+expect_jq "listed all the same" '[.[].key] == ["rare-idea"]'
+expect_exit 0 "a point put off" -- "$S/learn-list" --key later-thing
+expect_jq "listed" '[.[].key] == ["later-thing"]'
+expect_exit 0 "a decided point" -- "$S/learn-list" --key tenant-filter
+expect_jq "decided: empty" '. == []'
+expect_exit 0 "an unknown key" -- "$S/learn-list" --key nope
+expect_jq "unknown: empty" '. == []'
+expect_exit 2 "--key with --ready" -- "$S/learn-list" --key batch-reads --ready
+expect_exit 2 "--all then --key" -- "$S/learn-list" --all --key batch-reads
+expect_exit 2 "--key without a value" -- "$S/learn-list" --key
+if grep -q 'usage' "$TMP/err"; then ok "usage said on stderr"; else ko "usage said on stderr" "$(cat "$TMP/err")"; fi
+expect_exit 2 "--key followed by an option" -- "$S/learn-list" --key --by-file
+rm "$F"
+expect_exit 2 "usage checked before the candidates file" -- "$S/learn-list" --key
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
