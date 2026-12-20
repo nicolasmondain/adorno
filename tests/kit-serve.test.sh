@@ -223,6 +223,9 @@ out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import 
 print(json.dumps(kit_serve.normalize("rounds", sys.argv[2])))' "$ROOT/bin" "$TMP/rounds")"
 expect_jq "a fix round is the round of the review that follows it only, not of every later one" \
   '[.story.reviews[] | .round] == [null, 1, null]'
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.step_index([{"index": 1, "start": 0, "end": 100}, {"index": 2, "start": 10, "end": 20}], [5, 15, 50, 200])))' "$ROOT/bin")"
+expect_jq "a time in a step inside another is the inner one, and back in the outer once it ends; after both, none" '. == [1, 2, 1, null]'
 status 200 "/api/runs/$F1"
 expect_jq "each event names the step it happened in, the latest started that holds it; outside every step, no key" \
   '.steps as $s | all(.events[]; .t as $t | [$s[] | select(.start <= $t and $t <= .end)] as $in
