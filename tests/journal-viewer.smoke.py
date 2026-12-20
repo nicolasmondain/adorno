@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import urllib.request
+from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
 
 NO_BROWSER = 77
@@ -1082,10 +1083,11 @@ def main(argv):
               str(cited.all_text_contents()))
         cited.nth(2).focus()
         page.keyboard.press("Enter")
-        page.wait_for_selector("#memory tr[data-rule]")
-        check("... Enter on one opens the memory with that rule selected, focused",
-              *retried(lambda: (expect(page.locator('#memory .pick[aria-pressed="true"]')).to_have_attribute("data-rule", facts_story["rules_cited"][2]),
-                                expect(page.locator('#memory .pick[aria-pressed="true"]')).to_be_focused())))
+        page.wait_for_selector("#memory tr[data-rule]", state="attached")
+        check("... Enter on one opens the memory with that rule's panel open, its title focused",
+              *retried(lambda: (expect(page.locator("#rule-panel")).to_be_visible(),
+                                expect(page.locator("#rule-panel")).to_have_attribute("data-rule", facts_story["rules_cited"][2]),
+                                expect(page.locator("#rule-panel h2")).to_be_focused())))
         page.goto(f"{base}/#run={run_id}")
         page.wait_for_selector("#story .story-side")
         check("a run with no PR nor rule cited: Outcome holds its tokens only, no 'Rules cited', never null",
@@ -1129,10 +1131,11 @@ def main(argv):
               and set(view.locator(".flag").all_text_contents()) == {f"never cited in {runs_counted} runs"},
               str(view.locator(".flag").all_text_contents()[:2]))
         controls = view.locator("button, a, input, select, textarea, form").evaluate_all(
-            "(nodes) => nodes.map((n) => n.matches('button.pick') ? 'pick' : n.matches('a') && n.getAttribute('href').startsWith('#run=') ? 'run'"
+            "(nodes) => nodes.map((n) => n.matches('button.pick') ? 'pick' : n.matches('button.sq') ? 'square'"
             " : n.matches('button.chip') ? 'chip' : n.matches('button.copy') ? 'copy' : n.tagName)")
-        check("... and nothing in the view acts: a rule is only selected, a run only opened, the inbox only narrowed or its command copied",
-              set(controls) == {"pick", "run", "chip", "copy"} and controls.count("pick") == len(memory["rules"]), str(sorted(set(controls))))
+        check("... and nothing in the view acts: a rule's square or row only opens its panel, the inbox is only narrowed or its command copied",
+              set(controls) == {"pick", "square", "chip", "copy"} and controls.count("pick") == controls.count("square") == len(memory["rules"]),
+              str(sorted(set(controls))))
 
         print("the learn inbox")
         waiting = memory["candidates"]["items"]
@@ -1256,7 +1259,8 @@ def main(argv):
         never_rows = view.locator("tr[data-rule]:has(.flag)")
         check("... no control of their own: one per rule, the same on every row, no sort nor filter in the table or the squares",
               never_rows.evaluate_all("(rs) => rs.map((r) => r.querySelectorAll('button, a, input, select').length)") == [1] * never_rows.count()
-              and health.locator("button, a, input, select, textarea, [tabindex]").count() == 0
+              and health.locator("button, a, input, select, textarea, [tabindex]").evaluate_all("(ns) => ns.map((n) => n.matches('button.sq'))")
+              == [True] * len(memory["rules"])
               and view.locator("section[aria-labelledby=memory-rules] th[aria-sort], section[aria-labelledby=memory-rules] th button").count() == 0)
 
         print("the memory files")
@@ -1270,20 +1274,50 @@ def main(argv):
               str(files.locator("h4").all_text_contents()))
         check("... read only: nothing there takes an input or acts",
               files.locator("button, a, input, select, textarea, form, [contenteditable]").count() == 0)
-        check("the most used rule is selected on arrival",
-              view.locator('.pick[aria-pressed="true"]').evaluate_all("(b) => b.map((x) => x.dataset.rule)") == by_usage[:1])
+        panel = page.locator("#rule-panel")
+        check("no rule panel on arrival, and no graph drawn: nothing in SVG in the memory view",
+              panel.is_hidden() and view.locator("svg").count() == 0 and view.locator("[aria-expanded=true]").count() == 0)
         chosen = "engineering-scale#tenant-key-first"   # a candidate landed on it, the first memory run cited it
-        page.focus(f'.pick[data-rule="{chosen}"]')
-        page.keyboard.press("Enter")
-        check("Enter on another rule selects it, and only it",
-              view.locator('.pick[aria-pressed="true"]').evaluate_all("(b) => b.map((x) => x.dataset.rule)") == [chosen])
+        chosen_rule = next(r for r in memory["rules"] if r["id"] == chosen)
         labels = {n["id"]: n["label"] for n in memory["graph"]["nodes"]}
         near = [e["from"] for e in memory["graph"]["edges"] if e["to"] == f"rule:{chosen}"]
-        graph = view.locator("svg.graph")
-        drawn = {kind: graph.locator(f".g-node.{kind} title").all_text_contents() for kind in ("candidate", "rule", "run")}
-        check("its graph, in SVG: the candidates that landed on it, the rule, the runs that cited it",
-              drawn == {"candidate": [labels[n] for n in near if n.startswith("candidate:")], "rule": [labels[f"rule:{chosen}"]],
-                        "run": [labels[n] for n in near if n.startswith("run:")]} and drawn["candidate"] and drawn["run"], str(drawn))
+        square = view.locator(f'button.sq[data-rule="{chosen}"]')
+        square.focus()
+        page.keyboard.press("Enter")
+
+        def opened(opener):
+            return retried(lambda: (expect(panel).to_be_visible(), expect(panel).to_have_attribute("data-rule", chosen),
+                                    expect(panel.locator("h2")).to_be_focused(), expect(opener).to_have_attribute("aria-expanded", "true")))
+        check("Enter on a rule's square opens its panel, its title focused", *opened(square))
+        parts = panel.locator("h3").all_text_contents()
+        ran = panel.locator(".rule-runs a").evaluate_all("(as) => as.map((a) => [a.textContent, a.getAttribute('href')])")
+        check("... in three parts: the runs that cited it, each a link to its replay; the candidates that landed on it; its file:line",
+              parts == ["Cited in runs", "Candidates that landed on it", "Where it is"]
+              and ran == [[labels[n], "#" + urlencode({"run": labels[n]})] for n in near if n.startswith("run:")] != []
+              and panel.locator(".rule-candidates li").all_text_contents() == [labels[n] for n in near if n.startswith("candidate:")] != []
+              and panel.locator(".rule-at").text_content() == f"{chosen_rule['file']}:{chosen_rule['line']}"
+              and "null" not in panel.text_content(),
+              str([parts, ran, panel.locator(".rule-candidates li").all_text_contents(), panel.locator(".rule-at").text_content()]))
+        check("... and the hash names it, as the link 'Rules cited' does", page.evaluate("location.hash") == "#memory&" + urlencode({"rule": chosen}),
+              page.evaluate("location.hash"))
+        page.keyboard.press("Escape")
+        check("Escape closes it and gives the focus back to the square, the hash back to the memory",
+              *retried(lambda: (expect(panel).to_be_hidden(), expect(square).to_be_focused(), expect(square).to_have_attribute("aria-expanded", "false"),
+                                expect(page).to_have_url(base + "/#memory"))))
+        row_pick = view.locator(f'.pick[data-rule="{chosen}"]')
+        row_pick.focus()
+        page.keyboard.press("Enter")
+        check("Enter on its row in the most-cited table opens the same panel", *opened(row_pick))
+        page.keyboard.press("Escape")
+        check("... and Escape gives the focus back to that row", *retried(lambda: expect(row_pick).to_be_focused()))
+        never = memory["never_cited"][0]
+        view.locator(f'button.sq[data-rule="{never}"]').focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector(f'#rule-panel[data-rule="{never}"]')
+        check("a never-cited rule's panel tells facts only: cited in no run, nothing about removing it",
+              "No run cited it" in panel.text_content() and not re.search(r"remov|obsolet|unused|delete", panel.text_content(), re.I),
+              panel.text_content())
+        page.keyboard.press("Escape")
         capped = page.evaluate("""async () => {
             const { renderMemory } = await import('/memory.js');
             const runs = Array.from({ length: 25 }, (_, i) => ({ id: `run:r${i}`, kind: 'run', label: `r${i}` }));
@@ -1292,20 +1326,22 @@ def main(argv):
             renderMemory(box, { profile: true, window: { runs: 25, runs_with_rules: 25, first: '', last: '' }, bad_lines: 0,
               rules: [{ id: 'p#a', file: 'p.md', line: 1, lead: 'A', cited: { count: 25, by: [] }, loaded: { count: 0, by: [] }, origin: null }],
               never_cited: [], unknown: [], files: [], candidates: { command: '/adorno-profile-learn', items: [] },
-              graph: { nodes, edges: nodes.slice(1).map((n) => ({ from: n.id, to: 'rule:p#a' })) } });
-            return [[...box.querySelectorAll('.g-node')].map((n) => n.classList[1]), box.querySelector('#memory-graph > p:last-child').textContent];
+              graph: { nodes, edges: nodes.slice(1).map((n) => ({ from: n.id, to: 'rule:p#a' })) } }, 'p#a');
+            const p = box.querySelector('#rule-panel');
+            return [p.querySelectorAll('.rule-candidates li').length, p.querySelectorAll('.rule-runs li').length, p.querySelector('.more').textContent];
         }""")
-        check("a rule with more than 20 neighbours draws 20, its candidates first, then says how many more",
-              capped == [["candidate", "rule", *["run"] * 19], "+6 more"], str(capped))
+        check("a rule with more than 20 neighbours lists 20, its candidates first, then says how many more", capped == [1, 19, "+6 more"], str(capped))
 
         print("from the memory to a run, and a finding's rules")
-        run_link = graph.locator("a.g-node.run").first
+        square.focus()
+        page.keyboard.press("Enter")
+        run_link = panel.locator(".rule-runs a").first
         cited_in = run_link.get_attribute("href").removeprefix("#run=")
         run_link.focus()
         page.keyboard.press("Enter")
         page.wait_for_selector("#story .story-phase")
-        check("Enter on a run of the graph opens it, on Story", view.is_hidden() and page.locator("#to-memory").get_attribute("aria-current") is None
-              and page.locator("#story").is_visible())
+        check("Enter on a run of the panel opens it, on Story", view.is_hidden() and page.locator("#to-memory").get_attribute("aria-current") is None
+              and page.locator("#story").is_visible() and page.evaluate("location.hash").startswith(f"#run={cited_in}"))
         page.click("#tab-lanes")
         cited = api(base, f"/api/runs/{cited_in}")
         finding = next(e for e in cited["events"] if e["type"] == "finding" and chosen in e["d"].get("rules", []))
@@ -1428,6 +1464,13 @@ def main(argv):
         check("the memory and its inbox at 320 px never scroll sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        small.goto(base + "/#memory&" + urlencode({"rule": "engineering-scale#tenant-key-first"}))
+        small.wait_for_selector("#rule-panel:not([hidden])", state="attached")
+        spans = small.evaluate("""() => { const r = document.getElementById('rule-panel').getBoundingClientRect();
+            return [Math.round(r.left), Math.round(r.right), Math.round(r.bottom), window.innerWidth, window.innerHeight,
+                    document.documentElement.scrollWidth]; }""")
+        check("... nor with a rule's panel open, which takes the bottom of the window, full width, like the inspector",
+              spans[0] == 0 and spans[1] == spans[3] and spans[2] == spans[4] and spans[5] <= spans[3], str(spans))
         small.goto(base + "/")
         small.wait_for_selector("#runs tr[data-run]")
         cells = small.locator("#runs tr[data-run]").first.locator("td")

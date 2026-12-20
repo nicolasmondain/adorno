@@ -1,17 +1,14 @@
 // The owner's memory, as `GET /api/memory` returns it (bin/kit_serve.py › memory_of): the profile's rules by use, each
 // with the candidate it came from, the rules never cited over the window, the points waiting for
-// /adorno-profile-learn, the memory files, and the local graph of one rule. It only reads: no control here changes a
-// rule or decides a point, that is done in the command.
+// /adorno-profile-learn, the memory files, and one rule's side panel (its runs, the candidates that landed on it, where
+// it is). It only reads: no control here changes a rule or decides a point, that is done in the command.
 
-import { el, svg } from "./dom.js";
-import { CHAR_W, formatCount } from "./model.js";
+import { el } from "./dom.js";
+import { formatCount } from "./model.js";
 
-const NEIGHBOURS = 20; // nodes drawn around the selected rule, then "+N more"
-const LABEL = 32;      // characters of a node's label, then "…" (the whole label in its title)
-const ROW = 28, NODE_H = 22, HEAD = 22, PAD = 8, RAIL = 6, INDENT = 24; // px of the graph
+const NEIGHBOURS = 20; // runs and candidates listed in a rule's panel, then "+N more"
 
 const day = (iso) => (iso || "").slice(0, 10);
-const cut = (text) => (text.length > LABEL ? `${text.slice(0, LABEL - 1)}…` : text);
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // Most cited first, then most loaded; equals keep the profile's order (the sort is stable).
@@ -25,7 +22,6 @@ export function around(graph, id) {
   const all = graph.edges.filter((e) => e.to === `rule:${id}`).map((e) => nodes.get(e.from));
   const shown = [...all.filter((n) => n.kind === "candidate"), ...all.filter((n) => n.kind === "run")].slice(0, NEIGHBOURS);
   return {
-    rule: nodes.get(`rule:${id}`),
     candidates: shown.filter((n) => n.kind === "candidate"),
     runs: shown.filter((n) => n.kind === "run"),
     more: all.length - shown.length,
@@ -87,12 +83,12 @@ const stateOf = (r) => (r.cited.count ? STATES[0] : r.loaded.count ? STATES[1] :
 
 // How the profile's rules are used: the tally, the "measure still filling" box while some counted runs recorded no
 // citation, one square per rule grouped by profile file, and the legend. Never-cited rules are told, never judged:
-// no control, sort or filter of their own here.
-function health(rules, w) {
+// no control, sort or filter of their own here: a square, like any, only opens its rule's panel.
+function health(rules, w, opener) {
   const square = (r) => {
     const [state, said] = stateOf(r);
-    return el("li", { class: `sq ${state}`, "data-rule": r.id, title: `${r.lead} (${r.id}): ${said}` },
-      el("span", { class: "sr", text: `${r.lead}: ${said}` }));
+    return el("li", {}, opener(el("button", { class: `sq ${state}`, "data-rule": r.id, title: `${r.lead} (${r.id}): ${said}` },
+      el("span", { class: "sr", text: `${r.lead}: ${said}` }))));
   };
   return el("section", { class: "health", "aria-labelledby": "memory-health" },
     el("h3", { id: "memory-health", text: "Rule health" }),
@@ -106,39 +102,29 @@ function health(rules, w) {
       el("ul", { class: "squares" }, ...of.map(square)))));
 }
 
-// One column, so it fits beside the rules: the candidates, the rule, the runs that cited it, joined by one rail on
-// the left (candidate → rule ← run). A run is a link to its replay.
-function drawGraph(near) {
-  const groups = [["candidates", near.candidates, "candidate"], ["rule", [near.rule], "rule"], ["cited in runs", near.runs, "run"]];
-  const w = Math.max(...[near.rule, ...near.candidates, ...near.runs].map((n) => cut(n.label).length)) * CHAR_W + 2 * PAD;
-  const box = (n, y, kind) => {
-    const parts = [svg("title", { text: n.label }), svg("rect", { x: INDENT, y, width: w, height: NODE_H }),
-      svg("text", { x: INDENT + PAD, y: y + NODE_H / 2, text: cut(n.label) })];
-    return kind === "run"
-      ? svg("a", { class: "g-node run", href: `#${new URLSearchParams({ run: n.id.slice("run:".length) })}` }, ...parts)
-      : svg("g", { class: `g-node ${kind}` }, ...parts);
-  };
-  const marks = [];
-  const mids = [];
-  let y = 0;
-  for (const [title, nodes, kind] of groups) {
-    marks.push(svg("text", { class: "g-col", x: INDENT, y: y + HEAD / 2, text: title }));
-    y += HEAD;
-    if (!nodes.length) marks.push(svg("text", { class: "g-none", x: INDENT + PAD, y: y + NODE_H / 2, text: "none" }));
-    for (const n of nodes) {
-      marks.push(box(n, y, kind));
-      mids.push(y + NODE_H / 2);
-      y += ROW;
-    }
-    if (!nodes.length) y += ROW;
-  }
-  const edges = mids.length < 2 ? [] : [svg("line", { class: "g-edge", x1: RAIL, y1: mids[0], x2: RAIL, y2: mids.at(-1) }),
-    ...mids.map((m) => svg("line", { class: "g-edge", x1: RAIL, y1: m, x2: INDENT, y2: m }))];
-  return svg("svg", { class: "graph", width: INDENT + Math.max(w, ...groups.map(([title]) => title.length * CHAR_W)), height: y }, ...edges, ...marks);
+// A rule's side panel: the runs that cited it (each a link to its replay), the candidates that landed on it, and where
+// it is in the profile. Facts only: a rule no run cited is told so, never judged.
+function rulePanel(memory, r, onClose) {
+  const near = around(memory.graph, r.id);
+  const list = (cls, items, none) => (items.length ? el("ul", { class: cls }, ...items) : el("p", { class: "note", text: none }));
+  return [
+    el("header", {}, el("h2", { text: r.lead, tabindex: "-1" }),
+      el("button", { class: "close", text: "close", "aria-label": "Close the rule", on: { click: onClose } })),
+    el("p", { class: "label" }, el("code", { text: r.id }), ` · cited ${r.cited.count}, loaded ${r.loaded.count}`),
+    el("h3", { text: "Cited in runs" }),
+    list("rule-runs", near.runs.map((n) => el("li", {}, el("a", { href: `#${new URLSearchParams({ run: n.id.slice("run:".length) })}`, text: n.label }))),
+      `No run cited it over the ${plural(memory.window.runs, "run")} counted.`),
+    near.more ? el("p", { class: "note more", text: `+${near.more} more` }) : null,
+    el("h3", { text: "Candidates that landed on it" }),
+    list("rule-candidates", near.candidates.map((n) => el("li", {}, el("code", { text: n.label }))), "None recorded."),
+    el("h3", { text: "Where it is" }),
+    el("p", {}, el("code", { class: "rule-at", text: `${r.file}:${r.line}` })),
+  ].filter(Boolean);
 }
 
-// Fills `root` from the memory, `rule` selected if the profile holds it (else the most used); selecting a rule
-// redraws its graph, nothing else changes.
+// Fills `root` from the memory, `rule`'s panel open if the profile holds it. A rule's square or row opens its panel and
+// the hash names it (#memory&rule=<id>, as Story's "Rules cited" links); closing it gives the focus back to its opener.
+// Returns the closing, for Escape.
 export function renderMemory(root, memory, rule) {
   const w = memory.window;
   const never = new Set(memory.never_cited);
@@ -146,22 +132,37 @@ export function renderMemory(root, memory, rule) {
   const counted = w.runs
     ? `Counted over ${plural(w.runs, "run")} from ${day(w.first)} to ${day(w.last)}, ${w.runs_with_rules} with citations; a count is one per run and agent.`
     : "No run journal yet: nothing is counted.";
-  const graph = el("div", { class: "graph-frame" });
-  const caption = el("p", { class: "note", "aria-live": "polite" });
-  const more = el("p", { class: "note" });
-  const picks = [];
+  const panel = el("aside", { id: "rule-panel", "aria-label": "Rule", hidden: true });
+  const openers = [];
+  let back = null;
 
-  const select = (id) => {
-    for (const b of picks) b.setAttribute("aria-pressed", String(b.dataset.rule === id));
-    const near = around(memory.graph, id);
-    graph.replaceChildren(drawGraph(near));
-    caption.textContent = `${near.rule.label}: ${plural(near.candidates.length, "candidate")} landed on it, cited in ${plural(near.runs.length, "run")}.`;
-    more.textContent = near.more ? `+${near.more} more` : "";
+  const close = () => {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    for (const b of openers) b.setAttribute("aria-expanded", "false");
+    history.replaceState(null, "", "#memory");
+    back?.focus();
+  };
+  const open = (r, from) => {
+    back = from;
+    panel.dataset.rule = r.id;
+    panel.replaceChildren(...rulePanel(memory, r, close));
+    panel.hidden = false;
+    for (const b of openers) b.setAttribute("aria-expanded", String(b.dataset.rule === r.id));
+    history.replaceState(null, "", `#memory&${new URLSearchParams({ rule: r.id })}`);
+    panel.querySelector("h2").focus();
+  };
+  const byId = new Map(rules.map((r) => [r.id, r]));
+  const opener = (b) => {
+    openers.push(b);
+    b.setAttribute("aria-expanded", "false");
+    b.setAttribute("aria-controls", "rule-panel");
+    b.addEventListener("click", () => open(byId.get(b.dataset.rule), b));
+    return b;
   };
 
   const rows = rules.map((r) => {
-    const pick = el("button", { class: "pick", text: r.lead, "data-rule": r.id, "aria-pressed": "false", "aria-controls": "memory-graph", on: { click: () => select(r.id) } });
-    picks.push(pick);
+    const pick = opener(el("button", { class: "pick", text: r.lead, "data-rule": r.id }));
     return el("tr", { "data-rule": r.id },
       el("td", {}, pick, el("br"), el("code", { text: r.id }), " ", el("small", { text: `${r.file}:${r.line}` })),
       el("td", {}, String(r.cited.count),
@@ -175,17 +176,14 @@ export function renderMemory(root, memory, rule) {
     el("p", { class: "note" }, `Read only. ${counted}`,
       memory.bad_lines ? ` ${memory.bad_lines} unreadable line(s) of the journals were skipped.` : ""),
     inbox(memory.candidates),
-    rules.length ? health(memory.rules, w) : null,
-    el("div", { class: "memory-grid" },
-      el("section", { "aria-labelledby": "memory-rules" },
-        el("h3", { id: "memory-rules", text: "Most cited" }),
-        !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." })
-          : rules.length === 0 ? el("p", { class: "empty", text: "The profile holds no rule." })
-            : table(["rule", "cited", "loaded", "ratio"], rows),
-        memory.unknown.length ? el("p", { class: "note" }, "Cited, but no longer in the profile (a reworded lead changes its id): ",
-          ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
-      rules.length ? el("section", { id: "memory-graph", "aria-labelledby": "memory-graph-title" },
-        el("h3", { id: "memory-graph-title", text: "Where the rule comes from, who cited it" }), caption, graph, more) : null),
+    rules.length ? health(memory.rules, w, opener) : null,
+    el("section", { "aria-labelledby": "memory-rules" },
+      el("h3", { id: "memory-rules", text: "Most cited" }),
+      !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." })
+        : rules.length === 0 ? el("p", { class: "empty", text: "The profile holds no rule." })
+          : table(["rule", "cited", "loaded", "ratio"], rows),
+      memory.unknown.length ? el("p", { class: "note" }, "Cited, but no longer in the profile (a reworded lead changes its id): ",
+        ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
     el("section", { "aria-labelledby": "memory-files" },
       el("h3", { id: "memory-files", text: "Memory files" }),
       memory.files.length === 0 ? el("p", { class: "empty", text: "No profile, voice or auto-memory file found." }) : null,
@@ -193,6 +191,8 @@ export function renderMemory(root, memory, rule) {
         el("h4", {}, kind, " ", el("span", { class: "count", text: String(of.length) })),
         table(["file", "size", "changed", "loaded"], of.map((f) => el("tr", { "data-kind": f.kind },
           el("td", {}, el("code", { text: f.name })), el("td", { text: `${formatCount(f.size)} B` }),
-          el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))))));
-  if (rules.length) select(rules.some((r) => r.id === rule) ? rule : rules[0].id);
+          el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))))),
+    panel);
+  if (byId.has(rule)) open(byId.get(rule), rows.find((row) => row.dataset.rule === rule).querySelector(".pick"));
+  return close;
 }
