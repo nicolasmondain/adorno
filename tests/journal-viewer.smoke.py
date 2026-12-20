@@ -1114,11 +1114,14 @@ def main(argv):
         by_usage = [r["id"] for r in sorted(memory["rules"], key=lambda r: (-r["cited"]["count"], -r["loaded"]["count"]))]
         shown = rows.evaluate_all("(rows) => rows.map((r) => r.dataset.rule)")
         check("the rules, most cited first, then most loaded, equals in the profile's order", shown == by_usage, str(shown))
-        origins = {r["id"]: r["origin"] for r in memory["rules"]}
-        came_from = rows.evaluate_all("(rows) => rows.map((r) => r.cells[3].textContent)")
-        check("each rule says the candidate it came from, or that none is recorded",
-              all((origins[i]["key"] if origins[i] else "none recorded") in text for i, text in zip(shown, came_from))
-              and any(origins.values()), str(came_from))
+        check("the most-cited table: rule, cited, loaded, ratio",
+              view.locator("section[aria-labelledby=memory-rules] thead th").all_text_contents() == ["rule", "cited", "loaded", "ratio"],
+              str(view.locator("section[aria-labelledby=memory-rules] thead th").all_text_contents()))
+        usage = {r["id"]: (r["cited"]["count"], r["loaded"]["count"]) for r in memory["rules"]}
+        ratios = rows.evaluate_all("(rows) => rows.map((r) => [r.cells[1].firstChild.textContent, r.cells[2].textContent, r.cells[3].textContent])")
+        check("... each row its counts and the share of its loads that cited it, '–' when never loaded",
+              ratios == [[str(usage[i][0]), str(usage[i][1]), f"{round(100 * usage[i][0] / usage[i][1])}%" if usage[i][1] else "–"] for i in shown]
+              and any(c for c, _ in usage.values()), str(ratios))
         flagged = view.locator("tr[data-rule]:has(.flag)")
         runs_counted = memory["window"]["runs"]
         check("a never-cited rule is flagged with the window it is counted over",
@@ -1209,8 +1212,64 @@ def main(argv):
             return [box.querySelector('#memory-inbox').textContent, box.querySelectorAll('.point').length];
         }""")
         check("... one: '1 point waiting'", one == ["1 point waiting", 1], str(one))
+        print("rule health")
+        health = view.locator("section[aria-labelledby=memory-health]")
+        w = memory["window"]
+        cited_n = sum(1 for r in memory["rules"] if r["cited"]["count"])
+        check("'R rules · C cited', from the profile and the journals",
+              health.locator(".tally").text_content() == f"{len(memory['rules'])} rules · {cited_n} cited" and 0 < cited_n < len(memory["rules"]),
+              health.locator(".tally").text_content())
+        check("fewer runs recorded citations than were counted: the 'measure still filling' box, with both numbers",
+              w["runs_with_rules"] < w["runs"] and health.locator(".filling").is_visible()
+              and f"{w['runs_with_rules']} of {w['runs']} runs" in health.locator(".filling").text_content(),
+              health.locator(".filling").all_text_contents())
+        state = lambda r: "cited" if r["cited"]["count"] else "loaded" if r["loaded"]["count"] else "unloaded"
+        groups = health.locator(".rule-file").evaluate_all(
+            "(gs) => gs.map((g) => [g.dataset.file, [...g.querySelectorAll('.sq')].map((s) => [s.dataset.rule, s.classList[1]])])")
+        files_of = list(dict.fromkeys(r["file"] for r in memory["rules"]))
+        check("one square per rule, grouped by profile file in the profile's order, each in its state",
+              groups == [[f, [[r["id"], state(r)] for r in memory["rules"] if r["file"] == f]] for f in files_of], str(groups))
+        squares = page.evaluate("""async () => {
+            const { renderMemory } = await import('/memory.js');
+            const rule = (id, cited, loaded) => ({ id: `p#${id}`, file: 'p.md', line: 1, lead: id, cited: { count: cited, by: [] },
+              loaded: { count: loaded }, origin: null });
+            const memory = (runs, withRules) => ({ profile: true, window: { runs, runs_with_rules: withRules, first: '', last: '' }, bad_lines: 0,
+              rules: [rule('a', 2, 3), rule('b', 0, 3), rule('c', 0, 0)], never_cited: ['p#b', 'p#c'], unknown: [], files: [],
+              candidates: { command: '/adorno-profile-learn', items: [] },
+              graph: { nodes: ['a', 'b', 'c'].map((id) => ({ id: `rule:p#${id}`, kind: 'rule', label: id })), edges: [] } });
+            const box = document.createElement('div');
+            renderMemory(box, memory(4, 4));
+            const full = [[...box.querySelectorAll('.rule-file .sq')].map((s) => [s.classList[1], s.textContent]),
+              [...box.querySelectorAll('.legend li')].map((l) => [l.querySelector('.sq').classList[1], l.textContent]),
+              box.querySelector('.tally').textContent, box.querySelectorAll('.filling').length];
+            renderMemory(box, memory(4, 1));
+            return [...full, box.querySelector('.filling')?.textContent || ''];
+        }""")
+        check("a cited rule, a rule loaded but not cited, a rule never loaded: three states, each said in words, not only drawn",
+              squares[0] == [["cited", "a: cited"], ["loaded", "b: loaded, not cited"], ["unloaded", "c: not loaded"]], str(squares[0]))
+        check("... the legend names the three, each beside its square", squares[1] == [["cited", "cited"], ["loaded", "loaded, not cited"],
+                                                                                    ["unloaded", "not loaded"]], str(squares[1]))
+        check("every run recorded citations: no 'measure still filling' box", squares[2:4] == ["3 rules · 1 cited", 0], str(squares[2:4]))
+        check("... one of four did: the box says so", "1 of 4 runs" in squares[4], str(squares[4]))
+        rule_text = " ".join(health.all_text_contents() + view.locator("section[aria-labelledby=memory-rules]").all_text_contents())
+        check("never-cited rules: no 'remove' nor 'obsolete' next to them", not re.search(r"remov|obsolet", rule_text, re.I))
+        never_rows = view.locator("tr[data-rule]:has(.flag)")
+        check("... no control of their own: one per rule, the same on every row, no sort nor filter in the table or the squares",
+              never_rows.evaluate_all("(rs) => rs.map((r) => r.querySelectorAll('button, a, input, select').length)") == [1] * never_rows.count()
+              and health.locator("button, a, input, select, textarea, [tabindex]").count() == 0
+              and view.locator("section[aria-labelledby=memory-rules] th[aria-sort], section[aria-labelledby=memory-rules] th button").count() == 0)
+
+        print("the memory files")
+        files = view.locator("section[aria-labelledby=memory-files]")
+        file_kinds = list(dict.fromkeys(f["kind"] for f in memory["files"]))
         check("the memory files: profile, voice and auto-memory",
-              view.locator("tr[data-kind]").evaluate_all("(rows) => rows.map((r) => r.dataset.kind)") == [f["kind"] for f in memory["files"]])
+              files.locator("tr[data-kind]").evaluate_all("(rows) => rows.map((r) => r.dataset.kind)") == [f["kind"] for f in memory["files"]]
+              and set(file_kinds) == {"profile", "voice", "auto-memory"})
+        check("... listed by kind, each with its count",
+              files.locator("h4").all_text_contents() == [f"{k} {sum(1 for f in memory['files'] if f['kind'] == k)}" for k in file_kinds],
+              str(files.locator("h4").all_text_contents()))
+        check("... read only: nothing there takes an input or acts",
+              files.locator("button, a, input, select, textarea, form, [contenteditable]").count() == 0)
         check("the most used rule is selected on arrival",
               view.locator('.pick[aria-pressed="true"]').evaluate_all("(b) => b.map((x) => x.dataset.rule)") == by_usage[:1])
         chosen = "engineering-scale#tenant-key-first"   # a candidate landed on it, the first memory run cited it

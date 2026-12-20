@@ -81,10 +81,29 @@ function inbox(queue) {
         on: { click: (e) => navigator.clipboard?.writeText(queue.command).then(() => { e.target.textContent = "copied"; }) } })));
 }
 
-function origin(o) {
-  if (!o) return el("span", { class: "empty", text: "none recorded" });
-  return el("span", {}, el("code", { text: o.key }), el("br"),
-    el("small", { text: [day(o.decided), ...(o.evidence || [])].filter(Boolean).join(" · ") }));
+// A rule's state over the window: cited, loaded (its file was loaded) but not cited, or not loaded at all.
+const STATES = [["cited", "cited"], ["loaded", "loaded, not cited"], ["unloaded", "not loaded"]];
+const stateOf = (r) => (r.cited.count ? STATES[0] : r.loaded.count ? STATES[1] : STATES[2]);
+
+// How the profile's rules are used: the tally, the "measure still filling" box while some counted runs recorded no
+// citation, one square per rule grouped by profile file, and the legend. Never-cited rules are told, never judged:
+// no control, sort or filter of their own here.
+function health(rules, w) {
+  const square = (r) => {
+    const [state, said] = stateOf(r);
+    return el("li", { class: `sq ${state}`, "data-rule": r.id, title: `${r.lead} (${r.id}): ${said}` },
+      el("span", { class: "sr", text: `${r.lead}: ${said}` }));
+  };
+  return el("section", { class: "health", "aria-labelledby": "memory-health" },
+    el("h3", { id: "memory-health", text: "Rule health" }),
+    el("p", { class: "tally", text: `${plural(rules.length, "rule")} · ${rules.filter((r) => r.cited.count).length} cited` }),
+    w.runs_with_rules < w.runs ? el("p", { class: "filling", text: `Measure still filling: citations recorded in ${w.runs_with_rules} of ${plural(w.runs, "run")}. `
+      + "\u201cNever cited\u201d means \u201cnot measured yet\u201d for most rules." }) : null,
+    el("ul", { class: "legend", "aria-label": "Legend" }, ...STATES.map(([state, said]) =>
+      el("li", {}, el("span", { class: `sq ${state}`, "aria-hidden": "true" }), said))),
+    ...[...Map.groupBy(rules, (r) => r.file)].map(([file, of]) => el("div", { class: "rule-file", "data-file": file },
+      el("h4", {}, el("code", { text: file }), " ", el("small", { text: plural(of.length, "rule") })),
+      el("ul", { class: "squares" }, ...of.map(square)))));
 }
 
 // One column, so it fits beside the rules: the candidates, the rule, the runs that cited it, joined by one rail on
@@ -148,7 +167,7 @@ export function renderMemory(root, memory, rule) {
       el("td", {}, String(r.cited.count),
         never.has(r.id) ? el("span", { class: "badge open flag", text: `never cited in ${plural(w.runs, "run")}` }) : null),
       el("td", { text: String(r.loaded.count) }),
-      el("td", {}, origin(r.origin)));
+      el("td", { text: r.loaded.count ? `${Math.round((100 * r.cited.count) / r.loaded.count)}%` : "\u2013" }));
   });
 
   root.replaceChildren(
@@ -156,21 +175,24 @@ export function renderMemory(root, memory, rule) {
     el("p", { class: "note" }, `Read only. ${counted}`,
       memory.bad_lines ? ` ${memory.bad_lines} unreadable line(s) of the journals were skipped.` : ""),
     inbox(memory.candidates),
+    rules.length ? health(memory.rules, w) : null,
     el("div", { class: "memory-grid" },
       el("section", { "aria-labelledby": "memory-rules" },
-        el("h3", { id: "memory-rules", text: "Rules, most used first" }),
+        el("h3", { id: "memory-rules", text: "Most cited" }),
         !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." })
           : rules.length === 0 ? el("p", { class: "empty", text: "The profile holds no rule." })
-            : table(["rule", "cited", "loaded", "came from"], rows),
+            : table(["rule", "cited", "loaded", "ratio"], rows),
         memory.unknown.length ? el("p", { class: "note" }, "Cited, but no longer in the profile (a reworded lead changes its id): ",
           ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
       rules.length ? el("section", { id: "memory-graph", "aria-labelledby": "memory-graph-title" },
         el("h3", { id: "memory-graph-title", text: "Where the rule comes from, who cited it" }), caption, graph, more) : null),
     el("section", { "aria-labelledby": "memory-files" },
       el("h3", { id: "memory-files", text: "Memory files" }),
-      memory.files.length === 0 ? el("p", { class: "empty", text: "No profile, voice or auto-memory file found." })
-        : table(["kind", "file", "size", "changed", "loaded"], memory.files.map((f) => el("tr", { "data-kind": f.kind },
-          el("td", { text: f.kind }), el("td", {}, el("code", { text: f.name })), el("td", { text: `${formatCount(f.size)} B` }),
-          el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))));
+      memory.files.length === 0 ? el("p", { class: "empty", text: "No profile, voice or auto-memory file found." }) : null,
+      ...[...Map.groupBy(memory.files, (f) => f.kind)].map(([kind, of]) => el("div", { class: "file-kind" },
+        el("h4", {}, kind, " ", el("span", { class: "count", text: String(of.length) })),
+        table(["file", "size", "changed", "loaded"], of.map((f) => el("tr", { "data-kind": f.kind },
+          el("td", {}, el("code", { text: f.name })), el("td", { text: `${formatCount(f.size)} B` }),
+          el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))))));
   if (rules.length) select(rules.some((r) => r.id === rule) ? rule : rules[0].id);
 }

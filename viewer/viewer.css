@@ -329,6 +329,22 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 .readiness.ready { color: var(--accent); font-weight: 600; }
 .point:has(.readiness.ready) { border-color: var(--accent); }
 .inbox .command { margin-top: var(--gap); }
+/* rule health: one square per rule, its state told by its shape (filled, outlined, dashed), never by colour alone */
+.tally { margin: 0 0 8px; font-weight: 600; }
+.filling { margin: 0 0 var(--gap); padding: 8px 12px; border: var(--rule) solid var(--line-strong); border-radius: var(--radius-small); background: var(--surface); max-width: 75ch; }
+.legend, .squares { display: flex; flex-wrap: wrap; margin: 0; padding: 0; list-style: none; }
+.legend { gap: 4px 16px; margin-bottom: var(--gap); color: var(--ink-soft); font-size: var(--size-small); }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.squares { gap: 4px; }
+.sq { display: inline-block; box-sizing: border-box; width: 14px; height: 14px; border-radius: 3px; }
+.sq.cited { background: var(--accent); border: var(--rule-heavy) solid var(--accent); }
+.sq.loaded { border: var(--rule-heavy) solid var(--ink-soft); }
+.sq.unloaded { border: var(--rule) dashed var(--line-strong); }
+.rule-file { margin-bottom: var(--gap); }
+.rule-file h4, .file-kind h4 { margin: 0 0 6px; font-size: var(--size-small); font-weight: 600; }
+.rule-file h4 small, .file-kind h4 .count { color: var(--ink-soft); font-weight: 400; }
+.file-kind + .file-kind { margin-top: var(--gap); }
+.file-kind th:first-child { width: 50%; } /* the same file column in each kind, so their tables line up */
 .graph-frame { overflow-x: auto; padding: var(--gap); }
 .graph { display: block; }
 .g-node rect { fill: var(--surface); stroke: var(--ink); stroke-width: var(--rule); }
@@ -353,6 +369,8 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
 @media (forced-colors: active) {
   .pick[aria-pressed="true"], .chip[aria-pressed="true"], [role=tab][aria-selected="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
   .meter > span { background: var(--forced-mark); }
+  .sq { forced-color-adjust: none; border-color: var(--forced-ink); }
+  .sq.cited { background: var(--forced-mark); border-color: var(--forced-mark); }
   /* an SVG fill is not forced: a theme band would hide the arrows crossing it, a soft label lose its contrast */
   .group-band { fill: var(--forced-bg); }
   .bar-label { fill: var(--forced-ink); }
