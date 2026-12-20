@@ -1,7 +1,7 @@
-// The owner's memory, as `GET /api/memory` returns it (bin/kit_serve.py › memory_of): the profile's rules by use, each
-// with the candidate it came from, the rules never cited over the window, the points waiting for
-// /adorno-profile-learn, the memory files, and one rule's side panel (its runs, the candidates that landed on it, where
-// it is). It only reads: no control here changes a rule or decides a point, that is done in the command.
+// The owner's memory, as `GET /api/memory` returns it (bin/kit_serve.py › memory_of): the profile's rules by use, the
+// rules never cited over the window, the points waiting for /adorno-profile-learn, the memory files, and one rule's
+// side panel (its runs, the candidates that landed on it, where it is). It only reads: no control here changes a rule
+// or decides a point, that is done in the command.
 
 import { el } from "./dom.js";
 import { formatCount } from "./model.js";

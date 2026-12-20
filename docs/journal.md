@@ -208,8 +208,8 @@ the run's own folder only when that is an `.agent-run/` folder; never a transcri
 each step's `source` (`journal` when marked, `derived` otherwise); the run's `pr` and `guard_denied`.
 
 `GET /api/memory` is the memory view's data, computed by the code behind `learn-rules`, `learn-usage` and
-`learn-list` (`adorno-learn/scripts/memory.py`), so the page and the commands agree: the rules with their usage and
-origin, the window of runs counted, the ids cited but unknown, the files, and the links rule ← point, run that the side
+`learn-list` (`adorno-learn/scripts/memory.py`), so the page and the commands agree: the rules with their usage, the
+window of runs counted, the ids cited but unknown, the files, and the links rule ← point, run that the side
 panel reads. Its `candidates` are every waiting point, as `learn-list` lists them, each with `ready`: true for the ones
 `learn-list --ready` lists.
 The points come from `learn/candidates.json` next to the runs folder (`~/.adorno/learn/`). It reads the profile and

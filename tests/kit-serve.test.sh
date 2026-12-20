@@ -402,12 +402,10 @@ touch "$TMP/stamp-memory"; sleep 1
 "${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url5")"
 status 200 /api/memory
-expect_jq "the rules: where they are, how they are used, the candidate each came from (the first one decided)" \
-  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["cited", "fallback", "file", "id", "lead", "line", "loaded", "origin"])
-   and (.rules[] | select(.id == "process#proof-before-merge") | .origin == {key: "proof-tests", evidence: ["pr/30"], decided: "2026-01-06T10:00:00Z"}
-        and .cited.count == 2 and .loaded.count == 2 and .file == "process.md" and .lead == "Proof before merge")
-   and (.rules[] | select(.id == "engineering-scale#tenant-key-first") | .origin.key == "tenant-filter")
-   and ([.rules[] | select(.origin == null)] | length) == 8'
+expect_jq "the rules: where they are, how they are used" \
+  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["cited", "fallback", "file", "id", "lead", "line", "loaded"])
+   and (.rules[] | select(.id == "process#proof-before-merge")
+        | .cited.count == 2 and .loaded.count == 2 and .file == "process.md" and .lead == "Proof before merge")'
 expect_jq "never cited, with the window it is counted over" \
   '.window == {runs: 2, runs_with_rules: 2, first: "2026-02-01T10:00:00.000Z", last: "2026-02-02T09:00:25.000Z"}
    and (.never_cited | index("engineering-scale#batch-never-per-item-i-o")) != null and .unknown == ["process#retired-rule"]'

@@ -1244,7 +1244,7 @@ def main(argv):
         squares = page.evaluate("""async () => {
             const { renderMemory } = await import('/memory.js');
             const rule = (id, cited, loaded) => ({ id: `p#${id}`, file: 'p.md', line: 1, lead: id, cited: { count: cited, by: [] },
-              loaded: { count: loaded }, origin: null });
+              loaded: { count: loaded } });
             const memory = (runs, withRules) => ({ profile: true, window: { runs, runs_with_rules: withRules, first: '', last: '' }, bad_lines: 0,
               rules: [rule('a', 2, 3), rule('b', 0, 3), rule('c', 0, 0)], never_cited: ['p#b', 'p#c'], unknown: [], files: [],
               candidates: { command: '/adorno-profile-learn', items: [] },
@@ -1333,7 +1333,7 @@ def main(argv):
             const nodes = [{ id: 'rule:p#a', kind: 'rule', label: 'A' }, ...runs, { id: 'candidate:c', kind: 'candidate', label: 'c' }];
             const box = document.createElement('div');
             renderMemory(box, { profile: true, window: { runs: 25, runs_with_rules: 25, first: '', last: '' }, bad_lines: 0,
-              rules: [{ id: 'p#a', file: 'p.md', line: 1, lead: 'A', cited: { count: 25, by: [] }, loaded: { count: 0, by: [] }, origin: null }],
+              rules: [{ id: 'p#a', file: 'p.md', line: 1, lead: 'A', cited: { count: 25, by: [] }, loaded: { count: 0, by: [] } }],
               never_cited: [], unknown: [], files: [], candidates: { command: '/adorno-profile-learn', items: [] },
               graph: { nodes, edges: nodes.slice(1).map((n) => ({ from: n.id, to: 'rule:p#a' })) } }, 'p#a');
             const p = box.querySelector('#rule-panel');
@@ -1344,7 +1344,7 @@ def main(argv):
             const { renderMemory } = await import('/memory.js');
             const box = document.createElement('div');
             renderMemory(box, { profile: true, window: { runs: 1, runs_with_rules: 1, first: '', last: '' }, bad_lines: 0,
-              rules: [{ id: 'p#a', file: 'p.md', line: 1, lead: 'A', cited: { count: 1, by: [] }, loaded: { count: 1, by: [] }, origin: null }],
+              rules: [{ id: 'p#a', file: 'p.md', line: 1, lead: 'A', cited: { count: 1, by: [] }, loaded: { count: 1, by: [] } }],
               never_cited: [], unknown: [], files: [], candidates: { command: '/adorno-profile-learn', items: [] },
               graph: { nodes: [{ id: 'rule:p#a', kind: 'rule', label: 'A' }, { id: 'run:r0', kind: 'run', label: 'r0' }],
                        edges: [{ from: 'run:r0', to: 'rule:p#a' }] } }, 'p#a');
