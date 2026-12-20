@@ -258,6 +258,9 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .story-lines .who { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .story-lines .what { overflow-wrap: anywhere; }
 .story-lines .meta, .story-lines .wrote { grid-column: 3; margin: 0; display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--ink-soft); }
+/* a long path wraps inside its line rather than being clipped by it */
+.story-lines .wrote > ul { min-width: 0; }
+.story-lines .wrote button { overflow-wrap: anywhere; }
 .story-lines .file-view { grid-column: 1 / -1; }
 /* a review round and a guard refusal: cards among the lines, a refusal edged with the signal of its red mark */
 .story-lines > .review-card, .story-lines > .refusal-card { background: var(--surface); }

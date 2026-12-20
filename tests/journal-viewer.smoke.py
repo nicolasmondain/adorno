@@ -1267,6 +1267,9 @@ def main(argv):
         check("the run's summary and its Story at 320 px never scroll sideways",
               small.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),
               str(small.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")))
+        edges = small.locator(f'#story .story-lines > li[data-i="{back["i"]}"]').evaluate(
+            "(l) => [Math.round(l.querySelector('.wrote button').getBoundingClientRect().right), Math.round(l.getBoundingClientRect().right)]")
+        check("... and a file a line links wraps inside its line, never clipped", edges[0] <= edges[1], str(edges))
         small.goto(f"{base}/#run={run_id}&view=log")
         small.wait_for_selector("#log li")
         small.locator("#log li button").first.click()
