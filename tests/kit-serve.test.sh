@@ -212,6 +212,17 @@ out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import 
 print(json.dumps(kit_serve.normalize("verdicts", sys.argv[2])))' "$ROOT/bin" "$TMP/verdicts")"
 expect_jq "a verdict alone is a review with no finding; one that does not read as pass, fix or block has no verdict; no agent, no turn: no share, no tokens" \
   '.story == {reviews: [{t: 0, verdict: "pass", findings: {}}, {t: 1000, findings: {}}], outcome: {findings: {left: {}}}}'
+mkdir -p "$TMP/rounds"
+python3 - "$TMP/rounds/events.jsonl" <<'PY'
+import json, sys
+def ev(t, **f): return dict(v=1, t=f"2026-01-01T09:00:0{t}.000Z", run="20260101T090000-1-1", session="s", actor="session", parent=None, **f)
+verdict = lambda t: ev(t, type="message", excerpt="fix (1 review)", hash="0" * 64, chars=14, **{"from": "scripts", "to": "session", "kind": "verdict"})
+open(sys.argv[1], "w").writelines(json.dumps(e) + "\n" for e in (verdict(1), ev(2, type="loop", round=1, cap=2), verdict(3), verdict(4)))
+PY
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("rounds", sys.argv[2])))' "$ROOT/bin" "$TMP/rounds")"
+expect_jq "a fix round is the round of the review that follows it only, not of every later one" \
+  '[.story.reviews[] | .round] == [null, 1, null]'
 status 200 "/api/runs/$F1"
 expect_jq "each event names the step it happened in, the latest started that holds it; outside every step, no key" \
   '.steps as $s | all(.events[]; .t as $t | [$s[] | select(.start <= $t and $t <= .end)] as $in

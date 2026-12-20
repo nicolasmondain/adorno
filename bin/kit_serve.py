@@ -471,7 +471,7 @@ def story_of(events, lanes, totals, pr, folder):
         if (merged or verdict) and current is None:
             current = {"t": ms_between(events[0]["t"], e["t"]), **({"round": round_} if round_ else {}), "findings": {}}
             reviews.append(current)
-            fixed_after = False
+            round_, fixed_after = None, False   # a fix round is the round of the review that follows it only
         if merged:
             current["findings"][e["severity"]] = current["findings"].get(e["severity"], 0) + 1
         elif verdict:
