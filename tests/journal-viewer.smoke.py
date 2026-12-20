@@ -1331,6 +1331,27 @@ def main(argv):
             return [p.querySelectorAll('.rule-candidates li').length, p.querySelectorAll('.rule-runs li').length, p.querySelector('.more').textContent];
         }""")
         check("a rule with more than 20 neighbours lists 20, its candidates first, then says how many more", capped == [1, 19, "+6 more"], str(capped))
+        lone = page.evaluate("""async () => {
+            const { renderMemory } = await import('/memory.js');
+            const box = document.createElement('div');
+            renderMemory(box, { profile: true, window: { runs: 1, runs_with_rules: 1, first: '', last: '' }, bad_lines: 0,
+              rules: [{ id: 'p#a', file: 'p.md', line: 1, lead: 'A', cited: { count: 1, by: [] }, loaded: { count: 1, by: [] }, origin: null }],
+              never_cited: [], unknown: [], files: [], candidates: { command: '/adorno-profile-learn', items: [] },
+              graph: { nodes: [{ id: 'rule:p#a', kind: 'rule', label: 'A' }, { id: 'run:r0', kind: 'run', label: 'r0' }],
+                       edges: [{ from: 'run:r0', to: 'rule:p#a' }] } }, 'p#a');
+            const p = box.querySelector('#rule-panel');
+            const said = p.querySelector('h3:nth-of-type(2)').nextElementSibling;
+            return [p.querySelectorAll('.rule-candidates').length, said.textContent, p.querySelectorAll('.rule-runs li').length];
+        }""")
+        check("a rule no candidate landed on: its panel says 'None recorded.' under the candidates, its runs still listed",
+              lone == [0, "None recorded.", 1], str(lone))
+        page.goto(base + "/")
+        page.wait_for_selector("#runs .day")
+        page.goto(base + "/#memory&" + urlencode({"rule": "nowhere#no-such-rule"}))
+        page.wait_for_selector("#memory tr[data-rule]", state="attached")
+        check("arriving on a rule the profile does not hold: no panel opens, the memory's title holds the focus",
+              *retried(lambda: (expect(view.locator("> h2")).to_be_focused(), expect(panel).to_be_hidden(),
+                                expect(view.locator("[aria-expanded=true]")).to_have_count(0))))
 
         print("from the memory to a run, and a finding's rules")
         square.focus()
