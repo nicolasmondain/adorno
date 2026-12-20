@@ -36,7 +36,8 @@
 #   fallbacks        `nit`, `test`: agent for work outside any area; `perf`: {agent, skills} used when no touched
 #                    area has a `perf` agent; `qa`: agent used when no touched area has a `qa` agent
 #   notion_spec      properties of the Notion page used as a run's spec, per step (`start`, `pr_opened`): property →
-#                    value, `{{today}}`, `{{pr_url}}`; set in local/adorno.yaml only (adorno-notion-sync)
+#                    value, `{{today}}`, `{{pr_url}}`; set in local/adorno.yaml only (adorno-notion-sync, which also
+#                    comments the PR link on that page at `pr_opened`, set or not)
 #   after_pr         repo skills to run once the PR exists, in `workflow:pr:ship`: a list of {skill, workflows,
 #                    needs}: `workflows` = the workflows whose runs trigger it, `needs: notion` = only when the request
 #                    has a Notion page; the skill gets the PR URL (and that page's URL, rebuilt from its page id)
