@@ -1051,6 +1051,7 @@ def main(argv):
         check("Story adds a large run's lines by chunks, as the text log does: never all of them at once",
               chunks[0] == 200 and chunks[1] == 400 and chunks[2] == chunks[3] > 9000, str(chunks))
         page.goto(f"{base}/#run={large_id}&view=story")
+        page.wait_for_selector("#story .story-lines > li[data-i]", state="attached", timeout=30000)
         check("... and in the page, every line is in once the chunks are added", *counted(page.locator("#story .story-lines > li[data-i]"), len(big["events"])))
         check("... the minimap marking each refusal of the large run",
               page.locator("#story .minimap .refusal-mark").count()
