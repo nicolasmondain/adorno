@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Usage: learn-diff review owner/repo#N REVIEW_FINAL | replies owner/repo#N REPLIES_DIR
+set -euo pipefail
+. "$(dirname "$0")/_lib.sh"
+here="$(cd "$(dirname "$0")" && pwd)"
+fetch="$here/../../adorno-github/scripts/pr-learn-fetch"
+[ "$#" = 3 ] || die "expected review owner/repo#N REVIEW_FINAL | replies owner/repo#N REPLIES_DIR" 2
+mode="$1" ref="$2" src="$3"
+if [ "$mode" = review ]; then
+  dir="$(dirname "$src")"; url=""; count=null
+  [ -f "$src" ] && jq -e '(.comments // []) | type == "array" and all(.[];
+    (.path|type) == "string" and (.line|type) == "number" and (.body|type) == "string")' "$src" >/dev/null || die "invalid draft" 2
+  if [ -f "$dir/review-posted.json" ]; then
+    posted="$dir/review-posted.json"
+    pending="$(jq -r '.pending == true and .dryRun != true' "$posted")" || die "invalid post receipt"
+    if [ "$pending" != true ]; then echo '{"submitted":false}'; exit 0; fi
+    url="$(jq -er '.url | select(type=="string" and length>0)' "$posted")" || die "missing review URL"
+    count="$(jq -e '.inline | select(type=="number" and .>=0 and .==floor)' "$posted")" || die "invalid inline count"
+  fi
+  data="$("$fetch" "$ref" review "$url")"
+  if [ "$(jq -r .submitted <<<"$data")" != true ]; then echo '{"submitted":false}'; exit 0; fi
+  # Pair identical texts first, then the closest remaining lines. Consume each side at most once.
+  changes="$(jq -c --slurpfile draft "$src" --argjson count "$count" '
+    .review.url as $url | (($draft[0].comments // [])[:$count]) as $before | .comments as $after
+    | if $count != null and $count > ($before | length) then error("missing draft comments") else . end
+    | [ $before|to_entries[] as $d | $after|to_entries[] as $s
+        | select($d.value.path == $s.value.path)
+        | ($d.value.line - $s.value.line) as $delta | select($delta >= -3 and $delta <= 3)
+        | {i:$d.key,j:$s.key,same:($d.value.body == $s.value.body),distance:($delta*$delta)} ]
+    | sort_by((.same|not), .distance)
+    | reduce .[] as $pair ({kept:[],reworded:[],old:[],new:[]};
+        $pair.i as $i | $pair.j as $j
+        | if .old[$i] or .new[$j] then . else .old[$i]=true | .new[$j]=true
+          | if $pair.same then .kept += [$after[$j]]
+            else .reworded += [($after[$j] + {before:$before[$i].body,after:$after[$j].body})] end end)
+    | . as $used
+    | .dropped = [$before|to_entries[]|select($used.old[.key]|not)|.value + {url:$url,ordinal:.key}]
+    | .added = [$after|to_entries[]|select($used.new[.key]|not)|.value]
+    | del(.old,.new)' <<<"$data")" || die "could not compare the review"
+elif [ "$mode" = replies ]; then
+  [ -d "$src" ] || die "expected a replies folder" 2
+  feedback="$(dirname "$src")/feedback.json"; posted="$src/posted.json"
+  [ -f "$feedback" ] || feedback=/dev/null
+  [ -f "$posted" ] || posted=/dev/null
+  drafts="$(
+    for file in "$src"/*.md; do
+      [ -f "$file" ] && [ ! -L "$file" ] || continue
+      item="${file##*/}"
+      jq -nc --arg item "${item%.md}" --rawfile body "$file" '{item:$item, body:($body|sub("\\s+$";""))}'
+    done
+  )"
+  data="$("$fetch" "$ref" replies)"
+  # GitHub has no parent on general comments. Only an explicit receipt can associate one with a draft.
+  changes="$(jq -cs --arg ref "$ref" --slurpfile feedback "$feedback" --slurpfile posted "$posted" '
+    .[0].comments as $comments | ($posted[0] // {}) as $urls | ($feedback[0] // {}) as $f
+    | if $f.repo and ($f.repo+"#"+($f.pr.number|tostring)) != $ref then error("feedback belongs to a different PR") else . end
+    | INDEX($f.threads[]?; .id) as $threads
+    | (.[1:] | INDEX(.item)) as $drafts
+    | reduce (($drafts + $urls) | keys[]) as $item ({kept:[],added:[],dropped:[],reworded:[]};
+        $drafts[$item].body as $before | $threads[$item].comments as $thread
+        | (if $urls[$item] then [$comments[] | select(.url == $urls[$item])]
+           elif $thread[0].url and $thread[-1].createdAt then
+             ($thread[0].url | split("#discussion_r") | last) as $parent
+             | [$comments[] | select(.parent and (.parent|tostring) == $parent and .created > $thread[-1].createdAt)]
+           else [] end) as $hits
+        | if ($hits|length) != 1 then . else $hits[0] as $hit
+          | if $before == null then .added += [$hit]
+            elif $before == $hit.body then .kept += [$hit]
+            else .reworded += [$hit + {before:$before,after:$hit.body}] end end)' <<<"$data
+$drafts")" || die "could not compare replies"
+else
+  die "unknown mode" 2
+fi
+known="$("$here/learn-list" --all)"
+notes="$(jq -cs -f "$here/learn-diff.jq" <<<"$known
+$changes")"
+if [ "$(jq -r .dryRun <<<"$data")" != true ]; then
+  jq -r '.[] | [.key,.kind,.target,.observation,.proposal,.evidence[0],.occurrence] | @tsv' <<<"$notes" |
+    while IFS=$'\t' read -r key kind target observation proposal evidence id; do
+      "$here/learn-note" --key "$key" --kind "$kind" --target "$target" --observation "$observation" \
+        --proposal "$proposal" --evidence "$evidence" --strength inferred --learn-diff "$id" >/dev/null
+    done
+fi
+jq -s '.[0] + {candidates:.[1]}' <<<"$changes
+$notes"

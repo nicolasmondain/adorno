@@ -468,6 +468,18 @@ expect_jq "... dry run too" '.dry_run == true'
 expect_exit 2 "... and done is refused" -- "$S/after-pr" "done" acme-changelog "$AD"
 "$S/run-end" "$AL0" >/dev/null
 
+echo "pr-learn-fetch"
+expect_exit 3 "undeclared PR refused before reading" -- "$S/pr-learn-fetch" foo/bar#1 review
+expect_exit 2 "unknown mode" -- "$S/pr-learn-fetch" acme/docs#42 anything
+printf '%s\n' '[{"user":{"login":"octocat"},"state":"PENDING","id":9}]' >"$TMP/learn-reviews"
+FAKE_REVIEWS="$TMP/learn-reviews" expect_exit 0 "pending, no comment fetch" -- "$S/pr-learn-fetch" acme/docs#42 review
+expect_jq "no evidence of submission" '. == {submitted:false}'
+printf '%s\n' '[{"user":{"login":"octocat"},"state":"COMMENTED","id":9,"html_url":"https://github.com/acme/docs/pull/42#pullrequestreview-9"}]' >"$TMP/learn-reviews"
+printf '%s\n' '[{"user":{"login":"other"},"body":"private"},{"user":{"login":"octocat"},"pull_request_review_id":10,"body":"other review"},
+  {"user":{"login":"octocat"},"pull_request_review_id":9,"id":2,"body":"owner","path":"a","line":2,"html_url":"https://github.com/acme/docs/pull/42#discussion_r2"}]' >"$TMP/learn-inline"
+FAKE_REVIEWS="$TMP/learn-reviews" FAKE_INLINE="$TMP/learn-inline" ADORNO_DRY_RUN=1 expect_exit 0 "fetches the signed-in author across pages" -- "$S/pr-learn-fetch" acme/docs#42 review
+expect_jq "only the selected review, with dry run propagated" '.dryRun and [.comments[].body] == ["owner"]'
+
 echo "pr-feedback-fetch"
 expect_exit 0 "fetches" -- "$S/pr-feedback-fetch" acme/docs#42
 expect_jq "only unresolved threads" '[.threads[].id] == ["T1","T2"]'
