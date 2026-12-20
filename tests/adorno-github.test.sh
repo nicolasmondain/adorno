@@ -107,6 +107,11 @@ expect_exit 1 "refuse an out-of-order mark" -- in_state_repo "$S/run-mark" step-
 expect_exit 0 "checkpoint before leaving the step" -- in_state_repo "$S/run-mark" step-end 1 build --next review
 expect_exit 0 "resume between steps" -- in_state_repo "$S/run-resume" "$rid"
 expect_jq "next step pending" '.resumable and .next == {index: 2, name: "review"} and .done == [1]'
+mv "$plan/state.json" "$TMP/pending"
+jq '.steps[1].rounds = 1' "$TMP/pending" >"$plan/state.json"
+expect_exit 0 "inspect a pending step with consumed rounds" -- in_state_repo "$S/run-resume" "$plan"
+expect_jq "pending steps cannot consume rounds" '.resumable == false and .reason'
+mv "$TMP/pending" "$plan/state.json"
 expect_exit 0 "second step begins" -- in_state_repo "$S/run-mark" step-begin 2 review
 out="$(cat "$plan/state.json")"
 expect_jq "the checkpoint includes timestamps, rounds, model and worktree commit" \
@@ -117,6 +122,17 @@ before="$(wc -l <"$journal/events.jsonl")"
 expect_exit 0 "resume by folder" -- in_state_repo "$S/run-resume" "$plan"
 expect_jq "an interrupted step is next" '.resumable and .next.index == 2'
 [ "$(wc -l <"$journal/events.jsonl")" = "$before" ] && ok "read-only even with a grant" || ko "resume wrote to journal"
+cp "$plan/state.json" "$TMP/running"
+for damage in 'del(.steps[1].started)' '.steps[1].started = "yesterday"' 'del(.steps[1].rounds)' \
+  '.steps[1].rounds = false' '.steps[1].rounds = -1' '.steps[1].rounds = "1"' '.steps[1].model = {}' \
+  '.steps[1].ended = .updated' '.steps[0].ended = null' 'del(.updated)' '.steps[0].index = true'; do
+  jq "$damage" "$TMP/running" >"$plan/state.json"
+  cp "$plan/state.json" "$TMP/damaged"
+  expect_exit 0 "inspect invalid state: $damage" -- in_state_repo "$S/run-resume" "$plan"
+  expect_jq "no resumption or skipped steps" '.resumable == false and .next == null and .done == [] and (.reason | length > 0)'
+  cmp -s "$TMP/damaged" "$plan/state.json" && ok "invalid state left intact" || ko "resume modified invalid state"
+done
+mv "$TMP/running" "$plan/state.json"
 cp "$plan/run-plan.yaml" "$TMP/saved-plan"; echo "# changed" >>"$plan/run-plan.yaml"
 expect_exit 0 "changed plan" -- in_state_repo "$S/run-resume" "$plan"
 expect_jq "fingerprint mismatch" '.resumable == false and .reason == "plan changed"'
@@ -136,6 +152,11 @@ expect_exit 0 "failed review" -- in_state_repo "$S/run-mark" step-end 2 review -
 cmp -s "$journal/usage.json" "$plan/usage.json" && ok "private usage survives folder reuse" || ko "lost usage on resume"
 expect_exit 0 "closed run by id from a descendant" -- in_state_repo "$S/run-resume" "$rid"
 expect_jq "failed step stays eligible" '.resumable and .done == [1] and .next.index == 2'
+mv "$plan/state.json" "$TMP/failed"
+jq 'del(.steps[1].head)' "$TMP/failed" >"$plan/state.json"
+expect_exit 0 "inspect a failed step without a commit" -- in_state_repo "$S/run-resume" "$plan"
+expect_jq "failed steps must have a commit" '.resumable == false and .reason'
+mv "$TMP/failed" "$plan/state.json"
 resumed="$(start_plan --dir "$plan" | jq -r .id)"
 expect_exit 0 "fresh grant, same progress" -- in_state_repo "$S/run-mark" step-begin 2 review
 expect_exit 0 "review done" -- in_state_repo "$S/run-mark" step-end 2 review
@@ -190,6 +211,26 @@ expect_exit 2 "a date that is not UTC ISO is a usage error" -- "$S/run-usage" co
 # The overlap tests compare dates: pin them, never read the wall clock.
 pin_started() { jq --arg t "$2" '.started = $t' "$KH/runs/active/$1.json" >"$TMP/pin.json" && mv "$TMP/pin.json" "$KH/runs/active/$1.json"; }  # pin_started ID ISO
 pin_ended() { jq -c --arg id "$1" --arg t "$2" 'if .id == $id then .ended = $t else . end' "$KH/runs/usage.jsonl" >"$TMP/pin.jsonl" && mv "$TMP/pin.jsonl" "$KH/runs/usage.jsonl"; }  # pin_ended ID ISO: in runs/usage.jsonl
+# A default plan lives inside the first attempt's journal. A resumed run has its own journal.
+project="$HOME/.claude/projects/-work-acme-docs"
+head -1 "$project/sess-usage.jsonl" >"$project/sess-first.jsonl"
+sed -n '3p' "$project/sess-usage.jsonl" >"$project/sess-second.jsonl"
+first="$(CLAUDE_CODE_SESSION_ID=sess-first start_plan)"; original="$(jq -r .dir <<<"$first")"
+printf 'steps:\n  - {name: build}\n' >"$original/run-plan.yaml"
+pin_started "$(jq -r .id <<<"$first")" 2026-11-10T09:59:00Z
+CLAUDE_CODE_SESSION_ID=sess-first expect_exit 0 "start in the default journal" -- in_state_repo "$S/run-mark" step-begin 1 build
+expect_exit 0 "close the first attempt" -- "$S/run-end" "$(jq -r .id <<<"$first")" stopped
+cp "$original/usage.json" "$TMP/first-usage"
+second="$(CLAUDE_CODE_SESSION_ID=sess-second start_plan --dir "$original")"; latest="$(jq -r .journal <<<"$second")"
+pin_started "$(jq -r .id <<<"$second")" 2026-11-10T10:00:00Z
+CLAUDE_CODE_SESSION_ID=sess-second expect_exit 0 "resume the default plan" -- in_state_repo "$S/run-mark" step-begin 1 build
+expect_exit 0 "close the second attempt" -- "$S/run-end" "$(jq -r .id <<<"$second")" "done"
+expect_jq "the reported usage file belongs to this attempt" ".usage_file == \"$latest/usage.json\" and .dir == \"$original\""
+tail -n 1 "$KH/runs/usage.jsonl" | jq -e --arg file "$latest/usage.json" '.usage_file == $file' >/dev/null \
+  && ok "the index locates this attempt's cost" || ko "wrong usage file in index"
+cmp -s "$TMP/first-usage" "$original/usage.json" && ok "original usage unchanged" || ko "original usage overwritten"
+jq -se 'map(.totals.usd * 1e6 | round) == [4000, 65040]' "$original/usage.json" "$latest/usage.json" >/dev/null \
+  && ok "each journal records its own cost" || ko "costs lost or duplicated"
 expect_exit 0 "a run in the fixture session" -- env CLAUDE_CODE_SESSION_ID=sess-usage "$S/run-begin" --workflow workflow:pr:review --mode report --level L0 --repo acme/docs
 UR="$(jq -r .id <<<"$out")"; UD="$(jq -r .dir <<<"$out")"
 pin_started "$UR" 2026-11-10T10:00:00Z

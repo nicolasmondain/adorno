@@ -11,7 +11,9 @@ The session writes the human summary in `status.md`. Next to it, `run-mark` repl
 each step and round. It records progress against the original `run-plan.yaml`, including the worktree commit at
 step end. Each successful nonfinal mark includes `--next NAME` so a stop between steps keeps the next one pending.
 Keep the plan and worktree together. The journal stays private, even with `run-begin --dir` pointing at this folder.
-Each attempt keeps its usage with its own journal when the plan folder is reused.
+Each attempt keeps its usage with its own journal when the plan folder is reused. Read `usage_file` from
+`run-end` or the corresponding entry in `~/.adorno/runs/usage.jsonl` for that attempt's costs. A separate
+worktree folder also holds the latest `usage.json`. A plan in the original journal keeps the first attempt's file.
 
 From that worktree, `adorno-github/scripts/run-resume <run id or folder>` checks the plan and the last completed
 commit without changing anything. An edited plan, a missing checkpoint or a checkout outside that commit's

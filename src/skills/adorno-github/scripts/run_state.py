@@ -16,21 +16,38 @@ def load(folder, fingerprint):
     if not path.is_file() or path.is_symlink():
         raise ValueError("no state")
     state = json.loads(path.read_text(encoding="utf-8"))
-    if (state["v"] != 1 or not state["run"] or not state["workflow"]
+    if (type(state["v"]) is not int or state["v"] != 1 or not re.fullmatch(r"[0-9T]+-[0-9]+-[0-9]+", state["run"])
+            or not re.fullmatch(r"[a-z0-9:_-]+", state["workflow"])
             or not isinstance(state["steps"], list) or not state["steps"]):
         raise ValueError("invalid state")
+    timestamp = "%Y-%m-%dT%H:%M:%SZ"
+    datetime.strptime(state["updated"], timestamp)
     if state["plan_sha"] != fingerprint:
         raise ValueError("plan changed")
     head = None
     for index, step in enumerate(state["steps"], 1):
-        if step["index"] != index or not isinstance(step["name"], str) or not step["name"]:
+        if (type(step["index"]) is not int or step["index"] != index
+                or not isinstance(step["name"], str) or not step["name"]
+                or type(step["rounds"]) is not int or step["rounds"] < 0
+                or step["model"] is not None and (not isinstance(step["model"], str) or not step["model"])):
             raise ValueError("invalid step")
-        if step["status"] == "done":
-            if not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", step["head"]):
-                raise ValueError("invalid commit")
-            head = step["head"]
-        elif index != len(state["steps"]) or step["status"] not in ("running", "pending", "failed"):
+        status = step["status"]
+        if status != "done" and (index != len(state["steps"]) or status not in ("running", "pending", "failed")):
             raise ValueError("invalid step order")
+        if status == "pending":
+            if step != pending(index, step["name"]):
+                raise ValueError("invalid pending step")
+            continue
+        datetime.strptime(step["started"], timestamp)
+        if status == "running":
+            if step["ended"] is not None or step["head"] is not None:
+                raise ValueError("invalid running step")
+            continue
+        datetime.strptime(step["ended"], timestamp)
+        if not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", step["head"]):
+            raise ValueError("invalid commit")
+        if status == "done":
+            head = step["head"]
     if head and subprocess.run(["git", "merge-base", "--is-ancestor", head, "HEAD"], stderr=subprocess.DEVNULL).returncode:
         raise ValueError("HEAD does not contain last done step")
     return state
