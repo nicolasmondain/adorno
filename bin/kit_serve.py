@@ -8,7 +8,9 @@ lanes, totals, the compression of idle time); the viewer only draws.
 
   GET /api/runs                  every journal under the runs folder, newest first (its last event before run.end, guard
                                  refusals, agent names, PR), and the server's `now`
-  GET /api/runs/<id>             one run, normalized: lanes, events with from/to and a label, rounds, steps, totals
+  GET /api/runs/<id>             one run, normalized: lanes with their group and recorded facts, events with from/to
+                                 and a label, rounds, steps (marked, or phases derived from the agents' families),
+                                 totals, PR, guard refusals
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
   GET /api/memory                the owner's memory: the profile's rules with their usage and origin, the ready queue,
                                  the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
@@ -136,6 +138,10 @@ def pr_of(events):
     return found
 
 
+def guard_denied(events):
+    return sum(1 for e in events if e["type"] == "guard" and e.get("decision") == "deny")
+
+
 def summarize(name, folder):
     """A run in the list. Nothing in it depends on the time it is read (the cache keeps it while the journal does
     not change): the list's `now` says what live or silent means."""
@@ -160,14 +166,36 @@ def summarize(name, folder):
             "bad_lines": bad, "tokens": tokens, "size": size,
             # what happened last, run.end aside: what a stopped run was doing when it stopped
             "last": next(({"t": e["t"], "label": label_of(e, names)} for e in reversed(events) if e["type"] != "run.end"), None),
-            "guard_denied": sum(1 for e in events if e["type"] == "guard" and e.get("decision") == "deny"),
-            "agent_names": sorted({short(t) for t in types.values()}), "pr": pr_of(events)}
+            "guard_denied": guard_denied(events), "agent_names": sorted({short(t) for t in types.values()}), "pr": pr_of(events)}
 
 
 # ── one run, normalized ───────────────────────────────────────────────────────────────────────────────────────────
 
 def short(agent_type):
     return re.sub(r"^adorno-agent-", "", agent_type or "") or "agent"
+
+
+# A13 and A14 of the viewer's design: an agent's phase from its family, and the lane group of each phase
+COMMIT_TYPES = ("feat", "fix", "perf", "refactor", "test", "docs", "style", "build", "ci", "chore", "revert")
+PHASES = ("Frame", "Build", "Fix", "Review", "Decide", "Ship")
+FAMILY_PHASES = {"core": "Frame", "review": "Review", "adorno": "Decide"}   # the committing families: Build or Fix
+GROUPS = {"Frame": "framing", "Build": "build", "Fix": "fix-decide", "Review": "review", "Decide": "fix-decide"}
+
+
+def phases_of(agents):
+    """{lane id: phase} of agent lanes, from the family of their recorded type (memory.py's `agent_name`): core →
+    Frame, a committing family → Build, or Fix when started after the run's first review agent, review → Review,
+    agent:adorno → Decide. A type of no known family has no phase."""
+    family = {a["id"]: (re.match(r"^agent:([a-z]+)", mem.agent_name(a["agent"] or "")) or [None, None])[1] for a in agents}
+    first_review = min((a["start"] for a in agents if family[a["id"]] == "review"), default=None)
+    out = {}
+    for a in agents:
+        f = family[a["id"]]
+        if f in COMMIT_TYPES:
+            out[a["id"]] = "Fix" if first_review is not None and a["start"] > first_review else "Build"
+        elif f in FAMILY_PHASES:
+            out[a["id"]] = FAMILY_PHASES[f]
+    return out
 
 
 WRITING_TOOLS = ("Write", "Edit", "NotebookEdit")   # a tool call whose `input` is the path of a file it wrote
@@ -222,15 +250,19 @@ def lanes_of(events, t0, last, roots):
         seen = models.get(actor) or {}
         return max(seen, key=seen.get) if seen else None
 
-    out = [{"id": "you", "kind": "you", "label": "You"},
-           {"id": "session", "kind": "session", "label": "main session", "model": usual("session")}]
-    for a in sorted(agents.values(), key=lambda a: (a["start"], a["id"])):
+    out = [{"id": "you", "kind": "you", "label": "You", "group": "session"},
+           {"id": "session", "kind": "session", "label": "main session", "model": usual("session"), "group": "session"}]
+    spawned = sorted(agents.values(), key=lambda a: (a["start"], a["id"]))
+    phases = phases_of(spawned)
+    for a in spawned:
         a["end"] = a["end"] if a["end"] is not None else last
         a["model"] = a["model"] or usual(a["id"])
         a["label"] = short(a["agent"])
+        a["group"] = GROUPS.get(phases.get(a["id"]), "other")
         out.append(a)
-    return out + [{"id": "scripts", "kind": "scripts", "label": "scripts"}, {"id": "guard", "kind": "guard", "label": "guard"},
-                  {"id": "github", "kind": "github", "label": "GitHub"}]
+    return out + [{"id": "scripts", "kind": "scripts", "label": "scripts", "group": "system"},
+                  {"id": "guard", "kind": "guard", "label": "guard", "group": "system"},
+                  {"id": "github", "kind": "github", "label": "GitHub", "group": "system"}]
 
 
 def label_of(e, names):
@@ -326,8 +358,9 @@ def drawn(segments, times):
 
 
 def steps_of(events, lanes, t0, last):
-    """The steps of the run's plan, when the session marked them (source: journal). Otherwise phases derived from
-    the delegations (source: derived): agents the session started whose lifetimes overlap are one phase."""
+    """The steps of the run's plan, when the session marked them (source: journal). Otherwise the phases derived from
+    the agents' families (source: derived, `phases_of`), plus Ship for the GitHub writes after the last agent ended;
+    each from its first evidence to its last, in order of start, and a phase with no evidence is not one."""
     marked = {}
     for e in events:
         if e["type"] in ("step.begin", "step.end") and isinstance(e.get("index"), int):
@@ -340,20 +373,20 @@ def steps_of(events, lanes, t0, last):
             s["start"] = s["start"] if s["start"] is not None else 0
             s["end"] = s["end"] if s["end"] is not None else last
         return steps
-    groups = []
-    for a in [l for l in lanes if l["kind"] == "agent"]:
-        if groups and a["start"] <= groups[-1]["end"]:
-            groups[-1]["end"] = max(groups[-1]["end"], a["end"])
-            groups[-1]["labels"].append(a["label"])
-        else:
-            groups.append({"start": a["start"], "end": a["end"], "labels": [a["label"]]})
-    steps = []
-    for i, g in enumerate(groups, 1):
-        kinds = sorted(set(g["labels"]))
-        name = kinds[0] if len(kinds) == 1 else ", ".join(kinds)
-        steps.append({"index": i, "name": name + (f" ×{len(g['labels'])}" if len(g["labels"]) > 1 and len(kinds) == 1 else ""),
-                      "start": g["start"], "end": g["end"], "source": "derived"})
-    return steps
+    agents = [l for l in lanes if l["kind"] == "agent"]
+    spans = {}   # shortcut: one span per phase, from its first evidence to its last (Review spans the fix rounds); split into runs of contiguous evidence when the rail needs it
+    phases = phases_of(agents)
+    for a in agents:
+        if a["id"] in phases:
+            spans.setdefault(phases[a["id"]], []).append((a["start"], a["end"]))
+    after = max((a["end"] for a in agents), default=0)
+    for e in events:
+        at = ms_between(t0, e["t"])
+        if e["type"] == "github" and at >= after:
+            spans.setdefault("Ship", []).append((at, at + duration_of(e)))
+    order = sorted(spans, key=lambda p: (min(s for s, _ in spans[p]), PHASES.index(p)))
+    return [{"index": i, "name": p, "start": min(s for s, _ in spans[p]), "end": max(e for _, e in spans[p]), "source": "derived"}
+            for i, p in enumerate(order, 1)]
 
 
 def rounds_of(events, lanes, steps, t0, last):
@@ -368,6 +401,50 @@ def rounds_of(events, lanes, steps, t0, last):
         rounds.append({"round": e["round"], "cap": e.get("cap"), "reason": e.get("reason"), "start": start, "end": end,
                        "lanes": [l["id"] for l in lanes if l["kind"] == "agent" and start <= l["start"] < end]})
     return rounds
+
+
+def facts_of(events, lanes, rounds, t0):
+    """Each agent lane's `facts`, only what the journal records (A15: a fact it does not hold is no key, never 0):
+    `round`, the fix round it started in (`loop`); `findings`, its findings as produced, by severity;
+    `self_review_fixed`, the count of its self-review. A finding or a self-review names a logical agent (a panel run:
+    `agent@model`); it goes to the last lane of that agent, on that model when named, started before it."""
+    agents = [l for l in lanes if l["kind"] == "agent"]   # in start order
+    for a in agents:
+        a["facts"] = {}
+    by_id = {a["id"]: a for a in agents}
+    for r in rounds:
+        for lane in r["lanes"]:
+            by_id[lane]["facts"]["round"] = r["round"]
+
+    by_name = {}   # {logical agent: its lanes in start order}
+    for a in agents:
+        if a["agent"]:
+            by_name.setdefault(mem.agent_name(a["agent"]), []).append(a)
+
+    def on(lane, model):
+        """review-merge tags a panel run with the model as named in the panel: a tier alias (`opus`), a second run's
+        file tag (`opus-2`) or a runner (`astra`); a lane holds the resolved id (`claude-opus-5-5`). A runner matches
+        no lane: its findings stay unattributed, never guessed."""
+        alias = re.sub(r"-\d+$", "", model)
+        return isinstance(lane["model"], str) and (lane["model"] == model or lane["model"].startswith(f"claude-{alias}-"))
+
+    def owner(name, at):
+        logical, _, model = name.partition("@")
+        found = [a for a in by_name.get(logical, []) if a["start"] <= at and (not model or on(a, model))]
+        return found[-1] if found else None
+
+    for e in events:
+        at = ms_between(t0, e["t"])
+        if (e["type"] == "finding" and e.get("stage") == "produced" and isinstance(e.get("reviewer"), str)
+                and isinstance(e.get("severity"), str)):
+            a = owner(e["reviewer"], at)
+            if a:
+                found = a["facts"].setdefault("findings", {})
+                found[e["severity"]] = found.get(e["severity"], 0) + 1
+        elif e["type"] == "self-review" and isinstance(e.get("name"), str) and isinstance(e.get("fixed"), int):
+            a = owner(e["name"], at)
+            if a:
+                a["facts"]["self_review_fixed"] = e["fixed"]
 
 
 def listed_files(roots):
@@ -395,7 +472,7 @@ def normalize(name, folder):
     begin, end, t0, last = head(events)
     if not events:
         return {"id": name, "run": None, "bad_lines": bad, "open": True, "outcome": "open", "t0": None, "duration_ms": 0,
-                "lanes": [], "events": [], "steps": [], "rounds": [], "files": [],
+                "lanes": [], "events": [], "steps": [], "rounds": [], "files": [], "pr": None, "guard_denied": 0,
                 "time": {"gap_ms": GAP_MS, "width": 0, "segments": time_map([], 0)},
                 "totals": {"tokens": {k: 0 for k in TOKEN_KEYS}, "by_lane": {}, "by_model": {}, "counts": {}}}
     roots = file_roots(folder, begin.get("dir"))
@@ -404,6 +481,7 @@ def normalize(name, folder):
     names = {l["id"]: l["label"] for l in lanes}
     steps = steps_of(events, lanes, t0, last)
     rounds = rounds_of(events, lanes, steps, t0, last)
+    facts_of(events, lanes, rounds, t0)
     # what counts as activity: every event while it lasts, an agent while it lives; waiting for the owner does not
     spans = [(ms_between(t0, e["t"]), ms_between(t0, e["t"]) + (0 if e["type"] == "checkpoint" else duration_of(e)))
              for e in events]
@@ -436,7 +514,7 @@ def normalize(name, folder):
             "outcome": (end.get("outcome") or "ended") if end else "open", "open": end is None, "bad_lines": bad,
             "t0": t0, "duration_ms": last, "lanes": lanes, "events": out, "steps": steps, "rounds": rounds,
             "time": {"gap_ms": GAP_MS, "width": segments[-1]["u1"], "segments": segments}, "totals": totals,
-            "files": listed_files(roots)}
+            "files": listed_files(roots), "pr": pr_of(events), "guard_denied": guard_denied(events)}
 
 
 # ── the owner's memory ────────────────────────────────────────────────────────────────────────────────────────────

@@ -27,18 +27,33 @@
     <section id="memory" aria-label="Memory" hidden></section>
 
     <section id="stage" aria-label="Replay" data-state="paused" hidden>
-      <div class="bar" role="toolbar" aria-label="Playback">
+      <header id="summary" class="summary"></header>
+      <div class="modes">
+        <div class="tabs" role="tablist" aria-label="Mode">
+          <button id="tab-lanes" role="tab" aria-selected="true" aria-controls="diagrams">Lanes</button>
+          <button id="tab-log" role="tab" aria-selected="false" aria-controls="log" tabindex="-1">Raw log</button>
+        </div>
+        <div class="bar" role="toolbar" aria-label="View">
+          <button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button>
+          <button id="zoom-fit" title="Fit the whole run (0)">fit</button>
+          <button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button id="reload" title="Read the run again (R)">reload</button>
+          <button id="choose" aria-expanded="false" aria-controls="picker">Compare…</button>
+          <button id="uncompare" hidden>stop comparing</button>
+          <button id="help-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+        </div>
+      </div>
+      <p id="note" class="note"></p>
+      <div id="delta"></div>
+      <div id="diagrams" role="tabpanel" aria-labelledby="tab-lanes"></div>
+      <div id="log" role="tabpanel" aria-labelledby="tab-log" hidden></div>
+      <div class="bar playback" role="toolbar" aria-label="Playback">
         <button id="back" aria-label="Previous event" title="Previous event (←)">◂</button>
         <button id="play" title="Play or pause (Space)">Play</button>
         <button id="forward" aria-label="Next event" title="Next event (→)">▸</button>
         <label>speed
           <select id="speed"></select>
         </label>
-        <input id="scrub" type="range" min="0" max="1000" value="1000" step="1" aria-label="Position in the run">
-        <output id="clock" aria-live="off" aria-label="Elapsed time"></output>
-        <output id="spent" aria-live="off" aria-label="Tokens so far"></output>
-      </div>
-      <div class="bar" role="toolbar" aria-label="View">
         <label>view
           <select id="view">
             <option value="everything">everything</option>
@@ -47,27 +62,15 @@
             <option value="workflow">workflow</option>
           </select>
         </label>
-        <button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button>
-        <button id="zoom-fit" title="Fit the whole run (0)">fit</button>
-        <button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
-        <span class="tabs" role="tablist" aria-label="Diagram or text">
-          <button id="tab-diagram" role="tab" aria-selected="true" aria-controls="diagrams">diagram</button>
-          <button id="tab-log" role="tab" aria-selected="false" aria-controls="log">text log</button>
-        </span>
-        <button id="reload" title="Read the run again (R)">reload</button>
-        <button id="choose" aria-expanded="false" aria-controls="picker">compare with…</button>
-        <button id="uncompare" hidden>stop comparing</button>
-        <button id="help-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+        <input id="scrub" type="range" min="0" max="1000" value="1000" step="1" aria-label="Position in the run">
+        <output id="clock" aria-live="off" aria-label="Elapsed time"></output>
+        <output id="spent" aria-live="off" aria-label="Tokens so far"></output>
       </div>
-      <p id="note" class="note"></p>
-      <div id="delta"></div>
-      <div id="diagrams" role="tabpanel" aria-labelledby="tab-diagram"></div>
-      <div id="log" role="tabpanel" aria-labelledby="tab-log" hidden></div>
       <p id="live" class="sr" aria-live="polite"></p>
     </section>
   </main>
 
-  <aside id="panel" aria-label="Detail" hidden></aside>
+  <aside id="panel" aria-label="Inspector" hidden></aside>
 
   <dialog id="help" aria-label="Keyboard shortcuts">
     <h2>Keyboard</h2>

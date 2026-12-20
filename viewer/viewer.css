@@ -43,7 +43,8 @@ code, pre, time, output, small, .count, .badge { font-family: var(--font-mono); 
 #status { margin: 0; color: var(--ink-soft); }
 
 main { padding: var(--gap); }
-body.with-panel main { margin-right: var(--panel-w); }
+/* the inspector is beside the page, its header included, never over it */
+body.with-panel { padding-right: var(--panel-w); }
 
 /* the header's views */
 .top nav { margin-left: auto; display: flex; gap: var(--gap); }
@@ -114,10 +115,23 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .badge.open { border-color: var(--accent); color: var(--accent); }
 .badge.signal { border-color: var(--signal); color: var(--signal); font-weight: 600; }
 
-/* the replay */
+/* the run: its summary, then one row (the switch, the view's tools), the content, the playback under it */
+.summary { margin-bottom: 8px; }
+.summary .when { margin: 0 0 4px; color: var(--ink-soft); }
+.summary code { overflow-wrap: anywhere; }
+.summary .band { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px calc(2 * var(--gap)); padding: 6px 0;
+  border-top: var(--rule) solid var(--line); border-bottom: var(--rule) solid var(--line); }
+.summary .band p, .summary dl { margin: 0; }
+.summary dl { display: flex; flex-wrap: wrap; gap: 6px calc(2 * var(--gap)); }
+.summary dl div { display: flex; align-items: baseline; gap: 8px; }
+.summary dd { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
+.modes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.modes .bar { margin: 0 0 0 auto; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+/* under the content, held at the bottom of the window while a long run or log scrolls past */
+.playback { position: sticky; bottom: 0; margin: 8px 0 0; padding: 8px 0; background: var(--bg); border-top: var(--rule) solid var(--line); }
 #scrub { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); }
-.tabs { display: inline-flex; margin-left: auto; }
+.tabs { display: inline-flex; }
 .tabs button { border-radius: 0; }
 .tabs button:first-child { border-radius: var(--radius-small) 0 0 var(--radius-small); }
 .tabs button:last-child { border-radius: 0 var(--radius-small) var(--radius-small) 0; }
@@ -132,9 +146,17 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 }
 .diagram h2 { margin: 0 0 4px; font-size: var(--size); font-weight: 500; }
 .diagram h2 small { color: var(--ink-soft); }
+#diagrams:not(.compare) .diagram h2 small { display: none; }   /* one run: the summary above gives its id */
 .frame { display: grid; grid-template-columns: var(--head-w) minmax(0, 1fr); overflow: hidden; }
 .heads { border-right: var(--rule) solid var(--line); overflow: hidden; }
 .ruler { height: 24px; border-bottom: var(--rule) solid var(--line); }
+/* a group of lanes (spec A14): a row of its own, the same height in the heads and on the canvas (diagram.js GROUP_H) */
+.lane-group {
+  display: flex; align-items: center; margin: 0; padding: 0 8px; overflow: hidden; white-space: nowrap;
+  border-bottom: var(--rule) solid var(--line); background: var(--bg); color: var(--ink-soft);
+  font: 600 var(--size-small) / 1 var(--font-sans);
+}
+.group-band { fill: var(--bg); }
 .head {
   display: flex; flex-direction: column; justify-content: center; overflow: hidden;
   padding: 0 8px; border-bottom: var(--rule) solid var(--line); white-space: nowrap;
@@ -145,18 +167,34 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .head.active small { color: var(--bg); }
 .head.orphan strong::after { content: " ?"; color: var(--signal); }
 .scroll { overflow-x: auto; overflow-y: hidden; }
+/* the phase rail: a row of its own above the ruler, the same height in the heads and on the canvas (diagram.js RAIL) */
+.rail-head {
+  display: flex; align-items: center; padding: 0 8px; border-bottom: var(--rule) solid var(--line);
+  color: var(--ink-soft); font: 600 var(--size-small) / 1 var(--font-sans);
+}
+.rail { position: relative; border-bottom: var(--rule) solid var(--line); }
+.phase {
+  position: absolute; top: 3px; bottom: 3px; min-width: 0; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  border-radius: var(--radius-small); font-size: var(--size-small); line-height: 1; text-align: left;
+}
+/* drawn, not marked by the run: a dashed edge, said in words by the note above the lanes */
+.rail.derived .phase { border-style: dashed; }
+/* the scroll clips above and below the rail: the focus ring is drawn inside the button */
+.phase:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
+.rail-note { margin: 0 0 4px; color: var(--ink-soft); font-size: var(--size-small); }
 .canvas { display: block; }
 
 .lane-rule { stroke: var(--line); stroke-width: 1; }
 .lifeline { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 4; }
 .lifeline.agent { stroke-dasharray: none; stroke-width: var(--rule); }
 .gap { fill: var(--surface-2); }
-.gap-label, .round-label, .step-label, .count { fill: var(--ink-soft); font: var(--size-small) var(--font-mono); }
+.gap-label, .round-label, .step-label, .bar-label, .count { fill: var(--ink-soft); font: var(--size-small) var(--font-mono); }
 .round { fill: none; stroke: var(--ink); stroke-width: var(--rule); stroke-dasharray: 6 3; }
 .round.last { stroke: var(--accent); }
 .round.last + .round-label { fill: var(--accent); }
 .step { fill: none; stroke: var(--ink); stroke-width: 1; }
 .step-label { fill: var(--ink); }
+.bar-label { pointer-events: none; }
 .playhead { stroke: var(--accent); stroke-width: var(--rule); pointer-events: none; }
 
 .mark { cursor: pointer; opacity: 0; transition: opacity 120ms linear; }
@@ -173,6 +211,8 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 .cross { stroke: var(--signal); stroke-width: var(--rule-heavy); fill: none; }
 .t-guard .shaft, .t-checkpoint .shaft, .t-answer .shaft { stroke: var(--accent); }
 .t-guard .tip, .t-checkpoint .tip, .t-answer .tip { fill: var(--accent); }
+.mark.refused .shaft { stroke: var(--signal); }
+.mark.refused .tip { fill: var(--signal); }
 .mark.current .shaft, .mark.current .tick-line { stroke-width: var(--rule-heavy); }
 .mark.current .tool, .mark.current .said, .mark.current .turn, .mark.current .many, .mark.current .finding { stroke: var(--accent); stroke-width: var(--rule-heavy); }
 
@@ -200,6 +240,11 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 #panel header { display: flex; align-items: baseline; justify-content: space-between; }
 #panel h2, #panel h3, #help h2 { margin: 0 0 8px; font-size: var(--size); font-weight: 600; }
 #panel .label { margin: 0 0 var(--gap); border-bottom: var(--rule) solid var(--line); padding-bottom: 8px; }
+#panel .hint { margin: 0 0 var(--gap); color: var(--ink-soft); }
+/* a guard refusal: its command and reason apart, edged with the signal of its red mark */
+.refusal { margin: 0 0 var(--gap); padding: 4px 0 4px 10px; border-left: var(--rule-heavy) solid var(--signal); }
+.refusal dl { margin: 0; }
+.refusal h3 { color: var(--signal); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 var(--gap); }
 dt { color: var(--ink-soft); }
 dd { margin: 0; overflow-wrap: anywhere; }
@@ -239,8 +284,11 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
   #memory-graph { position: sticky; top: var(--gap); }
 }
 @media (forced-colors: active) {
-  .pick[aria-pressed="true"], .chip[aria-pressed="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
+  .pick[aria-pressed="true"], .chip[aria-pressed="true"], [role=tab][aria-selected="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
   .meter > span { background: var(--forced-mark); }
+  /* an SVG fill is not forced: a theme band would hide the arrows crossing it, a soft label lose its contrast */
+  .group-band { fill: var(--forced-bg); }
+  .bar-label { fill: var(--forced-ink); }
 }
 
 @media (max-width: 960px) {
@@ -253,14 +301,15 @@ a.g-node:focus-visible { outline: none; } /* the box itself takes the accent */
   :root { --head-w: 110px; }
   .flag { white-space: normal; }
   .listing th, .listing td { padding-right: 6px; }
-  body.with-panel main { margin-right: 0; margin-bottom: 45vh; }
+  body.with-panel { padding-right: 0; padding-bottom: 45vh; }
+  body.with-panel .playback { bottom: 45vh; } /* held above the inspector, never under it */
   #panel { top: auto; left: 0; width: auto; height: 45vh; border-left: 0; border-top: var(--rule) solid var(--line); }
   .runs thead { display: none; }
   .runs tr { display: block; padding: 6px 0; border-bottom: var(--rule) solid var(--line); }
   .runs td { display: inline-block; border: 0; padding: 0 8px 0 0; }
   .log-rows button { grid-template-columns: 52px 1fr; }
   .log-rows .who { display: none; }
-  .tabs { margin-left: 0; }
+  .modes .bar { margin-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

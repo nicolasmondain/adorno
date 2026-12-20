@@ -174,6 +174,11 @@ expect_jq "steps and rounds are not marks of their own" 'all(.events[]; .type !=
 expect_jq "a self-review is a mark of the session, counted, read with its agent and its count" \
   '.totals.counts["self-review"] == 1
    and any(.events[]; .type == "self-review" and .from == "session" and .to == null and .label == "agent:feat:back self-review: 1 fixed")'
+expect_jq "each agent lane's recorded facts: its fix round, its produced findings by severity, its self-review; none recorded, no key" \
+  '[.lanes[] | select(.kind == "agent") | [.instance, .facts]] == [["a-plan", {}], ["a-build", {"self_review_fixed": 1}],
+     ["a-rev-code", {"findings": {"major": 1}}], ["a-rev-sec", {"findings": {"major": 1}}], ["a-rev-pony", {"findings": {"minor": 1}}],
+     ["a-fix-1", {"round": 1}], ["a-rerev-1", {"round": 1}], ["a-fix-2", {"round": 2}], ["a-rerev-2", {"round": 2}]]
+   and ([.lanes[] | select(.kind != "agent") | has("facts")] | any | not)'
 expect_jq "tokens: per lane and per model, adding up to the total" \
   '.totals.tokens == {"in": 32900, "out": 5930, "cache_read": 39300, "cache_write": 51800}
    and ([.totals.by_lane[].in] | add) == 32900 and ([.totals.by_model[].out] | add) == 5930 and (.totals.by_model | keys | length) == 3
@@ -184,6 +189,11 @@ expect_jq "the time map is continuous and increasing, activity keeps its length"
   '.time.segments as $s | all(range(1; $s | length); $s[.].t0 == $s[. - 1].t1 and $s[.].u0 == $s[. - 1].u1)
    and all($s[]; .gap or (.u1 - .u0) == (.t1 - .t0) or (.t1 - .t0) <= 5000) and $s[-1].t1 == 1030100 and .time.width == $s[-1].u1 and .time.width < 1030100'
 expect_jq "the files of the run that can be opened" '[.files[].path] | sort == ["plan.md", "reviews/security.json", "status.md"]'
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("facts", sys.argv[2])))' "$ROOT/bin" "$FIX/facts-20260101T150000-1003-4")"
+expect_jq "a finding or a self-review goes to the last lane of its agent started before it, a panel run's only on its model (@opus, a second run @opus-2: claude-opus-…; @sonnet with no sonnet lane, a runner @astra: none); merged findings are not counted; a recorded 0 stays" \
+  '[.lanes[] | select(.kind == "agent") | [.instance, .facts]] == [["a-fix", {"self_review_fixed": 2}],
+     ["a-rev", {"findings": {"major": 2, "minor": 1}}], ["a-fix-2", {"round": 1, "self_review_fixed": 0}], ["a-rerev", {"round": 1, "findings": {"minor": 1, "major": 1}}]]'
 status 200 "/api/runs/$F2"
 expect_jq "an open run: both files read together, an agent without spawn kept apart, one still running" \
   '.open and (.events | length) == 13 and ([.lanes[] | select(.kind == "agent") | [.id, .orphan]] == [["agent:r1", false], ["agent:r2", false], ["agent:zz", true]])
@@ -200,6 +210,44 @@ expect_jq "a failed Edit is not a file the agent wrote" \
 status 200 "/api/runs/$F3"
 expect_jq "a damaged journal still reads: what is unknown is kept as a mark" \
   '.bad_lines == 2 and .workflow == null and any(.events[]; .type == "future.thing" and .from == "session" and .to == null)'
+# phases and lane groups (A13, A14 of the viewer's design)
+status 200 "/api/runs/$F1"
+expect_jq "a marked run keeps its steps; each lane has the group of its role" \
+  '(.steps | map(.source) | unique) == ["journal"] and ([.lanes[] | [.id, .group]] == [["you", "session"], ["session", "session"],
+     ["agent:a-plan", "framing"], ["agent:a-build", "build"], ["agent:a-rev-code", "review"], ["agent:a-rev-sec", "review"],
+     ["agent:a-rev-pony", "review"], ["agent:a-fix-1", "fix-decide"], ["agent:a-rerev-1", "review"], ["agent:a-fix-2", "fix-decide"],
+     ["agent:a-rerev-2", "review"], ["scripts", "system"], ["guard", "system"], ["github", "system"]])'
+expect_jq "the run says its PR and its guard refusals, as the list does" '.pr == null and .guard_denied == 1'
+status 200 "/api/runs/$F2"
+expect_jq "an agent of no known type is in the group other; its phases are those with evidence" \
+  '(.lanes[] | select(.id == "agent:zz") | .group) == "other" and [.steps[] | [.index, .name, .source, .start, .end]] == [[1, "Review", "derived", 5000, 40000]]'
+mkdir -p "$TMP/unmarked"
+python3 - "$RUNS/$F1/events.jsonl" "$TMP/unmarked/events.jsonl" <<'PY'
+import json, sys
+events = [e for e in map(json.loads, open(sys.argv[1])) if not e["type"].startswith("step.")]
+def ev(t, **f): return dict(v=1, t=f"2026-01-01T10:{t}.000Z", run="20260101T100000-1000-1", session="sess-fixture", parent=None, **f)
+events += [ev("16:40", actor="session", type="agent.spawn", agent={"id": "a-dec", "type": "adorno"}),
+           ev("16:45", actor="session", type="agent.spawn", agent={"id": "a-gp", "type": "general-purpose"}),
+           ev("16:46", actor="agent:a-gp", type="agent.return", agent={"id": "a-gp", "type": "general-purpose"}),
+           ev("16:50", actor="agent:a-dec", type="agent.return", agent={"id": "a-dec", "type": "adorno"}),
+           ev("17:06", actor="session", type="github", action="ready_pr", target="acme/app#12")]
+events.sort(key=lambda e: e["t"])
+open(sys.argv[2], "w").write("".join(json.dumps(e) + "\n" for e in events))
+PY
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("unmarked", sys.argv[2])))' "$ROOT/bin" "$TMP/unmarked")"
+expect_jq "an unmarked run: the phases of its agents' families in order, derived, Ship for the GitHub writes after the last agent" \
+  '[.steps[] | [.index, .name, .source, .start, .end]] == [[1, "Frame", "derived", 9000, 60000], [2, "Build", "derived", 783000, 831000],
+     [3, "Review", "derived", 837000, 994000], [4, "Fix", "derived", 880000, 969000], [5, "Decide", "derived", 1000000, 1010000],
+     [6, "Ship", "derived", 1023000, 1026000]]'
+expect_jq "... agent:adorno decides, an unknown type is other" \
+  '([.lanes[] | select(.id == "agent:a-dec" or .id == "agent:a-gp") | .group]) == ["fix-decide", "other"] and .pr.number == 12'
+got="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.phases_of([{"id": "b", "agent": "adorno:adorno-agent-fix-patch", "start": 5}, {"id": "x", "agent": None, "start": 9}])))' "$ROOT/bin")"
+[ "$got" = '{"b": "Build"}' ] && ok "without a review agent a committing family builds, a plugin type included; no type, no phase" || ko "phases without review" "$got"
+status 200 "/api/runs/$F3"
+expect_jq "a run without agents: its GitHub writes are Ship" '[.steps[] | [.name, .source]] == [["Ship", "derived"]] and .pr.number == 7'
+
 for bad in nope active .. %2e%2e "$F1/../$F2" linked-20260101T140000-1-1 no-journal-20260101T090000-1-1; do status 404 "/api/runs/$bad"; done
 
 echo "file"

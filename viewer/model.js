@@ -76,6 +76,31 @@ export function laneHeights(run, view) {
   });
 }
 
+// The lane groups, top to bottom (spec A14; `group` as bin/kit_serve.py › lanes_of gives it). Other, the agents of no
+// known family, sits with the agents, above System.
+const LANE_GROUPS = [["session", "Session"], ["framing", "Framing"], ["build", "Build"], ["review", "Review"],
+  ["fix-decide", "Fix & decide"], ["other", "Other"], ["system", "System"]];
+
+// The run's lanes under their group, in that order, a lane's own order kept inside it; a group with no lane is left
+// out, a group this list does not know goes to Other.
+export function groupLanes(lanes) {
+  const groups = LANE_GROUPS.map(([id, label]) => ({ id, label, lanes: [] }));
+  const other = groups.find((g) => g.id === "other");
+  for (const lane of lanes) (groups.find((g) => g.id === lane.group) || other).lanes.push(lane);
+  return groups.filter((g) => g.lanes.length);
+}
+
+// An agent bar's label, from what the journal recorded only (spec A15): its fix round, its findings by severity
+// (schema.json's order), its self-review's fixed count (a recorded 0 included). No fact, no label: "".
+export function factsLabel(facts = {}) {
+  const found = facts.findings || {};
+  return [
+    "round" in facts ? `round ${facts.round}` : null,
+    ...["blocker", "major", "minor", "question"].map((s) => (s in found ? `${found[s]} ${s}` : null)),
+    "self_review_fixed" in facts ? `self-review fixed ${facts.self_review_fixed}` : null,
+  ].filter(Boolean).join(" · ");
+}
+
 // Marks that stand for themselves, never merged with their neighbours.
 const SINGULAR = new Set(["agent.spawn", "agent.return", "checkpoint", "answer", "guard", "github", "run.begin", "run.end"]);
 
