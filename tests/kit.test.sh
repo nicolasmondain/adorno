@@ -213,6 +213,10 @@ check "the registry carries the tier map of every tool that has one" \
   'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w and (.tiers.claude.deep | type) == \"string\"" "$ADORNO_HOME/registry.json" >/dev/null'
 check "... so does the repo's fallback registry" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$A/.claude/skills/adorno-github/repos.json" >/dev/null'
 check "... and the built plugin's" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$ROOT/dist/claude-plugin/skills/adorno-github/repos.json" >/dev/null'
+for registry in "$ADORNO_HOME/registry.json" "$A/.claude/skills/adorno-github/repos.json" "$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"; do
+  jq -e '.declared_models["workflow:feature:build"] and .declared_models["agent:review:code"]' "$registry" >/dev/null \
+    && ok "agent and workflow declarations in $registry" || ko "missing declarations in $registry"
+done
 check "SCHEMA.md is neither an item nor shipped" '[ -f "$ROOT/src/agents/review/SCHEMA.md" ] && [ -z "$(find "$A/.claude" "$A/.codex" -iname "schema.md" 2>/dev/null)" ]'
 check "your own rules and keys are kept" 'jq -e ".model == \"x\" and (.permissions.allow | index(\"Bash(make:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'
 check "the repo's and the default rules are added" 'jq -e "(.permissions.allow | index(\"Bash(npm test:*)\")) != null and (.permissions.deny | index(\"Bash(gh pr merge:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'

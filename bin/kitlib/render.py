@@ -64,6 +64,7 @@ def skill_data(cfg: Config, it: Item) -> FileMap:
             data.pop("implicit", None)
         if source == "repos.yaml":
             data["tiers"] = cfg.native_tiers
+            data["declared_models"] = cfg.public_models
         out[dest] = (json.dumps(data, indent=2, ensure_ascii=False, default=str).encode() + b"\n", False)
     return out
 

@@ -24,7 +24,7 @@ from kitlib.build import build_all, committed, tree_digest
 
 def load_valid() -> tuple[Config, dict]:
     cfg = Config()
-    items = collect()
+    items = collect(cfg)
     errors = validate(cfg, items)
     if errors:
         print("\n".join(f"error: {e}" for e in errors), file=sys.stderr)

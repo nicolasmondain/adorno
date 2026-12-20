@@ -377,8 +377,16 @@ echo "a finding's rules"
 # the memory journals, in a runs folder of their own: the counts of the three journals above stay as they are
 MEM="$TMP/runs-memory"; M1="memory-20260201T100000-4000-1"; M2="memory-20260202T090000-4001-1"; mkdir -p "$MEM"
 cp -R "$FIX/$M1" "$FIX/$M2" "$MEM/"
+echo '{"source":"unavailable","session":"private-session","started":"2026-02-01T10:00:00Z"}' >"$MEM/$M1/usage.json"
 "${KIT[@]}" serve --port 0 --runs "$MEM" >"$TMP/url4" 2>"$TMP/serve4.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url4")"
+status 200 /api/usage
+expect_jq "unavailable usage, no session identifier exposed" '.runs == 1 and .usd == null and (tostring | contains("private-session") | not)'
+cli="$("$ROOT/src/skills/adorno-github/scripts/run-usage" report --runs "$MEM")"
+jq -en --argjson cli "$cli" --argjson api "$out" '$cli == $api' >/dev/null && ok "same report as CLI" || ko "usage differs"
+status 200 "/api/usage?runs=/elsewhere"
+expect_jq "the request cannot change the root" '.runs == 1'
+status 403 /api/usage -H 'Host: bad.invalid'
 status 200 "/api/runs/$M1"
 expect_jq "a finding keeps the profile rules it names, at every stage; one that names none has no rules key" \
   '[.events[] | select(.type == "finding") | [.d.stage, .d.rules]]

@@ -111,6 +111,61 @@ expect_exit 0 "a session with no transcript" -- \
 expect_jq "... unavailable too" '.source == "unavailable" and (.reason | test("no transcript for session nope"))'
 expect_exit 2 "a date that is not UTC ISO is a usage error" -- "$S/run-usage" collect --since yesterday --until 2026-11-10T10:00:00Z
 
+echo "runs: usage report"
+reports="$TMP/report runs"
+report() { "$S/run-usage" report --runs "$reports" "$@"; }
+expect_exit 0 "empty runs folder" -- report
+expect_jq "no reports" '.runs == 0'
+mkdir "$reports"
+first=feature-build-20260101T100000-1000-1; second=pr-review-20260101T120000-1001-2
+cp -R "$ROOT/tests/fixtures/journal/$first" "$ROOT/tests/fixtures/journal/$second" "$reports"
+jq -c 'if .type == "run.end" then .outcome = "done" else . end' "$reports/$first/events.jsonl" >"$TMP/events"
+mv "$TMP/events" "$reports/$first/events.jsonl"
+U 2026-11-10T10:30:00Z | jq '.started = "2026-01-01T10:00:00Z"' >"$reports/$first/usage.json"
+jq '.started = "2026-01-01T12:00:00Z" | .agents[0].type = "adorno:adorno-agent-review-code"' \
+  "$reports/$first/usage.json" >"$reports/$second/usage.json"
+echo '{"usd":5000}' >"$reports/usage.jsonl"
+ln -s "$reports/$first" "$reports/linked"
+jq '.tiers.claude = {deep:"opus", balanced:"sonnet", fast:"haiku"} |
+    .declared_models = {"workflow:feature:build":"balanced","workflow:pr:review":"deep","agent:review:code":"deep"} |
+    .repos["acme/app"].models.agents["agent:review:code"] = "balanced"' \
+    "$ROOT/tests/fixtures/repos.json" >"$TMP/declared.json"
+reg "$TMP/declared.json"
+expect_exit 0 "two reports, no double count from the index or links" -- report \
+  --what-if agent:review:code=fast --what-if agent:review:code=deep
+expect_jq "per-run, outcome, workflow and model totals" \
+  '.runs == 2 and (.usd * 1e6 | round) == 222120 and .outcomes.done.runs == 1 and (.outcomes.done.usd * 1e6 | round) == 111060
+   and .by_workflow["workflow:feature:build"].runs == 1 and (.by_model["claude-opus-5-5"] * 1e6 | round) == 130080'
+expect_jq "calls are agent invocations, session reads are per message" \
+  '(.by_agent | length) == 1 and (.by_agent[0] | .agent == "agent:review:code" and .calls == 2 and .cache_read == 220000
+    and .output == 3000 and (.usd_per_call * 1e6 | round) == 46020) and .session.cache_read_per_message == 100000
+    and ((.session.share + .by_agent[0].share) * 100 | round) == 100'
+expect_jq "session drift, repository agent override, actual and projected charges" \
+  '(.declared_vs_ran | length) == 1 and (.declared_vs_ran[0] | .agent == "session" and .from == "claude-opus-5-5"
+    and .to == "balanced" and (.usd_now * 1e6 | round) == 65040 and (.usd_then * 1e6 | round) == 42520)'
+expect_jq "two projections, 1h cache writes at the right price" \
+  '(.what_if | length) == 2 and any(.what_if[]; .to == "deep" and (.usd_then * 1e6 | round) == 140080)
+    and (.warning | contains("upper bound") and contains("rework"))'
+expect_exit 0 "inclusive window" -- report --since 2026-01-01T12:00:00Z --until 2026-01-01T12:00:00Z
+expect_jq "one matched by time" '.runs == 1 and .declared_vs_ran == []'
+expect_exit 0 "repo and workflow together" -- report --repo ACME/app --workflow workflow:feature:build
+expect_jq "one matched by metadata" '.runs == 1 and .outcomes.done.runs == 1'
+expect_exit 0 "unknown repo" -- report --repo acme/other
+expect_jq "none matched" '.runs == 0'
+expect_exit 2 "bad date" -- report --since tomorrow
+expect_exit 2 "unknown tier" -- report --what-if agent:review:code=other
+jq 'del(.agents[0].tokens.cache_write_1h, .agents[0].tokens.cache_write_5m)' "$reports/$first/usage.json" >"$TMP/legacy"
+mv "$TMP/legacy" "$reports/$first/usage.json"
+expect_exit 0 "historical combined writes" -- report --what-if agent:review:code=deep
+expect_jq "historical savings bound is explicit" \
+  '(.warning | contains("Combined cache writes")) and (.what_if[0].usd_then * 1e6 | round) == 137080'
+jq 'del(.repos["acme/app"].models, .prices["claude-sonnet-5-5"])' "$TMP/declared.json" >"$TMP/no-price.json"
+reg "$TMP/no-price.json"
+expect_exit 0 "missing price" -- report
+expect_jq "unpriced and never free" \
+  '(.unpriced | index("claude-sonnet-5-5")) != null and .usd == null and any(.declared_vs_ran[]; .agent == "agent:review:code")'
+reg "$ROOT/tests/fixtures/repos.json"
+
 # The overlap tests compare dates: pin them, never read the wall clock.
 pin_started() { jq --arg t "$2" '.started = $t' "$KH/runs/active/$1.json" >"$TMP/pin.json" && mv "$TMP/pin.json" "$KH/runs/active/$1.json"; }  # pin_started ID ISO
 pin_ended() { jq -c --arg id "$1" --arg t "$2" 'if .id == $id then .ended = $t else . end' "$KH/runs/usage.jsonl" >"$TMP/pin.jsonl" && mv "$TMP/pin.jsonl" "$KH/runs/usage.jsonl"; }  # pin_ended ID ISO: in runs/usage.jsonl
