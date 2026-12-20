@@ -194,6 +194,51 @@ print(json.dumps(kit_serve.normalize("facts", sys.argv[2])))' "$ROOT/bin" "$FIX/
 expect_jq "a finding or a self-review goes to the last lane of its agent started before it, a panel run's only on its model (@opus, a second run @opus-2: claude-opus-…; @sonnet with no sonnet lane, a runner @astra: none); merged findings are not counted; a recorded 0 stays" \
   '[.lanes[] | select(.kind == "agent") | [.instance, .facts]] == [["a-fix", {"self_review_fixed": 2}],
      ["a-rev", {"findings": {"major": 2, "minor": 1}}], ["a-fix-2", {"round": 1, "self_review_fixed": 0}], ["a-rerev", {"round": 1, "findings": {"minor": 1, "major": 1}}]]'
+expect_jq "story: each review with its fix round, its merged verdict and its merged findings by severity" \
+  '.story.reviews == [{t: 41100, verdict: "fix", findings: {major: 2}}, {t: 66100, round: 1, verdict: "block", findings: {blocker: 1, major: 1, minor: 1}}]'
+expect_jq "... the outcome: the PR, the findings agent:adorno decided, those the last review left, the tokens" \
+  '.story.outcome == {pr: {repo: "acme/app", number: 21, url: "https://github.com/acme/app/pull/21"},
+     findings: {decided: {major: 2, minor: 1}, left: {blocker: 1, major: 1, minor: 1}}, tokens: {in: 2000, out: 450, cache_read: 4000, cache_write: 500}}'
+expect_jq "... the rule ids its produced and decided findings cite" \
+  '.story.rules_cited == ["engineering-scale#tenant-key-first", "personality#opinion-after-the-source", "process#proof-before-merge"]'
+mkdir -p "$TMP/verdicts"
+python3 - "$TMP/verdicts/events.jsonl" <<'PY'
+import json, sys
+def ev(t, **f): return dict(v=1, t=f"2026-01-01T09:00:0{t}.000Z", run="20260101T090000-1-1", session="s", actor="session", parent=None, **f)
+verdict = lambda t, text: ev(t, type="message", excerpt=text, hash="0" * 64, chars=len(text), **{"from": "scripts", "to": "session", "kind": "verdict"})
+open(sys.argv[1], "w").writelines(json.dumps(e) + "\n" for e in (verdict(1, "pass (1 review): no finding"), verdict(2, "[REDACTED] (2 reviews)")))
+PY
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("verdicts", sys.argv[2])))' "$ROOT/bin" "$TMP/verdicts")"
+expect_jq "a verdict alone is a review with no finding; one that does not read as pass, fix or block has no verdict; no agent, no turn: no share, no tokens" \
+  '.story == {reviews: [{t: 0, verdict: "pass", findings: {}}, {t: 1000, findings: {}}], outcome: {findings: {left: {}}}}'
+mkdir -p "$TMP/rounds"
+python3 - "$TMP/rounds/events.jsonl" <<'PY'
+import json, sys
+def ev(t, **f): return dict(v=1, t=f"2026-01-01T09:00:0{t}.000Z", run="20260101T090000-1-1", session="s", actor="session", parent=None, **f)
+verdict = lambda t: ev(t, type="message", excerpt="fix (1 review)", hash="0" * 64, chars=14, **{"from": "scripts", "to": "session", "kind": "verdict"})
+open(sys.argv[1], "w").writelines(json.dumps(e) + "\n" for e in (verdict(1), ev(2, type="loop", round=1, cap=2), verdict(3), verdict(4)))
+PY
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("rounds", sys.argv[2])))' "$ROOT/bin" "$TMP/rounds")"
+expect_jq "a fix round is the round of the review that follows it only, not of every later one" \
+  '[.story.reviews[] | .round] == [null, 1, null]'
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.step_index([{"index": 1, "start": 0, "end": 100}, {"index": 2, "start": 10, "end": 20}], [5, 15, 50, 200])))' "$ROOT/bin")"
+expect_jq "a time in a step inside another is the inner one, and back in the outer once it ends; after both, none" '. == [1, 2, 1, null]'
+status 200 "/api/runs/$F1"
+expect_jq "each event names the step it happened in, the latest started that holds it; outside every step, no key" \
+  '.steps as $s | all(.events[]; .t as $t | [$s[] | select(.start <= $t and $t <= .end)] as $in
+     | if has("step") then ($in | max_by(.start).index) == .step else $in == [] end)
+   and ([.events[] | select(has("step")) | .step] | unique) == [1, 2, 3] and any(.events[]; has("step") | not)'
+expect_jq "story: a review without a recorded verdict has none; a review followed by a fix round left nothing known" \
+  '.story.reviews == [{t: 877100, findings: {major: 1, minor: 1, question: 1}}, {t: 926100, round: 1, findings: {minor: 1}}]
+   and .story.outcome == {tokens: .totals.tokens} and (.story | has("rules_cited") | not)'
+expect_jq "... where the time went: each agent's share of the agents' time, the largest first, adding up to it" \
+  '([.lanes[] | select(.kind == "agent") | .end - .start] | add) as $all | .story.time_share as $ts
+   | ([$ts[].ms] | add) == $all and (([$ts[].share] | add) - 1 | fabs) < 1e-9 and ([$ts[].ms] | . == (sort | reverse))
+   and ([$ts[].agent] | sort) == ["core-planner", "feat-back", "fix-patch", "review-code", "review-ponytail", "review-security"]
+   and ($ts[] | select(.agent == "review-code") | .ms) == ([.lanes[] | select(.label == "review-code") | .end - .start] | add)'
 status 200 "/api/runs/$F2"
 expect_jq "an open run: both files read together, an agent without spawn kept apart, one still running" \
   '.open and (.events | length) == 13 and ([.lanes[] | select(.kind == "agent") | [.id, .orphan]] == [["agent:r1", false], ["agent:r2", false], ["agent:zz", true]])
@@ -330,7 +375,7 @@ python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... re
 
 echo "a finding's rules"
 # the memory journals, in a runs folder of their own: the counts of the three journals above stay as they are
-MEM="$TMP/runs-memory"; M1=memory-20260201T100000-4000-1; M2=memory-20260202T090000-4001-1; mkdir -p "$MEM"
+MEM="$TMP/runs-memory"; M1="memory-20260201T100000-4000-1"; M2="memory-20260202T090000-4001-1"; mkdir -p "$MEM"
 cp -R "$FIX/$M1" "$FIX/$M2" "$MEM/"
 "${KIT[@]}" serve --port 0 --runs "$MEM" >"$TMP/url4" 2>"$TMP/serve4.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url4")"
@@ -391,6 +436,16 @@ jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/us
    and ($a | del(.candidates, .graph) | .rules |= map({id, loaded, cited}) | .files |= map(del(.size, .modified))) == $u[0]' >/dev/null \
   && ok "the same rules as learn-rules, the same usage as learn-usage, the same queue as learn-list --ready" \
   || ko "the memory differs from the scripts" "$(head -c 300 <<<"$out")"
+memory="$out"
+for m in "$M1" "$M2"; do
+  get "/api/runs/$m"
+  jq -en --argjson a "$memory" --arg m "$m" --argjson r "$out" \
+    '($r.story.rules_cited | length) > 0 and ($r.story.rules_cited - $a.unknown) == ([$a.rules[] | select(any(.cited.by[]; .run == $m)) | .id] | sort)' >/dev/null \
+    && ok "the rules a run cites are the ones /api/memory counts for it, an id the profile no longer has as recorded: $m" \
+    || ko "the rules cited differ from /api/memory: $m" "$(jq -c .story.rules_cited <<<"$out")"
+done
+jq -e '.story.rules_cited | index("process#retired-rule")' <<<"$out" >/dev/null && ok "... the retired id is among the second run's" || ko "the retired id is not cited"
+out="$memory"
 status 403 /api/memory -H "Host: evil.test"
 for verb in POST PUT DELETE PATCH; do status 405 /api/memory -X "$verb"; done
 status 404 /api/memory/x
@@ -448,6 +503,10 @@ get /api/memory
 get /api/runs
 [ "$(scans read)" = 11 ] && expect_jq "... the same for the list" '[.runs[].events] | sort | .[9] == .[0] + 1 and .[8] == .[0]' \
   || ko "journals read again for the list after an append" "$(scans read)"
+got="$(curl -s -o "$TMP/body" -w '%{http_code} %{time_total}' "$URL/api/runs/large-20260102T090000-2000-0")"; out="$(cat "$TMP/body")"; took="${got#* }"
+expect_jq "one of them, with its story: each event in its step, where the time went" \
+  '([.events[] | select(has("step"))] | length) > 9000 and ([.story.time_share[].agent] | sort) == ["feat-back", "review-code"]'
+[ "${got%% *}" = 200 ] && python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... read in ${took}s" || ko "a large run is slow to read" "${took}s"
 
 echo "read-only"
 [ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3")" ] \

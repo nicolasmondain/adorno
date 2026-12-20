@@ -6,14 +6,14 @@ import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
+import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const narrow = matchMedia("(max-width: 720px)");
-const wide = matchMedia("(min-width: 1100px)");   // room for the inspector beside the lanes (the memory's two columns too)
+const wide = matchMedia("(min-width: 1100px)");   // room for the inspector beside Story and the lanes (the memory's two columns too)
 const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead at most this often
-const MODES = ["lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
+const MODES = ["story", "lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
 
 const state = {
   runs: [],        // the list (GET /api/runs)
@@ -28,7 +28,7 @@ const state = {
   playing: false,
   p: 1,            // progress of the replay
   index: -1,       // the event of the first run the reader is on
-  tab: "lanes",    // the mode shown: one of MODES
+  tab: "story",    // the mode shown: one of MODES
   logRows: [],     // the text log's rows by event index
   logMarked: null, // the row marked current
   logScrolledAt: 0,
@@ -55,10 +55,11 @@ function hashRuns() {
   return [params.get("run"), params.get("b")].filter(Boolean);
 }
 
-// The mode the hash asks for, else Lanes (the raw log on a narrow window).
+// The mode the hash asks for, else Story (on a narrow window too); Lanes when comparing, which only Lanes draws.
 function hashMode() {
-  const view = new URLSearchParams(location.hash.slice(1)).get("view");
-  return MODES.includes(view) ? view : narrow.matches ? "log" : "lanes";
+  const params = new URLSearchParams(location.hash.slice(1));
+  const view = params.get("view");
+  return MODES.includes(view) ? view : params.get("b") ? "lanes" : "story";
 }
 
 // To the home (no id), one run or two; from a run, in the mode it is shown in.
@@ -101,7 +102,8 @@ async function loadRuns() {
 async function route() {
   pause();
   state.detail = false;
-  const onMemory = location.hash === "#memory";
+  const params = new URLSearchParams(location.hash.slice(1));
+  const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule selected
   $("memory").hidden = !onMemory;
   $("runs").hidden = true;
   if (onMemory) {
@@ -112,14 +114,15 @@ async function route() {
     $("picker").hidden = true;
     inspect();
     try {
-      renderMemory($("memory"), await (await api("/api/memory")).json());
+      renderMemory($("memory"), await (await api("/api/memory")).json(), params.get("rule"));
       say("");
     } catch (error) {
       $("memory").replaceChildren();
       say(`The memory could not be read (${error.message}).`);
       return;
     }
-    $("memory").querySelector("h2").focus();
+    const rule = params.get("rule");
+    ((rule && $("memory").querySelector(`.pick[data-rule="${CSS.escape(rule)}"]`)) || $("memory").querySelector("h2")).focus();
     return;
   }
   const ids = hashRuns();
@@ -184,8 +187,11 @@ function tab(name) {
   const params = new URLSearchParams(location.hash.slice(1));
   params.set("view", name);
   history.replaceState(null, "", `#${params}`);
+  $("story").hidden = name !== "story";
   $("diagrams").hidden = name !== "lanes";
   $("log").hidden = name !== "log";
+  // the replay and the zoom drive the lanes and the raw log: Story has neither
+  for (const id of ["playback", "zoom-out", "zoom-fit", "zoom-in"]) $(id).hidden = name === "story";
   // comparing draws two runs' lanes: offered in Lanes only
   $("choose").hidden = name !== "lanes";
   $("uncompare").hidden = name !== "lanes" || state.open.length < 2;
@@ -198,6 +204,8 @@ function tab(name) {
     state.logRows = renderLog($("log"), state.open[0], state.view, select);
     state.logMarked = null;
     setTimeout(() => markLog(true), 0);
+  } else if (name === "story") {
+    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line), openMoment, select);
   } else {
     for (const d of state.diagrams) d.fit();
     seek(state.p, { index: state.index });
@@ -342,11 +350,11 @@ async function reload() {
 
 // ── the detail ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-// The inspector: beside the lanes on a wide window it is always there, showing the run until something is selected;
-// elsewhere (the raw log, a narrower window) it opens on a selection and closes with it.
+// The inspector: beside Story and the lanes on a wide window it is always there, showing the run until something is
+// selected; elsewhere (the raw log, a narrower window) it opens on a selection and closes with it.
 function inspect() {
   if (state.detail) return;
-  const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab === "lanes" && wide.matches;
+  const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab !== "log" && wide.matches;
   if (shown) fillPanel([], 0);
   $("panel").hidden = !shown;
   document.body.classList.toggle("with-panel", shown);
@@ -357,16 +365,20 @@ function fillPanel(indices, which) {
   renderPanel($("panel"), run, indices, {
     onClose: closePanel,
     onPick: (picked) => select(picked, which),
-    onFile: async (path) => {
-      try {
-        showFile($("panel"), path, await (await api(`/api/runs/${encodeURIComponent(run.id)}/file?path=${encodeURIComponent(path)}`)).text());
-      } catch (error) {
-        say(`That file could not be read (${error.message}).`);
-      }
-    },
+    onFile: (path) => openFile(run, path, $("panel")),
     onLog: which === 0 ? atThisMoment : null,   // the raw log shows the first run only
   });
   $("panel").dataset.shows = indices.length ? "event" : "run";
+}
+
+// A file of the run, as text, in `root` (the inspector, or a line of Story, which gets a place for it).
+async function openFile(run, path, root) {
+  if (!root.querySelector(".file-view")) root.append(el("pre", { class: "file-view", hidden: true }));
+  try {
+    showFile(root, path, await (await api(`/api/runs/${encodeURIComponent(run.id)}/file?path=${encodeURIComponent(path)}`)).text());
+  } catch (error) {
+    say(`That file could not be read (${error.message}).`);
+  }
 }
 
 // indices: events of the run `which` (0, or 1 for the run compared with): one event, or those one mark stands for.
@@ -410,6 +422,16 @@ function atThisMoment(i) {
   land();
 }
 
+// "Open this moment", from a card of Story: Lanes on event i, the playhead on it and the inspector showing it; closing
+// the inspector gives the focus to the lanes.
+function openMoment(i) {
+  const run = state.open[0];
+  tab("lanes");
+  seek(run.events[i].u / Math.max(1, run.time.width), { index: i, follow: true });
+  select([i]);
+  state.focusBack = state.diagrams[0].scroll;
+}
+
 // ── controls ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function setSpeed(speed) {
@@ -445,6 +467,8 @@ function keyboard(event) {
       return;
     }
   }
+  // Story replays nothing: of the run's keys, only L, R and ? act there
+  if (state.tab === "story" && !["l", "L", "r", "R", "?"].includes(event.key)) return;
   // what activates itself on Enter or Space (a button, a link, a disclosure) keeps those keys
   const onControl = event.target.closest("button, a[href], summary, [role=tab]");
   const speedAt = SPEEDS.indexOf(state.speed);

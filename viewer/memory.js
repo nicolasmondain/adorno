@@ -75,8 +75,9 @@ function drawGraph(near) {
   return svg("svg", { class: "graph", width: INDENT + Math.max(w, ...groups.map(([title]) => title.length * CHAR_W)), height: y }, ...edges, ...marks);
 }
 
-// Fills `root` from the memory; selecting a rule redraws its graph, nothing else changes.
-export function renderMemory(root, memory) {
+// Fills `root` from the memory, `rule` selected if the profile holds it (else the most used); selecting a rule
+// redraws its graph, nothing else changes.
+export function renderMemory(root, memory, rule) {
   const w = memory.window;
   const never = new Set(memory.never_cited);
   const rules = byUsage(memory.rules);
@@ -135,5 +136,5 @@ export function renderMemory(root, memory) {
         : table(["kind", "file", "size", "changed", "loaded"], memory.files.map((f) => el("tr", { "data-kind": f.kind },
           el("td", { text: f.kind }), el("td", {}, el("code", { text: f.name })), el("td", { text: `${formatCount(f.size)} B` }),
           el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))));
-  if (rules.length) select(rules[0].id);
+  if (rules.length) select(rules.some((r) => r.id === rule) ? rule : rules[0].id);
 }

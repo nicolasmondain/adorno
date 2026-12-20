@@ -116,11 +116,29 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   (`guard_denied`), the agents' names (`agent_names`) and its PR (`pr`), plus the server's `now`, so that "today" and
   "silent" follow the server's clock.
 
+  A run (`GET /api/runs/<id>`) also gives each event the `step` it falls in, and a `story`: the review rounds (round,
+  verdict, findings by severity), the outcome, the time share per agent and the rule ids cited; a key the journal does
+  not support is absent, never 0.
+
   Pick a run to open it. Above it, a summary: when it ran, its id, "Done in …" (or "Open, … recorded") with its
   outcome, the agents, tokens out, cache read, the guard's refusals and, when the run has one, a link to its PR. A
-  switch under it, `Lanes` | `Raw log` (arrow keys move along it), is kept in the hash (`view=lanes`, `view=log`), so a
-  reload reopens the same mode. `Compare…` draws a second run next to the first, with a table of what differs; it is
-  offered in Lanes only.
+  switch under it, `Story` | `Lanes` | `Raw log` (arrow keys move along it), is kept in the hash (`view=story`,
+  `view=lanes`, `view=log`), so a reload reopens the same mode. Story is the default, on a narrow window too; a hash
+  that compares two runs opens Lanes, the only mode that draws a comparison. `Compare…` draws a second run next to the
+  first, with a table of what differs; it is offered in Lanes only.
+- **Story**: the run told phase by phase, one section per step of the run plan or phase derived from the agents
+  (the same as the rail of Lanes below), each with its time range; events that fall in no phase go in a section of their
+  own. A line is a timestamp, who to whom, what happened, then the model and tokens when it has them; an agent's
+  return lists the files it wrote that the server can show, opened as text in place. A minimap of the phases is held at
+  the top: a click on a phase goes to its section, a red tick marks each guard refusal. Two kinds of line are cards: a
+  review round (when, its fix round, its verdict when the journal recorded one, its findings by severity) and a guard
+  refusal (its command and reason), whose "Open this moment" opens Lanes on that event, the inspector showing it.
+  Beside the phases from 1400 px wide, above them before that, a column with: **Outcome** (the PR, the findings
+  `agent:adorno` decided and the findings the last review left, the tokens), **Where the time went** (each agent's share
+  of the agents' time) and **Rules cited** (each a link to the rule in the memory view, `#memory&rule=<id>`). A part
+  the journal does not hold is left out, and no "fixed" figure is drawn: the journal records none. "Findings left" is
+  also absent when a fix round followed the last review, since what it left is then unknown. Story has no replay, zoom
+  or views: of the keys, only `L`, `R` and `?` act there.
 - **Lanes**: one lane per actor — you, the main session, each agent instance with its model, scripts, the guard,
   GitHub — under a heading for its role: Session, Framing, Build, Review, Fix & decide, Other (an agent of no known
   family), System. A red `?` after a lane's name marks an agent seen without its spawn (the hooks missed it, or the
@@ -136,7 +154,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   zooms the lanes to it.
 - **Replay**: under the lanes, play, pause, speed (0.5× to 8×), step, the view (below), a scrubber and the clock.
   Elapsed time and tokens add up as it plays.
-- **Inspector**: from 1100 px wide, always beside the lanes: the run (workflow, mode, level, repos, files) while
+- **Inspector**: from 1100 px wide, always beside Story and the lanes: the run (workflow, mode, level, repos, files) while
   nothing is selected, else the selected event. Click a mark (or press Enter on the current event) for its prompt
   excerpt, model, tokens, tool call, exit code, and the run's files (reviews, plan, status), opened as text; a refusal
   shows its command and reason in a box of their own. The return of an agent also lists the files it wrote, read from
@@ -163,7 +181,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
 | `1` `2` `3` `4` | the four views |
 | `[` `]` | previous or next step or round |
 | Enter, Esc | open, close the detail |
-| `L` | Lanes or Raw log |
+| `L` | Raw log, or back to Lanes from it |
 | `R` | read the run again (a run still open grows) |
 | `?` | the keys |
 | ⌘K, Ctrl+K | find a run, on the home |

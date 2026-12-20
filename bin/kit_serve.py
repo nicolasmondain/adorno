@@ -9,8 +9,9 @@ lanes, totals, the compression of idle time); the viewer only draws.
   GET /api/runs                  every journal under the runs folder, newest first (its last event before run.end, guard
                                  refusals, agent names, PR), and the server's `now`
   GET /api/runs/<id>             one run, normalized: lanes with their group and recorded facts, events with from/to
-                                 and a label, rounds, steps (marked, or phases derived from the agents' families),
-                                 totals, PR, guard refusals
+                                 and a label and the step it falls in, rounds, steps (marked, or phases derived from
+                                 the agents' families), totals, PR, guard refusals, and its story: reviews (round,
+                                 verdict, findings by severity), outcome, time share per agent, rule ids cited
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
   GET /api/memory                the owner's memory: the profile's rules with their usage and origin, the ready queue,
                                  the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
@@ -447,6 +448,64 @@ def facts_of(events, lanes, rounds, t0):
                 a["facts"]["self_review_fixed"] = e["fixed"]
 
 
+VERDICT = re.compile(r"^(pass|fix|block)\b")   # the head of the merged verdict review-merge records
+
+
+def story_of(events, lanes, totals, pr, folder):
+    """What the Story mode tells beside the events, only from what the journal records (A15: a fact it does not hold
+    is no key, never 0). `reviews`: each review-merge, its fix round (`loop`), its verdict (the `message` of kind
+    verdict that closes it) and its merged findings by severity; `outcome`: the PR, the findings agent:adorno
+    `decided`, those the last review `left` (unknown when a fix round followed it), the tokens; `time_share`: each
+    agent's share of the agents' time, the largest first; `rules_cited`: the ids its findings cite, as /api/memory
+    counts them (memory.py's scan of the same journal)."""
+    reviews, current, round_, fixed_after = [], None, None, False
+    decided = {}
+    for e in events:
+        if e["type"] == "loop" and isinstance(e.get("round"), int):
+            current, round_, fixed_after = None, e["round"], True
+            continue
+        merged = e["type"] == "finding" and e.get("stage") == "merged" and isinstance(e.get("severity"), str)
+        verdict = e["type"] == "message" and e.get("kind") == "verdict"
+        if e["type"] == "finding" and e.get("stage") == "decided" and isinstance(e.get("severity"), str):
+            decided[e["severity"]] = decided.get(e["severity"], 0) + 1
+        if (merged or verdict) and current is None:
+            current = {"t": ms_between(events[0]["t"], e["t"]), **({"round": round_} if round_ else {}), "findings": {}}
+            reviews.append(current)
+            round_, fixed_after = None, False   # a fix round is the round of the review that follows it only
+        if merged:
+            current["findings"][e["severity"]] = current["findings"].get(e["severity"], 0) + 1
+        elif verdict:
+            m = VERDICT.match(str(e.get("excerpt") or ""))
+            if m:
+                current["verdict"] = m.group(1)
+            current = None
+    findings = {**({"decided": decided} if decided else {}),
+                **({"left": reviews[-1]["findings"]} if reviews and not fixed_after else {})}
+    outcome = {**({"pr": pr} if pr else {}), **({"findings": findings} if findings else {}),
+               **({"tokens": totals["tokens"]} if totals["counts"].get("model.turn") else {})}
+    spent = {}
+    for l in lanes:
+        if l["kind"] == "agent":
+            spent[l["label"]] = spent.get(l["label"], 0) + l["end"] - l["start"]
+    total = sum(spent.values())
+    cited = sorted(mem.scan_run(folder)["cited"])
+    return {**({"reviews": reviews} if reviews else {}), **({"outcome": outcome} if outcome else {}),
+            **({"time_share": [{"agent": a, "ms": ms, "share": ms / total}
+                               for a, ms in sorted(spent.items(), key=lambda kv: (-kv[1], kv[0]))]} if total else {}),
+            **({"rules_cited": cited} if cited else {})}
+
+
+def step_index(steps, times):
+    """The index of the step each of `times` (sorted) falls in, the latest started that holds it, or None: one walk
+    forward over the steps by start, then back over the few started before (steps may overlap: Fix inside Review)."""
+    by_start, out, k = sorted(steps, key=lambda s: (s["start"], s["index"])), [], 0
+    for t in times:
+        while k < len(by_start) and by_start[k]["start"] <= t:
+            k += 1
+        out.append(next((s["index"] for s in reversed(by_start[:k]) if t <= s["end"]), None))
+    return out
+
+
 def listed_files(roots):
     """The text files a run's folders hold, as the paths the file endpoint takes (bounded in depth and number)."""
     out = []
@@ -472,7 +531,7 @@ def normalize(name, folder):
     begin, end, t0, last = head(events)
     if not events:
         return {"id": name, "run": None, "bad_lines": bad, "open": True, "outcome": "open", "t0": None, "duration_ms": 0,
-                "lanes": [], "events": [], "steps": [], "rounds": [], "files": [], "pr": None, "guard_denied": 0,
+                "lanes": [], "events": [], "steps": [], "rounds": [], "files": [], "pr": None, "guard_denied": 0, "story": {},
                 "time": {"gap_ms": GAP_MS, "width": 0, "segments": time_map([], 0)},
                 "totals": {"tokens": {k: 0 for k in TOKEN_KEYS}, "by_lane": {}, "by_model": {}, "counts": {}}}
     roots = file_roots(folder, begin.get("dir"))
@@ -507,14 +566,19 @@ def normalize(name, folder):
             out.append({"t": at + dur, "dur": 0, "type": "answer", "from": "you", "to": source,
                         "label": f"you answer: {e['answer']}", "tokens": None, "d": {"answer": e["answer"], "by": e.get("by")}})
     out.sort(key=lambda e: e["t"])
-    for i, (e, u) in enumerate(zip(out, drawn(segments, [e["t"] for e in out]))):
+    times = [e["t"] for e in out]
+    for i, (e, u, step) in enumerate(zip(out, drawn(segments, times), step_index(steps, times))):
         e["i"], e["u"] = i, u
+        if step is not None:
+            e["step"] = step
+    pr = pr_of(events)
     return {"id": name, "run": begin.get("run") or events[0].get("run"), "workflow": begin.get("workflow"),
             "mode": begin.get("mode"), "level": begin.get("level"), "repos": begin.get("repos") or [],
             "outcome": (end.get("outcome") or "ended") if end else "open", "open": end is None, "bad_lines": bad,
             "t0": t0, "duration_ms": last, "lanes": lanes, "events": out, "steps": steps, "rounds": rounds,
             "time": {"gap_ms": GAP_MS, "width": segments[-1]["u1"], "segments": segments}, "totals": totals,
-            "files": listed_files(roots), "pr": pr_of(events), "guard_denied": guard_denied(events)}
+            "files": listed_files(roots), "pr": pr, "guard_denied": guard_denied(events),
+            "story": story_of(events, lanes, totals, pr, folder)}
 
 
 # ── the owner's memory ────────────────────────────────────────────────────────────────────────────────────────────
