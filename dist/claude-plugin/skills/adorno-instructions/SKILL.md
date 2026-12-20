@@ -15,8 +15,9 @@ description: 'adorno''s orchestration instructions: naming, permission levels, r
 
 ## Before changing anything
 
-- Read the repo's `CLAUDE.md` and `.claude/rules/` first: they are authoritative on the code (except
-  `.claude/rules/adorno.md`, which is this text, placed by `bin/kit` when the repo already follows its own `CLAUDE.md`).
+- Read the repo's `CLAUDE.md` and the matching rules in `repo-conf` › `rules_dir` (default `.claude/rules`) first.
+  They govern the code. Exclude only the copy of these instructions that `bin/kit` installs as `adorno.md`
+  in the default folder when the repo already has its own `CLAUDE.md`.
 - Then the profile (`adorno-profile` skill) and the current repo's settings: `adorno-github/scripts/repo-conf` (team,
   reviewers, `context`, `vision`, `voice`, `permissions`, the repo's skills), taken from `local/adorno.yaml` (without
   it, the public defaults).
@@ -109,7 +110,7 @@ only applies the result: `## Blocking` is `none` → go on (unattended or watch:
 
 | # | Blocking when | Evidence |
 | --- | --- | --- |
-| B1 | Objection: doing it breaks an existing behavior, contradicts a repo rule (`AGENTS.md`, `CLAUDE.md`, `CONSTRAINTS.md`, `.claude/rules/`), the `vision` or `context` of `repo-conf`, or it already exists | `file:line` or the rule quoted |
+| B1 | Objection: doing it breaks an existing behavior, contradicts a repo rule (`AGENTS.md`, `CLAUDE.md`, `CONSTRAINTS.md`, `repo-conf` › `rules_dir`), the `vision` or `context` of `repo-conf`, or it already exists | `file:line` or the rule quoted |
 | B2 | The plan does not hold: a file, API, schema or step it names does not exist or cannot work, with not exactly one obvious equivalent | `file:line` of what was looked for |
 | B3 | No admissible default: the alternatives change an acceptance criterion, a public contract (API, route, schema, CLI) or stored data, and neither code nor sources settle it | each alternative and its consequence |
 | B4 | Costly to undo and not decided in the request or its sources: a data migration or deletion, a breaking change of a public contract, a new dependency or framework | the step that needs it |
@@ -209,7 +210,7 @@ and the choice for each step: `docs/models.md` in the adorno repo. For that choi
 
 ## Order of authority
 
-1. The repo's rules (`CLAUDE.md`, `.claude/rules/` except `adorno.md`, which is this text) on its code.
+1. The repo's rules (`CLAUDE.md` and the files in `repo-conf` › `rules_dir`, except the kit's own instructions) on its code.
 2. The owner's vision (section "The owner's vision", the `vision` lines of `repo-conf`).
 3. The repo's context (`context`), then the profile (`adorno-profile`) and the voice (`adorno-voice` + `voice`).
 4. The agent's or workflow's instructions, then imported skills.

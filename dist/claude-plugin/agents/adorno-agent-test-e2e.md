@@ -126,8 +126,8 @@ Five checks, in this order:
 
 1. **spec**: each acceptance criterion of the slice (or the diagnosis, for a fix) is met, named with the test that
    proves it.
-2. **repo rules**: the repo's `CLAUDE.md`, the `.claude/rules/` that match the touched files, the `context` lines of
-   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-conf`.
+2. **repo rules**: check `CLAUDE.md` and the rules matching the touched files in the repo's rules folder
+   (`${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-conf` › `rules_dir`, default `.claude/rules`), then its `context` lines.
 3. **lean**: skill `ponytail-review`, item 6 "Lean" of its section 2 only, on your diff: code that need not exist, a
    helper the repo already has, a dependency for a few lines, an unrequested abstraction.
 4. **hygiene**: no debug output, commented-out code or secret; every limit left in has its

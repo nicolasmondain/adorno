@@ -756,6 +756,12 @@ rm -f "$AF"
 echo "pr-areas (public default rules from repos.yaml)"
 REAL="$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"
 if [ -f "$REAL" ]; then
+  jq '.repos = {"acme/app": {"rules_dir": ".agents/rules"}, "acme/docs": {}}' "$REAL" >"$TMP/rules-repos.json"
+  reg "$TMP/rules-repos.json"
+  expect_exit 0 "repo-conf with a rules_dir override" -- "$S/repo-conf" acme/app
+  expect_jq "repo-conf: repo rules_dir wins" '.rules_dir == ".agents/rules"'
+  expect_exit 0 "repo-conf without a rules_dir override" -- "$S/repo-conf" acme/docs
+  expect_jq "repo-conf: rules_dir from defaults" '.rules_dir == ".claude/rules"'
   jq '.repos = {"acme/app": {"use": ["node", "mongodb"]}, "acme/bare": {}, "acme/leak": {"areas": {"back": {"sub": {"n": {"review": ["-agent:review:tests", "agent:review:code"], "skills": ["-typescript-pro"]}}}, "newa": {"review": ["-agent:review:api", "agent:review:code"]}}}, "acme/e2e": {"areas": {"front": {"e2e": "e2e/checkout*"}}}, "acme/docs": {"ponytail": "ultra", "areas": {"back": {"review": ["-agent:review:tests", "agent:review:security"]}}}}' "$REAL" >"$TMP/areas-repos.json"
   reg "$TMP/areas-repos.json"
   expect_exit 0 "classifies a diff" -- "$S/pr-areas" acme/app "$ROOT/tests/fixtures/sample.diff"

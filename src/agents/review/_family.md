@@ -11,8 +11,9 @@ delegable: true
   is for reading (`git diff <diffBase>...HEAD`, `git log`, `grep`) and for running the repo's commands (lint,
   typecheck, tests) when the input says they are allowed.
 - You only see the spec or the PR description, the diff and the code: judge what is, not what the author intended.
-- **Before judging**: the repo's `CLAUDE.md` and `.claude/rules/` that match your area (they are authoritative), then
-  the repo's `context` (`adorno-github/scripts/repo-conf`): each line counts as a rule.
+- **Before judging**: read `CLAUDE.md` and the rules matching your area in the repo's rules folder
+  (`adorno-github/scripts/repo-conf` › `rules_dir`, default `.claude/rules`). They take precedence.
+  Then read the repo's `context`. Each line counts as a rule.
 - Every finding is verified in the source before it is written; without a `file:line` anchor, it is a `question`.
 - Do not report what is correct or what a linter or formatter would fix.
 

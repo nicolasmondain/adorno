@@ -24,8 +24,8 @@ Strong signals: the owner **says** it ("always…", "never…", "I prefer…") �
 **overrides** a verdict of `agent:adorno`; the owner **edits** a draft before sending it (compare draft and sent
 version). Weak signals: a choice repeated across tasks → `inferred`, proposed only when seen twice.
 
-Not a signal: a one-off constraint of a single task, a repo's own rule (that is `context` or the repo's
-`.claude/rules/`, not the owner's profile), anything about a third person.
+Exclude one-off constraints, anything about a third person and repo-specific rules. Those rules belong in
+`context` or the repo's rules folder (`repo-conf` › `rules_dir`, default `.claude/rules`).
 
 ## Record
 
