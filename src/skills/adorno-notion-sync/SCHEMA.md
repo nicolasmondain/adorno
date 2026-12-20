@@ -9,13 +9,13 @@ flowchart TD
   MC -->|"no"| R1
   MC -->|"yes"| F["notion-fetch the page"]
   F --> CK{"Every property exists, every select or status value is an option?"}
-  CK -->|"no"| R2["No property written, report property and allowed values"]
+  CK -->|"no"| R2["No property written, done not recorded, report property and allowed values"]
   CK -->|"yes"| MP["Map values to the connector format (date, checkbox, number, userDefined)"]
   MP --> DR{"dry_run?"}
-  R2 --> DR
+  R2 --> C
   DR -->|"yes, report or L0 run"| R3["Show the payload, do not call"]
   DR -->|"no"| U["notion-update-page update_properties, only those properties"]
-  U --> C{"pr_opened: PR URL already in a comment?"}
+  U --> C{"pr_opened: comment already there, exact text?"}
   C -->|"no"| CC["notion-create-comment: PR opened: PR URL"]
   C -->|"yes, or start"| OK{"Success?"}
   CC --> OK

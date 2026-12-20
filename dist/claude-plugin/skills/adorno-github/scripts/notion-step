@@ -12,6 +12,7 @@
 #          --force plans it again).
 #   done → appends what `plan` returned ({step, page_id, at, properties, comment}) to RUN_DIR/notion.json, once the
 #          connector has written it.
+# At pr_opened the page also gets a `PR opened: <url>` comment, with or without notion_spec.
 # No level check above L0: the repo config is the opt-in. But never outside a run (exit 5), and a report or L0 run
 # (untrusted inputs run at L0) makes dry_run true: nothing is written. A draft run writes (draft only keeps the GitHub
 # conversation local).

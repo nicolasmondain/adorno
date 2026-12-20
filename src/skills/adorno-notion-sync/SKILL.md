@@ -34,7 +34,8 @@ in `defaults`, a preset or a workspace and be overridden per repo; `null` remove
    `url` → `userDefined:<name>`; anything else as is.
 4. `dry_run: true` (a `report` or L0 run, or `ADORNO_DRY_RUN=1`; a `draft` run writes) → show the payload, do not call; stop. Otherwise
    `notion-update-page`, command `update_properties`, with only these properties (none: no call). With a `comment`:
-   `notion-get-comments` on the page; the PR URL already in one (an earlier run) → skip it; else
+   `notion-get-comments` on the page; an existing comment whose text is exactly the planned `comment` (`PR opened: <PR URL>`, an earlier run) → skip
+   it (another text or another PR number is not a duplicate); else
    `notion-create-comment` on the page (not a block) with exactly that text.
 5. Every write succeeded → `notion-step done <step> <run folder>` (a resumed run will not redo it). Failure, or the
    mismatch of step 2 → the error in `status.md` and in the final report; the workflow goes on (an open PR is not

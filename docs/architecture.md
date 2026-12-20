@@ -44,7 +44,7 @@ called per repo with `use:`, and overridable per repo ([setup](setup.md#areas-an
 `adorno-setup`, `adorno-profile`, `adorno-voice`, `adorno-learn` (the profile that learns from your
 corrections, lists its rules with stable ids and counts which ones the runs cite), `adorno-github` (`gh` scripts tested without network, runs and permissions), `adorno-watch` (settings and
 memory of the Slack and Notion watches), `adorno-notion-sync` (the properties of the Notion spec page at each step,
-from your repo config), `adorno-llm` (a task sent to an OpenAI-compatible model),
+from your repo config, and a `PR opened: <url>` comment at `pr_opened`, with or without `notion_spec`), `adorno-llm` (a task sent to an OpenAI-compatible model),
 `adorno-run-plan` (run a plan from the session), `adorno-journal` (the journal of every run: who did what, with which
 model, replayed by `bin/kit serve`), `adorno-flow` (a run's flow in the conversation: agents, tools, round trips,
 your prompts and the permissions asked, in ASCII or as a Mermaid diagram with no free text), `adorno-commit`, and the skills imported as is: [addy/agent-skills](https://skills.addy.ie/) (method, from spec
