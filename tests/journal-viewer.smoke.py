@@ -1199,6 +1199,16 @@ def main(argv):
                     box.querySelector('[aria-labelledby=memory-inbox] .empty')?.textContent || ''];
         }""")
         check("no waiting point: '0 points waiting', no chip, no card, and says so", empty[:2] == ["0 points waiting", 0] and empty[2], str(empty))
+        one = page.evaluate("""async () => {
+            const { renderMemory } = await import('/memory.js');
+            const box = document.createElement('div');
+            renderMemory(box, { profile: true, window: { runs: 0, runs_with_rules: 0, first: '', last: '' }, bad_lines: 0, rules: [],
+              never_cited: [], unknown: [], files: [], graph: { nodes: [], edges: [] }, candidates: { command: '/adorno-profile-learn',
+              items: [{ key: 'k', kind: 'code', target: 't.md', proposal: 'p', observation: 'o', strength: 'inferred', seen: 1,
+                        first: '2026-01-01T00:00:00Z', last: '2026-01-01T00:00:00Z', status: 'pending', ready: false }] } });
+            return [box.querySelector('#memory-inbox').textContent, box.querySelectorAll('.point').length];
+        }""")
+        check("... one: '1 point waiting'", one == ["1 point waiting", 1], str(one))
         check("the memory files: profile, voice and auto-memory",
               view.locator("tr[data-kind]").evaluate_all("(rows) => rows.map((r) => r.dataset.kind)") == [f["kind"] for f in memory["files"]])
         check("the most used rule is selected on arrival",

@@ -325,7 +325,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 .point .route, .point .observation, .point .facts { color: var(--ink-soft); }
 .point .route { font-family: var(--font-mono); font-size: var(--size-small); }
 .point .facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-top: auto; padding-top: 4px; }
-.point .facts span:not(.badge) { font-family: var(--font-mono); font-size: var(--size-small); }
 .readiness { padding-top: 6px; border-top: var(--rule) solid var(--line); color: var(--ink-soft); font-size: var(--size-small); }
 .readiness.ready { color: var(--accent); font-weight: 600; }
 .point:has(.readiness.ready) { border-color: var(--accent); }

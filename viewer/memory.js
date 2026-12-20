@@ -77,7 +77,7 @@ function inbox(queue) {
       ...[...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, k, n))) : null,
     items.length ? el("ul", { class: "points", id: "memory-points" }, ...cards) : null,
     el("p", { class: "command" }, "Decide them in the command ", el("code", { text: queue.command }), " ",
-      el("button", { class: "copy", text: "copy", "aria-label": `Copy ${queue.command}`,
+      el("button", { class: "copy", text: "copy",
         on: { click: (e) => navigator.clipboard?.writeText(queue.command).then(() => { e.target.textContent = "copied"; }) } })));
 }
 
