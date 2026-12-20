@@ -115,6 +115,8 @@ Both UTC bounds include the stated instant and apply to the start of each run. `
 `~/.adorno/runs`. The local server's `GET /api/usage` returns the unfiltered report for its own runs directory.
 The report uses journal metadata for workflows, repositories and outcomes. Missing outcomes stay unknown.
 If several journals refer to a shared worktree file, the session and grant start identify the attempt.
+When collection fails without a session ID, the start alone must identify a single attempt. The run still
+counts toward its outcome and its cost stays unknown. A measured session with zero messages can cost zero.
 An ambiguous match or a malformed summary stops the report. Repeating an identical `--what-if` counts once.
 Divide `outcomes.done.usd` by `outcomes.done.runs` for the mean cost per finished task.
 

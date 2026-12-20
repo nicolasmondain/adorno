@@ -172,6 +172,8 @@ expect_jq "unpriced and never free" \
 reg "$TMP/declared.json"
 mv "$reports/$second/usage.json" "$TMP/intact"
 for damage in 'del(.agents[0].model)' '.agents[0].tokens = []' '.session_usage.models = null' \
+  '.source = "unavailable"' '.source = "error"' 'del(.session_usage)' 'del(.session_usage.models)' \
+  'del(.session_usage.messages)' '.session_usage.models = {}' \
   '.source = "unavailable" | .totals.usd = "bad"' '.session_usage.models["claude-opus-5-5"].cache_read = null' \
   '.totals.models["claude-opus-5-5"].usd = "secret"' '.agents[0].tokens.output = false' '.unpriced = "bad"'; do
   jq "$damage" "$TMP/intact" >"$reports/$second/usage.json"
@@ -179,6 +181,12 @@ for damage in 'del(.agents[0].model)' '.agents[0].tokens = []' '.session_usage.m
   [ -z "$out" ] && grep -qx 'run-usage report: invalid usage.json' "$TMP/err" \
     && ok "controlled error, no partial report" || ko "unexpected usage error" "$(cat "$TMP/err")"
 done
+U 2026-11-10T10:00:00Z >"$reports/$second/usage.json"
+expect_exit 0 "measured session with no messages" -- report --workflow workflow:pr:review
+expect_jq "an empty measured window can cost zero" '.runs == 1 and .usd == 0 and .session.usd == 0'
+"$S/run-usage" collect --since 2026-11-10T10:00:00Z --until 2026-11-10T10:00:42Z >"$reports/$second/usage.json"
+expect_exit 0 "valid unavailable usage alongside priced usage" -- report
+expect_jq "unknown costs stay unknown" '.runs == 2 and .usd == null and .session.usd == null and .warning'
 # The same session reused a worktree folder. Only the second journal owns its remaining summary.
 reports="$TMP/reused"; shared="$TMP/.agent-run/review"; mkdir -p "$reports/first" "$reports/second" "$shared"
 cp "$TMP/intact" "$shared/usage.json"
@@ -193,6 +201,15 @@ expect_jq "the right attempt gets the charge" \
   '.runs == 1 and (.outcomes.done.usd * 1e6 | round) == 111060 and .outcomes.stopped == null'
 expect_exit 0 "filter by latest workflow and repo" -- report --workflow workflow:pr:review --repo acme/app
 expect_jq "preserve filters on reused folders" '.runs == 1 and .by_workflow["workflow:pr:review"].runs == 1'
+# A collection failure from run-end has a start but no session. Only one attempt matches it here.
+echo '{"source":"error","error":"private detail","started":"2026-01-01T12:00:00Z","ended":"2026-01-01T12:10:00Z",
+  "summary":"usage not recorded (run-usage failed)","overlap":false}' >"$TMP/collection-error"
+cp "$TMP/collection-error" "$shared/usage.json"
+expect_exit 0 "external collection failure without a session" -- report
+expect_jq "keep the matching outcome and mark costs unknown" \
+  '.runs == 1 and .outcomes.done == {runs:1, usd:null} and .usd == null and .session.usd == null
+   and (.warning | contains("no measured usage")) and (tostring | contains("private detail") | not)'
+cp "$TMP/intact" "$shared/usage.json"
 sed 's/T12:00:00.981Z/T12:00:01.013Z/' "$reports/second/events.jsonl" >"$TMP/delayed"
 mv "$TMP/delayed" "$reports/second/events.jsonl"
 expect_exit 0 "the journal write crossed a second boundary" -- report
@@ -201,6 +218,9 @@ sed 's/T10:00:00.342Z/T12:00:00.123Z/;s/T100000-/T120000-/' "$reports/first/even
 mv "$TMP/same-time" "$reports/first/events.jsonl"
 expect_exit 2 "no guessed outcome for two matches in the same second" -- report
 grep -qx 'run-usage report: ambiguous usage.json' "$TMP/err" && ok "explicit ambiguity" || ko "ambiguous usage"
+cp "$TMP/collection-error" "$shared/usage.json"
+expect_exit 2 "ambiguous external collection failure without a session" -- report
+grep -qx 'run-usage report: ambiguous usage.json' "$TMP/err" && ok "no guessed failure" || ko "misattributed failure"
 reg "$ROOT/tests/fixtures/repos.json"
 
 # The overlap tests compare dates: pin them, never read the wall clock.

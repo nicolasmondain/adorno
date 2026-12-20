@@ -387,10 +387,25 @@ jq -en --argjson cli "$cli" --argjson api "$out" '$cli == $api' >/dev/null && ok
 status 200 "/api/usage?runs=/elsewhere"
 expect_jq "the request cannot change the root" '.runs == 1'
 status 403 /api/usage -H 'Host: bad.invalid'
-echo '{"totals":{"usd":1},"agents":[{"type":"private-agent","usd":1,
+for damage in '.source = "unavailable"' '.source = "error"' 'del(.session_usage)'; do
+  jq "$damage" "$ROOT/tests/fixtures/review-analysis/run/usage.json" >"$MEM/$M1/usage.json"
+  status 500 /api/usage
+  expect_jq "contradictory or incomplete measurement: $damage" '. == {"error":"could not read"}'
+done
+echo '{"totals":{"usd":1},"session_usage":{"messages":0,"models":{}},"agents":[{"type":"private-agent","usd":1,
   "tokens":{"input":0,"cache_read":0,"cache_write":0,"output":1}}]}' >"$MEM/$M1/usage.json"
 status 500 /api/usage
 expect_jq "incomplete agent yields a generic error" '. == {"error":"could not read"}'
+mv "$MEM/$M1/usage.json" "$TMP/rejected"
+failed="$TMP/.agent-run/failure"; mkdir -p "$MEM/failed" "$failed"
+jq -cn --arg dir "$failed" '{type:"run.begin",session:"fixture",t:"2026-01-01T12:00:00.152Z",dir:$dir},
+  {type:"run.end",outcome:"stopped"}' >"$MEM/failed/events.jsonl"
+echo '{"source":"error","error":"private detail","started":"2026-01-01T12:00:00Z","ended":"2026-01-01T12:10:00Z",
+  "summary":"usage not recorded (run-usage failed)","overlap":false}' >"$failed/usage.json"
+status 200 /api/usage
+expect_jq "count an external collection error without exposing the failure detail" \
+  '.runs == 1 and .outcomes.stopped == {runs:1, usd:null} and .usd == null and .session.usd == null
+   and (.warning | contains("no measured usage")) and (tostring | contains("private detail") | not)'
 status 200 "/api/runs/$M1"
 expect_jq "a finding keeps the profile rules it names, at every stage; one that names none has no rules key" \
   '[.events[] | select(.type == "finding") | [.d.stage, .d.rules]]

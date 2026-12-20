@@ -55,15 +55,19 @@ def read_usage(path):
     row = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(row, dict):
         raise ValueError("invalid usage.json")
-    totals, session = row.get("totals", {}), row.get("session_usage", {})
     calls, unpriced = row.get("agents", []), row.get("unpriced", [])
-    if (not isinstance(totals, dict) or not isinstance(session, dict)
-            or not isinstance(calls, list) or not isinstance(unpriced, list)
+    if (not isinstance(calls, list) or not isinstance(unpriced, list)
             or not all(isinstance(model, str) for model in unpriced)
-            or not count(session.get("messages", 0))
             or ("started" in row and not isinstance(row["started"], str))
-            or ("totals" in row and not priced(totals))
-            or ("totals" not in row and row.get("source") not in ("unavailable", "error"))):
+            or ("session" in row and not isinstance(row["session"], str))):
+        raise ValueError("invalid usage.json")
+    if row.get("source") in ("unavailable", "error"):
+        if "totals" in row or "session_usage" in row or calls:
+            raise ValueError("invalid usage.json")
+        return row
+    totals, session = row.get("totals"), row.get("session_usage")
+    if (not priced(totals) or not isinstance(session, dict) or not count(session.get("messages"))
+            or not isinstance(session.get("models"), dict) or bool(session["messages"]) != bool(session["models"])):
         raise ValueError("invalid usage.json")
     for group in (totals, session):
         models = group.get("models", {})
@@ -114,12 +118,14 @@ def summaries(root):
     for path, candidates in sources.items():
         row = read_usage(path)
         matches = [(begin, outcome) for folder, begin, outcome in candidates if folder == path.parent]
-        if not matches and row.get("started") and isinstance(row.get("session"), str):
+        # run-end's collection failure has no session. Its start must identify exactly one attempt.
+        no_session = row.get("source") == "error" and "session" not in row
+        if not matches and row.get("started") and (no_session or "session" in row):
             # A shared worktree holds only its latest summary. The grant is stamped in seconds and
             # run.begin in milliseconds. The run ID covers a journal write crossing a second boundary.
             start = instant(row["started"]).replace(microsecond=0)
             for _, begin, outcome in candidates:
-                if begin.get("session") != row.get("session") or not isinstance(begin.get("t"), str):
+                if not isinstance(begin.get("t"), str) or (not no_session and begin.get("session") != row["session"]):
                     continue
                 if (instant(begin["t"]).replace(microsecond=0) == start
                         or str(begin.get("run")).startswith(f"{start:%Y%m%dT%H%M%S}-")):
