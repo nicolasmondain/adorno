@@ -341,6 +341,29 @@ expect_exit 0 "overlapping windows for identical texts, submitted out of order" 
 expect_jq "10 and 13 pair with 12 and 16 without extra changes" '
   [.kept[].line]==[12,16] and .dropped==[] and .added==[] and .reworded==[] and .candidates==[]'
 cmp -s "$F" "$TMP/post-diff" && ok "no spurious observations" || ko "matching repeated texts wrote state"
+jq '.[:2] | .[1].line=16' "$TMP/submitted" >"$FAKE_INLINE"
+expect_exit 0 "exact match competes with two compatible pairs" -- compare_review
+expect_jq "10 and 13 pair with 13 and 16" '
+  [.kept[].line]==[13,16] and .dropped==[] and .added==[] and .reworded==[] and .candidates==[]'
+jq '.[:2] | .[1].line=16 | .[1].body="Changed"' "$TMP/submitted" >"$FAKE_INLINE"
+ADORNO_DRY_RUN=1 expect_exit 0 "one unchanged text and one rewrite" -- compare_review
+expect_jq "keep both pairs when the unchanged count ties" '
+  [.kept[].line]==[13] and [.reworded[].line]==[16] and .dropped==[] and .added==[]'
+jq '.[:1]' "$TMP/submitted" >"$FAKE_INLINE"
+ADORNO_DRY_RUN=1 expect_exit 0 "only the second identical comment survives" -- compare_review
+expect_jq "keep the exact line and remove the earlier draft" '
+  [.kept[].line]==[13] and [.dropped[].line]==[10] and .added==[] and .reworded==[]'
+jq '.comments[0].body="Add tests" | .comments[1].body="Typo in name"' "$draft" >"$TMP/rewrites"
+mv "$TMP/rewrites" "$draft"
+jq '.[:1] | .[0].body="Please fix the typo"' "$TMP/submitted" >"$FAKE_INLINE"
+ADORNO_DRY_RUN=1 expect_exit 0 "only the second comment survives, rewritten" -- compare_review
+expect_jq "rewrite the exact-line draft and preserve the dropped evidence" '
+  [.reworded[] | [.line,.before,.after]]==[[13,"Typo in name","Please fix the typo"]]
+  and [.dropped[] | [.line,.body]]==[[10,"Add tests"]] and .added==[] and .kept==[]'
+jq '.[:2] | .[0].line=10 | .[0].body="Typo in name" | .[1].line=13 | .[1].body="Add tests"' "$TMP/submitted" >"$FAKE_INLINE"
+expect_exit 0 "two nearby drafts exchange places" -- compare_review
+expect_jq "unchanged text wins over distance without reusing a submission" '
+  ([.kept[].id] | sort)==[1,2] and .dropped==[] and .added==[] and .reworded==[] and .candidates==[]'
 printf '[]\n' >"$FAKE_REVIEWS"
 expect_exit 0 "no review" -- compare_review
 expect_jq "no assumed drops when missing" '.=={submitted:false}'
