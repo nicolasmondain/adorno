@@ -189,6 +189,8 @@ export function renderMemory(root, memory, rule) {
   let back = null;
 
   // the triage draft: read once here, saved at each change, listed with what is stale (triage.js)
+  // shortcut: two tabs on the memory each save their own copy, the last change wins; upgrade (a `storage` event) if
+  // the owner triages in two tabs at once
   let { draft, error } = read(localStorage);
   const box = el("section", { class: "draft", "aria-labelledby": "memory-draft" });
   const save = (kind, id) => (entry) => {
