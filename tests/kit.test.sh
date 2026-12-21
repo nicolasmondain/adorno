@@ -95,6 +95,10 @@ cp -r "$layer/src/instructions" "$legacy/"
 cp "$vault/profile/owner.md" "$legacy/instructions/20-owner.md"
 cp "$vault/profile/process.md" "$vault/profile/product.md" "$legacy/skills/adorno-profile/references/"
 cp "$vault/profile/voice.md" "$legacy/skills/adorno-voice/references/"
+printf 'owner:\n' >"$TMP/legacy-layer/adorno.yaml"
+expect_exit 0 "empty YAML owner keeps a legacy layer valid" -- env ADORNO_LOCAL="$TMP/legacy-layer" "${KIT[@]}" check
+expect_exit 0 "memory lookup with an empty YAML owner" -- env ADORNO_LOCAL="$TMP/legacy-layer" "${KIT[@]}" conf --memory
+expect_jq "no configured memory for an empty YAML owner" '. == null'
 expect_exit 0 "install an equivalent local profile" -- env ADORNO_LOCAL="$TMP/legacy-layer" "${KIT[@]}" install "$TMP/project-legacy" --targets claude
 check "same summary and instruction bytes" 'cmp "$TMP/project-legacy/AGENTS.md" "$TMP/project-memory/AGENTS.md"'
 check "legacy product reference preserved" 'cmp "$vault/profile/product.md" "$TMP/project-legacy/.claude/skills/adorno-profile/references/product.md"'
@@ -121,32 +125,41 @@ expect_jq "memory_dir selects the folder" ".memory == \"$vault/repos/team\""
 for path in /absolute ../x nested/x . .. '""' null; do
   bad "invalid memory_dir $path" $'  ghost/repo:\n    memory_dir: '"$path" "memory_dir"
 done
+cp "$mh/.adorno/registry.json" "$TMP/registry-before"
+reject_memory() {
+  local reason="$1" diagnostic="$2" dest
+  dest="$(mktemp -d "$TMP/rejected.XXXXXX")"
+  expect_exit 1 "check rejects $reason" -- "${memkit[@]}" check
+  grep -Fq "$diagnostic" "$TMP/err" || ko "check names $diagnostic" "$(cat "$TMP/err")"
+  expect_exit 1 "install rejects $reason" -- "${memkit[@]}" install "$dest" --targets claude
+  grep -Fq "$diagnostic" "$TMP/err" || ko "install names $diagnostic" "$(cat "$TMP/err")"
+  if [ -z "$(ls -A "$dest")" ] && cmp "$TMP/registry-before" "$mh/.adorno/registry.json"; then
+    ok "$reason leaves destination and registry untouched"
+  else ko "$reason modified the destination or registry"; fi
+}
 for target in instructions/20-owner.md skills/adorno-profile/references/process.md skills/adorno-voice/references/voice.md; do
   mkdir -p "$layer/src/$(dirname "$target")"; touch "$layer/src/$target"
-  expect_exit 1 "conflicting profile: $target" -- "${memkit[@]}" check
-  check "says to remove one source" 'grep -qi remove "$TMP/err"'
+  reject_memory "conflicting profile: $target" "remove one"
   rm "$layer/src/$target"
 done
 for link in "$vault/private/hidden.md" "$layer/adorno.yaml" "$TMP/dangling"; do
   ln -sf "$link" "$vault/profile/voice.md"
-  expect_exit 1 "refuse a linked reference" -- "${memkit[@]}" check
+  reject_memory "a linked reference" "$vault/profile/voice.md"
 done
 rm "$vault/profile/voice.md"; mkfifo "$vault/profile/voice.md"
-expect_exit 1 "refuse a special file" -- "${memkit[@]}" check
+reject_memory "a special file" "$vault/profile/voice.md"
 mv "$vault/profile" "$vault/saved"; ln -s private "$vault/profile"
-expect_exit 1 "refuse a linked profile" -- "${memkit[@]}" install --global
+reject_memory "a linked profile" "$vault/profile"
 rm "$vault/profile"
-expect_exit 1 "missing profile" -- "${memkit[@]}" check
-check "diagnostic names the profile path" 'grep -Fq "$vault/profile" "$TMP/err"'
+reject_memory "a missing profile" "$vault/profile"
 printf 'owner: {memory: missing}\n' >"$layer/adorno.yaml"
-expect_exit 1 "missing root" -- "${memkit[@]}" check
-check "diagnostic names the missing folder" 'grep -Fq /missing "$TMP/err"'
+reject_memory "a missing root" "/missing"
 mkdir "$TMP/public"
 expect_exit 0 "public-only bypasses broken private configuration" -- "${memkit[@]}" install "$TMP/public" --public-only --targets claude
 check "no public profile" '[ ! -e "$TMP/public/.claude/skills/adorno-profile/references" ]'
 for branch in HEAD '@{-1}' 'a..b' '-option' ''; do
   printf 'owner: {memory_branch: "%s"}\n' "$branch" >"$layer/adorno.yaml"
-  expect_exit 1 "invalid memory branch: $branch" -- "${memkit[@]}" check
+  reject_memory "invalid memory branch: $branch" "owner.memory_branch"
 done
 printf 'owner: {memory_branch: notes/team}\n' >"$layer/adorno.yaml"
 expect_exit 0 "valid memory branch" -- "${memkit[@]}" check

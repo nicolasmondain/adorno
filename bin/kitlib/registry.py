@@ -23,6 +23,9 @@ def local_on() -> bool:
 def local_conf() -> dict:
     loc = load_yaml(LOCAL_CONF) if local_on() and LOCAL_CONF.exists() else {}
     owner = loc.get("owner", {})
+    if owner is None:  # an empty YAML owner has always meant no owner
+        del loc["owner"]
+        return loc
     if not isinstance(owner, dict):
         die(f"{LOCAL_CONF}: owner must be a mapping")
     if "memory" in owner:
