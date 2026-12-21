@@ -127,8 +127,9 @@ export function renderMemory(root, memory, rule) {
       el("h3", { id: "memory-queue", text: "Ready to validate" }),
       el("p", {}, "These points wait for your decision in a session: ", el("code", { text: queue.command }), "."),
       queue.items.length === 0 ? el("p", { class: "empty", text: "No point is ready." })
-        : table(["point", "target", "proposal", "seen"], queue.items.map((c) => el("tr", { "data-key": c.key },
-          el("td", {}, el("code", { text: c.key })), el("td", { text: c.target }), el("td", { text: c.proposal }),
+        : table(["point", "origin", "target", "proposal", "seen"], queue.items.map((c) => el("tr", { "data-key": c.key },
+          el("td", {}, el("code", { text: c.key })), el("td", { text: c.origin || "agent" }),
+          el("td", { text: c.target }), el("td", { text: c.proposal }),
           el("td", {}, `${c.seen}× · ${c.strength}`, el("br"), el("small", { text: (c.evidence || []).join(", ") })))))),
     el("section", { "aria-labelledby": "memory-files" },
       el("h3", { id: "memory-files", text: "Memory files" }),
