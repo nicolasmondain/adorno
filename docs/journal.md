@@ -186,9 +186,10 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
 - **Memory** (the `Memory` link of the header, `#memory`): what the profile does, read only. From top to bottom:
   - **The inbox**: "N points waiting", every point `adorno-learn` noted and `/adorno-profile-learn` has not decided,
     with one chip per kind to narrow the cards. A card shows the point's key, where it would land (`kind → target`),
-    what it proposes, what was observed, how often it was seen, its strength, first and last day, a "postponed" badge
-    when it was put off, and "ready to propose" or "one more sighting". The command to decide them is under the cards,
-    with a button that copies it. A point is validated in `/adorno-profile-learn`, never here.
+    where it came from (`origin`: an automatic `learn-diff` correction or an earlier `agent` note), what it proposes,
+    what was observed, how often it was seen, its strength, first and last day, a "postponed" badge when it was put
+    off, and "ready to propose" or "one more sighting". The command to decide them is under the cards, with a button
+    that copies it. A point is validated in `/adorno-profile-learn`, never here.
   - **Rule health**: the tally (rules, how many cited) and, while some counted runs recorded no citation, a "measure
     still filling" box: for most rules, "never cited" then means "not measured yet". One square per rule, grouped by
     profile file, in three states: cited, loaded but not cited, not loaded. A square opens the rule's side panel.
