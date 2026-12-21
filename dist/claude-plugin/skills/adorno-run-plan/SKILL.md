@@ -8,7 +8,13 @@ description: How the main session executes a run-plan.yaml written by agent:core
 Only the main session delegates: agents never start agents. You hold the plan and the state; each agent gets only
 its input.
 
-1. Read `run-plan.yaml` and `spec.md`. The level is the one of the run opened by the workflow (`run-begin`); never
+0. **Resume first.** From the original worktree, before regenerating a plan or repeating work, check the validated
+   folder for `state.json`. If present, confirm the workflow matches and run `adorno-github/scripts/run-resume <folder>`.
+   On a mismatch or `resumable: false`, give the reason and stop. Otherwise skip every index in `done` and start at
+   `next` on the existing branch. With `next: null`, report completion. Check the unfinished step's effects before
+   retrying it, especially commits and PR creation. Keep the recorded rounds, caps and stop conditions. State never
+   grants rights. Reopen the run under the current session when necessary and use its new ID for marks and budget checks.
+1. Read `run-plan.yaml` and `spec.md` (for an issue fix, `diagnosis.md`). The level is the one of the run opened by the workflow (`run-begin`); never
    widen it.
 2. For each step, delegate to the agent named, passing only its input (the previous deliverable and the spec) and the `skills` of its areas and the `ponytail` level (`pr-areas`), never
    the whole history. `parallel` steps: start them in the same turn. Before each step and each loop round,
@@ -45,9 +51,12 @@ its input.
 6. After each step, update `status.md` in the run folder: step, result, rounds used, next action, and the `Ponytail`
    note of an agent's deliverable (lite: the smaller option, ultra: the pushback) and its `Self-review` section,
    both copied as is. At the end, `run-end <id> --status <run folder>/status.md` adds the run's cost line there.
-7. Mark the run's journal as you go, so its replay shows the plan: `adorno-github/scripts/run-mark step-begin <index>
-   <name>` before a step and `run-mark step-end <index> <name>` after it (index: the step's place in `steps:`, from
-   1), `run-mark round <n> <max> "<why>"` when a loop round starts, `run-mark self-review <agent> <N>` after a step
+7. Mark steps from the worktree, adding `--run <id>` to each command. Number the executed plan from 1, expanding
+   `per: slice` in plan order and keeping each parallel group together. Use stable names, including the slice number.
+   Call `adorno-github/scripts/run-mark step-begin <index> <name> --model <model>` before a step and
+   `run-mark step-end <index> <name> --next <next-name>` after success. Omit `--next` only at the end of the plan.
+   On failure use `--status failed` instead of `--next`. Stop on a failed mark and report it in `status.md`.
+   Call `run-mark round <n> <max> "<why>" --model <model>` when a loop round starts, `run-mark self-review <agent> <N>` after a step
    whose agent returned a `Self-review` (`<agent>` its logical id, `<N>` the count of its `Fixed (N):`).
 
 Deliverable: `status.md` up to date and a five-line report — what is done, what was verified, where it stopped and

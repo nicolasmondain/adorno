@@ -122,7 +122,12 @@ def scan(base: Path, origin: str) -> list[Item]:
     return found
 
 
-def collect() -> dict[str, dict[str, Item]]:
+def declared_models(items: dict) -> dict:
+    return {it.id: it.meta["model"] for kind in ("agent", "workflow")
+            for it in items[kind].values() if it.meta.get("model")}
+
+
+def collect(cfg: Config | None = None) -> dict[str, dict[str, Item]]:
     items: dict[str, dict[str, Item]] = {k: {} for k in KINDS}
     vendor_index: dict[tuple[str, str, str], Item] = {}
     vendors = sorted(d for d in VENDOR.iterdir() if d.is_dir()) if VENDOR.exists() else []
@@ -141,12 +146,17 @@ def collect() -> dict[str, dict[str, Item]]:
         if prev and prev.origin != "local":
             warn(f"local {it.kind} '{it.name}' overrides the one imported from '{prev.origin}'")
         items[it.kind][it.name] = it
+    if cfg:
+        # A repo's fallback registry must never carry a private declaration.
+        cfg.public_models = declared_models(items)
     if local_on():
         overlay_private(items)
         vision = vision_text()
         if vision:
             for it in items["agent"].values():
                 it.body = it.body.rstrip() + "\n\n" + vision_section(vision, agent=True)
+    if cfg:
+        cfg.declared_models = declared_models(items) if local_on() else cfg.public_models
     return items
 
 
@@ -191,10 +201,10 @@ def vision_section(text: str, agent: bool = False) -> str:
     head = ("## The owner's vision (applies over this agent's defaults)" if agent
             else "## The owner's vision")
     note = ("It overrides your own instructions, the profile and the imported skills; only the repo's rules "
-            "(CLAUDE.md, .claude/rules/) win on its code. A conflict with them: apply the repo's way and flag it."
+            "(CLAUDE.md and files in repo-conf's rules_dir) win on its code. Apply the repo's rules and flag conflicts."
             if agent else
             "It applies over every agent, skill and workflow; only the repo's rules (`CLAUDE.md`, "
-            "`.claude/rules/`) win on its code. A conflict with them: apply the repo's way and flag it. The current "
+            "`rules_dir` from `repo-conf`) win on its code. Apply the repo's rules and flag conflicts. The current "
             "repo's `vision` lines (`repo-conf`) are added to it.")
     return f"{head}\n\n> {note}\n\n{text}\n"
 

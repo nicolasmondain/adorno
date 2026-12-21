@@ -44,12 +44,14 @@ echo "check and conf"
 expect_exit 0 "public check" -- env ADORNO_LOCAL="$TMP/none" "${KIT[@]}" check
 expect_exit 0 "check with the template layer" -- "${KIT[@]}" check
 expect_exit 0 "conf of a repo" -- "${KIT[@]}" conf acme/app
+expect_jq "rules_dir from the repo" '.rules_dir == ".agents/rules"'
 expect_jq "workspace and exact entry resolved, deny lists accumulated" \
   '(.scopes | index("workspace:acme")) != null and (.scopes | index("repos:acme/app")) != null and (.permissions.claude.deny | index("Bash(gh pr merge:*)")) != null'
 expect_jq "commit_skill and pr_skill: repo override over the public defaults" \
   '.commit_skill == "/acme-commit" and .pr_skill == "/acme-pr"'
 expect_exit 0 "conf, case-insensitive" -- "${KIT[@]}" conf ACME/App
 expect_exit 0 "a repo found under a workspace path is declared" -- "${KIT[@]}" conf acme/web
+expect_jq "rules_dir from public defaults" '.rules_dir == ".claude/rules"'
 expect_jq "no override: the public defaults adorno-commit and adorno-pr-open" \
   '.commit_skill == "adorno-commit" and .pr_skill == "adorno-pr-open"'
 expect_exit 1 "an undeclared repo" -- "${KIT[@]}" conf nobody/repo
@@ -57,6 +59,7 @@ expect_exit 1 "an undeclared repo" -- "${KIT[@]}" conf nobody/repo
 check "kit list | head: no traceback" '! grep -q Traceback "$TMP/err"'
 check "no workflow puts the request in input-refs' command line" '! grep -rn --exclude=input-refs "input-refs [\"'\''\$]" "$ROOT/src"'
 check "the challenge gate's grid lives in one file under src/" '[ "$(grep -rl "No admissible default" "$ROOT/src" | wc -l)" -eq 1 ]'
+check "source instructions use the configured rules folder" '! grep -rhF ".claude/rules" "$ROOT/src" | grep -v rules_dir'
 for f in workflows/pr/ship.md workflows/pr/review.md skills/adorno-run-plan/SKILL.md; do
   check "$f starts runner runs through review-run" 'grep -q "scripts/review-run" "$ROOT/src/$f"'
 done
@@ -76,6 +79,9 @@ bad "unknown preset" $'  ghost/repo:\n    use: [nope]' "unknown preset 'nope'"
 bad "bad level" $'  ghost/repo:\n    max_level: L9' "max_level must be one of"
 bad "bad ponytail level" $'  ghost/repo:\n    ponytail: max' "ponytail must be one of"
 bad "bad qa_depth" $'  ghost/repo:\n    qa_depth: max' "qa_depth must be one of"
+for path in /absolute ../x nested/../rules '""' '[]' null; do
+  bad "invalid rules_dir $path" $'  ghost/repo:\n    rules_dir: '"$path" "rules_dir must be a relative path"
+done
 OKP="$TMP/okp"; mkdir -p "$OKP"
 for level in lite ultra; do
   printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    ponytail: %s\n' "$level" >"$OKP/adorno.yaml"
@@ -213,6 +219,10 @@ check "the registry carries the tier map of every tool that has one" \
   'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w and (.tiers.claude.deep | type) == \"string\"" "$ADORNO_HOME/registry.json" >/dev/null'
 check "... so does the repo's fallback registry" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$A/.claude/skills/adorno-github/repos.json" >/dev/null'
 check "... and the built plugin's" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$ROOT/dist/claude-plugin/skills/adorno-github/repos.json" >/dev/null'
+for registry in "$ADORNO_HOME/registry.json" "$A/.claude/skills/adorno-github/repos.json" "$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"; do
+  jq -e '.declared_models["workflow:feature:build"] and .declared_models["agent:review:code"]' "$registry" >/dev/null \
+    && ok "agent and workflow declarations in $registry" || ko "missing declarations in $registry"
+done
 check "SCHEMA.md is neither an item nor shipped" '[ -f "$ROOT/src/agents/review/SCHEMA.md" ] && [ -z "$(find "$A/.claude" "$A/.codex" -iname "schema.md" 2>/dev/null)" ]'
 check "your own rules and keys are kept" 'jq -e ".model == \"x\" and (.permissions.allow | index(\"Bash(make:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'
 check "the repo's and the default rules are added" 'jq -e "(.permissions.allow | index(\"Bash(npm test:*)\")) != null and (.permissions.deny | index(\"Bash(gh pr merge:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'

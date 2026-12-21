@@ -160,6 +160,7 @@ def write_registry(cfg: Config) -> Path | None:
         path.chmod(0o600)
     data = registry()
     data["tiers"] = cfg.native_tiers
+    data["declared_models"] = cfg.declared_models
     # where it comes from: the scripts warn when this file is newer than the registry (an install was forgotten)
     data["_layer"] = {"file": str(LOCAL / "adorno.yaml"), "kit": str(ROOT)}
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str) + "\n")

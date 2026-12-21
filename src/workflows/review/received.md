@@ -75,7 +75,13 @@ full-sweep `touch` in step 10. Standalone targeting below stays unchanged.
    caps) go in `status.md`. A `blocker left` stops this PR before the push: nothing of it is pushed or replied to,
    and it goes to *What awaits your decision* with the worktree and the unpushed SHAs (to resume: fix, then
    `pr-push owner/repo#N`, or rerun on `owner/repo#N`).
-7. **Publish** (`auto` mode) — `agent:adorno` writes a reply to **every** item
+7. **Draft and publish** — in `draft` and `auto`, keep each original `replies/<item>.md` in this pass's feedback
+   folder. Use the thread ID or comment ID in `feedback.json` for `<item>`. Keep these drafts intact for
+   `learn-diff replies`. In `auto`, save the returned URLs of successful posts in `replies/posted.json`, keyed by
+   item ID, e.g. `{"C1":"https://github.com/acme/app/pull/42#issuecomment-456"}`. When publishing a previous
+   draft, keep its receipt beside the original draft as well. Store no third-party text in these receipts.
+
+   In `auto` only, `agent:adorno` writes a reply to **every** item
    in the repo's language (`reply_language`, English by default) and in your voice, with the commit SHA, and publishes: `pr-reply` (thread) or `pr-comment` (general
    comment, review summary). Then it resolves (`pr-resolve`) every thread it replied to. Left open and listed in the
    report: a point about a person and a confirmed item with no fix commit (failing after its caps), both
