@@ -423,6 +423,14 @@ expect_exit 0 "a decided point" -- "$S/learn-list" --key tenant-filter
 expect_jq "decided: empty" '. == []'
 expect_exit 0 "an unknown key" -- "$S/learn-list" --key nope
 expect_jq "unknown: empty" '. == []'
+expect_exit 0 "a ready point, by file (the workflow's call)" -- "$S/learn-list" --key batch-reads --by-file
+if jq -e --slurpfile c "$F" '. == [{file: "engineering-scale.md", points: [$c[0]["batch-reads"]]}]' >/dev/null 2>&1 <<<"$out"
+then ok "that point alone under its file"; else ko "that point alone under its file" "$out"; fi
+expect_exit 0 "a point not ready yet, by file" -- "$S/learn-list" --key rare-idea --by-file
+expect_jq "that point alone under its file" '[.[] | [.file, [.points[].key]]] == [["product.md", ["rare-idea"]]]'
+expect_exit 0 "a decided point, by file" -- "$S/learn-list" --key tenant-filter --by-file
+expect_jq "decided, by file: empty" '. == []'
+expect_exit 2 "--key with an empty value" -- "$S/learn-list" --key ''
 expect_exit 2 "--key with --ready" -- "$S/learn-list" --key batch-reads --ready
 expect_exit 2 "--all then --key" -- "$S/learn-list" --all --key batch-reads
 expect_exit 2 "--key without a value" -- "$S/learn-list" --key
