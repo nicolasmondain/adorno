@@ -14,8 +14,10 @@ written, no decision recorded. With a decisions block: see "Decisions block".
 1. **List** — `adorno-learn/scripts/learn-list --ready --by-file` (`--all`: without `--ready`, every pending point,
    including those seen only once; `--kind` filters): the points grouped by target file. `--key K`:
    `learn-list --key K --by-file` instead, that one point, ready or not (`--key` and `--all` or `--kind` together:
-   usage error in one line, end; `--key` with a decisions block: the same). With a decisions block, the list is
-   exactly the points it names (`--key` for each, so a point seen once is found), no other. Nothing → say so, end.
+   usage error in one line, end; `--key`, `--all` or `--kind` with a decisions block: the same). With a decisions
+   block, the list is exactly the points it names (`--key` for each, so a point seen once is found), no other.
+   Without a block, nothing → say so, end. With a block, end only when no point and no valid rule line survive the
+   check (report the lines not applied); a block with rule lines only goes on to its rule tags.
 2. **Locate** — `adorno-setup/scripts/adorno-source` → the personal layer. For each point, read the targeted file
    (`local/src/skills/adorno-profile/references/<file>`, `…/adorno-voice/references/voice.md` or
    `local/src/instructions/20-owner.md`): is the principle already there, partly, or contradicted?
@@ -50,6 +52,12 @@ Format, version 1: a first line `adorno-decisions v1`, then one line per decisio
 the owner's notes only, never a point's observation or proposal (those come from `learn-list`). A note is one line,
 passed as one literal argument.
 
+Grammar, exact (the viewer writes it, the session reads it): lines end in LF and the last one too; a blank line or a
+CR is malformed; tokens are separated by one space; a note follows the verb as exactly `: ` and is the rest of the
+line, kept as is (not trimmed, a `:` inside it stays). A note is never empty, never on `accept`, always on
+`rephrase`, and never starts with `--` (`learn-decide` would read it as an option). Line order does not matter.
+`duplicate-of` or `contradicts` naming the same rule twice is malformed. Anything else is malformed.
+
 ```
 adorno-decisions v1
 point later-thing accept
@@ -71,9 +79,10 @@ rule process#challenge-the-input-2-2 obsolete: the first rule says it already
 How it runs:
 
 1. **Check** before anything else. A first line other than `adorno-decisions v1` refuses the whole block: one line
-   says so, and the normal flow runs. Then each line, reported and never applied or guessed: a malformed line (no
+   says so, and the normal flow runs (with `--unattended`: as the plain `--unattended` run, step 1 only, report only). Then each line, reported and never applied or guessed: a malformed line (no
    command runs for it); a key or id that does not match the patterns above; a key `learn-list --key` does not
-   return (unknown, or already decided); a rule id `learn-rules` does not list; two lines on one key or one rule
+   return (unknown, or already decided); a rule id that `learn-rules --dir <local>/src/skills/adorno-profile/references` (`local` from `adorno-setup/scripts/adorno-source`,
+   run first: the profile step 4 edits) does not list; two lines on one key or one rule
    (both reported, neither applied). The rest of the block goes on.
 2. **Pre-fill** the diff of step 3: `accept` puts the point in the accepted part, `reject`, `later` and `rephrase`
    are the choice of a removed point (the note becomes the `learn-decide` note, or the dictated sentence).
