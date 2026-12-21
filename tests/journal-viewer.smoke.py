@@ -1551,6 +1551,9 @@ def main(argv):
               view.locator(".draft p.note").text_content()
               == "Kept in this browser only, never sent: /adorno-profile-learn decides. With two tabs open, the last change wins.",
               view.locator(".draft p.note").text_content())
+        copy_result = view.locator(".draft .copy-result")
+        check("... and a status region next to the button, there before any copy, empty",
+              copy_result.get_attribute("role") == "status" and copy_result.text_content() == "")
         page.evaluate(f"localStorage.setItem({DRAFT!r}, JSON.stringify({{ points: {{ 'gone-point': {{ verb: 'accept' }} }}, rules: {{}} }}))")
         page.reload()
         page.wait_for_selector("#memory .draft .copy", state="attached")
@@ -1590,7 +1593,8 @@ def main(argv):
               and copy_said.text_content() == "Left out of the copy: 1 with a problem, 1 stale.", str([stored(), copy_said.text_content()]))
         copy.focus()
         page.keyboard.press("Enter")
-        check("Enter on Copy decisions copies", *retried(lambda: expect(copy).to_have_text("copied")))
+        check("Enter on Copy decisions copies, said in the status region too",
+              *retried(lambda: (expect(copy).to_have_text("copied"), expect(copy_result).to_have_text("copied"))))
         copied = page.evaluate("navigator.clipboard.readText()")
         check("... the block equals tests/fixtures/memory/decisions.txt byte for byte: points as the inbox lists them, then rules in"
               " the profile's order, LF on every line", copied.encode() == expected, repr(copied))
@@ -1610,12 +1614,15 @@ def main(argv):
         page.locator("#memory .draft").screenshot(path=os.path.join(os.path.dirname(shot), "viewer-memory-decisions.png"))
         for case, stub in (("refused", "navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))"),
                            ("missing", "Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })")):
-            page.evaluate(f"{stub}; document.querySelector('#memory .draft .copy').textContent = 'Copy decisions'")
+            page.evaluate(f"{stub}; document.querySelector('#memory .draft .copy').textContent = 'Copy decisions';"
+                          " document.querySelector('#memory .draft .copy-result').textContent = ''")
             copy.focus()
             page.keyboard.press("Enter")
             block = view.locator(".draft pre.decisions")
-            check(f"a clipboard {case}: said on the button, the block shown and focused to select, never a silent no-op",
-                  *retried(lambda: (expect(copy).to_have_text("copy refused: select the block"), expect(block).to_be_visible(),
+            check(f"a clipboard {case}: said on the button and in the status region, the block shown and focused to select,"
+                  " never a silent no-op",
+                  *retried(lambda: (expect(copy).to_have_text("copy refused: select the block"),
+                                    expect(copy_result).to_have_text("copy refused: select the block"), expect(block).to_be_visible(),
                                     expect(block).to_be_focused(), expect(block).to_have_text(copied))))
             page.evaluate("delete navigator.clipboard; delete navigator.clipboard.writeText")  # the real clipboard back
         page.evaluate(f"localStorage.removeItem({DRAFT!r})")

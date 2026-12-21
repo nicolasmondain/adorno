@@ -181,17 +181,19 @@ function copier({ text, count, stale, problems }) {
   const said = el("span", { class: "note", id: "decisions-said",
     text: !count ? "Nothing to copy: no valid choice yet." : left.length ? `Left out of the copy: ${left.join(", ")}.` : "" });
   const block = el("pre", { class: "decisions", tabindex: "0", "aria-label": "The decisions block", hidden: true, text });
+  const result = el("span", { class: "copy-result", role: "status" });   // there before any copy, so its change is announced
+  const told = (b, text) => { b.textContent = text; result.textContent = text; };
   const refused = (b) => {
-    b.textContent = "copy refused: select the block";
+    told(b, "copy refused: select the block");
     block.hidden = false;
     block.focus();
   };
   const copy = el("button", { type: "button", class: "copy", text: "Copy decisions", disabled: !count, "aria-describedby": said.id,
     on: { click: (e) => {
       if (!navigator.clipboard) return refused(e.target);
-      navigator.clipboard.writeText(text).then(() => { e.target.textContent = "copied"; }, () => refused(e.target));
+      navigator.clipboard.writeText(text).then(() => told(e.target, "copied"), () => refused(e.target));
     } } });
-  return [el("p", { class: "decisions-copy" }, copy, " ", said), block];
+  return [el("p", { class: "decisions-copy" }, copy, " ", said, " ", result), block];
 }
 
 // Fills `root` from the memory, `rule`'s panel open if the profile holds it. A rule's square or row opens its panel and
