@@ -81,14 +81,14 @@ expect_exit 2 "bad cap refused" -- "$S/day-plan" "$DAY/queue.json" --mode run --
 printf '%s\n' '{"source":"claude-code","totals":{"usd":0.4}}' >"$DAY/first.json"
 printf '%s\n' '{"source":"claude-code","totals":{"usd":0.6}}' >"$DAY/next.json"
 printf '%s\n' '{"source":"unavailable"}' >"$DAY/missing.json"
-plan=("$S/day-plan" "$DAY/queue.json" --mode run --triage "$DAY/triage.json" --max-usd 1)
-expect_exit 0 "one completed run under budget" -- "${plan[@]}" --usage "$DAY/first.json"
+day_plan=("$S/day-plan" "$DAY/queue.json" --mode run --triage "$DAY/triage.json" --max-usd 1)
+expect_exit 0 "one completed run under budget" -- "${day_plan[@]}" --usage "$DAY/first.json"
 expect_jq "keep dispatching" '.action == "run" and .usd == 0.4'
-expect_exit 0 "cost reaches the cap" -- "${plan[@]}" --usage "$DAY/first.json" --usage "$DAY/next.json"
+expect_exit 0 "cost reaches the cap" -- "${day_plan[@]}" --usage "$DAY/first.json" --usage "$DAY/next.json"
 expect_jq "stop dispatch" '.action == "skip" and .usd == 1'
-expect_exit 0 "a capped queue with missing usage" -- "${plan[@]}" --usage "$DAY/missing.json"
+expect_exit 0 "a capped queue with missing usage" -- "${day_plan[@]}" --usage "$DAY/missing.json"
 expect_jq "unmeasurable cost stops dispatch" '.action == "skip" and .items[0].skip == "usage unavailable"'
-expect_exit 2 "a vanished usage file cannot become free" -- "${plan[@]}" --usage "$DAY/gone.json"
+expect_exit 2 "a vanished usage file cannot become free" -- "${day_plan[@]}" --usage "$DAY/gone.json"
 
 day_cap=("$S/day-plan" "$DAY/queue.json" --mode run --triage "$DAY/triage.json" --max-usd 0.8)
 expect_exit 0 "one child file repeated" -- "${day_cap[@]}" --usage "$DAY/first.json" --usage "$DAY/first.json"
