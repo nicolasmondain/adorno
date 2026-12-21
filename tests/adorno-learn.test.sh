@@ -451,6 +451,13 @@ if [ -z "$bad" ]; then ok "every line: a known kind, an open point or a profile 
 kinds="$(tail -n +2 "$D" | awk '{print $1 " " $3}' | sort -u | tr '\n' ',')"
 want="point accept,point later:,point reject:,point rephrase:,rule contradicts,rule duplicate-of,rule obsolete:,"
 if [ "$kinds" = "$want" ]; then ok "each decision kind once at least"; else ko "each decision kind" "$kinds"; fi
+missing=""
+while IFS= read -r line; do
+  grep -qxF -- "$line" "$ROOT/src/workflows/profile/learn.md" || missing="$missing [$line]"
+done <"$D"
+if [ -z "$missing" ]; then ok "every fixture line is in profile:learn's example"; else ko "fixture in learn.md" "$missing"; fi
+if grep -rlF 'adorno-decisions' "$S" >"$TMP/readers"; then ko "no script reads a decisions block" "$(cat "$TMP/readers")"
+else ok "no script reads a decisions block"; fi
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
