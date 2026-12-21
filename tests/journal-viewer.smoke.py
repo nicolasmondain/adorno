@@ -1547,6 +1547,10 @@ def main(argv):
         check("an empty draft: Copy decisions is disabled, and why is said next to it",
               copy.text_content() == "Copy decisions" and copy.is_disabled() and copy.get_attribute("aria-describedby") == "decisions-said"
               and copy_said.text_content() == "Nothing to copy: no valid choice yet.")
+        check("... the draft says where it is kept, and that with two tabs open the last change wins",
+              view.locator(".draft p.note").text_content()
+              == "Kept in this browser only, never sent: /adorno-profile-learn decides. With two tabs open, the last change wins.",
+              view.locator(".draft p.note").text_content())
         page.evaluate(f"localStorage.setItem({DRAFT!r}, JSON.stringify({{ points: {{ 'gone-point': {{ verb: 'accept' }} }}, rules: {{}} }}))")
         page.reload()
         page.wait_for_selector("#memory .draft .copy", state="attached")

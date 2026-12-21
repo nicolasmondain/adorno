@@ -226,7 +226,7 @@ export function renderMemory(root, memory, rule) {
     const all = entries(draft, memory);
     box.replaceChildren(...[
       el("h3", { id: "memory-draft", tabindex: "-1", text: `Your draft: ${plural(all.length, "choice")}` }),
-      el("p", { class: "note", text: "Kept in this browser only, never sent: /adorno-profile-learn decides." }),
+      el("p", { class: "note", text: "Kept in this browser only, never sent: /adorno-profile-learn decides. With two tabs open, the last change wins." }),
       error ? el("p", { class: "problem", text: error }) : null,
       all.length ? el("ul", { class: "draft-entries" }, ...all.map(({ kind, id, entry, stale }) => {
         const why = problem(entry, id);
