@@ -343,6 +343,10 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 .draft-entries { margin: 0; padding: 0; list-style: none; }
 .draft-entries li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 4px 0; }
 .draft-entries code { overflow-wrap: anywhere; }
+.decisions-block label { display: block; margin-top: 8px; color: var(--ink-soft); font-size: var(--size-small); }
+.decisions { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 8px; resize: vertical; color: var(--ink);
+  background: var(--surface); border: var(--rule) solid var(--line-strong); border-radius: var(--radius-small);
+  font-family: var(--font-mono); font-size: var(--size-small); }
 /* rule health: one square per rule, its state told by its shape (filled, outlined, dashed), never by colour alone */
 .tally { margin: 0 0 8px; font-weight: 600; }
 .filling { margin: 0 0 var(--gap); padding: 8px 12px; border: var(--rule) solid var(--line-strong); border-radius: var(--radius-small); background: var(--surface); max-width: 75ch; }

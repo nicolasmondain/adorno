@@ -1134,11 +1134,11 @@ def main(argv):
               str(view.locator(".flag").all_text_contents()[:2]))
         controls = view.locator("button, a, input, select, textarea, form").evaluate_all(
             "(nodes) => nodes.map((n) => n.matches('button.pick') ? 'pick' : n.matches('button.sq') ? 'square'"
-            " : n.matches('button.chip') ? 'chip' : n.matches('button.copy') ? 'copy'"
+            " : n.matches('button.chip') ? 'chip' : n.matches('button.copy') ? 'copy' : n.matches('textarea.decisions[readonly]') ? 'block'"
             " : n.closest('li.point > fieldset.triage') ? 'triage' : n.tagName)")
         check("... and nothing in the view acts: a rule's square or row only opens its panel, the inbox is only narrowed, its command"
-              " copied, or a card's choice put in the draft",
-              set(controls) == {"pick", "square", "chip", "copy", "triage"} and controls.count("pick") == controls.count("square") == len(memory["rules"])
+              " copied, or a card's choice put in the draft; the decisions block is read-only",
+              set(controls) == {"pick", "square", "chip", "copy", "triage", "block"} and controls.count("pick") == controls.count("square") == len(memory["rules"])
               and view.locator("li.point > fieldset.triage").count() == len(memory["candidates"]["items"]),
               str(sorted(set(controls))))
 
@@ -1618,12 +1618,18 @@ def main(argv):
                           " document.querySelector('#memory .draft .copy-result').textContent = ''")
             copy.focus()
             page.keyboard.press("Enter")
-            block = view.locator(".draft pre.decisions")
-            check(f"a clipboard {case}: said on the button and in the status region, the block shown and focused to select,"
+            block = view.locator(".draft textarea.decisions")
+            check(f"a clipboard {case}: said on the button and in the status region, the block shown, read-only and focused,"
                   " never a silent no-op",
                   *retried(lambda: (expect(copy).to_have_text("copy refused: select the block"),
                                     expect(copy_result).to_have_text("copy refused: select the block"), expect(block).to_be_visible(),
-                                    expect(block).to_be_focused(), expect(block).to_have_text(copied))))
+                                    expect(block).to_be_focused(), expect(block).to_have_value(copied),
+                                    expect(block).to_have_attribute("readonly", ""))))
+            check(f"... its visible label names it, and the block alone is selected, ready to copy ({case})",
+                  block.evaluate("(t) => t.labels[0].textContent") == "The decisions block"
+                  and block.evaluate("(t) => t.labels[0].checkVisibility()")
+                  and block.evaluate("(t) => t.value.slice(t.selectionStart, t.selectionEnd)").encode() == expected,
+                  repr(block.evaluate("(t) => [t.selectionStart, t.selectionEnd]")))
             page.evaluate("delete navigator.clipboard; delete navigator.clipboard.writeText")  # the real clipboard back
         page.evaluate(f"localStorage.removeItem({DRAFT!r})")
 

@@ -180,20 +180,23 @@ function copier({ text, count, stale, problems }) {
   const left = [problems && `${problems} with a problem`, stale && `${stale} stale`].filter(Boolean);
   const said = el("span", { class: "note", id: "decisions-said",
     text: !count ? "Nothing to copy: no valid choice yet." : left.length ? `Left out of the copy: ${left.join(", ")}.` : "" });
-  const block = el("pre", { class: "decisions", tabindex: "0", "aria-label": "The decisions block", hidden: true, text });
+  // a read-only field, labelled, so the keyboard selects the block alone (select-all in a <pre> takes the whole page)
+  const block = el("textarea", { class: "decisions", id: "decisions-block", readonly: true, rows: String(count + 1), text });
+  const shown = el("div", { class: "decisions-block", hidden: true }, el("label", { for: block.id, text: "The decisions block" }), block);
   const result = el("span", { class: "copy-result", role: "status" });   // there before any copy, so its change is announced
-  const told = (b, text) => { b.textContent = text; result.textContent = text; };
+  const told = (b, words) => { b.textContent = words; result.textContent = words; };
   const refused = (b) => {
     told(b, "copy refused: select the block");
-    block.hidden = false;
+    shown.hidden = false;
     block.focus();
+    block.select();
   };
   const copy = el("button", { type: "button", class: "copy", text: "Copy decisions", disabled: !count, "aria-describedby": said.id,
     on: { click: (e) => {
       if (!navigator.clipboard) return refused(e.target);
       navigator.clipboard.writeText(text).then(() => told(e.target, "copied"), () => refused(e.target));
     } } });
-  return [el("p", { class: "decisions-copy" }, copy, " ", said, " ", result), block];
+  return [el("p", { class: "decisions-copy" }, copy, " ", said, " ", result), shown];
 }
 
 // Fills `root` from the memory, `rule`'s panel open if the profile holds it. A rule's square or row opens its panel and
