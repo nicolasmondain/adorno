@@ -208,6 +208,118 @@ expect_exit 0 "a session with no transcript" -- \
 expect_jq "... unavailable too" '.source == "unavailable" and (.reason | test("no transcript for session nope"))'
 expect_exit 2 "a date that is not UTC ISO is a usage error" -- "$S/run-usage" collect --since yesterday --until 2026-11-10T10:00:00Z
 
+echo "runs: usage report"
+reports="$TMP/report runs"
+report() { "$S/run-usage" report --runs "$reports" "$@"; }
+expect_exit 0 "empty runs folder" -- report
+expect_jq "no reports" '.runs == 0'
+mkdir "$reports"
+first=feature-build-20260101T100000-1000-1; second=pr-review-20260101T120000-1001-2
+cp -R "$ROOT/tests/fixtures/journal/$first" "$ROOT/tests/fixtures/journal/$second" "$reports"
+jq -c 'if .type == "run.end" then .outcome = "done" else . end' "$reports/$first/events.jsonl" >"$TMP/events"
+mv "$TMP/events" "$reports/$first/events.jsonl"
+U 2026-11-10T10:30:00Z | jq '.started = "2026-01-01T10:00:00Z"' >"$reports/$first/usage.json"
+jq '.started = "2026-01-01T12:00:00Z" | .agents[0].type = "adorno:adorno-agent-review-code"' \
+  "$reports/$first/usage.json" >"$reports/$second/usage.json"
+echo '{"usd":5000}' >"$reports/usage.jsonl"
+ln -s "$reports/$first" "$reports/linked"
+jq '.tiers.claude = {deep:"opus", balanced:"sonnet", fast:"haiku"} |
+    .declared_models = {"workflow:feature:build":"balanced","workflow:pr:review":"deep","agent:review:code":"deep"} |
+    .repos["acme/app"].models.agents["agent:review:code"] = "balanced"' \
+    "$ROOT/tests/fixtures/repos.json" >"$TMP/declared.json"
+reg "$TMP/declared.json"
+expect_exit 0 "two reports, no double count from the index or links" -- report \
+  --what-if agent:review:code=fast --what-if agent:review:code=deep
+expect_jq "per-run, outcome, workflow and model totals" \
+  '.runs == 2 and (.usd * 1e6 | round) == 222120 and .outcomes.done.runs == 1 and (.outcomes.done.usd * 1e6 | round) == 111060
+   and .by_workflow["workflow:feature:build"].runs == 1 and (.by_model["claude-opus-5-5"] * 1e6 | round) == 130080'
+expect_jq "calls are agent invocations, session reads are per message" \
+  '(.by_agent | length) == 1 and (.by_agent[0] | .agent == "agent:review:code" and .calls == 2 and .cache_read == 220000
+    and .output == 3000 and (.usd_per_call * 1e6 | round) == 46020) and .session.cache_read_per_message == 100000
+    and ((.session.share + .by_agent[0].share) * 100 | round) == 100'
+expect_jq "session drift, repository agent override, actual and projected charges" \
+  '(.declared_vs_ran | length) == 1 and (.declared_vs_ran[0] | .agent == "session" and .from == "claude-opus-5-5"
+    and .to == "balanced" and (.usd_now * 1e6 | round) == 65040 and (.usd_then * 1e6 | round) == 42520)'
+expect_jq "two projections, 1h cache writes at the right price" \
+  '(.what_if | length) == 2 and any(.what_if[]; .to == "deep" and (.usd_then * 1e6 | round) == 140080)
+    and (.warning | contains("upper bound") and contains("rework"))'
+expect_exit 0 "repeat the same projection" -- report --what-if agent:review:code=deep \
+  --what-if agent:review:code=fast --what-if agent:review:code=deep
+expect_jq "each distinct pair is priced once, in request order" \
+  '(.what_if | map(.to)) == ["deep","fast"] and (.what_if[0].usd_now * 1e6 | round) == 92040
+    and (.what_if[0].usd_then * 1e6 | round) == 140080'
+expect_exit 0 "inclusive window" -- report --since 2026-01-01T12:00:00Z --until 2026-01-01T12:00:00Z
+expect_jq "one matched by time" '.runs == 1 and .declared_vs_ran == []'
+expect_exit 0 "repo and workflow together" -- report --repo ACME/app --workflow workflow:feature:build
+expect_jq "one matched by metadata" '.runs == 1 and .outcomes.done.runs == 1'
+expect_exit 0 "unknown repo" -- report --repo acme/other
+expect_jq "none matched" '.runs == 0'
+expect_exit 2 "bad date" -- report --since tomorrow
+expect_exit 2 "unknown tier" -- report --what-if agent:review:code=other
+jq 'del(.agents[0].tokens.cache_write_1h, .agents[0].tokens.cache_write_5m)' "$reports/$first/usage.json" >"$TMP/legacy"
+mv "$TMP/legacy" "$reports/$first/usage.json"
+expect_exit 0 "historical combined writes" -- report --what-if agent:review:code=deep
+expect_jq "historical savings bound is explicit" \
+  '(.warning | contains("Combined cache writes")) and (.what_if[0].usd_then * 1e6 | round) == 137080'
+jq 'del(.repos["acme/app"].models, .prices["claude-sonnet-5-5"])' "$TMP/declared.json" >"$TMP/no-price.json"
+reg "$TMP/no-price.json"
+expect_exit 0 "missing price" -- report
+expect_jq "unpriced and never free" \
+  '(.unpriced | index("claude-sonnet-5-5")) != null and .usd == null and any(.declared_vs_ran[]; .agent == "agent:review:code")'
+reg "$TMP/declared.json"
+mv "$reports/$second/usage.json" "$TMP/intact"
+for damage in 'del(.agents[0].model)' '.agents[0].tokens = []' '.session_usage.models = null' \
+  '.source = "unavailable"' '.source = "error"' 'del(.session_usage)' 'del(.session_usage.models)' \
+  'del(.session_usage.messages)' '.session_usage.models = {}' \
+  '.source = "unavailable" | .totals.usd = "bad"' '.session_usage.models["claude-opus-5-5"].cache_read = null' \
+  '.totals.models["claude-opus-5-5"].usd = "secret"' '.agents[0].tokens.output = false' '.unpriced = "bad"'; do
+  jq "$damage" "$TMP/intact" >"$reports/$second/usage.json"
+  expect_exit 2 "malformed usage: $damage" -- report
+  [ -z "$out" ] && grep -qx 'run-usage report: invalid usage.json' "$TMP/err" \
+    && ok "controlled error, no partial report" || ko "unexpected usage error" "$(cat "$TMP/err")"
+done
+U 2026-11-10T10:00:00Z >"$reports/$second/usage.json"
+expect_exit 0 "measured session with no messages" -- report --workflow workflow:pr:review
+expect_jq "an empty measured window can cost zero" '.runs == 1 and .usd == 0 and .session.usd == 0'
+"$S/run-usage" collect --since 2026-11-10T10:00:00Z --until 2026-11-10T10:00:42Z >"$reports/$second/usage.json"
+expect_exit 0 "valid unavailable usage alongside priced usage" -- report
+expect_jq "unknown costs stay unknown" '.runs == 2 and .usd == null and .session.usd == null and .warning'
+# The same session reused a worktree folder. Only the second journal owns its remaining summary.
+reports="$TMP/reused"; shared="$TMP/.agent-run/review"; mkdir -p "$reports/first" "$reports/second" "$shared"
+cp "$TMP/intact" "$shared/usage.json"
+jq -cn --arg dir "$shared" '{type:"run.begin",session:"sess-usage",run:"20260101T100000-1000-1",
+  workflow:"workflow:feature:build",repos:["old/app"],t:"2026-01-01T10:00:00.342Z",dir:$dir},
+  {type:"run.end",outcome:"stopped"}' >"$reports/first/events.jsonl"
+jq -cn --arg dir "$shared" '{type:"run.begin",session:"sess-usage",run:"20260101T120000-1001-2",
+  workflow:"workflow:pr:review",repos:["acme/app"],t:"2026-01-01T12:00:00.981Z",dir:$dir},
+  {type:"run.end",outcome:"done"}' >"$reports/second/events.jsonl"
+expect_exit 0 "external usage shared in one session" -- report
+expect_jq "the right attempt gets the charge" \
+  '.runs == 1 and (.outcomes.done.usd * 1e6 | round) == 111060 and .outcomes.stopped == null'
+expect_exit 0 "filter by latest workflow and repo" -- report --workflow workflow:pr:review --repo acme/app
+expect_jq "preserve filters on reused folders" '.runs == 1 and .by_workflow["workflow:pr:review"].runs == 1'
+# A collection failure from run-end has a start but no session. Only one attempt matches it here.
+echo '{"source":"error","error":"private detail","started":"2026-01-01T12:00:00Z","ended":"2026-01-01T12:10:00Z",
+  "summary":"usage not recorded (run-usage failed)","overlap":false}' >"$TMP/collection-error"
+cp "$TMP/collection-error" "$shared/usage.json"
+expect_exit 0 "external collection failure without a session" -- report
+expect_jq "keep the matching outcome and mark costs unknown" \
+  '.runs == 1 and .outcomes.done == {runs:1, usd:null} and .usd == null and .session.usd == null
+   and (.warning | contains("no measured usage")) and (tostring | contains("private detail") | not)'
+cp "$TMP/intact" "$shared/usage.json"
+sed 's/T12:00:00.981Z/T12:00:01.013Z/' "$reports/second/events.jsonl" >"$TMP/delayed"
+mv "$TMP/delayed" "$reports/second/events.jsonl"
+expect_exit 0 "the journal write crossed a second boundary" -- report
+expect_jq "the run id matches the grant start" '.runs == 1 and .outcomes.done.runs == 1'
+sed 's/T10:00:00.342Z/T12:00:00.123Z/;s/T100000-/T120000-/' "$reports/first/events.jsonl" >"$TMP/same-time"
+mv "$TMP/same-time" "$reports/first/events.jsonl"
+expect_exit 2 "no guessed outcome for two matches in the same second" -- report
+grep -qx 'run-usage report: ambiguous usage.json' "$TMP/err" && ok "explicit ambiguity" || ko "ambiguous usage"
+cp "$TMP/collection-error" "$shared/usage.json"
+expect_exit 2 "ambiguous external collection failure without a session" -- report
+grep -qx 'run-usage report: ambiguous usage.json' "$TMP/err" && ok "no guessed failure" || ko "misattributed failure"
+reg "$ROOT/tests/fixtures/repos.json"
+
 # The overlap tests compare dates: pin them, never read the wall clock.
 pin_started() { jq --arg t "$2" '.started = $t' "$KH/runs/active/$1.json" >"$TMP/pin.json" && mv "$TMP/pin.json" "$KH/runs/active/$1.json"; }  # pin_started ID ISO
 pin_ended() { jq -c --arg id "$1" --arg t "$2" 'if .id == $id then .ended = $t else . end' "$KH/runs/usage.jsonl" >"$TMP/pin.jsonl" && mv "$TMP/pin.jsonl" "$KH/runs/usage.jsonl"; }  # pin_ended ID ISO: in runs/usage.jsonl
@@ -584,6 +696,18 @@ expect_exit 0 "under an auto run at L0 (untrusted inputs)" -- "$S/after-pr" plan
 expect_jq "... dry run too" '.dry_run == true'
 expect_exit 2 "... and done is refused" -- "$S/after-pr" "done" acme-changelog "$AD"
 "$S/run-end" "$AL0" >/dev/null
+
+echo "pr-learn-fetch"
+expect_exit 3 "undeclared PR refused before reading" -- "$S/pr-learn-fetch" foo/bar#1 review
+expect_exit 2 "unknown mode" -- "$S/pr-learn-fetch" acme/docs#42 anything
+printf '%s\n' '[{"user":{"login":"octocat"},"state":"PENDING","id":9}]' >"$TMP/learn-reviews"
+FAKE_REVIEWS="$TMP/learn-reviews" expect_exit 0 "pending, no comment fetch" -- "$S/pr-learn-fetch" acme/docs#42 review
+expect_jq "no evidence of submission" '. == {submitted:false}'
+printf '%s\n' '[{"user":{"login":"octocat"},"state":"COMMENTED","id":9,"html_url":"https://github.com/acme/docs/pull/42#pullrequestreview-9"}]' >"$TMP/learn-reviews"
+printf '%s\n' '[{"user":{"login":"other"},"body":"private"},{"user":{"login":"octocat"},"pull_request_review_id":10,"body":"other review"},
+  {"user":{"login":"octocat"},"pull_request_review_id":9,"id":2,"body":"owner","path":"a","line":2,"html_url":"https://github.com/acme/docs/pull/42#discussion_r2"}]' >"$TMP/learn-inline"
+FAKE_REVIEWS="$TMP/learn-reviews" FAKE_INLINE="$TMP/learn-inline" ADORNO_DRY_RUN=1 expect_exit 0 "fetches the signed-in author across pages" -- "$S/pr-learn-fetch" acme/docs#42 review
+expect_jq "only the selected review, with dry run propagated" '.dryRun and [.comments[].body] == ["owner"]'
 
 echo "pr-feedback-fetch"
 expect_exit 0 "fetches" -- "$S/pr-feedback-fetch" acme/docs#42

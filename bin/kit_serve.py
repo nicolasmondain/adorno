@@ -15,6 +15,7 @@ lanes, totals, the compression of idle time); the viewer only draws.
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
   GET /api/memory                the owner's memory: the profile's rules with their usage and origin, the ready queue,
                                  the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
+  GET /api/usage                 the same aggregate cost report as run-usage report for this server's runs folder
   GET /icon.svg                  the adorno icon (docs/assets/icon/adorno.svg, its one copy): the header's and the favicon
   GET /…                         the viewer's own files
 """
@@ -28,10 +29,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.dont_write_bytecode = True   # loading memory.py must leave no __pycache__ in a skill that ships
-_spec = importlib.util.spec_from_file_location("adorno_memory", os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "src", "skills", "adorno-learn", "scripts", "memory.py"))
-mem = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(mem)
+
+
+def skill_script(skill, name):
+    spec = importlib.util.spec_from_file_location("adorno_" + name, os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "src", "skills", skill, "scripts", name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+mem = skill_script("adorno-learn", "memory")
+usage = skill_script("adorno-github", "usage_report")
 
 JOURNAL_FILES = mem.JOURNAL_FILES
 GAP_MS = 5000          # a silence longer than this is drawn this wide
@@ -704,6 +713,8 @@ class Handler(BaseHTTPRequestHandler):
                     timespec="milliseconds").replace("+00:00", "Z")})
             if path == "/api/memory":
                 return self.reply(200, memory_of(self.runs, self.profile, self.memory, self.scans))
+            if path == "/api/usage":
+                return self.reply(200, usage.report(self.runs, mem.agent_name))
             if path.startswith("/api/runs/"):
                 name, _, rest = path[len("/api/runs/"):].partition("/")
                 folder = mem.run_folders(self.runs).get(name)

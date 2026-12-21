@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: learn-note --key SLUG --kind tech|product|code|process|voice|personality --target FILE[#section]
-#                   --observation TEXT --proposal TEXT [--evidence URL|file:line]… [--strength explicit|inferred]
+#                   --observation TEXT --proposal TEXT [--evidence URL|file:line]… [--strength explicit|inferred] [--learn-diff ID]
 # Records a candidate adjustment of the owner's profile in ~/.adorno/learn/candidates.json. The same --key seen again
 # adds its evidence and bumps `seen` instead of creating a duplicate; a key the owner rejected stays rejected.
 # Prints the candidate. Never touches the profile itself.
@@ -8,7 +8,7 @@ set -euo pipefail
 . "$(dirname "$0")/_lib.sh"
 command -v jq >/dev/null 2>&1 || die "missing dependency: jq"
 
-key="" kind="" target="" obs="" prop="" strength="inferred"; ev=()
+key="" kind="" target="" obs="" prop="" strength="inferred" occurrence=""; ev=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --key) key="${2:-}"; shift 2 ;;
@@ -18,6 +18,7 @@ while [ $# -gt 0 ]; do
     --proposal) prop="${2:-}"; shift 2 ;;
     --evidence) ev+=("${2:-}"); shift 2 ;;
     --strength) strength="${2:-}"; shift 2 ;;
+    --learn-diff) occurrence="${2:-}"; [ -n "$occurrence" ] || die "missing occurrence id" 2; shift 2 ;;
     *) die "unknown option $1" 2 ;;
   esac
 done
@@ -28,17 +29,24 @@ case "$strength" in explicit|inferred) ;; *) die "--strength: explicit (the owne
 [ ${#ev[@]} -gt 0 ] || die "at least one --evidence (a link or file:line): no candidate without proof" 2
 
 dir="$HOME/.adorno/learn"; mkdir -p "$dir"; f="$dir/candidates.json"
-[ -f "$f" ] || printf '{}\n' >"$f"
 learn_lock "$f"
+[ -f "$f" ] || printf '{}\n' >"$f"
+# Another pass may have recorded the same change after learn-list ran.
+if [ -n "$occurrence" ] && jq -e --arg id "$occurrence" 'any(.[]; (.occurrences // []) | index($id) != null)' "$f" >/dev/null; then
+  exit 0
+fi
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 jq --arg k "$key" --arg kind "$kind" --arg t "$target" --arg o "$obs" --arg p "$prop" --arg s "$strength" \
-   --arg now "$now" --args '
+   --arg now "$now" --arg id "$occurrence" --args '
   ($ARGS.positional) as $ev
   | if .[$k] == null then
       .[$k] = {key: $k, kind: $kind, target: $t, observation: $o, proposal: $p, strength: $s,
                evidence: $ev, seen: 1, first: $now, last: $now, status: "pending"}
+      | if $id != "" then .[$k].origin = "learn-diff" else . end
     else
       .[$k] |= (.seen += 1 | .last = $now | .evidence = ((.evidence + $ev) | unique)
                 | if $s == "explicit" then .strength = "explicit" | .proposal = $p else . end)
-    end' "${ev[@]}" <"$f" >"$f.$$.tmp" && mv "$f.$$.tmp" "$f"
+    end
+    | if $id != "" then .[$k].occurrences += [$id] else . end' "${ev[@]}" <"$f" >"$f.$$.tmp"
+mv "$f.$$.tmp" "$f"
 jq --arg k "$key" '.[$k]' "$f"
