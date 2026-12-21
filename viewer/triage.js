@@ -64,7 +64,7 @@ export function problem(entry, id) {
   if (note && NOTE[entry.verb] === "none") return `${entry.verb} takes no note`;
   if (note && !note.trim()) return "a note is not only spaces";
   if (note.startsWith("--")) return "a note does not start with --";
-  if (/[\r\n]/.test(note)) return "a note is one line";
+  if (/[\r\n\u0085\u2028\u2029]/.test(note)) return "a note is one line";   // the line breaks a reader splits on, not only CR and LF
   if (NAMES_A_RULE.has(entry.verb) && !entry.of) return "choose the other rule";
   if (!NAMES_A_RULE.has(entry.verb) && entry.of) return `${entry.verb} names no other rule`;
   if (entry.of && entry.of === id) return "choose another rule than itself";

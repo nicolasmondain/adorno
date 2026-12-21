@@ -1513,14 +1513,17 @@ def main(argv):
             const t = await import('/triage.js');
             const p = (e) => t.problem(e);
             return [p({ verb: 'rephrase' }), p({ verb: 'rephrase', note: '  ' }), p({ verb: 'reject', note: '  ' }), p({ verb: 'later', note: '--force' }),
-                    p({ verb: 'obsolete', note: 'a\\nb' }), p({ verb: 'contradicts' }), p({ verb: 'contradicts', of: 'p#b' }), p({ verb: 'accept' }),
+                    p({ verb: 'obsolete', note: 'a\\nb' }), p({ verb: 'obsolete', note: 'a\\u0085b' }),
+                    p({ verb: 'obsolete', note: 'a\\u2028b' }), p({ verb: 'obsolete', note: 'a\\u2029b' }),
+                    p({ verb: 'contradicts' }), p({ verb: 'contradicts', of: 'p#b' }), p({ verb: 'accept' }),
                     t.read({ getItem: () => { throw new Error('denied'); } }).error, t.write({ setItem: () => { throw new Error('full'); } }, t.empty()),
                     t.read({ getItem: () => JSON.stringify({ points: { a: { verb: 'obsolete' } }, rules: {} }) }).error !== ''];
         }""")
-        check("the draft's rules: rephrase needs a note, a note is never only spaces, never starts with --, is one line; a duplicate-of"
-              " or contradicts names a rule; a storage that refuses is said; a point holding a rule's verb is unreadable",
+        check("the draft's rules: rephrase needs a note, a note is never only spaces, never starts with --, is one line (no CR, LF,"
+              " NEL, LS nor PS); a duplicate-of or contradicts names a rule; a storage that refuses is said; a point holding a rule's verb is unreadable",
               helpers == ["rephrase needs a note", "rephrase needs a note", "a note is not only spaces", "a note does not start with --",
-                          "a note is one line", "choose the other rule", "", "", "This browser keeps no draft here (denied).",
+                          "a note is one line", "a note is one line", "a note is one line", "a note is one line",
+                          "choose the other rule", "", "", "This browser keeps no draft here (denied).",
                           "The draft was not saved (full).", True], str(helpers))
         grammar = page.evaluate("""async () => {
             const { problem } = await import('/triage.js');
