@@ -11,7 +11,7 @@ import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary,
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const wide = matchMedia("(min-width: 1100px)");   // room for the inspector beside Story and the lanes (the memory's two columns too)
+const wide = matchMedia("(min-width: 1100px)");   // room for the inspector beside Story and the lanes
 const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead at most this often
 const MODES = ["story", "lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
 
@@ -36,6 +36,7 @@ const state = {
   before: 0,
   detail: false,   // the inspector shows a selection, not the run
   focusBack: null,
+  closeRule: null, // closes the memory's rule panel (renderMemory gives it), for Escape
 };
 
 async function api(path) {
@@ -103,7 +104,7 @@ async function route() {
   pause();
   state.detail = false;
   const params = new URLSearchParams(location.hash.slice(1));
-  const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule selected
+  const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
   $("memory").hidden = !onMemory;
   $("runs").hidden = true;
   if (onMemory) {
@@ -114,15 +115,14 @@ async function route() {
     $("picker").hidden = true;
     inspect();
     try {
-      renderMemory($("memory"), await (await api("/api/memory")).json(), params.get("rule"));
+      state.closeRule = renderMemory($("memory"), await (await api("/api/memory")).json(), params.get("rule"));
       say("");
     } catch (error) {
       $("memory").replaceChildren();
       say(`The memory could not be read (${error.message}).`);
       return;
     }
-    const rule = params.get("rule");
-    ((rule && $("memory").querySelector(`.pick[data-rule="${CSS.escape(rule)}"]`)) || $("memory").querySelector("h2")).focus();
+    if ($("rule-panel").hidden) $("memory").querySelector("h2").focus();   // else the rule's panel holds the focus
     return;
   }
   const ids = hashRuns();
@@ -452,6 +452,7 @@ function keyboard(event) {
   const typing = event.target.closest("input, select, textarea, dialog");
   if (event.key === "Escape") {
     closePanel();
+    if (!$("memory").hidden) state.closeRule?.();
     return;
   }
   if (typing || event.metaKey || event.ctrlKey || event.altKey || !state.open.length) return;

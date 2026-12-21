@@ -101,7 +101,8 @@ carries `rules`, their ids (`<file stem>#<slug>`, e.g. `engineering-scale#tenant
 decisions are recorded as findings of stage `decided` next to the `produced` and `merged` ones. The ids come from
 `adorno-learn/scripts/learn-rules`: the slug of a rule's bold lead, so rewording a lead changes its id and its past
 citations no longer match. `learn-usage` counts, per rule, the runs and agents that cited it and those that loaded
-its file; the viewer's memory view draws the same numbers. Journals written before this carry no `rules`: they cite
+it: its file's loaders and its citers, who had it in context from the always-on summary if not its file, so a rule
+is never more cited than loaded; the viewer's memory view draws the same numbers. Journals written before this carry no `rules`: they cite
 nothing. Format: the [`adorno-journal` skill](../src/skills/adorno-journal/SKILL.md); counting:
 the [`adorno-learn` skill](../src/skills/adorno-learn/SKILL.md#usage).
 
@@ -182,12 +183,24 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   selected, and closes with Esc.
 - **Views**: everything; agents only (no tool calls); tokens (a lane is as tall as in the other views, plus what it
   spent); workflow (the steps of the run plan, or phases derived from the delegations when the run did not mark them).
-- **Memory** (the `Memory` link of the header, `#memory`): what the profile does, read only. The rules, most cited
-  first, each with how many runs and agents cited it, how many loaded it, the first accepted point that landed on it,
-  and a flag when nobody cited it over the runs counted (a hint to read, never a reason to remove a rule); the points
-  ready to validate; the memory files (profile, voice, auto-memory) with size, date and loads; and, for the rule
-  picked, a small graph of the points that landed on it and the runs that cited it. A point is validated in
-  `/adorno-profile-learn`, never here. With no profile found, the page says so.
+- **Memory** (the `Memory` link of the header, `#memory`): what the profile does, read only. From top to bottom:
+  - **The inbox**: "N points waiting", every point `adorno-learn` noted and `/adorno-profile-learn` has not decided,
+    with one chip per kind to narrow the cards. A card shows the point's key, where it would land (`kind → target`),
+    where it came from (`origin`: an automatic `learn-diff` correction or an earlier `agent` note), what it proposes,
+    what was observed, how often it was seen, its strength, first and last day, a "postponed" badge when it was put
+    off, and "ready to propose" or "one more sighting". The command to decide them is under the cards, with a button
+    that copies it. A point is validated in `/adorno-profile-learn`, never here.
+  - **Rule health**: the tally (rules, how many cited) and, while some counted runs recorded no citation, a "measure
+    still filling" box: for most rules, "never cited" then means "not measured yet". One square per rule, grouped by
+    profile file, in three states: cited, loaded but not cited, not loaded. A square opens the rule's side panel.
+  - **Most cited**: the rules, most cited first, each with how many runs and agents cited it, how many loaded it (its
+    file's loaders and its citers) and the ratio of the two, never above 100 %. Only a rule nobody cited over the runs counted is flagged (a hint to read, never a reason to
+    remove a rule). A row opens the side panel too.
+  - **Memory files**, by kind (profile, voice, auto-memory), with size, date and loads.
+  - **The rule side panel**, opened from a square or a row, its address `#memory&rule=<id>` (the Story's "Rules
+    cited" links land there). Three parts: the runs that cited the rule, each a link to its replay; the points that
+    landed on it; where it is in the profile (`file:line`). Esc or "close" closes it and gives the focus back.
+  With no profile found, the page says so.
 - **Raw log**: the same events, one per row, for a screen reader or a narrow window; it shows the first run only.
 
 | Key | Does |
@@ -215,8 +228,10 @@ the run's own folder only when that is an `.agent-run/` folder; never a transcri
 each step's `source` (`journal` when marked, `derived` otherwise); the run's `pr` and `guard_denied`.
 
 `GET /api/memory` is the memory view's data, computed by the code behind `learn-rules`, `learn-usage` and
-`learn-list --ready` (`adorno-learn/scripts/memory.py`), so the page and the commands agree: the rules with their
-usage and origin, the window of runs counted, the ids cited but unknown, the ready points, the files, and the graph.
+`learn-list` (`adorno-learn/scripts/memory.py`), so the page and the commands agree: the rules with their usage, the
+window of runs counted, the ids cited but unknown, the files, and the links rule ← point, run that the side
+panel reads. Its `candidates` are every waiting point, as `learn-list` lists them, each with `ready`: true for the ones
+`learn-list --ready` lists.
 The points come from `learn/candidates.json` next to the runs folder (`~/.adorno/learn/`). It reads the profile and
 the auto-memory folders for names, sizes and dates, never their content, and writes nothing.
 

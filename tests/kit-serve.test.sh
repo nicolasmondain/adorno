@@ -24,7 +24,7 @@ expect_exit() {
 expect_jq() { if jq -e "$2" >/dev/null 2>&1 <<<"$out"; then ok "$1"; else ko "$1" "$2 on: $(head -c 400 <<<"$out")"; fi; }
 # get PATH [curl options…] — the request as written (no path clean-up); status in $code, body in $out, headers in $TMP/head
 get() {
-  local path="$1"; shift
+  local path="$1"; shift; : >"$TMP/body"   # a dropped connection leaves no previous answer to read
   code="$(curl -s --path-as-is -o "$TMP/body" -D "$TMP/head" -w '%{http_code}' "$@" "$URL$path")"
   out="$(cat "$TMP/body")"
 }
@@ -429,17 +429,17 @@ touch "$TMP/stamp-memory"; sleep 1
 "${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url5")"
 status 200 /api/memory
-expect_jq "the rules: where they are, how they are used, the candidate each came from (the first one decided)" \
-  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["cited", "fallback", "file", "id", "lead", "line", "loaded", "origin"])
-   and (.rules[] | select(.id == "process#proof-before-merge") | .origin == {key: "proof-tests", evidence: ["pr/30"], decided: "2026-01-06T10:00:00Z"}
-        and .cited.count == 2 and .loaded.count == 2 and .file == "process.md" and .lead == "Proof before merge")
-   and (.rules[] | select(.id == "engineering-scale#tenant-key-first") | .origin.key == "tenant-filter")
-   and ([.rules[] | select(.origin == null)] | length) == 8'
+expect_jq "the rules: where they are, how they are used" \
+  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["cited", "fallback", "file", "id", "lead", "line", "loaded"])
+   and (.rules[] | select(.id == "process#proof-before-merge")
+        | .cited.count == 2 and .loaded.count == 2 and .file == "process.md" and .lead == "Proof before merge")'
 expect_jq "never cited, with the window it is counted over" \
   '.window == {runs: 2, runs_with_rules: 2, first: "2026-02-01T10:00:00.000Z", last: "2026-02-02T09:00:25.000Z"}
    and (.never_cited | index("engineering-scale#batch-never-per-item-i-o")) != null and .unknown == ["process#retired-rule"]'
-expect_jq "the ready queue, with the command that validates it: explicit first, then most seen, ties in file order" \
-  '.candidates.command == "/adorno-profile-learn" and [.candidates.items[].key] == ["no-any", "batch-reads", "page-size", "cursor-tests"]'
+expect_jq "every waiting point (pending, later), with the command that validates them: explicit first, then most seen, ties in file order" \
+  '.candidates.command == "/adorno-profile-learn"
+   and [.candidates.items[] | [.key, .ready]] == [["later-thing", false], ["no-any", true], ["batch-reads", true], ["page-size", true],
+     ["cursor-tests", true], ["rare-idea", false]]'
 expect_jq "the memory files, with their size and date; a link under the memory folder is not followed" \
   '[.files[] | [.kind, .name]] == [["profile", "engineering-scale.md"], ["profile", "personality.md"], ["profile", "process.md"],
      ["voice", "voice.md"], ["auto-memory", "-synthetic-app/MEMORY.md"], ["auto-memory", "-synthetic-app/feedback.md"],
@@ -457,11 +457,12 @@ expect_jq "the graph: every rule, the candidates that landed on one, the runs th
      {from: "run:memory-20260201T100000-4000-1", to: "rule:process#proof-before-merge"},
      {from: "run:memory-20260202T090000-4001-1", to: "rule:personality#opinion-after-the-source"}]'
 "$L/learn-rules" --dir "$MP" >"$TMP/rules.json"; "$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
-HOME="$TMP/memory-home" "$L/learn-list" --ready >"$TMP/ready.json"
-jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/usage.json" --slurpfile q "$TMP/ready.json" \
-  '[$a.rules[] | {id, file, line, lead, fallback}] == $r[0] and $a.candidates.items == $q[0]
+HOME="$TMP/memory-home" "$L/learn-list" >"$TMP/waiting.json"; HOME="$TMP/memory-home" "$L/learn-list" --ready >"$TMP/ready.json"
+jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/usage.json" --slurpfile w "$TMP/waiting.json" --slurpfile q "$TMP/ready.json" \
+  '[$a.rules[] | {id, file, line, lead, fallback}] == $r[0] and ($a.candidates.items | map(del(.ready))) == $w[0]
+   and ($a.candidates.items | map(select(.ready == true) | del(.ready))) == $q[0] and all($a.candidates.items[]; .ready | type == "boolean")
    and ($a | del(.candidates, .graph) | .rules |= map({id, loaded, cited}) | .files |= map(del(.size, .modified))) == $u[0]' >/dev/null \
-  && ok "the same rules as learn-rules, the same usage as learn-usage, the same queue as learn-list --ready" \
+  && ok "the same rules as learn-rules, the same usage as learn-usage, the same points as learn-list, ready exactly as learn-list --ready" \
   || ko "the memory differs from the scripts" "$(head -c 300 <<<"$out")"
 memory="$out"
 for m in "$M1" "$M2"; do
@@ -487,6 +488,10 @@ printf '[]' >"$MH/learn/candidates.json"
 status 500 /api/memory; expect_jq "a candidates file of the wrong shape: the same answer, never a dropped connection" '.error == "could not read"'
 grep -q "^kit serve: /api/memory: candidates.json: not an object of objects$" "$TMP/serve5.err" \
   && ok "... and its cause on the server's stderr" || ko "the server dropped the cause of its 500" "$(cat "$TMP/serve5.err")"
+for seen in '"2"' null true; do
+  printf '{"k": {"key": "k", "status": "later", "seen": %s}}' "$seen" >"$MH/learn/candidates.json"
+  status 500 /api/memory; expect_jq "a waiting point whose seen is $seen, not a count: the same answer, never a dropped connection" '.error == "could not read"'
+done
 "${KIT[@]}" serve --port 0 --runs "$TMP/nothing/runs" --profile "$TMP/nothing/profile" --memory "$TMP/nothing/projects" >"$TMP/url6" 2>"$TMP/serve6.err" &
 SERVERS="$SERVERS $!"; URL="$(wait_url "$TMP/url6")"
 status 200 /api/memory
