@@ -7,9 +7,9 @@
 Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN STOPPED_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
 LIVE_RUN and SILENT_RUN are open runs dated from now, STOPPED_RUN a run stopped today (tests/fixtures/journal/gen-recent.py).
-Five more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
+Six more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
 viewer-home-light.png, the text log with a focused row as viewer-log-focus.png, the lanes at 320 px as viewer-lanes-320.png,
-the memory with a triage draft as viewer-memory-triage.png.
+the memory with a triage draft as viewer-memory-triage.png, its decisions block ready to copy as viewer-memory-decisions.png.
 Exit: 0 every check passed, 1 a check failed, 77 no browser to run them in (tests/journal-viewer.test.sh says so).
 The one place where the Playwright version is pinned; the test runs it with `uv run --offline`, so nothing is
 downloaded behind your back.
@@ -1522,6 +1522,92 @@ def main(argv):
               helpers == ["rephrase needs a note", "rephrase needs a note", "a note is not only spaces", "a note does not start with --",
                           "a note is one line", "choose the other rule", "", "", "This browser keeps no draft here (denied).",
                           "The draft was not saved (full).", True], str(helpers))
+        grammar = page.evaluate("""async () => {
+            const { problem } = await import('/triage.js');
+            return [problem({ verb: 'accept', note: 'x' }, 'no-any'), problem({ verb: 'duplicate-of', of: 'p#a' }, 'p#a'),
+                    problem({ verb: 'obsolete', of: 'p#b' }, 'p#a'), problem({ verb: 'accept' }, 'No Key'), problem({ verb: 'obsolete' }, 'no-hash'),
+                    problem({ verb: 'contradicts', of: 'p#b' }, 'p#a')];
+        }""")
+        check("... and the block's grammar: no note where the verb takes none, a tag never names its own rule, only a tag names one,"
+              " a key or a rule id the block can carry",
+              grammar == ["accept takes no note", "choose another rule than itself", "obsolete names no other rule",
+                          "not a key the block can carry", "not a rule id the block can carry", ""], str(grammar))
+
+        print("the decisions block")
+        page.evaluate(f"localStorage.removeItem({DRAFT!r})")
+        page.reload()
+        page.wait_for_selector("#memory .draft .copy", state="attached")
+        copy, copy_said = view.locator(".draft .copy"), view.locator("#decisions-said")
+        check("an empty draft: Copy decisions is disabled, and why is said next to it",
+              copy.text_content() == "Copy decisions" and copy.is_disabled() and copy.get_attribute("aria-describedby") == "decisions-said"
+              and copy_said.text_content() == "Nothing to copy: no valid choice yet.")
+        page.evaluate(f"localStorage.setItem({DRAFT!r}, JSON.stringify({{ points: {{ 'gone-point': {{ verb: 'accept' }} }}, rules: {{}} }}))")
+        page.reload()
+        page.wait_for_selector("#memory .draft .copy", state="attached")
+        check("... a stale choice alone: still nothing to copy", copy.is_disabled() and copy_said.text_content() == "Nothing to copy: no valid choice yet.")
+
+        def tag(rule, verb, of=None, text=None):
+            view.locator(f'button.pick[data-rule="{rule}"]').focus()
+            page.keyboard.press("Enter")
+            page.wait_for_selector(f'#rule-panel[data-rule="{rule}"] fieldset.triage', state="attached")
+            radio(panel.locator("fieldset.triage"), verb).focus()
+            page.keyboard.press("Space")
+            for typed in (of, text):
+                if typed:
+                    page.keyboard.press("Tab")
+                    page.keyboard.type(typed)
+            page.keyboard.press("Escape")
+
+        def pick(key, verb, text=None):
+            radio(card(key).locator("fieldset.triage"), verb).focus()
+            page.keyboard.press("Space")
+            if text:
+                page.keyboard.press("Tab")
+                page.keyboard.type(text)
+
+        # the choices tests/fixtures/memory/decisions.txt describes, made in another order than its lines, and one with a problem
+        tag("process#challenge-the-input-2-2", "obsolete", text="the first rule says it already")
+        pick("page-size", "later", "after the pagination work")
+        pick("cursor-tests", "rephrase")
+        tag("process#challenge-the-input-2", "duplicate-of", of="process#challenge-the-input")
+        pick("batch-reads", "rephrase", "Batch the reads of a loop in one query, then a map.")
+        tag("personality#opinion-after-the-source", "contradicts", of="process#verifier-d-abord-la-source")
+        pick("no-any", "reject", "too strict for generated code")
+        pick("later-thing", "accept")
+        expected = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "memory", "decisions.txt"), "rb").read()
+        check("the seven choices of the block, one stale and one with a problem: said next to the button, with their counts",
+              view.locator("#memory-draft").text_content() == "Your draft: 9 choices" and copy.is_enabled()
+              and copy_said.text_content() == "Left out of the copy: 1 with a problem, 1 stale.", str([stored(), copy_said.text_content()]))
+        copy.focus()
+        page.keyboard.press("Enter")
+        check("Enter on Copy decisions copies", *retried(lambda: expect(copy).to_have_text("copied")))
+        copied = page.evaluate("navigator.clipboard.readText()")
+        check("... the block equals tests/fixtures/memory/decisions.txt byte for byte: points as the inbox lists them, then rules in"
+              " the profile's order, LF on every line", copied.encode() == expected, repr(copied))
+        check("... without the stale choice nor the one with a problem",
+              "gone-point" not in copied and "cursor-tests" not in copied and stored()["points"]["cursor-tests"] == {"verb": "rephrase"})
+        told = [t for c in memory["candidates"]["items"] for t in (c["observation"], c["proposal"]) if t in copied]
+        check("... never a point's observation or proposal", told == [], str(told))
+        reordered = page.evaluate(f"""async () => {{
+            const t = await import('/triage.js');
+            const memory = await (await fetch('/api/memory')).json();
+            const d = JSON.parse(localStorage.getItem({DRAFT!r}));
+            const flip = (m) => Object.fromEntries(Object.entries(m).reverse());
+            return t.decisions({{ points: flip(d.points), rules: flip(d.rules) }}, memory).text;
+        }}""")
+        check("the same choices in another order give the same text", reordered == copied and list(stored()["points"])[1] == "page-size",
+              repr(reordered))
+        page.locator("#memory .draft").screenshot(path=os.path.join(os.path.dirname(shot), "viewer-memory-decisions.png"))
+        for case, stub in (("refused", "navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))"),
+                           ("missing", "Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })")):
+            page.evaluate(f"{stub}; document.querySelector('#memory .draft .copy').textContent = 'Copy decisions'")
+            copy.focus()
+            page.keyboard.press("Enter")
+            block = view.locator(".draft pre.decisions")
+            check(f"a clipboard {case}: said on the button, the block shown and focused to select, never a silent no-op",
+                  *retried(lambda: (expect(copy).to_have_text("copy refused: select the block"), expect(block).to_be_visible(),
+                                    expect(block).to_be_focused(), expect(block).to_have_text(copied))))
+            page.evaluate("delete navigator.clipboard; delete navigator.clipboard.writeText")  # the real clipboard back
         page.evaluate(f"localStorage.removeItem({DRAFT!r})")
 
         print("from the memory to a run, and a finding's rules")

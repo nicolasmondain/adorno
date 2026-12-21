@@ -12,6 +12,8 @@ export const NOTE = { accept: "none", reject: "optional", later: "optional", rep
 export const NAMES_A_RULE = new Set(["duplicate-of", "contradicts"]);
 
 const KINDS = { point: "points", rule: "rules" };
+// A key (learn-note's slug rule) and a rule id (learn-rules), as the block's grammar takes them.
+const ID = { point: /^[a-z0-9][a-z0-9-]{2,60}$/, rule: /^[a-z0-9-]+#[a-z0-9-]+$/ };
 export const empty = () => ({ points: {}, rules: {} });
 
 const isEntry = (kind, e) => e && VERBS[kind].includes(e.verb)
@@ -55,14 +57,19 @@ export function choose(draft, kind, id, entry) {
   return { ...draft, [KINDS[kind]]: of };
 }
 
-// What keeps an entry out of the block, in words, or "" (the grammar of learn.md).
-export function problem(entry) {
+// What keeps `id`'s entry out of the block, in words, or "" (the grammar of learn.md).
+export function problem(entry, id) {
   const note = entry.note || "";
   if (NOTE[entry.verb] === "required" && !note.trim()) return `${entry.verb} needs a note`;
+  if (note && NOTE[entry.verb] === "none") return `${entry.verb} takes no note`;
   if (note && !note.trim()) return "a note is not only spaces";
   if (note.startsWith("--")) return "a note does not start with --";
   if (/[\r\n]/.test(note)) return "a note is one line";
   if (NAMES_A_RULE.has(entry.verb) && !entry.of) return "choose the other rule";
+  if (!NAMES_A_RULE.has(entry.verb) && entry.of) return `${entry.verb} names no other rule`;
+  if (entry.of && entry.of === id) return "choose another rule than itself";
+  const kind = VERBS.point.includes(entry.verb) ? "point" : "rule";
+  if (id !== undefined && !ID[kind].test(id)) return `not a ${kind === "point" ? "key" : "rule id"} the block can carry`;
   return "";
 }
 
@@ -82,4 +89,18 @@ export function entries(draft, memory) {
     ...sorted(draft.rules).map(([id, entry]) => ({ kind: "rule", id, entry,
       stale: !rules.has(id) ? "no longer in the profile" : entry.of && !rules.has(entry.of) ? `${entry.of} is no longer in the profile` : "" })),
   ];
+}
+
+// The decisions block "Copy decisions" puts on the clipboard (learn.md › Decisions block): `adorno-decisions v1`, then
+// one line per valid choice, LF on each, the last too. Stale entries and entries with a problem are left out (counted);
+// only keys, ids, verbs and notes, never a point's observation or proposal. Order: the points as the inbox lists them,
+// then the rules in the profile's order, so the text does not depend on the order the choices were made in.
+export function decisions(draft, memory) {
+  const all = entries(draft, memory);
+  const live = all.filter((e) => !e.stale);
+  const valid = new Map(live.filter((e) => !problem(e.entry, e.id)).map((e) => [`${e.kind} ${e.id}`, e]));
+  const order = [...memory.candidates.items.map((c) => `point ${c.key}`), ...memory.rules.map((r) => `rule ${r.id}`)];
+  const lines = order.filter((k) => valid.has(k)).map((k) => { const e = valid.get(k); return line(e.kind, e.id, e.entry); });
+  return { text: lines.length ? `adorno-decisions v1\n${lines.map((l) => `${l}\n`).join("")}` : "", count: lines.length,
+    stale: all.length - live.length, problems: live.length - valid.size };
 }

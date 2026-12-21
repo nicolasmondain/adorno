@@ -5,7 +5,7 @@
 
 import { el } from "./dom.js";
 import { formatCount } from "./model.js";
-import { NAMES_A_RULE, NOTE, VERBS, choose, entries, line, problem, read, write } from "./triage.js";
+import { NAMES_A_RULE, NOTE, VERBS, choose, decisions, entries, line, problem, read, write } from "./triage.js";
 
 const NEIGHBOURS = 20; // runs and candidates listed in a rule's panel, then "+N more"
 
@@ -174,6 +174,26 @@ function rulePanel(memory, r, onClose, tag) {
   ].filter(Boolean);
 }
 
+// "Copy decisions": the block for /adorno-profile-learn on the clipboard, what was left out said next to it, and the
+// button disabled, with why, when no choice is valid. A refused copy shows the block to select, never a silent no-op.
+function copier({ text, count, stale, problems }) {
+  const left = [problems && `${problems} with a problem`, stale && `${stale} stale`].filter(Boolean);
+  const said = el("span", { class: "note", id: "decisions-said",
+    text: !count ? "Nothing to copy: no valid choice yet." : left.length ? `Left out of the copy: ${left.join(", ")}.` : "" });
+  const block = el("pre", { class: "decisions", tabindex: "0", "aria-label": "The decisions block", hidden: true, text });
+  const refused = (b) => {
+    b.textContent = "copy refused: select the block";
+    block.hidden = false;
+    block.focus();
+  };
+  const copy = el("button", { type: "button", class: "copy", text: "Copy decisions", disabled: !count, "aria-describedby": said.id,
+    on: { click: (e) => {
+      if (!navigator.clipboard) return refused(e.target);
+      navigator.clipboard.writeText(text).then(() => { e.target.textContent = "copied"; }, () => refused(e.target));
+    } } });
+  return [el("p", { class: "decisions-copy" }, copy, " ", said), block];
+}
+
 // Fills `root` from the memory, `rule`'s panel open if the profile holds it. A rule's square or row opens its panel and
 // the hash names it (#memory&rule=<id>, as Story's "Rules cited" links); closing it gives the focus back to its opener.
 // Returns the closing, for Escape.
@@ -209,7 +229,7 @@ export function renderMemory(root, memory, rule) {
       el("p", { class: "note", text: "Kept in this browser only, never sent: /adorno-profile-learn decides." }),
       error ? el("p", { class: "problem", text: error }) : null,
       all.length ? el("ul", { class: "draft-entries" }, ...all.map(({ kind, id, entry, stale }) => {
-        const why = problem(entry);
+        const why = problem(entry, id);
         return el("li", { "data-kind": kind, "data-id": id, class: stale ? "stale" : null },
           el("code", { text: line(kind, id, entry) }),
           stale ? el("span", { class: "badge signal", text: "stale" }) : null,
@@ -218,6 +238,7 @@ export function renderMemory(root, memory, rule) {
           stale ? el("button", { type: "button", class: "clear", text: "clear", "aria-label": `Clear the stale ${kind} ${id}`,
             on: { click: () => forget(kind, id) } }) : null);
       })) : null,
+      ...copier(decisions(draft, memory)),
     ].filter(Boolean));
   };
   showDraft();
