@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: adorno-source
-# Prints {"source": "<adorno repo>", "local": "<personal layer>", "localExists": bool}.
+# Prints {"source": "<adorno repo>", "local": "<personal layer>", "localExists": bool, "memory": path or null}.
 # The adorno repo comes from $ADORNO_SOURCE, else from the record of your global install (~/.adorno/installed.json).
 # A record found inside a project is never trusted: a cloned repo could ship one pointing at its own bin/kit.
 set -euo pipefail
@@ -16,5 +16,7 @@ if [ -z "$src" ] || [ ! -x "$src/bin/kit" ] || ! grep -q '^name: adorno$' "$src/
   exit 3
 fi
 local_dir="${ADORNO_LOCAL:-$src/local}"
+memory=null
+if [ -f "$local_dir/adorno.yaml" ]; then memory="$("$src/bin/kit" conf --memory)"; fi
 jq -n --arg s "$src" --arg l "$local_dir" --argjson e "$([ -d "$local_dir" ] && echo true || echo false)" \
-  '{source: $s, local: $l, localExists: $e}'
+  --argjson m "$memory" '{source: $s, local: $l, localExists: $e, memory: $m}'

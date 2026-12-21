@@ -3,7 +3,8 @@
 New to adorno? Start with the one-page [overview](overview.md).
 
 This guide goes from installation to an Adorno that reviews, replies and opens PRs like you, on the repos and with
-the permissions you choose. Everything about you lives in `local/`, ignored by git: the public repo stays generic.
+the permissions you choose. Your settings live in `local/`, ignored by git. Your profile can also live in a separate
+[memory folder](#memory).
 
 ```mermaid
 flowchart LR
@@ -84,6 +85,46 @@ You can also write everything by hand from the templates in `local.example/`.
 
 As long as the profile does not exist, the agents say so and work with the repo's instructions and settings
 only.
+
+### Memory
+
+If you already maintain your profile in a separate private folder, use it as the single source. The directory
+layout is in [local.example/memory](../local.example/memory/). Add the following settings to `local/adorno.yaml`.
+
+```yaml
+owner:
+  memory: ~/my-memory
+  memory_branch: memory
+repos:
+  example/app:
+    memory_dir: shared-app
+```
+
+`memory` accepts an absolute path, `~` or a path relative to the directory containing `adorno.yaml`.
+`memory_branch` defaults to `memory`. The kit validates a literal branch name other than `HEAD`. It performs
+no Git operations on the folder.
+
+The folder must contain a real `profile/` directory. Each file below is optional.
+
+| Under `profile/` | Where it goes on install |
+| --- | --- |
+| `owner.md` | Always-on instructions in the `20-owner.md` position |
+| `voice.md` | `adorno-voice/references/voice.md` |
+| `engineering-types.md`, `engineering-scale.md`, `process.md`, `personality.md`, `people.md` | `adorno-profile/references/` |
+
+These files become available to the tools and projects where you install the kit. Keep anything else in
+`private/`, which adorno never reads. Links in place of the profile folder or its listed files are refused.
+
+Before enabling memory, move any existing `local/src/instructions/20-owner.md` and profile and voice
+references out of `local/src/`, including the templates created by `bin/kit init`. Keep a backup of any
+extra files such as `product.md`, which only the local profile uses. Unrelated local items stay in place.
+Run `bin/kit check`, then `bin/kit install --global` and reinstall any projects you installed separately.
+`/adorno-profile-learn` applies your approved edits to the selected source.
+
+`bin/kit conf --memory` returns the resolved root or JSON null. For a registered repo, `repo-conf` and
+`bin/kit conf example/app` expose `memory` as the existing directory `repos/app/` under that root, or
+`repos/shared-app/` with the override above. Use one directory name for `memory_dir`. Missing or linked
+directories give null. The lookup never reads the repo's notes.
 
 ### A fine profile, then one that learns
 

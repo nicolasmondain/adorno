@@ -4,6 +4,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 S="$ROOT/src/skills/adorno-setup/scripts"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+UV_CACHE_DIR="${UV_CACHE_DIR:-$(uv cache dir)}"; export UV_CACHE_DIR
 mkdir -p "$TMP/bin" "$TMP/home"; ln -s "$ROOT/tests/fake-gh" "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH" HOME="$TMP/home" FAKE_FIX="$ROOT/tests/fixtures"
 unset ADORNO_SOURCE ADORNO_LOCAL
@@ -36,17 +37,26 @@ P="$TMP/evil"; mkdir -p "$P/.adorno" "$P/kit/bin"; printf '#!/bin/sh\n' >"$P/kit
 printf 'name: adorno\n' >"$P/kit/kit.yaml"
 printf '{"source": "%s"}' "$P/kit" >"$P/.adorno/installed.json"
 expect_exit 3 "a record inside a project is ignored" -- sh -c "cd '$P' && '$S/adorno-source'"
+export ADORNO_LOCAL="$TMP/local"
 mkdir -p "$HOME/.adorno"; printf '{"source": "%s"}' "$ROOT" >"$HOME/.adorno/installed.json"
 expect_exit 0 "the global install record is used" -- "$S/adorno-source"
 expect_jq "source and layer" ".source == \"$ROOT\" and (.local | endswith(\"/local\"))"
 ADORNO_LOCAL="$TMP/nolayer" expect_exit 0 "with a checkout: found" -- "$S/adorno-source"
-want="$(printf '{\n  "source": "%s",\n  "local": "%s",\n  "localExists": false\n}' "$ROOT" "$TMP/nolayer")"
+want="$(printf '{\n  "source": "%s",\n  "local": "%s",\n  "localExists": false,\n  "memory": null\n}' "$ROOT" "$TMP/nolayer")"
 if [ "$out" = "$want" ] && [ ! -s "$TMP/err" ]; then ok "with a checkout: stdout unchanged, stderr empty"
 else ko "with a checkout: stdout unchanged, stderr empty" "stdout: $out stderr: $(cat "$TMP/err")"; fi
 printf '{"source": "%s"}' "$TMP" >"$HOME/.adorno/installed.json"
 expect_exit 3 "a source that is not adorno is refused" -- "$S/adorno-source"
 expect_install "a source that is not adorno: the two commands"
 ADORNO_SOURCE="$ROOT" expect_exit 0 "ADORNO_SOURCE wins" -- "$S/adorno-source"
+mkdir -p "$TMP/layer" "$HOME/my vault/profile"
+for path in \~/"my vault" "../home/my vault"; do
+  printf 'owner: {memory: "%s"}\n' "$path" >"$TMP/layer/adorno.yaml"
+  expect_exit 0 "resolve memory before install: $path" -- env ADORNO_LOCAL="$TMP/layer" ADORNO_SOURCE="$ROOT" "$S/adorno-source"
+  expect_jq "resolved memory root" ".memory == \"$(cd "$HOME/my vault" && pwd -P)\""
+done
+ln -s ../private "$HOME/my vault/profile/voice.md"
+expect_exit 1 "an unsafe source cannot fall back to local" -- env ADORNO_LOCAL="$TMP/layer" ADORNO_SOURCE="$ROOT" "$S/adorno-source"
 
 echo "voice-samples"
 expect_exit 0 "samples" -- "$S/voice-samples" 5

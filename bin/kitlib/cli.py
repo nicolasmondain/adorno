@@ -33,7 +33,9 @@ def main(doc: str) -> None:
     p.add_argument("what", choices=["areas", "agents"])
     p.set_defaults(fn=cmd_migrate)
     p = sub.add_parser("conf", help="the settings a repo resolves to, with the scopes that matched")
-    p.add_argument("repo", nargs="?", help="owner/repo (default: the current directory's repo)")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("repo", nargs="?", help="owner/repo (default: the current directory's repo)")
+    g.add_argument("--memory", action="store_true", help="print the validated personal memory root or null")
     p.set_defaults(fn=cmd_conf)
     sub.add_parser("build", help="generate dist/ for every target").set_defaults(fn=cmd_build)
 

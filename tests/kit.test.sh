@@ -74,6 +74,83 @@ bad() {  # bad NAME YAML-APPENDED — the layer with YAML appended must fail che
   rm -rf "$TMP/bad"
   if [ "$got" != 0 ] && grep -q "$3" <<<"$out"; then ok "$1"; else ko "$1" "exit $got: $(tail -c 300 <<<"$out")"; fi
 }
+echo "personal memory"
+layer="$TMP/memory-layer"; vault="$TMP/test vault"; mh="$TMP/memory-home"
+mkdir -p "$TMP/project-memory" "$mh" "$layer/src/instructions" "$vault/profile" "$vault/private" "$vault/repos/app" "$vault/repos/team"
+vault="$(cd "$vault" && pwd -P)"
+memkit=(env HOME="$mh" ADORNO_LOCAL="$layer" ADORNO_HOME="$mh/.adorno" "${KIT[@]}")
+printf 'owner: {memory: "../test vault"}\nrepos:\n  acme/app: {}\n  acme/docs: {memory_dir: team}\n' >"$layer/adorno.yaml"
+printf 'OWNER_FIXTURE\n' >"$vault/profile/owner.md"
+printf 'EXTRA_INSTRUCTION\n' >"$layer/src/instructions/30-extra.md"
+for name in engineering-types engineering-scale personality process people voice; do
+  printf -- '- **Memory rule** for %s.\n' "$name" >"$vault/profile/$name.md"
+done
+printf 'NEVER_INSTALL\n' >"$vault/private/hidden.md"
+cp "$vault/private/hidden.md" "$vault/profile/product.md"
+expect_exit 0 "install a memory profile in a project" -- "${memkit[@]}" install "$TMP/project-memory" --targets claude
+check "project profile" 'cmp "$vault/profile/people.md" "$TMP/project-memory/.claude/skills/adorno-profile/references/people.md"'
+legacy="$TMP/legacy-layer/src"
+mkdir -p "$legacy/skills/adorno-profile/references" "$legacy/skills/adorno-voice/references" "$TMP/project-legacy"
+cp -r "$layer/src/instructions" "$legacy/"
+cp "$vault/profile/owner.md" "$legacy/instructions/20-owner.md"
+cp "$vault/profile/process.md" "$vault/profile/product.md" "$legacy/skills/adorno-profile/references/"
+cp "$vault/profile/voice.md" "$legacy/skills/adorno-voice/references/"
+expect_exit 0 "install an equivalent local profile" -- env ADORNO_LOCAL="$TMP/legacy-layer" "${KIT[@]}" install "$TMP/project-legacy" --targets claude
+check "same summary and instruction bytes" 'cmp "$TMP/project-legacy/AGENTS.md" "$TMP/project-memory/AGENTS.md"'
+check "legacy product reference preserved" 'cmp "$vault/profile/product.md" "$TMP/project-legacy/.claude/skills/adorno-profile/references/product.md"'
+expect_exit 0 "install a memory profile globally" -- "${memkit[@]}" install --global --targets claude,codex
+expect_exit 0 "reinstall the same profile" -- "${memkit[@]}" install --global --targets claude,codex
+check "summary installed once before other local instructions" \
+  '[ "$(grep -E "OWNER_FIXTURE|EXTRA_INSTRUCTION" "$mh/.claude/CLAUDE.md")" = "$(printf "OWNER_FIXTURE\nEXTRA_INSTRUCTION")" ]'
+for skills in "$mh/.claude/skills" "$mh/.agents/skills"; do
+  refs="$skills/adorno-profile/references"
+  for name in engineering-types engineering-scale personality process people; do
+    check "memory: $name" 'cmp "$vault/profile/$name.md" "$refs/$name.md"'
+  done
+  check "voice goes to its own skill" 'cmp "$vault/profile/voice.md" "$skills/adorno-voice/references/voice.md"'
+  check "only the five profile references" '[ "$(find "$refs" -type f | wc -l)" -eq 5 ]'
+done
+expect_exit 0 "rules from installed references" -- "$skills/adorno-learn/scripts/learn-rules" --dir "$refs"
+expect_jq "rule ids come from the installed profile" 'length == 5 and any(.[]; .id == "people#memory-rule")'
+check "neither private notes nor other files are installed" '! grep -rFq NEVER_INSTALL "$mh" "$TMP/project-memory"'
+check "the fallback registry has no private paths" '! grep -Fq "$vault" "$skills/adorno-github/repos.json"'
+expect_exit 0 "conf of a repo with memory" -- "${memkit[@]}" conf acme/app
+expect_jq "default branch and repo directory" ".owner.memory_branch == \"memory\" and .memory == \"$vault/repos/app\""
+expect_exit 0 "conf with an override" -- "${memkit[@]}" conf acme/docs
+expect_jq "memory_dir selects the folder" ".memory == \"$vault/repos/team\""
+for path in /absolute ../x nested/x . .. '""' null; do
+  bad "invalid memory_dir $path" $'  ghost/repo:\n    memory_dir: '"$path" "memory_dir"
+done
+for target in instructions/20-owner.md skills/adorno-profile/references/process.md skills/adorno-voice/references/voice.md; do
+  mkdir -p "$layer/src/$(dirname "$target")"; touch "$layer/src/$target"
+  expect_exit 1 "conflicting profile: $target" -- "${memkit[@]}" check
+  check "says to remove one source" 'grep -qi remove "$TMP/err"'
+  rm "$layer/src/$target"
+done
+for link in "$vault/private/hidden.md" "$layer/adorno.yaml" "$TMP/dangling"; do
+  ln -sf "$link" "$vault/profile/voice.md"
+  expect_exit 1 "refuse a linked reference" -- "${memkit[@]}" check
+done
+rm "$vault/profile/voice.md"; mkfifo "$vault/profile/voice.md"
+expect_exit 1 "refuse a special file" -- "${memkit[@]}" check
+mv "$vault/profile" "$vault/saved"; ln -s private "$vault/profile"
+expect_exit 1 "refuse a linked profile" -- "${memkit[@]}" install --global
+rm "$vault/profile"
+expect_exit 1 "missing profile" -- "${memkit[@]}" check
+check "diagnostic names the profile path" 'grep -Fq "$vault/profile" "$TMP/err"'
+printf 'owner: {memory: missing}\n' >"$layer/adorno.yaml"
+expect_exit 1 "missing root" -- "${memkit[@]}" check
+check "diagnostic names the missing folder" 'grep -Fq /missing "$TMP/err"'
+mkdir "$TMP/public"
+expect_exit 0 "public-only bypasses broken private configuration" -- "${memkit[@]}" install "$TMP/public" --public-only --targets claude
+check "no public profile" '[ ! -e "$TMP/public/.claude/skills/adorno-profile/references" ]'
+for branch in HEAD '@{-1}' 'a..b' '-option' ''; do
+  printf 'owner: {memory_branch: "%s"}\n' "$branch" >"$layer/adorno.yaml"
+  expect_exit 1 "invalid memory branch: $branch" -- "${memkit[@]}" check
+done
+printf 'owner: {memory_branch: notes/team}\n' >"$layer/adorno.yaml"
+expect_exit 0 "valid memory branch" -- "${memkit[@]}" check
+
 echo "validation"
 bad "unknown preset" $'  ghost/repo:\n    use: [nope]' "unknown preset 'nope'"
 bad "bad level" $'  ghost/repo:\n    max_level: L9' "max_level must be one of"

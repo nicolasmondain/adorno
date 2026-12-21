@@ -21,7 +21,20 @@ def local_on() -> bool:
 
 
 def local_conf() -> dict:
-    return load_yaml(LOCAL_CONF) if local_on() and LOCAL_CONF.exists() else {}
+    loc = load_yaml(LOCAL_CONF) if local_on() and LOCAL_CONF.exists() else {}
+    owner = loc.get("owner", {})
+    if not isinstance(owner, dict):
+        die(f"{LOCAL_CONF}: owner must be a mapping")
+    if "memory" in owner:
+        path = owner["memory"]
+        if not isinstance(path, str) or not path.strip() or re.search(r"[\x00-\x1f]", path):
+            die(f"{LOCAL_CONF}: owner.memory must be a non-empty path")
+        try:
+            root = (LOCAL / Path(path).expanduser()).resolve()
+        except (OSError, RuntimeError) as e:
+            die(f"{LOCAL_CONF}: cannot resolve owner.memory {path}: {e}")
+        loc["owner"] = {**owner, "memory": str(root), "memory_branch": owner.get("memory_branch", "memory")}
+    return loc
 
 
 GITHUB_RE = re.compile(r"(?:git@github\.com:|ssh://git@github\.com(?::\d+)?/|https?://(?:[^@/]+@)?github\.com/)"
@@ -101,4 +114,9 @@ def resolve_repo(reg: dict, repo: str) -> dict | None:
                          capture_output=True, text=True)
     if res.returncode != 0:
         die(f"resolving {repo}: {res.stderr.strip()}")
-    return json.loads(res.stdout) if res.stdout.strip() else None
+    conf = json.loads(res.stdout) if res.stdout.strip() else None
+    if conf and conf.get("memory"):
+        path = Path(conf["memory"])
+        if path.parent.parent.is_symlink() or path.parent.is_symlink() or path.is_symlink() or not path.is_dir():
+            conf["memory"] = None
+    return conf
