@@ -1451,7 +1451,8 @@ def main(argv):
               and rof.is_enabled() and rof.get_attribute("aria-invalid") == "true" and rnote.is_disabled(), str(stored()))
         page.keyboard.press("Tab")
         page.keyboard.type(target)
-        check("Tab to the other rule, its id typed: that rule chosen, nothing more to say",
+        check("Tab to the other rule, its id typed: that rule chosen", *retried(lambda: expect(rof).to_have_value(target)))
+        check("... saved in the draft, nothing more to say",
               focused(".of-rule") and stored()["rules"][chosen] == {"verb": "duplicate-of", "of": target} and rsaid.text_content() == "",
               str(stored()))
         page.keyboard.press("Shift+Tab")
@@ -1565,10 +1566,11 @@ def main(argv):
             page.wait_for_selector(f'#rule-panel[data-rule="{rule}"] fieldset.triage', state="attached")
             radio(panel.locator("fieldset.triage"), verb).focus()
             page.keyboard.press("Space")
-            for typed in (of, text):
-                if typed:
-                    page.keyboard.press("Tab")
-                    page.keyboard.type(typed)
+            if of:  # the type-ahead itself is proven once, above
+                panel.locator(".of-rule").select_option(of)
+            if text:
+                page.keyboard.press("Tab")
+                page.keyboard.type(text)
             page.keyboard.press("Escape")
 
         def pick(key, verb, text=None):
@@ -1587,10 +1589,20 @@ def main(argv):
         tag("personality#opinion-after-the-source", "contradicts", of="process#verifier-d-abord-la-source")
         pick("no-any", "reject", "too strict for generated code")
         pick("later-thing", "accept")
+        tagged = {"process#challenge-the-input-2-2", "process#challenge-the-input-2", "personality#opinion-after-the-source"}
+        spare = [r["id"] for r in memory["rules"] if r["id"] not in tagged][:2]
+        page.evaluate(f"""() => {{ const d = JSON.parse(localStorage.getItem({DRAFT!r}));
+            d.rules['nowhere#gone'] = {{ verb: 'obsolete' }};
+            d.rules[{spare[0]!r}] = {{ verb: 'contradicts', of: 'nowhere#gone' }};
+            d.rules[{spare[1]!r}] = {{ verb: 'duplicate-of' }};
+            localStorage.setItem({DRAFT!r}, JSON.stringify(d)); }}""")
+        page.reload()
+        page.wait_for_selector("#memory .draft .copy", state="attached")
         expected = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "memory", "decisions.txt"), "rb").read()
-        check("the seven choices of the block, one stale and one with a problem: said next to the button, with their counts",
-              view.locator("#memory-draft").text_content() == "Your draft: 9 choices" and copy.is_enabled()
-              and copy_said.text_content() == "Left out of the copy: 1 with a problem, 1 stale.", str([stored(), copy_said.text_content()]))
+        check("the seven choices of the block, three stale (a point, a rule, a tag naming a gone rule) and two with a problem (a"
+              " rephrase without its note, a duplicate-of naming no rule): said next to the button, with their counts",
+              view.locator("#memory-draft").text_content() == "Your draft: 12 choices" and copy.is_enabled()
+              and copy_said.text_content() == "Left out of the copy: 2 with a problem, 3 stale.", str([stored(), copy_said.text_content()]))
         copy.focus()
         page.keyboard.press("Enter")
         check("Enter on Copy decisions copies, said in the status region too",
@@ -1600,8 +1612,9 @@ def main(argv):
         copied = page.evaluate("navigator.clipboard.readText()")
         check("... the block equals tests/fixtures/memory/decisions.txt byte for byte: points as the inbox lists them, then rules in"
               " the profile's order, LF on every line", copied.encode() == expected, repr(copied))
-        check("... without the stale choice nor the one with a problem",
-              "gone-point" not in copied and "cursor-tests" not in copied and stored()["points"]["cursor-tests"] == {"verb": "rephrase"})
+        check("... without the stale choices nor the ones with a problem",
+              all(k not in copied for k in ("gone-point", "cursor-tests", "nowhere#gone", *spare))
+              and stored()["points"]["cursor-tests"] == {"verb": "rephrase"} and stored()["rules"][spare[1]] == {"verb": "duplicate-of"})
         told = [t for c in memory["candidates"]["items"] for t in (c["observation"], c["proposal"]) if t in copied]
         check("... never a point's observation or proposal", told == [], str(told))
         reordered = page.evaluate(f"""async () => {{
@@ -1633,6 +1646,34 @@ def main(argv):
                   and block.evaluate("(t) => t.value.slice(t.selectionStart, t.selectionEnd)").encode() == expected,
                   repr(block.evaluate("(t) => [t.selectionStart, t.selectionEnd]")))
             page.evaluate("delete navigator.clipboard; delete navigator.clipboard.writeText")  # the real clipboard back
+        card("later-thing").locator(".clear").focus()
+        page.keyboard.press("Enter")
+        copy.focus()
+        page.keyboard.press("Enter")
+        check("one choice cleared, copied again", *retried(lambda: expect(copy).to_have_text("copied")))
+        again = page.evaluate("navigator.clipboard.readText()")
+        check("... the block without it, the rest unchanged", again.encode() == expected.replace(b"point later-thing accept\n", b"")
+              and copy_said.text_content() == "Left out of the copy: 2 with a problem, 3 stale.", repr(again))
+
+        def untag(rule):
+            view.locator(f'button.pick[data-rule="{rule}"]').focus()
+            page.keyboard.press("Enter")
+            page.wait_for_selector(f'#rule-panel[data-rule="{rule}"] fieldset.triage', state="attached")
+            panel.locator("fieldset.triage .clear").focus()
+            page.keyboard.press("Enter")
+            page.keyboard.press("Escape")
+
+        for key in ("no-any", "batch-reads", "page-size", "cursor-tests"):
+            card(key).locator(".clear").focus()
+            page.keyboard.press("Enter")
+        for rule in (*sorted(tagged), spare[1]):
+            untag(rule)
+        for stale in ("gone-point", "nowhere#gone", spare[0]):
+            view.locator(f'.draft-entries li[data-id="{stale}"] .clear').focus()
+            page.keyboard.press("Enter")
+        check("every choice cleared: the draft empty, Copy decisions disabled again, and why is said",
+              stored() == {"points": {}, "rules": {}} and view.locator("#memory-draft").text_content() == "Your draft: 0 choices"
+              and copy.is_disabled() and copy_said.text_content() == "Nothing to copy: no valid choice yet.", str(stored()))
         page.evaluate(f"localStorage.removeItem({DRAFT!r})")
 
         print("from the memory to a run, and a finding's rules")
