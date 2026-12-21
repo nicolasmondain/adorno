@@ -190,6 +190,8 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
     what was observed, how often it was seen, its strength, first and last day, a "postponed" badge when it was put
     off, and "ready to propose" or "one more sighting". The command to decide them is under the cards, with a button
     that copies it. A point is validated in `/adorno-profile-learn`, never here.
+    Each card also takes a choice: `accept`, `reject`, `later` or `rephrase` (a note is required on `rephrase`,
+    optional on `reject` and `later`, none on `accept`).
   - **Rule health**: the tally (rules, how many cited) and, while some counted runs recorded no citation, a "measure
     still filling" box: for most rules, "never cited" then means "not measured yet". One square per rule, grouped by
     profile file, in three states: cited, loaded but not cited, not loaded. A square opens the rule's side panel.
@@ -200,6 +202,17 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   - **The rule side panel**, opened from a square or a row, its address `#memory&rule=<id>` (the Story's "Rules
     cited" links land there). Three parts: the runs that cited the rule, each a link to its replay; the points that
     landed on it; where it is in the profile (`file:line`). Esc or "close" closes it and gives the focus back.
+  - **The triage**: the choices for the points (cards) and for the rules (side panel: `duplicate-of` or `contradicts`
+    another rule, chosen in a list, or `obsolete`, with an optional note). They make a **draft**, saved at each change
+    in this browser only (one `localStorage` entry) and never sent: the server stays read-only, and a point or a rule
+    is decided in `/adorno-profile-learn`, never here. "Your draft" lists every choice; one whose point is no longer
+    waiting, or whose rule (or the rule it names) left the profile, is shown as stale and left out of the copy. A
+    choice that breaks the block's rules (a missing note, a note on a verb that takes none, no other rule chosen) says
+    why and is left out too. **Copy decisions** puts the `adorno-decisions v1` block on the clipboard, says how many
+    entries it left out (with a problem, stale), and is disabled while no choice is valid. Paste the block into
+    `/adorno-profile-learn`: it shows the diff of each file, then asks one confirmation before writing anything (the
+    grammar and what the command does with each line: `src/workflows/profile/learn.md`, "Decisions block"). A rule
+    flagged "never cited" is never proposed for removal by this; `obsolete` is the owner's own call.
   With no profile found, the page says so.
 - **Raw log**: the same events, one per row, for a screen reader or a narrow window; it shows the first run only.
 
