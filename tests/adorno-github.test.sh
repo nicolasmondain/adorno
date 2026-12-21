@@ -409,6 +409,9 @@ jq '.repos["acme/strict"].models.workflows["workflow:feature:build"] = {tier:"de
   | .repos["acme/strict"].models.workflows["workflow:test:alias"] = {model:"haiku"}
   | .repos["acme/app"].models.tiers.claude.balanced = "opus"
   | .repos["acme/app"].models.workflows["workflow:test:ambiguous"] = "opus"
+  | .repos["acme/inherit"].models.tiers.claude.balanced = "inherit"
+  | .repos["acme/empty"].models.tiers.claude.balanced = ""
+  | .repos["acme/missing"].models.tiers.claude.balanced = null
   | .declared_models["workflow:test:inherit"] = "inherit"' "$TMP/declared.json" >"$TMP/tier.json"
 reg "$TMP/tier.json"
 tier_run() {
@@ -452,12 +455,28 @@ quiet_tier "a repo workflow override" workflow:feature:build acme/strict
 quiet_tier "a remapped tier" workflow:feature:build acme/app
 quiet_tier "a native alias shared by two tiers" workflow:test:ambiguous acme/app
 quiet_tier "inherit" workflow:test:inherit acme/docs
+quiet_tier "an empty tier alias" workflow:feature:build acme/empty
+quiet_tier "a missing tier alias" workflow:feature:build acme/missing
 quiet_tier "no declaration" workflow:test:unknown acme/docs
 echo '{"type":"user","message":{"content":"new prompt"}}' >>"$turn"
 quiet_tier "a new prompt has no response yet" workflow:feature:build acme/docs
 head -1 "$project/sess-usage.jsonl" >"$turn"
 echo '{broken' >>"$turn"
 quiet_tier "an incomplete turn" workflow:feature:build acme/docs
+for launch in opus sonnet; do
+  later=opus; [ "$launch" != opus ] || later=sonnet
+  jq -cn '{padding: ("x" * 262144)}' >"$turn"
+  sed -n "1s/opus/$launch/p" "$project/sess-usage.jsonl" >>"$turn"
+  expect_exit 0 "balanced maps to inherit, starting on $launch" -- tier_run workflow:feature:build acme/inherit
+  if grep -q "session model unavailable" "$TMP/err"; then ko "inherit reported as unavailable"; fi
+  tier_id="$(jq -r .id <<<"$out")"; tier_status="$(jq -r .dir <<<"$out")/status.md"
+  printf '# Status\n' >"$tier_status"
+  sed -n "1s/opus/$later/p" "$project/sess-usage.jsonl" | jq -c '.timestamp = (now | todate)' >>"$turn"
+  expect_exit 0 "close after switching to $later" -- "$S/run-end" "$tier_id"
+  expect_jq "inherited model changes are silent" '.session_notice == null and (.usage | startswith("Cost: "))'
+  grep -q '^Cost: ' "$tier_status" && ! grep -q '^Session:' "$tier_status" && ok "only cost in status" || ko "inherit notice"
+  jq -e '.totals.usd > 0' "$(jq -r .usage_file <<<"$out")" >/dev/null && ok "turn still billed" || ko "turn cost lost"
+done
 sed -n '1s/opus/sonnet/gp' "$project/sess-usage.jsonl" >"$turn"
 expect_exit 0 "a sidechain shares the main transcript" -- tier_run workflow:feature:build acme/docs
 tier_id="$(jq -r .id <<<"$out")"; tier_status="$(jq -r .dir <<<"$out")/status.md"

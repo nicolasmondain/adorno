@@ -114,7 +114,6 @@ session_check() {
     | ($config.workflows[$workflow] // $reg.declared_models[$workflow]
        | if type == "object" then .model // .tier else . end
        | if IN(tier_order[]) then . else model_tier($aliases) end) as $tier
-    | select($tier != null and $aliases[$tier] != null)
     | reduce inputs as $line (null;
         ($line | fromjson? // null) as $row
         | if ($row | type) != "object" then null
@@ -122,6 +121,8 @@ session_check() {
           elif $row.type == "assistant" then $row.message.model
           elif $row.type == "user" then null
           else . end)
+    # Drain the bounded input before skipping a tier, or pipefail reports a failed read.
+    | select($tier != null and ($aliases[$tier] | type == "string" and . != "inherit" and test("\\S")))
     | {tier:$tier, aliases:$aliases, above: above_tier($tier; $aliases)}'
 }
 check="$(session_check)" || { log "session model unavailable"; check=""; }
