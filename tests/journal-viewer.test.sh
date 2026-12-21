@@ -20,7 +20,7 @@ ko() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; [ -z "${2:-}" ] || printf 
 
 echo "the viewer's files"
 V="$ROOT/viewer"
-for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js theme.js story.js; do
+for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js theme.js story.js triage.js; do
   [ -s "$V/$f" ] && ok "viewer/$f" || ko "viewer/$f is missing"
 done
 [ -s "$V/memory.js" ] && ok "viewer/memory.js, the memory view" || ko "viewer/memory.js is missing"

@@ -328,6 +328,21 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 .readiness.ready { color: var(--accent); font-weight: 600; }
 .point:has(.readiness.ready) { border-color: var(--accent); }
 .inbox .command { margin-top: var(--gap); }
+/* the triage: a choice per point and per rule, kept in the draft only; a problem is said in words, in the signal */
+.triage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; margin: 8px 0 0; padding: 8px 0 0; border: 0; border-top: var(--rule) solid var(--line); }
+.triage legend { float: left; width: 100%; padding: 0; color: var(--ink-soft); font-size: var(--size-small); }
+.triage .verbs { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.triage label { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+.triage label:has(.note-field) { flex: 1 1 16ch; }
+.triage input[type="radio"] { margin: 0; accent-color: var(--accent); }
+.note-field { flex: 1; min-width: 0; padding: 2px 8px; background: var(--surface); border: var(--rule) solid var(--line-strong); border-radius: var(--radius-small); }
+.of-rule { min-width: 0; max-width: 100%; }
+.triage :disabled, .draft :disabled { cursor: default; opacity: 0.55; }
+.problem { margin: 0; color: var(--signal); font-weight: 600; }
+.problem:empty { display: none; }
+.draft-entries { margin: 0; padding: 0; list-style: none; }
+.draft-entries li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 4px 0; }
+.draft-entries code { overflow-wrap: anywhere; }
 /* rule health: one square per rule, its state told by its shape (filled, outlined, dashed), never by colour alone */
 .tally { margin: 0 0 8px; font-weight: 600; }
 .filling { margin: 0 0 var(--gap); padding: 8px 12px; border: var(--rule) solid var(--line-strong); border-radius: var(--radius-small); background: var(--surface); max-width: 75ch; }

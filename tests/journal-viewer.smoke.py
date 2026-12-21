@@ -7,8 +7,9 @@
 Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN STOPPED_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
 LIVE_RUN and SILENT_RUN are open runs dated from now, STOPPED_RUN a run stopped today (tests/fixtures/journal/gen-recent.py).
-Four more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
-viewer-home-light.png, the text log with a focused row as viewer-log-focus.png, the lanes at 320 px as viewer-lanes-320.png.
+Five more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
+viewer-home-light.png, the text log with a focused row as viewer-log-focus.png, the lanes at 320 px as viewer-lanes-320.png,
+the memory with a triage draft as viewer-memory-triage.png.
 Exit: 0 every check passed, 1 a check failed, 77 no browser to run them in (tests/journal-viewer.test.sh says so).
 The one place where the Playwright version is pinned; the test runs it with `uv run --offline`, so nothing is
 downloaded behind your back.
@@ -60,7 +61,7 @@ def main(argv):
         except Error as e:
             print(f"no browser: {str(e).splitlines()[0]}", file=sys.stderr)
             return NO_BROWSER
-        problems, elsewhere = [], []
+        problems, elsewhere, methods = [], [], []
         # Every page reads the clock in the zone where it is now about noon: the runs gen-recent.py dates up to two
         # hours back start today at any hour the test runs (CI runs in UTC), midnight included.
         offset = 12 - datetime.now(timezone.utc).hour
@@ -82,6 +83,7 @@ def main(argv):
             page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: problems.append(str(e)))
             page.on("request", lambda r: None if r.url.startswith(base) else elsewhere.append(r.url))
+            page.on("request", lambda r: methods.append(f"{r.method} {r.url}"))
             return page
 
         page = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800},
@@ -1132,9 +1134,12 @@ def main(argv):
               str(view.locator(".flag").all_text_contents()[:2]))
         controls = view.locator("button, a, input, select, textarea, form").evaluate_all(
             "(nodes) => nodes.map((n) => n.matches('button.pick') ? 'pick' : n.matches('button.sq') ? 'square'"
-            " : n.matches('button.chip') ? 'chip' : n.matches('button.copy') ? 'copy' : n.tagName)")
-        check("... and nothing in the view acts: a rule's square or row only opens its panel, the inbox is only narrowed or its command copied",
-              set(controls) == {"pick", "square", "chip", "copy"} and controls.count("pick") == controls.count("square") == len(memory["rules"]),
+            " : n.matches('button.chip') ? 'chip' : n.matches('button.copy') ? 'copy'"
+            " : n.closest('li.point > fieldset.triage') ? 'triage' : n.tagName)")
+        check("... and nothing in the view acts: a rule's square or row only opens its panel, the inbox is only narrowed, its command"
+              " copied, or a card's choice put in the draft",
+              set(controls) == {"pick", "square", "chip", "copy", "triage"} and controls.count("pick") == controls.count("square") == len(memory["rules"])
+              and view.locator("li.point > fieldset.triage").count() == len(memory["candidates"]["items"]),
               str(sorted(set(controls))))
 
         print("the learn inbox")
@@ -1193,7 +1198,12 @@ def main(argv):
               and inbox.locator('.chip[aria-pressed="true"]').evaluate_all("(cs) => cs.map((c) => c.dataset.kind)") == [""])
         for _ in range(chips.count()):
             page.keyboard.press("Tab")
-        check("Tab past the chips reaches the command's copy button",
+        check("Tab past the chips reaches the first card's choice, nothing chosen yet",
+              page.evaluate("document.activeElement.matches('#memory li.point:first-child input[type=radio][value=accept]')")
+              and view.locator("input[type=radio]:checked").count() == 0)
+        for _ in range(len(waiting)):   # one stop per card while nothing is chosen: its note and clear are disabled
+            page.keyboard.press("Tab")
+        check("... and one stop per card later, the command's copy button",
               page.evaluate("document.activeElement.matches('#memory .copy')")
               and inbox.locator(".command code").text_content() == memory["candidates"]["command"] == "/adorno-profile-learn")
         page.keyboard.press("Enter")
@@ -1326,9 +1336,13 @@ def main(argv):
         view.locator(f'button.sq[data-rule="{never}"]').focus()
         page.keyboard.press("Enter")
         page.wait_for_selector(f'#rule-panel[data-rule="{never}"]')
+        facts = panel.evaluate("(p) => [...p.children].filter((c) => !c.matches('fieldset.triage')).map((c) => c.textContent).join(' ')")
         check("a never-cited rule's panel tells facts only: cited in no run, nothing about removing it",
-              "No run cited it" in panel.text_content() and not re.search(r"remov|obsolet|unused|delete", panel.text_content(), re.I),
-              panel.text_content())
+              "No run cited it" in facts and not re.search(r"remov|obsolet|unused|delete", facts, re.I), facts)
+        tags = lambda: panel.locator("fieldset.triage input[type=radio]").evaluate_all("(rs) => rs.map((r) => [r.value, r.checked])")
+        check("... and its tag is offered as on any rule, none chosen: never a preselected tag (C21)",
+              tags() == [["duplicate-of", False], ["contradicts", False], ["obsolete", False]]
+              and panel.locator("fieldset.triage :checked:not(option)").count() == 0, str(tags()))
         page.keyboard.press("Escape")
         capped = page.evaluate("""async () => {
             const { renderMemory } = await import('/memory.js');
@@ -1364,6 +1378,151 @@ def main(argv):
         check("arriving on a rule the profile does not hold: no panel opens, the memory's title holds the focus",
               *retried(lambda: (expect(view.locator("> h2")).to_be_focused(), expect(panel).to_be_hidden(),
                                 expect(view.locator("[aria-expanded=true]")).to_have_count(0))))
+
+        print("the triage, keyboard only")
+        DRAFT = "adorno-viewer-triage"
+        stored = lambda: page.evaluate(f"JSON.parse(localStorage.getItem({DRAFT!r}))")
+        radio = lambda box, verb: box.locator(f'input[type=radio][value="{verb}"]')
+        focused = lambda sel: page.evaluate(f"document.activeElement.matches({sel!r})")
+        page.goto(base + "/#memory")
+        page.wait_for_selector("#memory li.point fieldset.triage", state="attached")
+        tri = card("no-any").locator("fieldset.triage")
+        note, said, clear = tri.locator(".note-field"), tri.locator(".problem"), tri.locator(".clear")
+        check("a card offers accept, reject, later, rephrase, a note and a clear, each labelled, nothing chosen, no draft stored",
+              tri.locator("input[type=radio]").evaluate_all("(rs) => rs.map((r) => [r.value, r.labels[0].textContent.trim(), r.checked])")
+              == [[v, v, False] for v in ("accept", "reject", "later", "rephrase")]
+              and note.evaluate("(n) => n.labels[0].textContent.trim()") == "note" and note.is_disabled() and clear.is_disabled()
+              and clear.get_attribute("aria-label") == "Clear the choice for no-any" and tri.locator("legend").text_content() == "your choice for no-any"
+              and page.evaluate(f"localStorage.getItem({DRAFT!r})") is None)
+        radio(tri, "accept").focus()
+        page.keyboard.press("Space")
+        check("Space on accept chooses it, saved in the draft at once; accept takes no note",
+              stored()["points"] == {"no-any": {"verb": "accept"}} and note.is_disabled() and clear.is_enabled(), str(stored()))
+        page.keyboard.press("ArrowRight")
+        check("ArrowRight moves the choice to reject, its note open", stored()["points"] == {"no-any": {"verb": "reject"}}
+              and radio(tri, "reject").is_checked() and note.is_enabled(), str(stored()))
+        page.keyboard.press("Tab")
+        page.keyboard.type("too strict for generated code")
+        check("Tab reaches the note, and what is typed goes with reject", focused(".note-field")
+              and stored()["points"]["no-any"] == {"verb": "reject", "note": "too strict for generated code"}, str(stored()))
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("ArrowRight")
+        check("Shift+Tab back to the choice, ArrowRight: later, the note kept",
+              stored()["points"]["no-any"] == {"verb": "later", "note": "too strict for generated code"}, str(stored()))
+        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Tab")
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.press("Backspace")
+        check("rephrase with its note emptied: kept in the draft, and said: the note marked required and invalid",
+              stored()["points"]["no-any"] == {"verb": "rephrase"} and said.text_content() == "rephrase needs a note"
+              and note.get_attribute("aria-invalid") == "true" and note.evaluate("(n) => n.required")
+              and note.get_attribute("aria-describedby") == said.get_attribute("id")
+              and view.locator('.draft-entries li[data-id="no-any"]').text_content() == "point no-any rephrase rephrase needs a note",
+              str([stored(), said.text_content(), view.locator(".draft-entries").all_text_contents()]))
+        page.keyboard.type("Batch the reads of a loop in one query, then a map.")
+        check("... a note typed: nothing more to say",
+              stored()["points"]["no-any"] == {"verb": "rephrase", "note": "Batch the reads of a loop in one query, then a map."}
+              and said.text_content() == "" and note.get_attribute("aria-invalid") == "false", str(stored()))
+        page.keyboard.press("Tab")
+        check("Tab reaches its clear", focused('li.point[data-key="no-any"] .clear'))
+        page.keyboard.press("Enter")
+        check("Enter on clear: nothing chosen, the note emptied, the point out of the draft, the focus back on the choice",
+              tri.locator("input:checked").count() == 0 and note.input_value() == "" and stored()["points"] == {}
+              and focused('li.point[data-key="no-any"] input[value=accept]'), str(stored()))
+
+        square.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector(f'#rule-panel[data-rule="{chosen}"] fieldset.triage', state="attached")
+        rtri = panel.locator("fieldset.triage")
+        rnote, rsaid, rof = rtri.locator(".note-field"), rtri.locator(".problem"), rtri.locator(".of-rule")
+        target = next(r["id"] for r in memory["rules"] if r["id"] != chosen and r["id"].startswith("process#"))
+        check("a rule's panel offers duplicate-of, contradicts, obsolete, the other rule among every rule but itself, a note, a clear",
+              tags() == [["duplicate-of", False], ["contradicts", False], ["obsolete", False]]
+              and rof.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == ["", *[r["id"] for r in memory["rules"] if r["id"] != chosen]]
+              and rof.is_disabled() and rnote.is_disabled() and rtri.locator(".clear").is_disabled()
+              and rof.evaluate("(s) => s.labels[0].textContent.startsWith('other rule')") and rtri.locator("legend").text_content() == f"your tag for {chosen}",
+              str(tags()))
+        radio(rtri, "duplicate-of").focus()
+        page.keyboard.press("Space")
+        check("Space on duplicate-of: the other rule is asked for, said and marked invalid",
+              stored()["rules"] == {chosen: {"verb": "duplicate-of"}} and rsaid.text_content() == "choose the other rule"
+              and rof.is_enabled() and rof.get_attribute("aria-invalid") == "true" and rnote.is_disabled(), str(stored()))
+        page.keyboard.press("Tab")
+        page.keyboard.type(target)
+        check("Tab to the other rule, its id typed: that rule chosen, nothing more to say",
+              focused(".of-rule") and stored()["rules"][chosen] == {"verb": "duplicate-of", "of": target} and rsaid.text_content() == "",
+              str(stored()))
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("ArrowRight")
+        check("Shift+Tab, ArrowRight: contradicts, the same other rule", stored()["rules"][chosen] == {"verb": "contradicts", "of": target}, str(stored()))
+        page.keyboard.press("ArrowRight")
+        check("ArrowRight: obsolete, which names no rule and takes a note",
+              stored()["rules"][chosen] == {"verb": "obsolete"} and rof.is_disabled() and rnote.is_enabled() and rsaid.text_content() == "", str(stored()))
+        page.keyboard.press("Tab")
+        page.keyboard.type("said twice")
+        check("Tab reaches the note, and it goes with obsolete", focused(".note-field")
+              and stored()["rules"][chosen] == {"verb": "obsolete", "note": "said twice"}, str(stored()))
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        check("Enter on clear: no tag, the rule out of the draft, the focus back on the tag",
+              tags() == [["duplicate-of", False], ["contradicts", False], ["obsolete", False]] and stored()["rules"] == {}
+              and focused("#rule-panel input[value=duplicate-of]"), str(stored()))
+
+        radio(rtri, "obsolete").focus()
+        page.keyboard.press("Space")
+        page.keyboard.press("Tab")
+        page.keyboard.type("said twice")
+        radio(tri, "reject").focus()
+        page.keyboard.press("Space")
+        page.keyboard.press("Tab")
+        page.keyboard.type("too strict for generated code")
+        page.evaluate(f"""() => {{ const d = JSON.parse(localStorage.getItem({DRAFT!r}));
+            d.points['gone-point'] = {{ verb: 'accept' }};
+            d.rules['nowhere#gone'] = {{ verb: 'obsolete' }};
+            d.rules[{target!r}] = {{ verb: 'contradicts', of: 'nowhere#gone' }};
+            localStorage.setItem({DRAFT!r}, JSON.stringify(d)); }}""")
+        page.reload()
+        page.wait_for_selector(f'#rule-panel[data-rule="{chosen}"] fieldset.triage', state="attached")
+        check("after a reload the draft is back: the card's choice and its note, the rule's tag and its note",
+              radio(tri, "reject").is_checked() and note.input_value() == "too strict for generated code"
+              and radio(rtri, "obsolete").is_checked() and rnote.input_value() == "said twice", str(stored()))
+        page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-memory-triage.png"), full_page=True)
+        drafted = view.locator(".draft-entries li").evaluate_all(
+            "(ls) => ls.map((l) => [l.dataset.kind, l.dataset.id, l.classList.contains('stale'), l.textContent])")
+        check("the draft lists every choice, points then rules, each by key; one no longer waiting, or naming a rule no longer in the"
+              " profile, is marked stale with why, with its own clear (A25)",
+              view.locator("#memory-draft").text_content() == "Your draft: 5 choices" and "null" not in view.locator(".draft").text_content()
+              and drafted == [["point", "gone-point", True, "point gone-point acceptstale no longer waiting clear"],
+                              ["point", "no-any", False, "point no-any reject: too strict for generated code"],
+                              *sorted([["rule", chosen, False, f"rule {chosen} obsolete: said twice"],
+                                       ["rule", "nowhere#gone", True, "rule nowhere#gone obsoletestale no longer in the profile clear"],
+                                       ["rule", target, True, f"rule {target} contradicts nowhere#gonestale nowhere#gone is no longer in the profile clear"]],
+                                      key=lambda e: e[1])], str(drafted))
+        view.locator('.draft-entries li[data-id="gone-point"] .clear').focus()
+        page.keyboard.press("Enter")
+        check("Enter on a stale entry's clear takes it out of the draft and the list, the focus on the draft's title",
+              "gone-point" not in stored()["points"] and view.locator('.draft-entries li[data-id="gone-point"]').count() == 0
+              and focused("#memory-draft") and view.locator("#memory-draft").text_content() == "Your draft: 4 choices", str(stored()))
+        page.evaluate(f"localStorage.setItem({DRAFT!r}, '{{not json')")
+        page.reload()
+        page.wait_for_selector("#memory .draft", state="attached")
+        check("an unreadable draft: said, the page starts with none chosen, never a silent reset",
+              "could not be read" in view.locator(".draft .problem").text_content() and view.locator("input:checked").count() == 0
+              and view.locator("#memory-draft").text_content() == "Your draft: 0 choices" and "null" not in view.locator(".draft").text_content())
+        helpers = page.evaluate("""async () => {
+            const t = await import('/triage.js');
+            const p = (e) => t.problem(e);
+            return [p({ verb: 'rephrase' }), p({ verb: 'rephrase', note: '  ' }), p({ verb: 'reject', note: '  ' }), p({ verb: 'later', note: '--force' }),
+                    p({ verb: 'obsolete', note: 'a\\nb' }), p({ verb: 'contradicts' }), p({ verb: 'contradicts', of: 'p#b' }), p({ verb: 'accept' }),
+                    t.read({ getItem: () => { throw new Error('denied'); } }).error, t.write({ setItem: () => { throw new Error('full'); } }, t.empty()),
+                    t.read({ getItem: () => JSON.stringify({ points: { a: { verb: 'obsolete' } }, rules: {} }) }).error !== ''];
+        }""")
+        check("the draft's rules: rephrase needs a note, a note is never only spaces, never starts with --, is one line; a duplicate-of"
+              " or contradicts names a rule; a storage that refuses is said; a point holding a rule's verb is unreadable",
+              helpers == ["rephrase needs a note", "rephrase needs a note", "a note is not only spaces", "a note does not start with --",
+                          "a note is one line", "choose the other rule", "", "", "This browser keeps no draft here (denied).",
+                          "The draft was not saved (full).", True], str(helpers))
+        page.evaluate(f"localStorage.removeItem({DRAFT!r})")
 
         print("from the memory to a run, and a finding's rules")
         square.focus()
@@ -1469,6 +1628,13 @@ def main(argv):
         check("... a focused square's ring is Highlight, the accent replaced", ring == [True, mark], f"{mark} {ring}")
         square.hover()
         check("... and a hovered one keeps its CanvasText edge", square.evaluate("(s) => getComputedStyle(s).borderTopColor") == system[1])
+        choice = contrast.locator("#memory li.point").first.locator("input[type=radio]").first
+        contrast.keyboard.press("Shift")
+        choice.focus()
+        ring = choice.evaluate("(r) => [r.matches(':focus-visible'), getComputedStyle(r).outlineStyle, getComputedStyle(r).outlineColor]")
+        edge = contrast.locator("#memory li.point .note-field").first.evaluate("(n) => [getComputedStyle(n).borderTopStyle, getComputedStyle(n).borderTopColor]")
+        check("in forced colours, a card's choice shows its focus ring in Highlight, and its note field keeps an edge",
+              ring == [True, "solid", mark] and edge[0] == "solid" and edge[1] != "rgba(0, 0, 0, 0)", f"{ring} {edge} {mark}")
         small = watch(browser.new_page(timezone_id=zone, viewport={"width": 480, "height": 800}))
         small.goto(f"{base}/#run={run_id}")
         small.wait_for_selector("#story .story-lines > li")
@@ -1603,6 +1769,8 @@ def main(argv):
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))
         check("nothing was asked from another origin", not elsewhere, "; ".join(elsewhere[:3]))
+        sent = [m for m in methods if not m.startswith("GET ")]
+        check("every request of the whole test was a GET: the page never sends anything (C24)", methods and not sent, "; ".join(sent[:3]))
         browser.close()
     print(f"\n{passed} passed, {failed} failed")
     return 1 if failed else 0
