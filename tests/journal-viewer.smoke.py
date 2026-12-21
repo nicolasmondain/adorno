@@ -1174,6 +1174,9 @@ def main(argv):
         check("... each card's readiness is the server's `ready`",
               cards.evaluate_all("(cs) => cs.map((c) => c.querySelector('.readiness').textContent)")
               == ["ready to propose" if c["ready"] else "one more sighting" for c in waiting])
+        check("... and where each proposal came from: a learned one distinct from an earlier agent note",
+              card("batch-reads").locator(".origin").text_content() == "learn-diff"
+              and card("page-size").locator(".origin").text_content() == "agent")
         view.locator("h2").focus()
         page.keyboard.press("Tab")
         check("Tab from the title reaches the first chip", page.evaluate("document.activeElement.matches('#memory .chip[data-kind=\"\"]')"))

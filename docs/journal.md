@@ -5,6 +5,25 @@ A workflow run involves the main session, agents in parallel, scripts, the guard
 A local viewer replays it. Why it is built this way: [decisions](decisions/journal.md). The format and who writes
 what: the [`adorno-journal` skill](../src/skills/adorno-journal/SKILL.md).
 
+## Resuming a planned run
+
+The session writes the human summary in `status.md`. Next to it, `run-mark` replaces `state.json` atomically at
+each step and round. It records progress against the original `run-plan.yaml`, including the worktree commit at
+step end. Each successful nonfinal mark includes `--next NAME` so a stop between steps keeps the next one pending.
+Keep the plan and worktree together. The journal stays private, even with `run-begin --dir` pointing at this folder.
+Each attempt keeps its usage with its own journal when the plan folder is reused. Read `usage_file` from
+`run-end` or the corresponding entry in `~/.adorno/runs/usage.jsonl` for that attempt's costs. A separate
+worktree folder also holds the latest `usage.json`. A plan in the original journal keeps the first attempt's file.
+
+From that worktree, `adorno-github/scripts/run-resume <run id or folder>` checks the plan and the last completed
+commit without changing anything. An edited plan, a missing checkpoint or a checkout outside that commit's
+descendants stops resumption. A closed run's ID works while its journal exists. The folder works independently.
+
+To continue, pass the folder to the original command, for example `/adorno-feature-build .agent-run/my-feature`,
+`/adorno-feature-refactor .agent-run/my-refactor` or `/adorno-issue-fix .agent-run/my-fix`. The session checks
+the gate and uses a current grant. It skips completed steps and checks the interrupted step before retrying it.
+After a budget stop, include the new budget as described in `status.md`.
+
 ## What is recorded
 
 A run opened by `run-begin` gets a journal, one event per line:

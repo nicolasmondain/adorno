@@ -113,7 +113,8 @@ case "$all" in
     dest="${args[3]}"
     git clone --quiet --bare "${FAKE_ORIGIN:?}" "$dest" 2>/dev/null ;;
   search\ prs*) respond <"$FIX/search-prs.json" ;;
-  api\ repos/*/pulls/*/comments*) respond <"$FIX/pr-comments.json" ;;
+  api\ repos/*/pulls/*/comments*) respond <"${FAKE_INLINE:-$FIX/pr-comments.json}" ;;
+  api\ repos/*/issues/*/comments*) respond <"${FAKE_CONVERSATION:?}" ;;
   pr\ create*) echo "https://github.com/acme/docs/pull/99" ;;
   pr\ edit*|pr\ ready*) echo "https://github.com/acme/docs/pull/42" ;;
   *) echo "fake-gh: no route for: $all" >&2; exit 99 ;;

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Usage: run-resume ID|FOLDER
+# Inspect a checkpoint from the worktree. Even a closed run can be inspected. Never reopens a grant.
+. "$(dirname "$0")/_lib.sh"
+trap - EXIT
+[ "$#" -eq 1 ] && [ -n "$1" ] || die "usage: run-resume ID|FOLDER" "$E_USAGE"
+
+dir="$1"
+if [[ "$1" =~ ^[0-9T]+-[0-9]+-[0-9]+$ ]]; then
+  grant="$(runs_dir)/$1.json"
+  if [ -f "$grant" ]; then
+    dir="$(jq -r '.dir' "$grant")"
+  else
+    dir=""
+    for journal in "$(kit_home)"/runs/*-"$1"; do
+      [ -d "$journal" ] && [ ! -L "$journal" ] || continue
+      if [ -f "$journal/state.json" ]; then
+        dir="$journal"
+      elif [ -f "$journal/events.jsonl" ]; then
+        dir="$(jq -nRr --arg id "$1" 'first(inputs | fromjson? | select(.type == "run.begin" and .run == $id) | .dir)' "$journal/events.jsonl")"
+      fi
+    done
+  fi
+fi
+if [ -z "$dir" ]; then
+  jq -n '{resumable: false, next: null, done: [], reason: "no state"}'
+else
+  python3 "$ADORNO_GITHUB_DIR/run_state.py" resume "$dir"
+fi

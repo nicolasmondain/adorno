@@ -296,6 +296,120 @@ expect_exit 0 "a panel run" -- "$S/learn-usage" --runs "$R4" --dir "$FIX" --memo
 expect_jq "a panel reviewer is its logical id: loaded once, cited once" \
   '(.rules[] | select(.id == "process#challenge-the-input")) == {id: "process#challenge-the-input",
    loaded: {count: 1}, cited: {count: 1, by: [{run: "one", agent: "agent:review:code"}]}}'
+echo "learn-diff"
+mkdir -p "$TMP/bin" "$TMP/pr/replies"; ln -s "$ROOT/tests/fake-gh" "$TMP/bin/gh"
+cp "$ROOT/tests/fixtures/repos.json" "$HOME/.adorno/registry.json"
+export PATH="$TMP/bin:$PATH" FAKE_FIX="$ROOT/tests/fixtures" FAKE_REVIEWS="$TMP/reviews" FAKE_INLINE="$TMP/comments"
+unset ADORNO_DRY_RUN
+pr=https://github.com/acme/docs/pull/42
+draft="$TMP/pr/review-final.json"
+jq -n '{comments:[{path:"a",line:10,body:"same"},{path:"a",line:20,body:"same"},
+  {path:"b",line:1,body:"also kept"},{path:"a",line:30,body:"Please rename that"},
+  {path:"a",line:40,body:"nitpick (non-blocking): typo"}]}' >"$draft"
+jq -n --arg pr "$pr" '{pending:true,inline:5,url:($pr+"#pullrequestreview-8")}' >"$TMP/pr/review-posted.json"
+jq -n --arg pr "$pr" '[8,9] | map({id:.,state:"COMMENTED",user:{login:"octocat"},html_url:($pr+"#pullrequestreview-"+tostring)})' >"$FAKE_REVIEWS"
+jq -n --arg pr "$pr" '
+  def comment($id;$p;$l;$b): {user:{login:"octocat"},id:$id,path:$p,line:$l,body:$b,pull_request_review_id:8,
+                              html_url:($pr+"#discussion_r"+($id|tostring))};
+  [comment(1;"a";13;"same"),comment(2;"a";17;"same"),comment(3;"b";1;"also kept"),
+   comment(4;"a";30;"Rename it"),comment(5;"a";44;"Add a test"),(comment(6;"a";40;"private")|.user.login="other")]' >"$FAKE_INLINE"
+compare_review() { "$S/learn-diff" review acme/docs#42 "$draft"; }
+cp "$F" "$TMP/pre-diff"
+ADORNO_DRY_RUN=1 expect_exit 0 "dry run" -- compare_review
+expect_jq "preview one point per change" '(.candidates|length)==3 and all(.candidates[];.origin=="learn-diff")'
+cmp -s "$F" "$TMP/pre-diff" && ok "preview writes nothing" || ko "preview wrote state"
+expect_exit 0 "compare the matching submitted review" -- compare_review
+expect_jq "inclusive ±3, one rewrite, no third-party text" '(.kept|length)==3 and [.dropped[].line]==[40]
+  and [.added[].line]==[44] and [.reworded[]|[.before,.after]]==[["Please rename that","Rename it"]] and (tostring|contains("private")|not)'
+
+expect_exit 0 "list candidates with their origin" -- "$S/learn-list" --all
+expect_jq "three linked inferred principles" 'map(select(.origin=="learn-diff")) | length==3 and
+  (map(.kind)|sort)==["code","process","voice"] and all(.[];.strength=="inferred" and .seen==1
+  and (.evidence[0]|startswith("https://github.com/acme/docs/pull/42#")))'
+cp "$F" "$TMP/post-diff"
+expect_exit 0 "compare again" -- compare_review
+expect_jq "no reinforcement on replay" '.candidates==[]'
+cmp -s "$F" "$TMP/post-diff" && ok "identical candidate state" || ko "replay wrote state"
+cp "$FAKE_INLINE" "$TMP/submitted"
+printf '[]\n' >"$FAKE_INLINE"
+jq '.inline=0|.folded=true' "$TMP/pr/review-posted.json" >"$TMP/folded"
+mv "$TMP/pr/review-posted.json" "$TMP/posted"
+cp "$TMP/folded" "$TMP/pr/review-posted.json"
+expect_exit 0 "422 fold" -- compare_review
+expect_jq "no inline drops when every comment was folded" '.dropped==[] and .candidates==[]'
+mv "$TMP/posted" "$TMP/pr/review-posted.json"
+printf '{}\n' >"$FAKE_INLINE"
+expect_exit 1 "incomplete GitHub page fails closed" -- compare_review
+cp "$TMP/submitted" "$FAKE_INLINE"
+expect_exit 0 "writer deduplicates an observation even after a stale read" -- note --key stale-read --learn-diff "$pr#discussion_r4" --evidence "$pr#discussion_r4"
+cmp -s "$F" "$TMP/post-diff" && ok "no duplicate after stale read" || ko "stale read changed the queue"
+for field in user.login pull_request_review_id; do
+  jq "del(.[2].$field)" "$TMP/submitted" >"$FAKE_INLINE"
+  expect_exit 1 "reject a comment missing $field on a later page" -- compare_review
+  cmp -s "$F" "$TMP/post-diff" && ok "missing $field leaves no candidate" || ko "missing $field wrote state"
+done
+
+jq '.comments |= .[:2] | .comments[1].line=13' "$draft" >"$TMP/overlap"
+mv "$TMP/overlap" "$draft"
+jq '.inline=2 | .folded=false' "$TMP/folded" >"$TMP/pr/review-posted.json"
+jq '.[:2] | .[0].line=12 | .[1].line=16 | reverse' "$TMP/submitted" >"$FAKE_INLINE"
+expect_exit 0 "overlapping windows for identical texts, submitted out of order" -- compare_review
+expect_jq "10 and 13 pair with 12 and 16 without extra changes" '
+  [.kept[].line]==[12,16] and .dropped==[] and .added==[] and .reworded==[] and .candidates==[]'
+cmp -s "$F" "$TMP/post-diff" && ok "no spurious observations" || ko "matching repeated texts wrote state"
+jq '.[:2] | .[1].line=16' "$TMP/submitted" >"$FAKE_INLINE"
+expect_exit 0 "exact match competes with two compatible pairs" -- compare_review
+expect_jq "10 and 13 pair with 13 and 16" '
+  [.kept[].line]==[13,16] and .dropped==[] and .added==[] and .reworded==[] and .candidates==[]'
+jq '.[:2] | .[1].line=16 | .[1].body="Changed"' "$TMP/submitted" >"$FAKE_INLINE"
+ADORNO_DRY_RUN=1 expect_exit 0 "one unchanged text and one rewrite" -- compare_review
+expect_jq "keep both pairs when the unchanged count ties" '
+  [.kept[].line]==[13] and [.reworded[].line]==[16] and .dropped==[] and .added==[]'
+jq '.[:1]' "$TMP/submitted" >"$FAKE_INLINE"
+ADORNO_DRY_RUN=1 expect_exit 0 "only the second identical comment survives" -- compare_review
+expect_jq "keep the exact line and remove the earlier draft" '
+  [.kept[].line]==[13] and [.dropped[].line]==[10] and .added==[] and .reworded==[]'
+jq '.comments[0].body="Add tests" | .comments[1].body="Typo in name"' "$draft" >"$TMP/rewrites"
+mv "$TMP/rewrites" "$draft"
+jq '.[:1] | .[0].body="Please fix the typo"' "$TMP/submitted" >"$FAKE_INLINE"
+ADORNO_DRY_RUN=1 expect_exit 0 "only the second comment survives, rewritten" -- compare_review
+expect_jq "rewrite the exact-line draft and preserve the dropped evidence" '
+  [.reworded[] | [.line,.before,.after]]==[[13,"Typo in name","Please fix the typo"]]
+  and [.dropped[] | [.line,.body]]==[[10,"Add tests"]] and .added==[] and .kept==[]'
+jq '.[:2] | .[0].line=10 | .[0].body="Typo in name" | .[1].line=13 | .[1].body="Add tests"' "$TMP/submitted" >"$FAKE_INLINE"
+expect_exit 0 "two nearby drafts exchange places" -- compare_review
+expect_jq "unchanged text wins over distance without reusing a submission" '
+  ([.kept[].id] | sort)==[1,2] and .dropped==[] and .added==[] and .reworded==[] and .candidates==[]'
+printf '[]\n' >"$FAKE_REVIEWS"
+expect_exit 0 "no review" -- compare_review
+expect_jq "no assumed drops when missing" '.=={submitted:false}'
+printf '[{"user":{"login":"octocat"},"state":"PENDING","html_url":"%s#pullrequestreview-8"}]\n' "$pr" >"$FAKE_REVIEWS"
+expect_exit 0 "pending review" -- compare_review
+expect_jq "no assumed drops when pending" '.=={submitted:false}'
+cmp -s "$F" "$TMP/post-diff" && ok "no state change" || ko "missing review wrote state"
+
+echo "learn-diff replies"
+export FAKE_CONVERSATION="$TMP/conversation"
+replies="$TMP/pr/replies"
+printf 'Long reply\n' >"$replies/T1.md"; printf 'Unsent\n' >"$replies/T2.md"; printf 'Posted\n' >"$replies/C1.md"
+jq -n --arg pr "$pr" '{repo:"acme/docs",pr:{number:42},threads:[
+  {id:"T1",comments:[{url:($pr+"#discussion_r123"),createdAt:"2026-03-01T10:00:00Z",body:"private"}]}]}' >"$TMP/pr/feedback.json"
+jq -n --arg pr "$pr" '{C1:($pr+"#issuecomment-456")}' >"$replies/posted.json"
+jq -n --arg pr "$pr" '[{user:{login:"octocat"},id:456,html_url:($pr+"#issuecomment-456"),body:"Posted"}]' >"$FAKE_CONVERSATION"
+jq -n --arg pr "$pr" 'def reply($id;$date;$who): {id:$id,user:{login:$who},html_url:($pr+"#discussion_r"+($id|tostring)),
+  in_reply_to_id:123,created_at:$date,body:"Short"}; [reply(321;"2026-03-01T10:01:00Z";"octocat"),
+  reply(322;"2026-03-01T10:02:00Z";"other"),reply(11;"2026-02-01T10:00:00Z";"octocat")]' >"$FAKE_INLINE"
+expect_exit 0 "thread reply after the draft and exact conversation URL" -- "$S/learn-diff" replies acme/docs#42 "$replies"
+expect_jq "resolved threads count, unsent drafts and old comments do not" '
+  [.kept[].id] == [456] and [.reworded[] | [.id,.before,.after]] == [[321,"Long reply","Short"]]
+  and .dropped == [] and .added == [] and (tostring|contains("private")|not)'
+
+expect_exit 0 "one principle across distinct posted comments" -- "$S/learn-list" --ready
+expect_jq "two shortened texts share a voice key" '[.[] | select(.origin=="learn-diff" and .kind=="voice")|.seen]==[2]'
+
+printf '%s\n' '{"repo":"acme/docs","pr":{"number":41}}' >"$TMP/pr/feedback.json"
+expect_exit 1 "refuses feedback from another PR" -- "$S/learn-diff" replies acme/docs#42 "$replies"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

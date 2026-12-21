@@ -40,6 +40,7 @@ function point(c) {
   return el("li", { class: "point", "data-key": c.key, "data-kind": c.kind },
     el("h4", {}, el("code", { text: c.key })),
     el("p", { class: "route", text: `${c.kind} → ${c.target}` }),
+    el("p", { class: "origin", text: c.origin || "agent" }),
     el("p", { class: "proposal", text: c.proposal }),
     el("p", { class: "observation", text: c.observation }),
     el("p", { class: "facts" }, el("span", { class: "badge", text: `seen ${c.seen}×` }), el("span", { class: "badge", text: c.strength }),
