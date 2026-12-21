@@ -1595,6 +1595,8 @@ def main(argv):
         page.keyboard.press("Enter")
         check("Enter on Copy decisions copies, said in the status region too",
               *retried(lambda: (expect(copy).to_have_text("copied"), expect(copy_result).to_have_text("copied"))))
+        check("... said once on screen: the status region is visually hidden, the button shows the same words",
+              copy_result.evaluate("(s) => s.getBoundingClientRect().width") <= 1)
         copied = page.evaluate("navigator.clipboard.readText()")
         check("... the block equals tests/fixtures/memory/decisions.txt byte for byte: points as the inbox lists them, then rules in"
               " the profile's order, LF on every line", copied.encode() == expected, repr(copied))

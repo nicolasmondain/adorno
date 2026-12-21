@@ -183,7 +183,8 @@ function copier({ text, count, stale, problems }) {
   // a read-only field, labelled, so the keyboard selects the block alone (select-all in a <pre> takes the whole page)
   const block = el("textarea", { class: "decisions", id: "decisions-block", readonly: true, rows: String(count + 1), text });
   const shown = el("div", { class: "decisions-block", hidden: true }, el("label", { for: block.id, text: "The decisions block" }), block);
-  const result = el("span", { class: "copy-result", role: "status" });   // there before any copy, so its change is announced
+  // there before any copy, so its change is announced; visually hidden, the button already shows the same words
+  const result = el("span", { class: "copy-result sr", role: "status" });
   const told = (b, words) => { b.textContent = words; result.textContent = words; };
   const refused = (b) => {
     told(b, "copy refused: select the block");
