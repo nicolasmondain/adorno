@@ -3,7 +3,12 @@
 ```mermaid
 flowchart TD
   T["Trigger: workflow:feature:build unrolls a run-plan.yaml from agent:core:router"] --> RD["Read run-plan.yaml and spec.md; level = the run's, never widened"]
-  RD --> ST["Next step"]
+  RD --> CK{"state.json?"}
+  CK -->|"absent"| ST["Next step"]
+  CK -->|"present"| RS{"run-resume"}
+  RS -->|"refused"| NO["Report reason and stop"]
+  RS -->|"next"| ST
+  RS -->|"complete"| OUT
   ST --> BG{"run-budget id: non-zero exit?"}
   BG -->|"no"| P{"parallel step?"}
   BG -->|"yes"| BS["Stop: status.md opens with Stopped: budget, run-end id stopped"]
