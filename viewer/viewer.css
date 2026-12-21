@@ -339,7 +339,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 .of-rule { min-width: 0; max-width: 100%; }
 .triage :disabled, .draft :disabled { cursor: default; opacity: 0.55; }
 .problem { margin: 0; color: var(--signal); font-weight: 600; }
-.problem:empty { display: none; }
+.problem:empty { position: absolute; } /* rendered, so its live region stays in the tree; out of the flow: no flex gap */
 .draft-entries { margin: 0; padding: 0; list-style: none; }
 .draft-entries li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 4px 0; }
 .draft-entries code { overflow-wrap: anywhere; }

@@ -1394,6 +1394,8 @@ def main(argv):
               and note.evaluate("(n) => n.labels[0].textContent.trim()") == "note" and note.is_disabled() and clear.is_disabled()
               and clear.get_attribute("aria-label") == "Clear the choice for no-any" and tri.locator("legend").text_content() == "your choice for no-any"
               and page.evaluate(f"localStorage.getItem({DRAFT!r})") is None)
+        check("... its problem, empty, stays rendered: a live region in the accessibility tree before any text comes",
+              said.get_attribute("aria-live") == "polite" and said.evaluate("(p) => getComputedStyle(p).display") != "none")
         radio(tri, "accept").focus()
         page.keyboard.press("Space")
         check("Space on accept chooses it, saved in the draft at once; accept takes no note",
