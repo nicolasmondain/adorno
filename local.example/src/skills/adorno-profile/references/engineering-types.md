@@ -1,7 +1,7 @@
 # Engineering — types, single source of truth, simplicity
 
 > Template. Your version lives in `local/src/skills/adorno-profile/references/engineering-types.md`
-> (git-ignored). The repo's rules (`CLAUDE.md`, `.claude/rules/`) always win on its code.
+> (git-ignored). The repo's rules (`CLAUDE.md` and files in `repo-conf` › `rules_dir`) always win on its code.
 
 ## Types
 

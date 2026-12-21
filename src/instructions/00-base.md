@@ -10,8 +10,9 @@
 
 ## Before changing anything
 
-- Read the repo's `CLAUDE.md` and `.claude/rules/` first: they are authoritative on the code (except
-  `.claude/rules/adorno.md`, which is this text, placed by `bin/kit` when the repo already follows its own `CLAUDE.md`).
+- Read the repo's `CLAUDE.md` and the matching rules in `repo-conf` › `rules_dir` (default `.claude/rules`) first.
+  They govern the code. Exclude only the copy of these instructions that `bin/kit` installs as `adorno.md`
+  in the default folder when the repo already has its own `CLAUDE.md`.
 - Then the profile (`adorno-profile` skill) and the current repo's settings: `adorno-github/scripts/repo-conf` (team,
   reviewers, `context`, `vision`, `voice`, `permissions`, the repo's skills), taken from `local/adorno.yaml` (without
   it, the public defaults).

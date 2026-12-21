@@ -30,13 +30,14 @@ there is no `local/adorno.yaml`: an undeclared repo returns `implicit: true` and
 
 ## Authority
 
-For code, **the repo wins**: its `CLAUDE.md` and the `.claude/rules/` matching the diff are read first and override
-this profile and the repo settings. A conflict is applied the repo's way and flagged to the owner.
+For code, **the repo wins**. Read `CLAUDE.md` and the rules matching the diff in the repo's rules folder
+(`repo-conf` › `rules_dir`, default `.claude/rules`) first. They override this profile and the repo settings.
+Apply the repo's rule and flag conflicts to the owner.
 
 ## Traceability
 
 When you recommend, decide, refuse or question something non-trivial, say what you rely on, in place: a repo rule
-(`.claude/rules/…`), a repo `context` line, a profile principle (`engineering-types.md` ·
+(a file in `rules_dir`), a repo `context` line, a profile principle (`engineering-types.md` ·
 `engineering-scale.md` · `process.md` · `product.md` · `personality.md`) or a verified fact (`file:line`). Never cite a source you
 did not read in this session; a choice without a source is a judgment call, owned as such.
 A rule's stable id (`engineering-scale#tenant-key-first`) comes from `learn-rules` (`adorno-learn`), never written by hand.

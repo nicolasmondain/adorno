@@ -684,6 +684,10 @@ def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: se
             errors.append(f"{where}: {scope}.ponytail must be one of {', '.join(PONYTAIL_LEVELS)}")
         if conf.get("qa_depth") is not None and conf["qa_depth"] not in QA_DEPTHS:
             errors.append(f"{where}: {scope}.qa_depth must be one of {', '.join(QA_DEPTHS)}")
+        if "rules_dir" in conf:
+            path = conf["rules_dir"]
+            if not isinstance(path, str) or not path.strip() or os.path.isabs(path) or ".." in path.split("/"):
+                errors.append(f"{where}: {scope}.rules_dir must be a relative path without '..' components")
         for key in ("context", "vision"):
             if conf.get(key) is not None and not (isinstance(conf[key], list)
                                                   and all(isinstance(x, str) for x in conf[key])):

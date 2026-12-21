@@ -201,10 +201,10 @@ def vision_section(text: str, agent: bool = False) -> str:
     head = ("## The owner's vision (applies over this agent's defaults)" if agent
             else "## The owner's vision")
     note = ("It overrides your own instructions, the profile and the imported skills; only the repo's rules "
-            "(CLAUDE.md, .claude/rules/) win on its code. A conflict with them: apply the repo's way and flag it."
+            "(CLAUDE.md and files in repo-conf's rules_dir) win on its code. Apply the repo's rules and flag conflicts."
             if agent else
             "It applies over every agent, skill and workflow; only the repo's rules (`CLAUDE.md`, "
-            "`.claude/rules/`) win on its code. A conflict with them: apply the repo's way and flag it. The current "
+            "`rules_dir` from `repo-conf`) win on its code. Apply the repo's rules and flag conflicts. The current "
             "repo's `vision` lines (`repo-conf`) are added to it.")
     return f"{head}\n\n> {note}\n\n{text}\n"
 

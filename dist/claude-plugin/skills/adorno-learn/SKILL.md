@@ -25,8 +25,8 @@ Strong signals: the owner **says** it ("always…", "never…", "I prefer…") �
 version). Automated comparisons are always `inferred`. A change shows what was submitted, without explaining
 why. Like a repeated choice across tasks, it becomes ready only on the second observation.
 
-Not a signal: a one-off constraint of a single task, a repo's own rule (that is `context` or the repo's
-`.claude/rules/`, not the owner's profile), anything about a third person.
+Exclude one-off constraints, anything about a third person and repo-specific rules. Those rules belong in
+`context` or the repo's rules folder (`repo-conf` › `rules_dir`, default `.claude/rules`).
 
 ## Record
 

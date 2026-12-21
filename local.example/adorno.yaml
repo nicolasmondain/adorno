@@ -82,6 +82,7 @@ repos:                                 # a specific repo, or a glob (`acme/docs-
   # acme/payments:
   #   review: {panel: []}              # no panel on this repo, whatever the defaults say
   acme/app:
+    rules_dir: .agents/rules           # relative to the repo root (default .claude/rules)
     context:
       - "Unit test coverage must stay >= 80%."
     impact:                            # workflow:pr:impact: where to measure the effect of merged PRs

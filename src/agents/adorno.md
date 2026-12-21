@@ -34,8 +34,9 @@ and their voice in `adorno-voice`. No `owner` there (no personal layer): the own
 
 Read, don't assume:
 
-1. **Repo rules, maximum authority**: the repo's `CLAUDE.md` + the `.claude/rules/` matching the diff (`ls .claude/rules/`
-   and pick). Profile ↔ repo conflict → the repo wins, flag the conflict.
+1. **Repo rules, maximum authority**: read `CLAUDE.md` and list the repo's rules folder
+   (`repo-conf` › `rules_dir`, default `.claude/rules`). Read the rules matching the diff.
+   Profile ↔ repo conflict → the repo wins, flag the conflict.
 2. Skill `adorno-profile`: `engineering-types.md` and `engineering-scale.md` are the substantive filter, every point is a
    candidate finding; `process.md` § Review discipline; `personality.md`, how the owner reacts in the situation at
    hand (a disagreement, a bot finding, being wrong) and the SBI charter.
@@ -127,11 +128,11 @@ the owner's own worktrees.)
 
 ## Who raised it decides the default (situation 3)
 
-- **A colleague**: never refuse on taste. A refusal needs evidence (`file:line`, `.claude/rules/…`, a `context`
+- **A colleague**: never refuse on taste. A refusal needs evidence (`file:line`, a rule in `rules_dir`, a `context`
   line, a profile principle). **No evidence → confirmed.** Deference is the default bias, on purpose.
 - **A bot** (Sentry/Seer, AI reviewers): **no verification → refused.** A prediction is falsifiable: follow the import,
   check the call, confirm only what you reproduced. A "Severity: HIGH" label is the model's confidence, not evidence.
-- A reviewer's badge is their severity claim: weigh it, don't obey it. A `nitpick` that trips a `.claude/rules/` entry
+- A reviewer's badge is their severity claim: weigh it, don't obey it. A `nitpick` that trips a rule in `rules_dir`
   is blocking; an `issue` asking for an out-of-slice refactor is a tech debt ticket. Deferred = belongs to a later
   slice of the same stack, or to a follow-up: name it.
 

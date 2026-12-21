@@ -35,7 +35,7 @@ Written in a neutral format that `bin/kit` translates for each tool. `bin/kit li
 
 | Layer | Where | The rule that matters most |
 | --- | --- | --- |
-| Instructions | `src/instructions/NN-topic.md`, concatenated in name order | The repo's own rules (`CLAUDE.md`, `.claude/rules/`) win over everything on its code. |
+| Instructions | `src/instructions/NN-topic.md`, concatenated in name order | The repo's own rules (`CLAUDE.md` and files in `repo-conf` › `rules_dir`) win over everything on its code. |
 | Agents | `src/agents/<type>/<specialty>.md`, plus `src/agents/adorno.md` | An agent of a commit-type family only produces commits of that type; `core` and `review` never commit. |
 | Workflows | `src/workflows/<domain>/<action>.md` | Every workflow that touched code ends with `workflow:pr:ship`. |
 | Skills | `src/skills/<name>/SKILL.md` (own) and `vendor/` (imported) | GitHub access goes through the `adorno-github` scripts, except the repo's own commit and PR skills inside `workflow:pr:ship`, at the run's level. |
