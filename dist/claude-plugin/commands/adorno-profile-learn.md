@@ -1,6 +1,6 @@
 ---
 description: Evolve your profile and your voice — reviews the points noted by adorno-learn during work (tech, product logic, code logic, method, writing), shows you each with its evidence and the proposed sentence in the right file, and writes only what you validate, in your personal layer. Launched by hand when Adorno signals ready points. `--review` is the periodic sorting (quarterly) of the whole profile and of the accumulated candidates — ages weak signals, finds duplicates, contradictions and what to remove, writes nothing you have not accepted.
-argument-hint: '[--all] [--kind tech|product|code|process|voice|personality] [--review] [--unattended]'
+argument-hint: '[--all] [--kind tech|product|code|process|voice|personality] [--key K] [--review] [--unattended] [decisions block]'
 model: opus
 ---
 
@@ -8,10 +8,14 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 
 Input: $ARGUMENTS
 
-`--unattended` without `--review`: step 1 only, the ready points listed; nothing written, no decision recorded.
+`--unattended` without `--review` and without a decisions block: step 1 only, the ready points listed; nothing
+written, no decision recorded. With a decisions block: steps 1 to 3 only, see "Decisions block".
 
 1. **List** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-learn/scripts/learn-list --ready --by-file` (`--all`: without `--ready`, every pending point,
-   including those seen only once; `--kind` filters): the points grouped by target file. Nothing → say so, end.
+   including those seen only once; `--kind` filters): the points grouped by target file. `--key K`:
+   `learn-list --key K --by-file` instead, that one point, ready or not (`--key` and `--all` or `--kind` together:
+   usage error in one line, end). A decisions block lists the points it names the same way (`--key` for each, so a
+   point seen once is found). Nothing → say so, end.
 2. **Locate** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-setup/scripts/adorno-source` → the personal layer. For each point, read the targeted file
    (`local/src/skills/adorno-profile/references/<file>`, `…/adorno-voice/references/voice.md` or
    `local/src/instructions/20-owner.md`): is the principle already there, partly, or contradicted?
@@ -22,7 +26,10 @@ Input: $ARGUMENTS
      such, with both versions;
    - the choice: **accept all**, or **remove points** (named by key): the rest of the diff is accepted, and each
      removed point then takes, on its own, **rephrase** (you dictate, its new diff is shown), **later** or
-     **reject**.
+     **reject**. With a decisions block, each point's choice is already filled in (see below).
+
+   With a decisions block, every file's diff is shown first, then one confirmation for all of them. Nothing is
+   written and no `learn-decide` runs before it.
 4. **Write** what is accepted, in the personal layer file only (never in a tracked file of the adorno repo). Then,
    after the write, `learn-rules --dir <local>/src/skills/adorno-profile/references` (`local` from step 2)
    gives the id of the rule each point landed in, and each accepted point is recorded with
@@ -32,6 +39,48 @@ Input: $ARGUMENTS
    want.
 5. **Apply** — `<source>/bin/kit check`, then `<source>/bin/kit install --global` (and the repos installed
    separately, if any). Report: what changed, file by file.
+
+## Decisions block
+
+A block of plain text pasted in the input (the viewer's "Copy decisions" produces it; the viewer itself stays
+read-only). It is only a proposal: the session's confirmation, in this workflow, is the one thing that leads to a write
+or a `learn-decide`. No script reads the block.
+
+Format, version 1: a first line `adorno-decisions v1`, then one line per decision. It carries keys, ids, verbs and
+the owner's notes only, never a point's observation or proposal (those come from `learn-list`).
+
+```
+adorno-decisions v1
+point later-thing accept
+point no-any reject: too strict for generated code
+point batch-reads rephrase: Batch the reads of a loop in one query, then a map.
+point page-size later: after the pagination work
+rule personality#opinion-after-the-source contradicts process#verifier-d-abord-la-source
+rule process#challenge-the-input-2 duplicate-of process#challenge-the-input
+rule process#challenge-the-input-2-2 obsolete: the first rule says it already
+```
+
+- `point <key> accept|reject|later [: note]`: the choice for that point. `rephrase: <note>` takes the note as the
+  sentence you would dictate; its new diff is shown.
+- `rule <id> duplicate-of <id>`, `rule <id> contradicts <id>`, `rule <id> obsolete [: note]`: a tag on a rule of
+  `learn-rules`. The note of `obsolete` is the owner's reason for a removal.
+
+How it runs:
+
+1. **Check** each line before anything else. Reported, never applied, never guessed: a malformed line or a first
+   line other than `adorno-decisions v1`; a key `learn-list --key` does not return (unknown, or already decided); a
+   rule id `learn-rules` does not list. The rest of the block goes on.
+2. **Pre-fill** the diff of step 3: `accept` puts the point in the accepted part, `reject`, `later` and `rephrase`
+   are the choice of a removed point (the note becomes the `learn-decide` note, or the dictated sentence). A point
+   of the list the block does not name keeps the normal choice.
+3. **Rule tags** run the checks of `--review` step 4 on the tagged rules only, each finding anchored on `file:line`
+   on both sides, shown with its proposed diff in the same confirmation. A tag is a reason, not an order: a
+   rule never cited in the run journals is flagged, never removed on that ground alone.
+4. **Confirm** once, after all the diffs and the report of what was not applied. Then write and record as in steps 4
+   and 5. Without confirmation: nothing is written, no `learn-decide`.
+
+`--unattended` with a block: steps 1 to 3, then the report (the diffs, the lines not applied). Nothing is written, no
+decision is recorded, no `kit install`; the report stays local, as for `--review`.
 
 ## `--review`
 
