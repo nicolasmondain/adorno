@@ -51,6 +51,14 @@ check_next '(.ready | map(.name)) == ["build"]'
 [ ! -e state.json ]
 
 echo "syntax, cycles and unknown ids"
+for invalid in 'workflow: workflow:feature:build\nsteps: []' '{workflow: workflow:feature:build,\n steps: bad}' \
+  '\nworkflow: workflow:feature:build'; do
+  printf '# Plan\n%b\n' "$invalid" >run-plan.yaml
+  reject 2 "$NEXT" --check run-plan.yaml
+  grep -q 'line 3: expected a nonempty steps list' "$TMP/err"
+  reject 2 "$NEXT" .
+  grep -q 'line 3: expected a nonempty steps list' "$TMP/err"
+done
 for line in 'needs: [ghost]' 'when: ghost.status == done' 'when: unknown()' 'when: always or bad' \
   'when: never and' 'when: a.status == pending' 'id: b' 'needs: a' 'when: b.verdict == pass'; do
   printf 'steps:\n  - id: a\n  - id: b\n    %s\n' "$line" >run-plan.yaml

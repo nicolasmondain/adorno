@@ -131,12 +131,14 @@ def read_plan(text):
             raise ValueError(f"line {line}: missing value")
         return block()
 
+    first_line = lines[0][0] if lines else 1
     lines.reverse()
     data = block() if lines else {}
     if lines:
         raise ValueError(f"line {lines[-1][0]}: unexpected indentation")
     if not isinstance(data, dict) or not isinstance(data.get("steps"), list) or not data["steps"]:
-        raise ValueError("line 1: expected a nonempty steps list")
+        line = getattr(data, "lines", {}).get("steps", first_line)
+        raise ValueError(f"line {line}: expected a nonempty steps list")
     return data
 
 
