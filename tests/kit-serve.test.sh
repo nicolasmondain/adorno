@@ -377,8 +377,35 @@ echo "a finding's rules"
 # the memory journals, in a runs folder of their own: the counts of the three journals above stay as they are
 MEM="$TMP/runs-memory"; M1="memory-20260201T100000-4000-1"; M2="memory-20260202T090000-4001-1"; mkdir -p "$MEM"
 cp -R "$FIX/$M1" "$FIX/$M2" "$MEM/"
+echo '{"source":"unavailable","session":"private-session","started":"2026-02-01T10:00:00Z"}' >"$MEM/$M1/usage.json"
 "${KIT[@]}" serve --port 0 --runs "$MEM" >"$TMP/url4" 2>"$TMP/serve4.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url4")"
+status 200 /api/usage
+expect_jq "unavailable usage, no session identifier exposed" '.runs == 1 and .usd == null and (tostring | contains("private-session") | not)'
+cli="$("$ROOT/src/skills/adorno-github/scripts/run-usage" report --runs "$MEM")"
+jq -en --argjson cli "$cli" --argjson api "$out" '$cli == $api' >/dev/null && ok "same report as CLI" || ko "usage differs"
+status 200 "/api/usage?runs=/elsewhere"
+expect_jq "the request cannot change the root" '.runs == 1'
+status 403 /api/usage -H 'Host: bad.invalid'
+for damage in '.source = "unavailable"' '.source = "error"' 'del(.session_usage)'; do
+  jq "$damage" "$ROOT/tests/fixtures/review-analysis/run/usage.json" >"$MEM/$M1/usage.json"
+  status 500 /api/usage
+  expect_jq "contradictory or incomplete measurement: $damage" '. == {"error":"could not read"}'
+done
+echo '{"totals":{"usd":1},"session_usage":{"messages":0,"models":{}},"agents":[{"type":"private-agent","usd":1,
+  "tokens":{"input":0,"cache_read":0,"cache_write":0,"output":1}}]}' >"$MEM/$M1/usage.json"
+status 500 /api/usage
+expect_jq "incomplete agent yields a generic error" '. == {"error":"could not read"}'
+mv "$MEM/$M1/usage.json" "$TMP/rejected"
+failed="$TMP/.agent-run/failure"; mkdir -p "$MEM/failed" "$failed"
+jq -cn --arg dir "$failed" '{type:"run.begin",session:"fixture",t:"2026-01-01T12:00:00.152Z",dir:$dir},
+  {type:"run.end",outcome:"stopped"}' >"$MEM/failed/events.jsonl"
+echo '{"source":"error","error":"private detail","started":"2026-01-01T12:00:00Z","ended":"2026-01-01T12:10:00Z",
+  "summary":"usage not recorded (run-usage failed)","overlap":false}' >"$failed/usage.json"
+status 200 /api/usage
+expect_jq "count an external collection error without exposing the failure detail" \
+  '.runs == 1 and .outcomes.stopped == {runs:1, usd:null} and .usd == null and .session.usd == null
+   and (.warning | contains("no measured usage")) and (tostring | contains("private detail") | not)'
 status 200 "/api/runs/$M1"
 expect_jq "a finding keeps the profile rules it names, at every stage; one that names none has no rules key" \
   '[.events[] | select(.type == "finding") | [.d.stage, .d.rules]]
