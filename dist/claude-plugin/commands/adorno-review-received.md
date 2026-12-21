@@ -27,6 +27,11 @@ level, and what step 7 leaves open.
 
 A lower repo `max_level` always wins.
 
+When dispatched by `workflow:day:triage`, target only its one PR. In steps 1–2, even with an explicit PR,
+filter fresh `pending` through `watch-seen` and intersect it with the queued IDs. If the PR is no longer yours,
+is a draft or has no matching IDs, skip it. Use only that intersection for triage and marking. Omit the
+full-sweep `touch` in step 10. Standalone targeting below stays unchanged.
+
 1. **Target** — with no argument: `pr-status --ready` (no drafts, no archived; most recently updated first), then `pr-feedback-fetch` on each `registered` PR.
    **Keep only what is new**: `pr-feedback-fetch owner/repo#N | jq .pending | ${CLAUDE_PLUGIN_ROOT}/skills/adorno-watch/scripts/watch-seen filter
    review-received -` — `pending` lists what needs a reply plus a red CI, each keyed by its last activity (a new reply

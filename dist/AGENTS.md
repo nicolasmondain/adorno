@@ -275,6 +275,7 @@ runs: a file counts only if `--expect` lists it and it declares the agent expect
 Each one is a command of the same name (without native commands: the skill of the same name).
 
 - `workflow:ci:red` (`/adorno-ci-red`) — Handles a red CI on a PR
+- `workflow:day:triage` (`/adorno-day-triage`) — Rank requested reviews, new feedback, red CI, Slack mentions and assigned Notion pages in one daily queue
 - `workflow:feature:build` (`/adorno-feature-build`) — Take a feature end to end
 - `workflow:feature:refactor` (`/adorno-feature-refactor`) — Restructure code end to end without changing its behavior
 - `workflow:issue:fix` (`/adorno-issue-fix`) — Fix a bug from a GitHub issue, a Slack thread, a Notion page, a prompt or a validated spec, with or without a 

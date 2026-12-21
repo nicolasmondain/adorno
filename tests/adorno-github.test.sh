@@ -30,6 +30,86 @@ expect_jq() {  # expect_jq NAME FILTER (evaluated on $out, must be true)
   if jq -e "$2" >/dev/null 2>&1 <<<"$out"; then ok "$1"; else ko "$1" "$2 on: $out"; fi
 }
 
+echo "day queue"
+DAY="$TMP/day"; mkdir -p "$DAY"
+jq '.data.search.nodes |= (.[0:2] | map(.pending.totalCount = 0 | .reviews.nodes = []))' \
+  "$FAKE_FIX/review-requested.json" >"$DAY/review-requested.json"
+jq '.data.search.nodes |= .[0:1] | .data.search.nodes[0].commits.nodes[0].commit.statusCheckRollup.state = "FAILURE"' \
+  "$FAKE_FIX/status.json" >"$DAY/status.json"
+jq '.data.repository.pullRequest |= (.reviews.nodes = [] | .comments.nodes = [] | .reviewThreads.nodes = [])' \
+  "$FAKE_FIX/feedback.json" >"$DAY/feedback.json"
+expect_exit 0 "collect two requests and one red CI before opening a run" -- \
+  env FAKE_FIX="$DAY" FAKE_LOG="$DAY/log" "$S/day-queue"
+expect_jq "one row per PR" 'length == 3 and (map(.kind) | sort) == ["ci","review","review"]'
+expect_jq "CI alone has no waiting reviewer" 'any(.[]; .kind == "ci" and .who_waits == null)'
+printf '%s\n' "$out" >"$DAY/queue.json"
+jq 'to_entries | map({index: .key, workflow: (if .value.kind == "ci" then "workflow:ci:red" else "workflow:pr:review" end), why: "waiting"}) | reverse' \
+  "$DAY/queue.json" >"$DAY/triage.json"
+expect_exit 0 "report is the default" -- "$S/day-plan" "$DAY/queue.json" --triage "$DAY/triage.json"
+expect_jq "all three ranked, CI first" '.action == "report" and (.items | length) == 3 and .items[0].ref == "acme/docs#42"'
+if grep -Eq 'mutation|POST|PATCH|DELETE' "$DAY/log" || [ -d "$KH/runs/active" ]; then
+  ko "no GitHub write or run"
+else ok "no GitHub write or run"; fi
+jq '.[0].workflow = "workflow:issue:fix"' "$DAY/triage.json" >"$DAY/bad.json"
+expect_exit 2 "the ranker cannot change the route" -- "$S/day-plan" "$DAY/queue.json" --triage "$DAY/bad.json"
+jq '.[1] = .[0]' "$DAY/triage.json" >"$DAY/bad.json"
+expect_exit 2 "a duplicate or missing rank is refused" -- "$S/day-plan" "$DAY/queue.json" --triage "$DAY/bad.json"
+jq '.data.search.nodes[0].repository.nameWithOwner = "unknown/repo"' "$DAY/review-requested.json" >"$DAY/requests"
+mv "$DAY/requests" "$DAY/review-requested.json"
+jq '.data.repository.pullRequest |= (
+  .reviewThreads.nodes[0].comments.nodes += [{id:"C4",author:{login:"dana"}}]
+  | .comments.nodes[2].author = {login:"erin"}
+  | .comments.nodes += [(.comments.nodes[2] | .id = "seen" | .author.login = "already-handled")])' \
+  "$FAKE_FIX/feedback.json" >"$DAY/feedback.json"
+"$ROOT/src/skills/adorno-watch/scripts/watch-seen" mark review-received "acme/docs#42/comment/seen" >/dev/null
+printf '%s\n' '[{"id":"s1","ts":"1700000000","text":"old"},{"id":"s2","ts":"1700000123","text":"help","user":"U1"}]' >"$DAY/mentions.json"
+printf '%s\n' '[{"id":"n1","title":"task","assigned_by":"N1","last_edited":"2026-10-10T12:00:00Z"}]' >"$DAY/docs.json"
+"$ROOT/src/skills/adorno-watch/scripts/watch-seen" mark slack-mentions s1 >/dev/null
+expect_exit 0 "collect independent sources with partial history" -- env FAKE_FIX="$DAY" "$S/day-queue" "$DAY/mentions.json" "$DAY/docs.json"
+expect_jq "undeclared PR skipped, the other request kept" \
+  'any(.[]; .repo == "unknown/repo" and .skip == "undeclared repo") and any(.[]; .kind == "review" and .skip == null)'
+expect_jq "single feedback row owns red CI and only unseen watch IDs survive" \
+  '([.[]|select(.kind == "feedback" and any(.pending[]; .id | contains("/ci@")))] | length) == 1
+   and ([.[] | select(.repo == null) | .ref] | sort) == ["n1","s2"] and all(.[]; .kind != "ci")'
+expect_jq "only unseen review, last thread comment and conversation authors wait, even with red CI" \
+  'any(.[]; .kind == "feedback" and .who_waits == "carol, dana, erin" and all(.pending[]; keys == ["id"]))'
+
+expect_exit 0 "zero budget before ranking" -- "$S/day-plan" "$DAY/queue.json" --mode run --max-usd 0
+expect_jq "skip all three, no run started" '.action == "skip" and (.items|length) == 3 and all(.items[]; .skip == "budget")'
+expect_exit 2 "negative cap refused" -- "$S/day-plan" "$DAY/queue.json" --mode run --max-usd -1
+expect_exit 2 "bad cap refused" -- "$S/day-plan" "$DAY/queue.json" --mode run --max-usd nope
+printf '%s\n' '{"source":"claude-code","totals":{"usd":0.4}}' >"$DAY/first.json"
+printf '%s\n' '{"source":"claude-code","totals":{"usd":0.6}}' >"$DAY/next.json"
+printf '%s\n' '{"source":"unavailable"}' >"$DAY/missing.json"
+day_plan=("$S/day-plan" "$DAY/queue.json" --mode run --triage "$DAY/triage.json" --max-usd 1)
+expect_exit 0 "one completed run under budget" -- "${day_plan[@]}" --usage "$DAY/first.json"
+expect_jq "keep dispatching" '.action == "run" and .usd == 0.4'
+expect_exit 0 "cost reaches the cap" -- "${day_plan[@]}" --usage "$DAY/first.json" --usage "$DAY/next.json"
+expect_jq "stop dispatch" '.action == "skip" and .usd == 1'
+expect_exit 0 "a capped queue with missing usage" -- "${day_plan[@]}" --usage "$DAY/missing.json"
+expect_jq "unmeasurable cost stops dispatch" '.action == "skip" and .items[0].skip == "usage unavailable"'
+expect_exit 2 "a vanished usage file cannot become free" -- "${day_plan[@]}" --usage "$DAY/gone.json"
+
+day_cap=("$S/day-plan" "$DAY/queue.json" --mode run --triage "$DAY/triage.json" --max-usd 0.8)
+expect_exit 0 "one child file repeated" -- "${day_cap[@]}" --usage "$DAY/first.json" --usage "$DAY/first.json"
+expect_jq "the same child only counts once" '.action == "run" and .usd == 0.4'
+ln -s "$DAY/first.json" "$DAY/alias.json"
+expect_exit 0 "one child under two paths" -- "${day_cap[@]}" --usage "$DAY/first.json" --usage "$DAY/alias.json"
+expect_jq "an alias does not add a charge" '.action == "run" and .usd == 0.4'
+cp "$DAY/first.json" "$DAY/same-cost.json"
+expect_exit 0 "different children with identical costs" -- "${day_cap[@]}" --usage "$DAY/first.json" --usage "$DAY/same-cost.json"
+expect_jq "both children count" '.action == "skip" and .usd == 0.8'
+printf '%s\n' '{"source":"claude-code","totals":{"usd":0.1}}' >"$DAY/tenth.json"
+printf '%s\n' '{"source":"claude-code","totals":{"usd":0.7}}' >"$DAY/seven.json"
+printf '%s\n' '{"source":"claude-code","totals":{"usd":0.699999999}}' >"$DAY/below.json"
+expect_exit 0 "0.1 + 0.7 at a cap of 0.8" -- "${day_cap[@]}" --usage "$DAY/tenth.json" --usage "$DAY/seven.json"
+expect_jq "stop exactly at the decimal cap" '.action == "skip" and .usd == 0.8'
+expect_exit 0 "a charge below the same cap" -- "${day_cap[@]}" --usage "$DAY/tenth.json" --usage "$DAY/below.json"
+expect_jq "do not round up to the cap" '.action == "run" and .usd < 0.8'
+printf '%s\n' '{"source":' >"$DAY/incomplete.json"
+expect_exit 2 "an incomplete usage file stops planning" -- "${day_cap[@]}" --usage "$DAY/incomplete.json"
+expect_exit 2 "a queue is not a usage record" -- "${day_cap[@]}" --usage "$DAY/queue.json"
+
 echo "runs: no run, no write"
 printf 'Thanks\n' >"$TMP/norun.md"
 expect_exit 5 "no active run: a write is refused (fail closed)" -- "$S/pr-reply" acme/docs#42 T1 "$TMP/norun.md"

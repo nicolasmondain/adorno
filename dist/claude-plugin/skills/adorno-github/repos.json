@@ -546,6 +546,7 @@
     "agent:test:e2e": "deep",
     "agent:test:unit": "deep",
     "workflow:ci:red": "balanced",
+    "workflow:day:triage": "balanced",
     "workflow:feature:build": "balanced",
     "workflow:feature:refactor": "balanced",
     "workflow:issue:fix": "balanced",

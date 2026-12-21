@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Usage: day-plan QUEUE [--mode report|run] [--triage FILE] [--max-usd N] [--usage FILE]...
+# Validate the complete ranking before acting. Only the index, workflow and reason may come from the agent.
+. "$(dirname "$0")/_lib.sh"
+[ "$#" -gt 0 ] || die "day-plan needs queue.json" "$E_USAGE"
+queue="$1"; shift
+mode=report triage=/dev/null cap=null
+usage=()
+while [ "$#" -gt 0 ]; do
+  [ "$#" -ge 2 ] || die "missing value for $1" "$E_USAGE"
+  case "$1" in
+    --mode) mode="$2" ;;
+    --triage) triage="$2" ;;
+    --max-usd)
+      [[ "$2" =~ ^(0|[1-9][0-9]*)(\.[0-9]+)?$ ]] || die "--max-usd needs a non-negative number" "$E_USAGE"
+      cap="$2" ;;
+    --usage)
+      [ -f "$2" ] || die "missing usage file: $2" "$E_USAGE"
+      usage+=("$2") ;;
+    *) die "unknown option $1" "$E_USAGE" ;;
+  esac
+  shift 2
+done
+case "$mode" in report|run) ;; *) die "mode must be report or run" "$E_USAGE" ;; esac
+# Compare decimal charges before jq can round their sum below the cap.
+budget="$(python3 -I - "$cap" ${usage[@]+"${usage[@]}"} <<'PY'
+import json
+import os
+import sys
+from decimal import Decimal
+
+cap = None if sys.argv[1] == "null" else Decimal(sys.argv[1])
+spent = Decimal(0)
+seen = set()
+for path in sys.argv[2:]:
+    try:
+        with open(path, "rb") as file:
+            stat = os.fstat(file.fileno())
+            key = (stat.st_dev, stat.st_ino)
+            if key in seen:
+                continue
+            seen.add(key)
+            usage = json.load(file, parse_float=Decimal, parse_int=Decimal)
+    except (OSError, ValueError) as error:
+        sys.exit(f"day-plan: {path}: {error}")
+    if not isinstance(usage, dict):
+        sys.exit(f"day-plan: expected one usage object in {path}")
+    totals = usage.get("totals")
+    amount = totals.get("usd") if isinstance(totals, dict) else None
+    if (usage.get("source") != "claude-code" or usage.get("unpriced") or usage.get("overlap")
+            or usage.get("skipped_lines") or not isinstance(amount, Decimal) or amount < 0):
+        spent = None
+        break
+    spent += amount
+stop = cap is not None and (spent is None or spent >= cap)
+print(json.dumps({"usd": str(spent) if spent is not None else None, "stop": stop}))
+PY
+)" || die "invalid usage file" "$E_USAGE"
+jq -en --arg mode "$mode" --argjson budget "$budget" \
+  --slurpfile q "$queue" --slurpfile t "$triage" '
+  def route: {review: "workflow:pr:review", feedback: "workflow:review:received", ci: "workflow:ci:red",
+              mention: "workflow:slack:mentions", document: "workflow:notion:assigned"}[.kind];
+  $q[0] as $items | $t[0] as $ranks
+  | ($budget.usd | if . == null then null else tonumber end) as $usd
+  | if ($q|length) != 1 or ($items|type) != "array" then error("invalid queue")
+    elif $mode == "run" and $budget.stop then
+      {action: "skip", usd: $usd, items: ($items | map(.skip = (if $usd == null then "usage unavailable" else "budget" end)))}
+    elif ($t|length) != 1 or ($ranks|type) != "array" or ($ranks|map(.index)|sort) != [range($items|length)]
+    then error("rank every item once")
+    else {action: $mode, usd: $usd, items: [$ranks[] as $rank | $items[$rank.index]
+      | if ($rank|keys) != ["index","why","workflow"] or (route == null) or $rank.workflow != route
+           or ($rank.why|type) != "string" or ($rank.why|test("[\r\n]") or (test("\\S")|not))
+        then error("invalid workflow or reason") else . + {workflow: route, why: $rank.why} end]} end' \
+  || die "invalid queue or ranking" "$E_USAGE"
