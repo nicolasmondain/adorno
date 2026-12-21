@@ -431,6 +431,26 @@ expect_exit 2 "--key followed by an option" -- "$S/learn-list" --key --by-file
 rm "$F"
 expect_exit 2 "usage checked before the candidates file" -- "$S/learn-list" --key
 
+echo "the pinned decisions block"
+D="$MEMFIX/decisions.txt"
+if [ "$(head -n 1 "$D")" = "adorno-decisions v1" ]; then ok "versioned first line"; else ko "versioned first line"; fi
+cp "$MEMFIX/learn/candidates.json" "$F"
+"$S/learn-rules" --dir "$MEMFIX/skills/adorno-profile/references" | jq -r '.[].id' >"$TMP/ids"
+bad=""
+while read -r what id verb rest; do
+  case "$what $verb" in
+    "point accept"|"point reject:"|"point later:"|"point rephrase:")
+      [ "$("$S/learn-list" --key "$id" | jq length)" = 1 ] || bad="$bad $id" ;;
+    "rule duplicate-of"|"rule contradicts")
+      grep -qx "$id" "$TMP/ids" && grep -qx "$rest" "$TMP/ids" || bad="$bad $id" ;;
+    "rule obsolete:") grep -qx "$id" "$TMP/ids" || bad="$bad $id" ;;
+    *) bad="$bad [$what $id $verb]" ;;
+  esac
+done < <(tail -n +2 "$D")
+if [ -z "$bad" ]; then ok "every line: a known kind, an open point or a profile rule"; else ko "every line known" "$bad"; fi
+kinds="$(tail -n +2 "$D" | awk '{print $1 " " $3}' | sort -u | tr '\n' ',')"
+want="point accept,point later:,point reject:,point rephrase:,rule contradicts,rule duplicate-of,rule obsolete:,"
+if [ "$kinds" = "$want" ]; then ok "each decision kind once at least"; else ko "each decision kind" "$kinds"; fi
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

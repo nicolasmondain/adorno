@@ -1,0 +1,8 @@
+adorno-decisions v1
+point later-thing accept
+point no-any reject: too strict for generated code
+point batch-reads rephrase: Batch the reads of a loop in one query, then a map.
+point page-size later: after the pagination work
+rule personality#opinion-after-the-source contradicts process#verifier-d-abord-la-source
+rule process#challenge-the-input-2 duplicate-of process#challenge-the-input
+rule process#challenge-the-input-2-2 obsolete: the first rule says it already
