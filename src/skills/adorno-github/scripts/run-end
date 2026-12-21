@@ -45,7 +45,7 @@ dir="$(jq -r '.dir' <<<"$run")"
 ended="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 err="$(mktemp)"; trap 'rm -f "$err"' EXIT
 # ADORNO_JOURNAL=0: the grant is gone, so run-usage's own call would land in another run of the session
-if ! usage="$(ADORNO_JOURNAL=0 "$(dirname "$0")/run-usage" collect --session "$(jq -r '.session // ""' <<<"$run")" \
+if ! usage="$(ADORNO_JOURNAL=0 ADORNO_RUN_END=1 "$(dirname "$0")/run-usage" collect --session "$(jq -r '.session // ""' <<<"$run")" \
        --since "$(jq -r '.started' <<<"$run")" --until "$ended" 2>"$err")"; then
   log "usage of run $id not recorded: $(tr '\n' ' ' <"$err")"
   usage="$(jq -n --arg e "$(cat "$err")" --arg s "$(jq -r '.started' <<<"$run")" --arg u "$ended" \
@@ -59,7 +59,15 @@ overlap="$(jq -nR --argjson run "$run" --argjson active "$(active_runs)" '
   | $s != "" and (any($active[]; .id != $run.id and .session == $s)
                   or any(inputs | fromjson? | select(type == "object");
                          .id != $run.id and .session == $s and (.ended | type == "string" and . > $run.started)))' "$index")"
-usage="$(jq --argjson o "$overlap" '. + {overlap: $o}' <<<"$usage")"
+# A later prompt can switch models. Prefer the launch observation and report at most one warning.
+notice="$(jq -r -L "$ADORNO_GITHUB_DIR" --argjson run "$run" '
+  include "session-tier";
+  $run.session_check as $check | select($check)
+  | ($check.above // first(._session_models[]? | above_tier($check.tier; $check.aliases) | select(.))) as $model
+  | ($run.workflow | ltrimstr("workflow:") | gsub(":"; "-")) as $slug
+  | "Session: \($model), declared \($check.tier): start it with /adorno-\($slug) or set the scheduler\u0027s model"' \
+  <<<"$usage")" || { log "session model unavailable"; notice=""; }
+usage="$(jq --argjson o "$overlap" 'del(._session_models) + {overlap: $o}' <<<"$usage")"
 mkdir -p "$dir"
 usage_file="$dir/usage.json"
 if [ -n "$journal" ] && ! [ "$dir" -ef "$journal" ]; then
@@ -79,14 +87,6 @@ jq -c --argjson run "$run" --arg usage_file "$usage_file" \
   session: ($run.session // ""), started: $run.started, ended, source, duration_s, overlap, usd: .totals.usd,
   tokens: .totals.tokens, agents: [(.agents // [])[] | {type, model, usd}]}' <<<"$usage" >>"$index"
 line="Cost: $(jq -r '.summary' <<<"$usage")"
-# A later prompt can switch models. Prefer the launch observation and report at most one warning.
-notice="$(jq -r -L "$ADORNO_GITHUB_DIR" --argjson run "$run" '
-  include "session-tier";
-  $run.session_check as $check | select($check)
-  | ($check.above // first(.session_usage.models // {} | keys[] | above_tier($check.tier; $check.aliases) | select(.))) as $model
-  | ($run.workflow | ltrimstr("workflow:") | gsub(":"; "-")) as $slug
-  | "Session: \($model), declared \($check.tier): start it with /adorno-\($slug) or set the scheduler\u0027s model"' \
-  <<<"$usage")" || { log "session model unavailable"; notice=""; }
 [ -n "$status" ] || { [ -f "$dir/status.md" ] && status="$dir/status.md"; }
 [ -z "$status" ] || printf '\n%s\n' "${notice:+$notice$'\n'}$line" >>"$status"
 jq --arg line "$line" --arg notice "$notice" --arg status "$status" --arg usage_file "$usage_file" \

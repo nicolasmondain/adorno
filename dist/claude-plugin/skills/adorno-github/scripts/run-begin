@@ -110,10 +110,11 @@ session_check() {
     include "session-tier";
     $registry[0] as $reg
     | ($models // $reg.defaults.models) as $config
-    | ($config.workflows[$workflow] // $reg.declared_models[$workflow]
-       | if type == "object" then .model // .tier else . end) as $tier
     | (($reg.tiers.claude // {}) + ($config.tiers.claude // {})) as $aliases
-    | select($tier != null and $tier != "inherit" and $aliases[$tier] != null)
+    | ($config.workflows[$workflow] // $reg.declared_models[$workflow]
+       | if type == "object" then .model // .tier else . end
+       | if IN(tier_order[]) then . else model_tier($aliases) end) as $tier
+    | select($tier != null and $aliases[$tier] != null)
     | reduce inputs as $line (null;
         ($line | fromjson? // null) as $row
         | if ($row | type) != "object" then null

@@ -260,6 +260,7 @@ echo "runs: usage"
 mkdir -p "$HOME/.claude"; cp -R "$ROOT/tests/fixtures/claude-projects" "$HOME/.claude/projects"
 U() { "$S/run-usage" collect --session sess-usage --since 2026-11-10T10:00:00Z --until "$1"; }
 expect_exit 0 "usage of a session window" -- U 2026-11-10T10:30:00Z
+expect_jq "the public collector excludes private advisory evidence" 'has("_session_models") | not'
 expect_jq "... duplicate lines of one message counted once, out-of-window messages and agents left out" \
   '.source == "claude-code" and .session_usage.messages == 1 and .totals.messages == 3 and .totals.agents == 1
    and .totals.tokens == {input: 20, cache_write: 4000, cache_read: 210000, output: 3500, total: 217520}'
@@ -404,7 +405,10 @@ project="$HOME/.claude/projects/-work-acme-docs"
 turn="$project/sess-tier.jsonl"
 head -1 "$project/sess-usage.jsonl" >"$turn"
 jq '.repos["acme/strict"].models.workflows["workflow:feature:build"] = {tier:"deep"}
+  | .repos["acme/strict"].models.workflows["workflow:test:native"] = "claude-sonnet-5-5"
+  | .repos["acme/strict"].models.workflows["workflow:test:alias"] = {model:"haiku"}
   | .repos["acme/app"].models.tiers.claude.balanced = "opus"
+  | .repos["acme/app"].models.workflows["workflow:test:ambiguous"] = "opus"
   | .declared_models["workflow:test:inherit"] = "inherit"' "$TMP/declared.json" >"$TMP/tier.json"
 reg "$TMP/tier.json"
 tier_run() {
@@ -428,7 +432,11 @@ quiet_tier() {
   expect_jq "no advisory or new status file" '.session_notice == null and .status == null'
 }
 quiet_tier "the latest session turn is on tier" workflow:feature:build acme/docs
+quiet_tier "on the declared native model" workflow:test:native acme/strict
 quiet_tier "a lower tier" workflow:pr:review acme/docs
+expect_exit 0 "native alias in a workflow override" -- tier_run workflow:test:alias acme/strict
+expect_exit 0 "close a session above Haiku" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "Sonnet exceeds the alias tier" '.session_notice | startswith("Session: claude-sonnet-5-5, declared fast:")'
 expect_exit 0 "start on the declared tier" -- tier_run workflow:feature:build acme/docs
 tier_id="$(jq -r .id <<<"$out")"; tier_status="$(jq -r .dir <<<"$out")/status.md"
 printf '# Status\n' >"$tier_status"
@@ -437,8 +445,12 @@ expect_exit 0 "an expensive turn later in the run" -- "$S/run-end" "$tier_id"
 expect_jq "the report includes the later drift" ".session_notice == \"$notice\""
 [ "$(grep -Fxc "$notice" "$tier_status")" = 1 ] && ok "one warning in the default status" || ko "later drift"
 head -1 "$project/sess-usage.jsonl" >"$turn"
+expect_exit 0 "native ID in a workflow override" -- tier_run workflow:test:native acme/strict
+expect_exit 0 "close a session above Sonnet" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "Opus exceeds the native ID tier" '.session_notice | startswith("Session: claude-opus-5-5, declared balanced:")'
 quiet_tier "a repo workflow override" workflow:feature:build acme/strict
 quiet_tier "a remapped tier" workflow:feature:build acme/app
+quiet_tier "a native alias shared by two tiers" workflow:test:ambiguous acme/app
 quiet_tier "inherit" workflow:test:inherit acme/docs
 quiet_tier "no declaration" workflow:test:unknown acme/docs
 echo '{"type":"user","message":{"content":"new prompt"}}' >>"$turn"
@@ -446,6 +458,17 @@ quiet_tier "a new prompt has no response yet" workflow:feature:build acme/docs
 head -1 "$project/sess-usage.jsonl" >"$turn"
 echo '{broken' >>"$turn"
 quiet_tier "an incomplete turn" workflow:feature:build acme/docs
+sed -n '1s/opus/sonnet/gp' "$project/sess-usage.jsonl" >"$turn"
+expect_exit 0 "a sidechain shares the main transcript" -- tier_run workflow:feature:build acme/docs
+tier_id="$(jq -r .id <<<"$out")"; tier_status="$(jq -r .dir <<<"$out")/status.md"
+printf '# Status\n' >"$tier_status"
+head -1 "$project/sess-usage.jsonl" | jq -c '.timestamp = (now | todate)
+  | (.message.model = "claude-sonnet-5-5"), (.isSidechain = true | .message.id = "side")' >>"$turn"
+expect_exit 0 "close with only a higher sidechain turn" -- "$S/run-end" "$tier_id"
+expect_jq "no warning for the sidechain" '.session_notice == null and (.usage | startswith("Cost: "))'
+grep -q '^Cost: ' "$tier_status" && ! grep -q '^Session:' "$tier_status" && ok "only cost in status" || ko "sidechain notice"
+jq -e '.totals.messages == 2 and .totals.usd == 0.006 and .session_usage.messages == 2 and (has("_session_models") | not)' \
+  "$(jq -r .usage_file <<<"$out")" >/dev/null && ok "both turns billed, no private fields stored" || ko "sidechain usage"
 mkdir -p "$project/sess-tier/subagents"
 sed -n '1s/opus/sonnet/gp' "$project/sess-usage.jsonl" >"$turn"
 tier_id="$(tier_run workflow:feature:build acme/docs | jq -r .id)"
