@@ -11,7 +11,10 @@ model: balanced
 
 Input: {{args}}
 
-**Run** — as soon as checkpoint 1 is passed, by auto-continue or by your answer (before it, everything is read-only): `adorno-github/scripts/run-begin --workflow workflow:feature:build --mode auto --level <level of spec.md § Gate> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+**Run** — as soon as checkpoint 1 is passed, by auto-continue or by your answer (before it, everything is read-only): `adorno-github/scripts/run-begin --workflow workflow:feature:build --mode auto --level <level of spec.md § Gate> --repo owner/repo --dir <absolute spec folder>`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+
+On a validated folder with `state.json`, apply `adorno-run-plan` step 0 before routing or planning. Keep both plans
+and follow the remaining steps only. On a fresh plan, start marking at its first step, including the planner if listed.
 
 `--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
@@ -51,4 +54,4 @@ Input: {{args}}
 6. **Follow** — `workflow:pr:watch` until the PR is ready (checkpoint 2: the merge, by the user).
 
 At every stop (blocking deviation, cap, missing permission, escalation to the spec): `status.md` says where and why,
-and the command to resume.
+and how to resume with `/adorno-feature-build <run folder>`, keeping the budget stop rules.

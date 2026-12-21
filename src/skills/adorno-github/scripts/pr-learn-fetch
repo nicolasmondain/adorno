@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Usage: pr-learn-fetch owner/repo#N review [REVIEW_URL] | replies
+# Only the signed-in author's comments. A pending review, or no unique matching review, is not a submission.
+. "$(dirname "$0")/_lib.sh"
+parse_ref "${1:-}"
+mode="${2:-}"
+case "$mode:$#" in review:2|review:3|replies:2) ;; *) die "expected owner/repo#N review [REVIEW_URL] | replies" "$E_USAGE" ;; esac
+conf="$(repo_conf "$REPO")"
+me="$(viewer_login)"
+[ -n "$me" ] && [ "$me" != null ] || die "cannot identify the signed-in user"
+dry=false; if dry_run; then dry=true; fi
+
+# Keep the owner projection in memory. A broken page must never look like deleted comments.
+mine() {
+  gh api "repos/$REPO/$1" --paginate | jq -cs --arg me "$me" '
+    if length == 0 or any(.[]; type != "array") or any(.[][]; (.user.login | type != "string" or length == 0))
+    then error("missing GitHub page or comment author") else
+      [ .[][] | select(.user.login == $me) ] end' || die "could not read $1"
+}
+review=null
+if [ "$mode" = review ]; then
+  review="$(mine "pulls/$NUM/reviews" | jq -c --arg url "${3:-}" '
+    map(select($url == "" or .html_url == $url))
+    | if length == 1 and (.[0].state | IN("COMMENTED","APPROVED","CHANGES_REQUESTED"))
+      then .[0] | {id,url:.html_url} else null end')" || die "could not select the review"
+  if [ "$review" = null ]; then echo '{"submitted":false}'; exit 0; fi
+  jq -e '(.id|type) == "number" and (.url|type) == "string" and .url != ""' <<<"$review" >/dev/null || die "invalid submitted review"
+fi
+footer="$(jq -r '.reply_footer // ""' <<<"$conf")"
+{
+  mine "pulls/$NUM/comments"
+  if [ "$mode" = replies ]; then mine "issues/$NUM/comments"; fi
+} | jq -es --argjson review "$review" --argjson dry "$dry" --arg footer "$footer" '
+  if length != (if $review then 1 else 2 end) then error("incomplete comments") else
+    {submitted:true, dryRun:$dry, review:$review, comments:[
+      .[][]
+      | if $review then
+          if (.pull_request_review_id | type != "number" or . <= 0 or . != floor) then error("missing review identity")
+          else select(.pull_request_review_id == $review.id) end
+        else . end
+      | if (.body|type) != "string" or (.html_url|type) != "string" or .html_url == "" or (.id|type) != "number"
+        then error("invalid comment") else . end
+      | {id,url:.html_url,body,path,line:(.original_line // .line),parent:.in_reply_to_id,created:.created_at}
+      | if $review then
+          if (.path|type) != "string" or (.line|type) != "number" then error("missing inline location") else . end
+        else .body |= (sub("\\s+$";"") | if $footer != "" then rtrimstr("\n\n"+$footer) else . end | sub("\\s+$";"")) end
+    ]} end' || die "could not read the comments"

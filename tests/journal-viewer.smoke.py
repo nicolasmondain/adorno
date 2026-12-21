@@ -1134,6 +1134,9 @@ def main(argv):
         check("the ready queue, in the server's order",
               queue.locator("tr[data-key]").evaluate_all("(rows) => rows.map((r) => r.dataset.key)")
               == [c["key"] for c in memory["candidates"]["items"]] != [])
+        check("automatic corrections are distinct from earlier agent notes",
+              "learn-diff" in queue.locator('tr[data-key="batch-reads"]').inner_text()
+              and queue.get_by_text("learn-diff", exact=True).count() == 1)
         check("... with the command that validates it, as text", queue.locator("p > code").text_content() == "/adorno-profile-learn")
         check("the memory files: profile, voice and auto-memory",
               view.locator("tr[data-kind]").evaluate_all("(rows) => rows.map((r) => r.dataset.kind)") == [f["kind"] for f in memory["files"]])

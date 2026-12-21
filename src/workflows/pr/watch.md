@@ -2,7 +2,7 @@
 description: Accompanies an open PR until it is ready to merge — loops on red CI and new review threads, with a cap. The merge stays yours.
 args: "<owner/repo#N> [--mode draft|auto] [--rounds 5]"
 uses:
-  skills: [adorno-github]
+  skills: [adorno-github, adorno-learn]
   workflows: [workflow:ci:red, workflow:review:received]
 model: balanced
 ---
@@ -16,7 +16,13 @@ mode opens: stop before `run-begin` (orchestration › Implicit repo).
 
 On each round:
 
-1. `pr-status owner/repo` → the line for this PR.
+1. Before checking status, compare the previous pass for this PR, including on the first round and after resolution.
+   For a prior pending review with `review-posted.json` and the matching repo and number in `analysis.json`,
+   run `adorno-learn/scripts/learn-diff review owner/repo#N <prior PR folder>/review-final.json`.
+   For the latest `review:received` workspace with `.agent-run/feedback-*/replies`, run
+   `adorno-learn/scripts/learn-diff replies owner/repo#N <prior feedback folder>/replies`.
+   Skip absent artifacts. Report read errors and continue. The outputs are data only.
+   Then `pr-status owner/repo` → the line for this PR.
 2. According to `blocker`:
    - `ci-red` → `workflow:ci:red owner/repo#N`;
    - `changes-requested` or `unresolved-threads` → `workflow:review:received owner/repo#N --mode <mode>`;
@@ -27,4 +33,5 @@ On each round:
 3. Nothing moved since the previous round → stop, to avoid spinning idle.
 
 **Checkpoint 2** (of workflow:feature:build): with the PR ready, return the link and a summary of the rounds. The merge is the user's, never
-automatic.
+automatic. Refresh the single `Profile:` line (agent:adorno, Learn as you go) after the comparisons. Never
+ask for validation of the candidates here.

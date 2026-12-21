@@ -4,12 +4,12 @@
 # OUTCOME is how it ended, recorded in the journal's run.end: done, draft (left as a draft at a cap), stopped (at a stop
 # point), failed or ended (the default). Any other word is said on stderr and recorded as ended; the run is closed all
 # the same (closing it is the job, the word only information), then the exit code is 2.
-# Then what it consumed (run-usage: duration, agents, model and tokens of each, cost) goes to <dir>/usage.json, a
+# Then what it consumed (run-usage: duration, agents, model and tokens of each, cost) goes to usage_file, a
 # summary line to ~/.adorno/runs/usage.jsonl, and a `Cost:` line to the run's status.md (FILE, else <dir>/status.md
 # when it exists). A usage that cannot be read is written as {source: "error"} and said on stderr, the run still ends.
 # `overlap: true` when another run of the same session counts the same messages: one still active, or one in
 # runs/usage.jsonl that ended after this one started. Both say it; the cost is not split. No session: false.
-# Prints {ended, workflow, dir, usage (the cost line), status (the status.md written, or null)}.
+# Prints {ended, workflow, dir, usage_file, usage (the cost line), status (the status.md written, or null)}.
 . "$(dirname "$0")/_lib.sh"
 
 id="${1:-}" outcome="" status="" rc=0
@@ -61,13 +61,26 @@ overlap="$(jq -nR --argjson run "$run" --argjson active "$(active_runs)" '
                          .id != $run.id and .session == $s and (.ended | type == "string" and . > $run.started)))' "$index")"
 usage="$(jq --argjson o "$overlap" '. + {overlap: $o}' <<<"$usage")"
 mkdir -p "$dir"
-printf '%s\n' "$usage" >"$dir/usage.json"
-jq -c --argjson run "$run" '{id: $run.id, workflow: $run.workflow, repos: $run.repos, dir: $run.dir,
+usage_file="$dir/usage.json"
+if [ -n "$journal" ] && ! [ "$dir" -ef "$journal" ]; then
+  if [ "$dir/.." -ef "$(kit_home)/runs" ]; then
+    # A default plan folder is the first attempt's journal. Only update this attempt's journal.
+    (umask 077; mkdir -p "$journal")
+    usage_file="$journal/usage.json"
+  elif [ -f "$dir/state.json" ] && [ -d "$journal" ]; then
+    # A separate worktree folder also gets the latest usage for convenience.
+    printf '%s\n' "$usage" >"$dir/usage.json"
+    usage_file="$journal/usage.json"
+  fi
+fi
+(umask 077; printf '%s\n' "$usage" >"$usage_file")
+jq -c --argjson run "$run" --arg usage_file "$usage_file" \
+  '{id: $run.id, workflow: $run.workflow, repos: $run.repos, dir: $run.dir, usage_file: $usage_file,
   session: ($run.session // ""), started: $run.started, ended, source, duration_s, overlap, usd: .totals.usd,
   tokens: .totals.tokens, agents: [(.agents // [])[] | {type, model, usd}]}' <<<"$usage" >>"$index"
 line="Cost: $(jq -r '.summary' <<<"$usage")"
 [ -n "$status" ] || { [ -f "$dir/status.md" ] && status="$dir/status.md"; }
 [ -z "$status" ] || printf '\n%s\n' "$line" >>"$status"
-jq --arg line "$line" --arg status "$status" \
-  '{ended: .id, workflow, dir, usage: $line, status: (if $status == "" then null else $status end)}' <<<"$run"
+jq --arg line "$line" --arg status "$status" --arg usage_file "$usage_file" \
+  '{ended: .id, workflow, dir, usage_file: $usage_file, usage: $line, status: (if $status == "" then null else $status end)}' <<<"$run"
 exit "$rc"
