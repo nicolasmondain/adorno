@@ -68,6 +68,7 @@ export function problem(entry, id) {
   if (NAMES_A_RULE.has(entry.verb) && !entry.of) return "choose the other rule";
   if (!NAMES_A_RULE.has(entry.verb) && entry.of) return `${entry.verb} names no other rule`;
   if (entry.of && entry.of === id) return "choose another rule than itself";
+  if (entry.of && !ID.rule.test(entry.of)) return "not a rule id the block can carry";
   const kind = VERBS.point.includes(entry.verb) ? "point" : "rule";
   if (id !== undefined && !ID[kind].test(id)) return `not a ${kind === "point" ? "key" : "rule id"} the block can carry`;
   return "";

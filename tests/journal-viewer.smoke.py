@@ -1529,12 +1529,13 @@ def main(argv):
             const { problem } = await import('/triage.js');
             return [problem({ verb: 'accept', note: 'x' }, 'no-any'), problem({ verb: 'duplicate-of', of: 'p#a' }, 'p#a'),
                     problem({ verb: 'obsolete', of: 'p#b' }, 'p#a'), problem({ verb: 'accept' }, 'No Key'), problem({ verb: 'obsolete' }, 'no-hash'),
-                    problem({ verb: 'contradicts', of: 'p#b' }, 'p#a')];
+                    problem({ verb: 'contradicts', of: 'P#B' }, 'p#a'), problem({ verb: 'contradicts', of: 'p#b' }, 'p#a')];
         }""")
         check("... and the block's grammar: no note where the verb takes none, a tag never names its own rule, only a tag names one,"
-              " a key or a rule id the block can carry",
+              " a key or a rule id the block can carry, the other rule's id too",
               grammar == ["accept takes no note", "choose another rule than itself", "obsolete names no other rule",
-                          "not a key the block can carry", "not a rule id the block can carry", ""], str(grammar))
+                          "not a key the block can carry", "not a rule id the block can carry", "not a rule id the block can carry", ""],
+              str(grammar))
 
         print("the decisions block")
         page.evaluate(f"localStorage.removeItem({DRAFT!r})")
