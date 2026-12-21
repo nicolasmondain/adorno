@@ -398,6 +398,61 @@ grep -qx 'run-usage report: ambiguous usage.json' "$TMP/err" && ok "explicit amb
 cp "$TMP/collection-error" "$shared/usage.json"
 expect_exit 2 "ambiguous external collection failure without a session" -- report
 grep -qx 'run-usage report: ambiguous usage.json' "$TMP/err" && ok "no guessed failure" || ko "misattributed failure"
+
+echo "runs: session tier"
+project="$HOME/.claude/projects/-work-acme-docs"
+turn="$project/sess-tier.jsonl"
+head -1 "$project/sess-usage.jsonl" >"$turn"
+jq '.repos["acme/strict"].models.workflows["workflow:feature:build"] = {tier:"deep"}
+  | .repos["acme/app"].models.tiers.claude.balanced = "opus"
+  | .declared_models["workflow:test:inherit"] = "inherit"' "$TMP/declared.json" >"$TMP/tier.json"
+reg "$TMP/tier.json"
+tier_run() {
+  env CLAUDE_CODE_SESSION_ID=sess-tier "$S/run-begin" --mode report --level L0 --max-usd 8 --workflow "$1" --repo "$2"
+}
+expect_exit 0 "a session above the workflow tier can start" -- tier_run workflow:feature:build acme/docs
+expect_jq "unchanged permissions and cap" '.level == "L0" and .dry_run and .max_usd == 8'
+tier_id="$(jq -r .id <<<"$out")"
+mkdir "$TMP/tier"; printf '# Status\n' >"$TMP/tier/status.md"
+sed -n '1s/opus/sonnet/gp' "$project/sess-usage.jsonl" >>"$turn"
+expect_exit 0 "close after a model switch" -- "$S/run-end" "$tier_id" --status "$TMP/tier/status.md"
+notice="Session: claude-opus-5-5, declared balanced: start it with /adorno-feature-build or set the scheduler's model"
+expect_jq "the report gets the model at launch and keeps the cost line" \
+  ".session_notice == \"$notice\" and (.usage | startswith(\"Cost: \"))"
+[ "$(grep -c '^Session:' "$TMP/tier/status.md")" = 1 ] && grep -Fxq "$notice" "$TMP/tier/status.md" \
+  && tail -1 "$TMP/tier/status.md" | grep -q '^Cost: ' && ok "one session line before cost" || ko "session line"
+quiet_tier() {
+  local id
+  id="$(tier_run "$2" "$3" | jq -r .id)"
+  expect_exit 0 "$1" -- "$S/run-end" "$id"
+  expect_jq "no advisory or new status file" '.session_notice == null and .status == null'
+}
+quiet_tier "the latest session turn is on tier" workflow:feature:build acme/docs
+quiet_tier "a lower tier" workflow:pr:review acme/docs
+expect_exit 0 "start on the declared tier" -- tier_run workflow:feature:build acme/docs
+tier_id="$(jq -r .id <<<"$out")"; tier_status="$(jq -r .dir <<<"$out")/status.md"
+printf '# Status\n' >"$tier_status"
+head -1 "$project/sess-usage.jsonl" | jq -c '.timestamp = (now | todate)' >>"$turn"
+expect_exit 0 "an expensive turn later in the run" -- "$S/run-end" "$tier_id"
+expect_jq "the report includes the later drift" ".session_notice == \"$notice\""
+[ "$(grep -Fxc "$notice" "$tier_status")" = 1 ] && ok "one warning in the default status" || ko "later drift"
+head -1 "$project/sess-usage.jsonl" >"$turn"
+quiet_tier "a repo workflow override" workflow:feature:build acme/strict
+quiet_tier "a remapped tier" workflow:feature:build acme/app
+quiet_tier "inherit" workflow:test:inherit acme/docs
+quiet_tier "no declaration" workflow:test:unknown acme/docs
+echo '{"type":"user","message":{"content":"new prompt"}}' >>"$turn"
+quiet_tier "a new prompt has no response yet" workflow:feature:build acme/docs
+head -1 "$project/sess-usage.jsonl" >"$turn"
+echo '{broken' >>"$turn"
+quiet_tier "an incomplete turn" workflow:feature:build acme/docs
+mkdir -p "$project/sess-tier/subagents"
+sed -n '1s/opus/sonnet/gp' "$project/sess-usage.jsonl" >"$turn"
+tier_id="$(tier_run workflow:feature:build acme/docs | jq -r .id)"
+head -1 "$project/sess-usage.jsonl" | jq -c '.timestamp = (now | todate)' >"$project/sess-tier/subagents/agent-one.jsonl"
+expect_exit 0 "only an expensive subagent" -- "$S/run-end" "$tier_id"
+expect_jq "the agent counts towards usage but never triggers a session advisory" \
+  '.session_notice == null and (.usage | contains("opus"))'
 reg "$ROOT/tests/fixtures/repos.json"
 
 # The overlap tests compare dates: pin them, never read the wall clock.

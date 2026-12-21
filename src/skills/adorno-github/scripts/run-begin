@@ -89,6 +89,41 @@ esac
 
 id="$(date -u +%Y%m%dT%H%M%S)-$$-$RANDOM"
 slug="$(printf '%s' "$workflow" | sed 's/^workflow://; s/:/-/g')"
+
+# The command's model can change on the next prompt. Capture the main session now, before any agents run.
+session="$(session_id)"
+session_check() {
+  local file main="" models=null
+  [[ "$session" =~ ^[A-Za-z0-9_-]+$ ]] || return 0
+  for file in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"/*/"$session.jsonl"; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    [ -z "$main" ] || return 0  # ambiguous session
+    main="$file"
+  done
+  # As in run-usage report, use the resolved repo when there is just one, otherwise the defaults.
+  if [ "${#repos[@]}" = 1 ] && [ "$rc" = 0 ]; then
+    models="$(jq -c '.models | {workflows, tiers}' <<<"$conf")"
+  fi
+  # shortcut: the last 256 KiB may miss a very large turn. Prefer a live model field if Claude exposes one.
+  tail -c 262144 "${main:-/dev/null}" | jq -cnR -L "$ADORNO_GITHUB_DIR" --slurpfile registry "$REGISTRY" \
+    --argjson models "$models" --arg workflow "$workflow" '
+    include "session-tier";
+    $registry[0] as $reg
+    | ($models // $reg.defaults.models) as $config
+    | ($config.workflows[$workflow] // $reg.declared_models[$workflow]
+       | if type == "object" then .model // .tier else . end) as $tier
+    | (($reg.tiers.claude // {}) + ($config.tiers.claude // {})) as $aliases
+    | select($tier != null and $tier != "inherit" and $aliases[$tier] != null)
+    | reduce inputs as $line (null;
+        ($line | fromjson? // null) as $row
+        | if ($row | type) != "object" then null
+          elif $row.isSidechain then .
+          elif $row.type == "assistant" then $row.message.model
+          elif $row.type == "user" then null
+          else . end)
+    | {tier:$tier, aliases:$aliases, above: above_tier($tier; $aliases)}'
+}
+check="$(session_check)" || { log "session model unavailable"; check=""; }
 # the run's journal (adorno-journal) is private: always under ~/.adorno/runs, even when --dir is inside a workspace
 journal="$(kit_home)/runs/$slug-$id"
 # the run's own folder is its journal's, private; with --dir, the writer makes the journal folder (private too) on
@@ -97,14 +132,15 @@ if [ -z "$dir" ]; then dir="$journal"; (umask 077; mkdir -p "$dir"); fi
 mkdir -p "$dir" "$(runs_dir)"
 case "$ttl" in *m) secs=$(( ${ttl%m} * 60 )) ;; *h) secs=$(( ${ttl%h} * 3600 )) ;; esac
 jq -n --arg id "$id" --arg w "$workflow" --arg m "$mode" --arg l "$level" --arg d "$deny" --argjson dry "$dry" \
-  --arg dir "$dir" --arg journal "$journal" --arg session "$(session_id)" --argjson exp "$(( $(date +%s) + secs ))" \
+  --arg dir "$dir" --arg journal "$journal" --arg session "$session" --argjson check "${check:-null}" --argjson exp "$(( $(date +%s) + secs ))" \
   --argjson watch "$watch" --argjson cap "$cap" --args '
   {id: $id, session: $session, workflow: $w, mode: $m, level: $l, deny: ($d | split(",") | map(select(. != "")) | unique),
    dry_run: $dry, repos: $ARGS.positional, max_usd: $cap, dir: $dir, journal: $journal, started: (now | todate),
    expires: $exp}
-  + (if $watch then {watch: true} else {} end)' \
+  + (if $watch then {watch: true} else {} end)
+  + (if $check then {session_check: $check} else {} end)' \
   ${repos[@]+"${repos[@]}"} >"$(runs_dir)/.$id.tmp"
 mv "$(runs_dir)/.$id.tmp" "$(runs_dir)/$id.json"
-jq '. + {expires_at: (.expires | todate)}' "$(runs_dir)/$id.json"
+jq 'del(.session_check) + {expires_at: (.expires | todate)}' "$(runs_dir)/$id.json"
 journal_event run.begin "$(jq '{workflow, mode, level, repos, dir, deny, dry_run}' "$(runs_dir)/$id.json")" --run "$id"
 ! journal_on || python3 "$JOURNAL_PY" prune || true  # old journals go as new ones come
