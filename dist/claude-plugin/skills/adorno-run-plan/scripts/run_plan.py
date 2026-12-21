@@ -142,6 +142,7 @@ def read_plan(text):
 
 ID = r"[A-Za-z0-9_][\w-]*"
 VERDICTS = ("pass", "fix", "block")
+MUTABLE = {"state.blockers > 0": "blockers", "areas": "areas"}
 
 
 def condition(text, line):
@@ -176,6 +177,7 @@ class Plan:
         data = read_plan(text)
         self.workflow = data.get("workflow")
         self.steps, self.needs, self.conditions, self.edges = {}, {}, {}, {}
+        self.inputs, verdict_lines = {}, {}
         named = any(isinstance(s, dict) and "id" in s for s in data["steps"])
         self.graph = any(isinstance(s, dict) and s.keys() & {"id", "when", "needs"} for s in data["steps"])
         lines, previous = {}, None
@@ -198,6 +200,13 @@ class Plan:
                 raise ValueError(f"line {loc.get('needs', line)}: needs must be an id list")
             self.needs[name] = needs + ([previous] if not named and previous else [])
             self.conditions[name], refs = condition(step.get("when", "always"), loc.get("when", line))
+            self.inputs[name] = set()
+            for group in self.conditions[name]:
+                for _, op, source, _ in group:
+                    if op in MUTABLE:
+                        self.inputs[name].add(MUTABLE[op])
+                    if op == "verdict":
+                        verdict_lines[source] = loc["when"]
             self.edges[name] = list(dict.fromkeys(self.needs[name] + refs))
             lines[name] = {n: loc.get("when", line) for n in refs}
             lines[name].update({n: loc.get("needs", line) for n in needs})
@@ -206,11 +215,25 @@ class Plan:
             for other, line in edges.items():
                 if other not in self.steps:
                     raise ValueError(f"line {line}: unknown id {other} in {name}")
+        for source, line in verdict_lines.items():
+            if not self.is_review(source):
+                raise ValueError(f"line {line}: {source} cannot produce a review verdict")
         try:
             self.order = list(TopologicalSorter(self.edges).static_order())
         except CycleError as error:
             cycle = error.args[1]
             raise ValueError(f"line {lines[cycle[1]].get(cycle[0], line)}: cycle {' -> '.join(cycle)}") from error
+
+    def is_review(self, name):
+        step = self.steps.get(name)
+        if not step:
+            return False
+        if "workflow" in step:
+            return step["workflow"] == "workflow:pr:review"
+        if "agent" in step or "parallel" in step:
+            agents = step.get("parallel", [step.get("agent")])
+            return isinstance(agents, list) and any(str(a).startswith("agent:review:") for a in agents)
+        return step.keys() <= {"id", "index", "name", "needs", "when"} and name.startswith("review")
 
     def validate_vars(self, facts):
         if not isinstance(facts, dict) or facts.keys() - {"areas", "blockers", "verdict"}:
@@ -223,19 +246,16 @@ class Plan:
         if not isinstance(verdicts, dict):
             raise ValueError("expected verdicts by review id")
         for name, verdict in verdicts.items():
-            step = self.steps.get(name, {})
-            agents = step.get("parallel", [step.get("agent", "")])
-            if not step or verdict not in VERDICTS or not (
-                    any(str(a).startswith("agent:review:") for a in agents) or
-                    ("agent" not in step and "parallel" not in step and name.startswith("review"))):
+            if not self.is_review(name) or verdict not in VERDICTS:
                 raise ValueError(f"invalid review id or verdict for {name}")
 
     def schedule(self, state):
         steps = state.get("steps", [])
-        facts = state.get("vars", {})
-        status = {s["name"]: s["status"] for s in steps}
+        current = state.get("vars", {})
+        progress = {s["name"]: s for s in steps}
         if not self.graph:
-            status = {name: s["status"] for name, s in zip(self.steps, steps) if s["status"] != "failed"}
+            progress = {name: s for name, s in zip(self.steps, steps) if s["status"] != "failed"}
+        status = {name: s["status"] for name, s in progress.items()}
 
         def matches(op, source, expected):
             if op == "status":
@@ -250,11 +270,15 @@ class Plan:
 
         ready, waiting, skipped = set(), {}, {}
         for name in self.order:
-            if status.get(name) in ("done", "failed"):
-                continue
-            if status.get(name) == "running":
-                waiting[name] = [name]
-                continue
+            started = status.get(name, "pending") != "pending"
+            facts = current
+            # Replay the same gate for interrupted and finished work. Only mutable inputs can have changed.
+            if started and self.graph:
+                inputs = progress[name].get("inputs", {})
+                self.validate_vars(inputs)
+                if inputs.keys() != self.inputs[name]:
+                    raise ValueError(f"invalid condition inputs for {name}")
+                facts = current | inputs
             impossible = next((n for n in self.needs[name] if status.get(n) in ("failed", "skipped")), None)
             if impossible:
                 skipped[name] = f"{impossible} {status[impossible]}"
@@ -266,18 +290,21 @@ class Plan:
                         for _, op, source, _ in group:
                             if op == "verdict" and status[source] == "done" and source not in facts.get("verdict", {}):
                                 on.append(f"{source}.verdict")
-                            if op in ("state.blockers > 0", "areas"):
-                                key = "areas" if op == "areas" else "blockers"
-                                if key not in facts:
-                                    on.append(key)
+                            if op in MUTABLE and MUTABLE[op] not in facts:
+                                on.append(MUTABLE[op])
                 if on:
                     waiting[name] = list(dict.fromkeys(on))
-                    continue
-                if any(all(neg != matches(op, src, val) for neg, op, src, val in group) for group in groups):
-                    ready.add(name)
-                    continue
-                skipped[name] = "condition false"
-            status[name] = "skipped"
+                elif not any(all(neg != matches(op, src, val) for neg, op, src, val in group) for group in groups):
+                    skipped[name] = "condition false"
+            if name in skipped or name in waiting:
+                if started:
+                    raise ValueError(f"step {name} started without satisfied prerequisites")
+                if name in skipped:
+                    status[name] = "skipped"
+            elif status.get(name) == "running":
+                waiting[name] = [name]
+            elif not started:
+                ready.add(name)
         return dict(ready=[step for key, step in self.steps.items() if key in ready],
                     waiting=[dict(id=n, on=waiting[n]) for n in self.steps if n in waiting],
                     skipped=[dict(id=n, why=skipped[n]) for n in self.steps if n in skipped],

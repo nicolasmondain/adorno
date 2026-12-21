@@ -447,7 +447,12 @@ if [ "$got" != 0 ] && grep -q "implicit.permissions.deny must list every action 
 cp "$ROOT/repos.yaml" "$SB/repos.yaml"
 for example in agents/core/router.md workflows/feature/refactor.md workflows/issue/fix.md; do
   # A second fenced plan must also be checked, with the line in the original document.
-  printf '\n   ```yaml\n   steps:\n     - {id: test, needs: [missing]}\n   ```\n' >>"$SB/src/$example"
+  printf '\n   ```yaml\n   {inputs: {steps: [unrelated]}}\n   ```\n' >>"$SB/src/$example"
+  if [ "$example" = agents/core/router.md ]; then
+    printf '\n   ```yaml\n   {steps: [{id: test, needs: [missing]}]}\n   ```\n' >>"$SB/src/$example"
+  else
+    printf '\n   ```yaml\n   steps:\n     - {id: test, needs: [missing]}\n   ```\n' >>"$SB/src/$example"
+  fi
   line="$(grep -n 'needs: \[missing\]' "$SB/src/$example" | cut -d: -f1)"
   expect_exit 1 "check run plan in $example" -- env ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check
   if grep -q "$example.*line $line: unknown id missing" "$TMP/err"; then ok "names the file, line and id"

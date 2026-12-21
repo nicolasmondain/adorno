@@ -85,6 +85,8 @@ then `or`. A false condition skips the step. No code runs from the plan.
 Record the facts used by conditions as soon as available, before ending their producer. For example,
 `run-mark set areas '["api","back"]'`, `run-mark set blockers 0` and `run-mark set review.verdict pass`
 for the merged result of the review step named `review`. Use the same `--run <id>` as the other marks.
+A completed review keeps its verdict. A started step keeps the blocker count and area names its condition
+used. Later updates affect pending steps only and cannot reopen an exhausted plan.
 
 Deliverable: `status.md` up to date and a five-line report — what is done, what was verified, where it stopped and
 why, what waits for the owner, and the cost line `run-end` printed.

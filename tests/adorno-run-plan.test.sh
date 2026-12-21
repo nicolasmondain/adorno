@@ -70,6 +70,15 @@ printf 'steps:\n  - {id: a, when: never}\n  - {id: b, needs: [a]}\n  - {id: c, n
 check_next '.done and (.skipped | map(.id)) == ["a","b","c"]'
 printf 'steps: [{id: one, when: areas has back.migration}, {id: two, when: state.blockers > 0}]\n' >run-plan.yaml
 check_next '(.done | not) and (.waiting | map(.on)) == [["areas"],["blockers"]]'
+for actor in 'agent: agent:feat:back' 'workflow: workflow:feature:build'; do
+  printf 'steps:\n  - {id: review_build, %s}\n  - id: ship\n    needs: [review_build]\n    when: review_build.verdict == pass\n' "$actor" >run-plan.yaml
+  reject 2 "$NEXT" --check run-plan.yaml
+  grep -q 'line 5' "$TMP/err"
+  reject 2 "$NEXT" .
+  grep -q 'line 5' "$TMP/err"
+done
+printf 'steps: [{id: ship, when: audit.verdict == pass}, {id: audit, agent: agent:review:code}]\n' >run-plan.yaml
+check_next '(.ready | map(.id)) == ["audit"] and .waiting[0].on == ["audit"]'
 echo "ok invalid plans"
 
 cat >run-plan.yaml <<'YAML'
@@ -98,6 +107,13 @@ begin() {
 }
 mark() { "$S/run-mark" "$@" --run "$rid" >/dev/null; }
 resume() { "$S/run-resume" . | jq -e "$1" >/dev/null || { echo "FAIL resume $1" >&2; exit 1; }; }
+reject_progress() {
+  cp state.json "$TMP/damaged"
+  resume '(.resumable | not) and .done == [] and .reason'
+  reject 2 "$NEXT" .
+  reject 1 mark set blockers 0
+  cmp "$TMP/damaged" state.json
+}
 echo "parallel marks, round attribution and resume"
 reject 2 "$S/run-mark" set blockers 0
 begin
@@ -118,6 +134,11 @@ resume '(.resumable | not) and .done == []'
 reject 2 "$NEXT" .
 git checkout -q -
 cp state.json "$TMP/mid-batch"
+for damage in '.steps[7]=(.steps[0] + {index:8,name:"unused"})' \
+  '.steps[3]=(.steps[1] + {index:4,name:"fix"})' '.steps[5]=(.steps[0] + {index:6,name:"report"})'; do
+  jq "$damage" "$TMP/mid-batch" >state.json
+  reject_progress
+done
 for damage in '.steps[1].name="api"' '.vars.areas=1' '.steps[2].status="done"' \
   '.workflow="workflow:issue:fix"' '.steps[2]=(.steps[1] + {index:3,name:"review"})'; do
   jq "$damage" "$TMP/mid-batch" >state.json
@@ -145,6 +166,13 @@ check_next '(.ready | length) == 0 and (.done | not)'
 mark step-end 3 review
 check_next '.done and .ready == [] and .waiting == [] and (.skipped | map(.id)) == ["fix","follow","report","alert","unused"]'
 resume '.resumable and .next == null and .done == [1,2,3]'
+cp state.json "$TMP/pass"
+reject 1 mark set review.verdict block
+reject 1 mark set blockers 1
+cmp "$TMP/pass" state.json
+check_next '.done and .ready == []'
+jq '.steps[3]=(.steps[1] + {index:4,name:"fix"})' "$TMP/pass" >state.json
+reject_progress
 cp "$TMP/running" state.json
 mark set review.verdict fix
 mark step-end 3 review
@@ -156,10 +184,18 @@ mark step-end 3 review
 cp state.json "$TMP/block"
 check_next '(.ready | map(.id)) == ["fix","alert"] and (.done | not)'
 cmp "$TMP/block" state.json
+mark step-begin 7 alert
+mark set blockers 0
+mark set areas '[]'
+resume '.resumable and .next.name == "alert"'
+mark step-end 7 alert
+check_next '(.ready | map(.id)) == ["fix"]'
+resume '.resumable and .done == [1,2,3,7]'
 cp "$TMP/running" state.json
 mark step-end 3 review --status failed
 check_next '(.ready | map(.id)) == ["report"]'
 mark step-begin 6 report
+resume '.resumable and .next.name == "report"'
 mark step-end 6 report
 check_next '.done and .ready == []'
 resume '.resumable and .next == null and .done == [1,2,6]'
@@ -190,4 +226,29 @@ mark step-begin 4 review
 mark step-end 4 review --status failed
 resume '.next.index == 4'
 check_next '.ready[0].index == 4 and .ready[0].merge == "strictest"'
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "only count the planner's slice table"
+mkdir single
+cd single
+cp "$TMP/legacy" run-plan.yaml
+printf '# | slice | agent | depends on | acceptance test\n---|---|---|---|---\n1 | api | a | - | x\n\n| # | risk |\n| 1 | retry |\n' >plan.md
+begin
+mark step-begin 1 plan
+mark step-end 1 plan --next slice-1
+mark step-begin 2 slice-1
+mark step-end 2 slice-1 --next review
+resume '.next == {index:3,name:"review"}'
+check_next '.ready[0].index == 3 and .ready[0].merge == "strictest"'
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "successful legacy tail without a pending successor"
+mkdir tail
+cd tail
+echo "steps: [patch, ship, watch]" >run-plan.yaml
+begin
+mark step-begin 1 patch
+mark step-end 1 patch
+check_next '.ready[0].name == "ship"'
+resume '.resumable and .next == {index:2,name:"ship"} and .done == [1]'
 "$S/run-end" "$rid" stopped >/dev/null

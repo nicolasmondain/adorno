@@ -31,13 +31,8 @@ def load(folder, fingerprint, plan):
     plan.validate_vars(state.get("vars", {}))
     if plan.workflow and plan.workflow != state["workflow"]:
         raise ValueError("workflow changed")
-    if plan.graph:
-        if [s["name"] for s in state["steps"]] != list(plan.steps):
-            raise ValueError("invalid graph steps")
-        status = {s["name"]: s["status"] for s in state["steps"]}
-        for name, needs in plan.needs.items():
-            if status[name] != "pending" and any(status[n] != "done" for n in needs):
-                raise ValueError("unsatisfied step dependency")
+    if plan.graph and [s["name"] for s in state["steps"]] != list(plan.steps):
+        raise ValueError("invalid graph steps")
     heads = set()
     for index, step in enumerate(state["steps"], 1):
         if (type(step["index"]) is not int or step["index"] != index
@@ -69,23 +64,28 @@ def load(folder, fingerprint, plan):
         missing = subprocess.run(["git", "rev-list", "--max-count=1", *commits, "--not", "HEAD"], capture_output=True)
         if missing.returncode or missing.stdout:
             raise ValueError("HEAD does not contain all done steps")
-    return state
+    return state, plan.schedule(state)
 
 
 def pending(index, name):
     return dict(index=index, name=name, status="pending", rounds=0, model=None, started=None, ended=None, head=None)
 
 
-def advance(state, plan, action, fields, model, status, following, now):
+def advance(state, plan, result, action, fields, model, status, following, now):
     steps = state["steps"]
     if action == "set":
         key, value = fields["key"], fields["value"]
         facts = state.setdefault("vars", {})
+        if key.endswith(".verdict"):
+            source = key.removesuffix(".verdict")
+            previous = facts.get("verdict", {}).get(source)
+            if previous and previous != value and steps[plan.steps[source]["index"] - 1]["status"] in ("done", "failed"):
+                raise ValueError("cannot change a finished review's verdict")
         try:
             if not plan.graph:
                 raise ValueError("variables require a graph plan")
             if key.endswith(".verdict"):
-                facts.setdefault("verdict", {})[key.removesuffix(".verdict")] = value
+                facts.setdefault("verdict", {})[source] = value
             elif key in ("areas", "blockers"):
                 facts[key] = json.loads(value)
             else:
@@ -94,6 +94,9 @@ def advance(state, plan, action, fields, model, status, following, now):
         except ValueError as error:
             print(f"run-mark: {error}", file=sys.stderr)
             sys.exit(2)
+        updated = plan.schedule(state)
+        if result["done"] and not updated["done"]:
+            raise ValueError("cannot reopen a finished plan")
         return
     if not plan.graph and action == "step-begin" and (not steps or steps[-1]["status"] == "done"):
         steps.append(pending(len(steps) + 1, fields["name"]))
@@ -108,9 +111,11 @@ def advance(state, plan, action, fields, model, status, following, now):
         if len(candidates) != 1:
             raise ValueError("select a single plan step (round --step INDEX)")
         step = candidates[0]
-        if action == "step-begin" and step["status"] != "running" and step["index"] not in (
-                s["index"] for s in plan.schedule(state)["ready"]):
-            raise ValueError("step is not ready")
+        if action == "step-begin" and step["status"] != "running":
+            if step["index"] not in (s["index"] for s in result["ready"]):
+                raise ValueError("step is not ready")
+            if plan.inputs[step["name"]]:
+                step["inputs"] = {key: state["vars"][key] for key in plan.inputs[step["name"]]}
     if action != "round" and (step["index"], step["name"]) != (fields["index"], fields["name"]):
         raise ValueError("unexpected step")
     if model:
@@ -137,15 +142,16 @@ def mark(folder, run, workflow, action, fields, model, status, following):
         fingerprint = hashlib.sha256(raw).hexdigest()
         plan = Plan(raw.decode())
         if path.exists() or path.is_symlink():
-            state = load(folder, fingerprint, plan)
+            state, result = load(folder, fingerprint, plan)
         else:
             steps = [pending(i, name) for i, name in enumerate(plan.steps, 1)] if plan.graph else []
             state = dict(v=1, workflow=workflow, plan_sha=fingerprint, steps=steps)
+            result = plan.schedule(state)
         if state["workflow"] != workflow or plan.workflow and plan.workflow != workflow:
             raise ValueError("workflow changed")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         state.update(run=run, updated=now)
-        advance(state, plan, action, json.loads(fields), model, status, following, now)
+        advance(state, plan, result, action, json.loads(fields), model, status, following, now)
         tmp = tempfile.NamedTemporaryFile(dir=folder, mode="w", delete=False)
         try:
             with tmp:
@@ -156,21 +162,40 @@ def mark(folder, run, workflow, action, fields, model, status, following):
             Path(tmp.name).unlink(missing_ok=True)
 
 
+def read_progress(folder):
+    raw = (folder / "run-plan.yaml").read_bytes()
+    # Legacy marks number each row in the planner's slice table, excluding any later risk tables.
+    table = folder / "plan.md"
+    count = 0
+    if b"per:" in raw and table.is_file():
+        rows = iter(table.read_text(encoding="utf-8").splitlines())
+        for row in rows:
+            if re.match(r"^\s*\|?\s*#\s*\|\s*slice\s*\|\s*agent\s*\|", row, re.I):
+                break
+        for row in rows:
+            if re.match(r"^\s*\|?\s*\d+\s*\|", row):
+                count += 1
+            elif count or not re.fullmatch(r"[ |:-]+", row):
+                break
+    plan = Plan(raw.decode(), count)
+    path = folder / "state.json"
+    if path.exists() or path.is_symlink():
+        state, result = load(folder, hashlib.sha256(raw).hexdigest(), plan)
+        return plan, state, result
+    return plan, {}, plan.schedule({})
+
+
 def resume(folder):
     if not (folder / "state.json").is_file():
         raise ValueError("no state")
-    plan = folder / "run-plan.yaml"
-    if not plan.is_file():
+    if not (folder / "run-plan.yaml").is_file():
         raise ValueError("no plan")
-    raw = plan.read_bytes()
-    parsed = Plan(raw.decode())
-    state = load(folder, hashlib.sha256(raw).hexdigest(), parsed)
+    plan, state, result = read_progress(folder)
     steps = state["steps"]
     done = [step["index"] for step in steps if step["status"] == "done"]
     step = steps[-1]
     next_step = None if step["status"] == "done" else dict(index=step["index"], name=step["name"])
-    if parsed.graph:
-        result = parsed.schedule(state)
+    if plan.graph:
         candidates = [s for s in steps if s["status"] == "running"]
         if not candidates:
             candidates = [steps[s["index"] - 1] for s in result["ready"]]
@@ -180,6 +205,11 @@ def resume(folder):
             raise ValueError(f"missing inputs: {result['waiting']}")
         else:
             next_step = None
+    elif next_step is None and result["ready"]:
+        following = result["ready"][0]
+        if not following.get("name"):
+            raise ValueError("incomplete plan, missing next step name")
+        next_step = dict(index=following["index"], name=following["name"])
     return dict(resumable=True, next=next_step, done=done, reason=None)
 
 
@@ -194,17 +224,8 @@ def plan_next(args):
         return dict(valid=True)
     if len(args) != 1 or args[0].startswith("-"):
         raise ValueError("usage: plan-next RUN_FOLDER | plan-next --check [FILE|-]")
-    folder = Path(args[0])
-    raw = (folder / "run-plan.yaml").read_bytes()
-    # Legacy marks number each slice in the planner's "# | slice | agent | ..." table separately.
-    table = folder / "plan.md"
-    slices = 1
-    if b"per:" in raw and table.is_file():
-        slices = len(re.findall(r"(?m)^[ \t]*\|?[ \t]*\d+[ \t]*\|", table.read_text(encoding="utf-8")))
-    plan = Plan(raw.decode(), slices)
-    path = folder / "state.json"
-    state = load(folder, hashlib.sha256(raw).hexdigest(), plan) if path.exists() or path.is_symlink() else {}
-    return plan.schedule(state)
+    _, _, result = read_progress(Path(args[0]))
+    return result
 
 
 if __name__ == "__main__":

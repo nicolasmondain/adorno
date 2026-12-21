@@ -42,7 +42,16 @@ def check_run_plans(items: dict) -> None:
             for block in re.finditer(r"^ *```ya?ml *\n(.*?)^ *``` *$", source, re.M | re.S):
                 example = textwrap.dedent(block[1])
                 if not re.search(r"^(steps:|workflow: +workflow:)", example, re.M):
-                    continue
+                    if not re.search(r"[{,]\s*steps:", example):
+                        continue
+                    # Check only outer flow mappings. A nested steps key can describe unrelated YAML.
+                    try:
+                        mapping = yaml.safe_load(example)
+                    except yaml.YAMLError:
+                        pass  # let plan-next report the syntax error on the original line
+                    else:
+                        if not isinstance(mapping, dict) or "steps" not in mapping:
+                            continue
                 example = "\n" * source.count("\n", 0, block.start(1)) + example
                 result = subprocess.run([validator, "--check"], input=example, capture_output=True, text=True)
                 if result.returncode:
