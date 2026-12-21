@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart TD
-  A["Workflow hands over: diff, specialists' candidates (review.json / consult), situation"] --> B["Load adorno-profile, adorno-voice, repo-conf, repo CLAUDE.md and .claude/rules"]
+  A["Workflow hands over: diff, specialists' candidates (review.json / consult), situation"] --> B["Load adorno-profile, adorno-voice, repo-conf, repo CLAUDE.md and rules from rules_dir"]
   B --> C{"Which situation?"}
   C -->|"1: own branch before PR"| S1["Gate: diff base...HEAD, verdict clean = no blocker"]
   C -->|"2: teammate PR"| S2["Diff against diffBase, stop if closed, draft or pending review exists"]

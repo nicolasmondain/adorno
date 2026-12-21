@@ -391,8 +391,8 @@ repos:
 ```
 
 **Vision.** `local/vision.md`: a few principles that apply on top of all agents, skills and workflows,
-copied into each at install (60 lines at most). Only a repo's rules (`CLAUDE.md`, `.claude/rules/`)
-override them on its code. A repo's `vision:` lines are added to it for that repo.
+copied into each at install (60 lines at most). Only `CLAUDE.md` and the rules in `rules_dir` override them on the
+repo's code. Set `rules_dir` relative to the repo root (default `.claude/rules`). A repo's `vision:` lines apply there.
 
 Order of authority: repo rules → vision → repo context → profile and voice → agent instructions → imported
 skills.

@@ -4,6 +4,7 @@
 # review) until a personal layer exists; with one, it is reported, never processed.
 #
 #   base             default branch (empty = read from GitHub)
+#   rules_dir        folder of authoritative rules, relative to the repository root
 #   install/test/lint/typecheck/e2e  commands; empty = detected by workflow:repo:onboard
 #   required_checks  CI checks to wait for (empty = all)
 #   reviewers        reviewers requested when a PR is opened (pr-open)
@@ -54,6 +55,7 @@
 
 defaults:
   base: null
+  rules_dir: .claude/rules
   branch_pattern: '^(feat|fix|perf|refactor|test|docs|style|build|ci|chore|revert)/[a-z0-9]+(-[a-z0-9]+)*$'
   resolve_threads: author
   reply_language: en

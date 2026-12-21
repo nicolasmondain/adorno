@@ -1,7 +1,7 @@
 # How the owner works
 
 > The always-on summary of how the owner of this setup works (identity: `owner` in `local/adorno.yaml`). The detail
-> is in the `adorno-profile` skill; the repo's letter in its `.claude/rules/`, which always wins. Template: your version
+> is in the `adorno-profile` skill. The repo's rules in `repo-conf` › `rules_dir` always win. Your version
 > lives in `local/src/instructions/20-owner.md` (git-ignored).
 
 ## Design
