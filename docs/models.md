@@ -101,6 +101,40 @@ really ran on, its tokens by kind and its cost from `repos.yaml` › `prices`) a
 so their runs record the duration only (`source: unavailable`). The same measure, taken during a run, enforces its
 cap: `run-budget` against `max_usd` ([setup › Permissions](setup.md#4-permissions)).
 
+### Comparing runs
+
+From the installed GitHub skill, use `scripts/run-usage report` to sum each recorded `usage.json` once. For example,
+
+```sh
+scripts/run-usage report --since 2026-11-01T00:00:00Z --until 2026-11-30T23:59:59Z \
+  --workflow workflow:feature:build --repo acme/app \
+  --what-if agent:review:code=balanced --what-if agent:review:tests=fast
+```
+
+Both UTC bounds include the stated instant and apply to the start of each run. `--runs DIR` replaces
+`~/.adorno/runs`. The local server's `GET /api/usage` returns the unfiltered report for its own runs directory.
+The report uses journal metadata for workflows, repositories and outcomes. Missing outcomes stay unknown.
+If several journals refer to a shared worktree file, the session and grant start identify the attempt.
+When collection fails without a session ID, the start alone must identify a single attempt. The run still
+counts toward its outcome and its cost stays unknown. A measured session with zero messages can cost zero.
+An ambiguous match or a malformed summary stops the report. Repeating an identical `--what-if` counts once.
+Divide `outcomes.done.usd` by `outcomes.done.runs` for the mean cost per finished task.
+
+`by_agent` counts invocations, grouped by the recorded primary model. `share` is a fraction of total spend.
+`session.cache_read_per_message` counts cache-read tokens per session message. Overlapping runs can count the
+same messages. Unknown costs are null and models with missing rates appear in `unpriced`.
+
+`declared_vs_ran` compares each session and agent with the current installed declarations. Run `bin/kit install`
+again if the installed registry predates them. Single-repo runs use that repo's overrides. A multi-repo run uses
+the defaults. `from` is the recorded model and `to` is the declared tier or an override. The report uses an exact
+target price or a unique model matching the alias. Multiple matching versions leave the comparison unpriced.
+
+Each `--what-if` projects the same tokens onto a different tier. The difference between `usd_now` and `usd_then`
+is an upper bound on savings because it ignores rework. Older summaries combined 5-minute and 1-hour cache writes.
+For these the estimate uses the lower write rate and the report flags the uncertainty. No tier changes.
+
+### Checking a tier change
+
 Before changing a tier for good, take a real task with a check (a test that passes, a review that holds), run it on
 both models, and compare their `usage.json`. Keep a mix of models only if it beats the best single model on cost per
 finished task. Compare costs, not token totals: cache reads are most of the tokens and a small share of the bill.
