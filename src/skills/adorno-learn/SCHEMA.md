@@ -17,6 +17,8 @@ flowchart TD
   RD --> ONE["One line in the report: N of your M rules applied (learn-rules), points ready to validate"]
   ONE --> WF["workflow:profile:learn (/adorno-profile-learn)"]
   WF --> BF["scripts/learn-list --ready --by-file: one diff per target file"]
+  WF -->|"--key K"| KY["scripts/learn-list --key K: that one point"] --> BF
+  DBL["decisions block pasted (viewer Copy decisions)"] --> WF
   BF --> LD["scripts/learn-decide KEY accepted, rejected or later"]
   LD --> PF["Owner-validated change applied to the profile"]
   PF -->|"accepted"| LDL["learn-rules on the written file, then learn-decide KEY accepted --landed file#rule or file stem"]

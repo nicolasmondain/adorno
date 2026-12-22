@@ -4,13 +4,15 @@
 
 ```mermaid
 flowchart TD
-  IN["Input: --all, --kind, --review"]
-  LS["adorno-learn/scripts/learn-list --ready --by-file"]
+  IN["Input: --all, --kind, --key, --review, decisions block"]
+  LS["adorno-learn/scripts/learn-list --ready --by-file (or --key K)"]
   EM{"Pending points?"}
   END1["Say so, end"]
   SRC["adorno-setup/scripts/adorno-source -> personal layer"]
   RD["Read target file: profile references, voice.md or 20-owner.md"]
   PR["One diff per target file: every point labelled with key, evidence, count; contradiction with both versions"]
+  DB["Decisions block: bad first line refuses it (normal flow); check lines (ends only with no point and no rule line left), report malformed, unknown, doubled; pre-fill choices, rule tags as findings"]
+  CF{"One confirmation after all diffs (--unattended: stop, diffs are the report)"}
   CH{"Owner decides"}
   RM["Removed point, on its own: rephrase, later or reject"]
   RF["Rephrase: owner dictates, new diff"]
@@ -23,6 +25,9 @@ flowchart TD
   IN --> LS --> EM
   EM -->|"no"| END1
   EM -->|"yes"| SRC --> RD --> PR --> CH
+  IN -->|"decisions block"| DB --> PR
+  PR -->|"block"| CF -->|"yes"| WR
+  CF -->|"any other answer"| PR
   CH -->|"remove points"| RM
   CH -->|"accept all, or the rest"| WR --> LR --> LD --> AP
   RM -->|"rephrase"| RF --> WR

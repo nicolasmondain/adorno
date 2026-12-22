@@ -410,6 +410,62 @@ expect_jq "two shortened texts share a voice key" '[.[] | select(.origin=="learn
 printf '%s\n' '{"repo":"acme/docs","pr":{"number":41}}' >"$TMP/pr/feedback.json"
 expect_exit 1 "refuses feedback from another PR" -- "$S/learn-diff" replies acme/docs#42 "$replies"
 
+echo "one point, by key"
+cp "$MEMFIX/learn/candidates.json" "$F"
+expect_exit 0 "a pending point that is ready" -- "$S/learn-list" --key batch-reads
+if jq -e --slurpfile c "$F" '. == [$c[0]["batch-reads"]]' >/dev/null 2>&1 <<<"$out"
+then ok "that point alone, whole, in an array"; else ko "that point alone, whole, in an array" "$out"; fi
+expect_exit 0 "a pending point not ready yet" -- "$S/learn-list" --key rare-idea
+expect_jq "listed all the same" '[.[].key] == ["rare-idea"]'
+expect_exit 0 "a point put off" -- "$S/learn-list" --key later-thing
+expect_jq "listed" '[.[].key] == ["later-thing"]'
+expect_exit 0 "a decided point" -- "$S/learn-list" --key tenant-filter
+expect_jq "decided: empty" '. == []'
+expect_exit 0 "an unknown key" -- "$S/learn-list" --key nope
+expect_jq "unknown: empty" '. == []'
+expect_exit 0 "a ready point, by file (the workflow's call)" -- "$S/learn-list" --key batch-reads --by-file
+if jq -e --slurpfile c "$F" '. == [{file: "engineering-scale.md", points: [$c[0]["batch-reads"]]}]' >/dev/null 2>&1 <<<"$out"
+then ok "that point alone under its file"; else ko "that point alone under its file" "$out"; fi
+expect_exit 0 "a point not ready yet, by file" -- "$S/learn-list" --key rare-idea --by-file
+expect_jq "that point alone under its file" '[.[] | [.file, [.points[].key]]] == [["product.md", ["rare-idea"]]]'
+expect_exit 0 "a decided point, by file" -- "$S/learn-list" --key tenant-filter --by-file
+expect_jq "decided, by file: empty" '. == []'
+expect_exit 2 "--key with an empty value" -- "$S/learn-list" --key ''
+expect_exit 2 "--key with --ready" -- "$S/learn-list" --key batch-reads --ready
+expect_exit 2 "--all then --key" -- "$S/learn-list" --all --key batch-reads
+expect_exit 2 "--key without a value" -- "$S/learn-list" --key
+if grep -q 'usage' "$TMP/err"; then ok "usage said on stderr"; else ko "usage said on stderr" "$(cat "$TMP/err")"; fi
+expect_exit 2 "--key followed by an option" -- "$S/learn-list" --key --by-file
+rm "$F"
+expect_exit 2 "usage checked before the candidates file" -- "$S/learn-list" --key
+
+echo "the pinned decisions block"
+D="$MEMFIX/decisions.txt"
+if [ "$(head -n 1 "$D")" = "adorno-decisions v1" ]; then ok "versioned first line"; else ko "versioned first line"; fi
+cp "$MEMFIX/learn/candidates.json" "$F"
+"$S/learn-rules" --dir "$MEMFIX/skills/adorno-profile/references" | jq -r '.[].id' >"$TMP/ids"
+bad=""
+while read -r what id verb rest; do
+  case "$what $verb" in
+    "point accept"|"point reject:"|"point later:"|"point rephrase:")
+      [ "$("$S/learn-list" --key "$id" | jq length)" = 1 ] || bad="$bad $id" ;;
+    "rule duplicate-of"|"rule contradicts")
+      grep -qx "$id" "$TMP/ids" && grep -qx "$rest" "$TMP/ids" || bad="$bad $id" ;;
+    "rule obsolete:") grep -qx "$id" "$TMP/ids" || bad="$bad $id" ;;
+    *) bad="$bad [$what $id $verb]" ;;
+  esac
+done < <(tail -n +2 "$D")
+if [ -z "$bad" ]; then ok "every line: a known kind, an open point or a profile rule"; else ko "every line known" "$bad"; fi
+kinds="$(tail -n +2 "$D" | awk '{print $1 " " $3}' | sort -u | tr '\n' ',')"
+want="point accept,point later:,point reject:,point rephrase:,rule contradicts,rule duplicate-of,rule obsolete:,"
+if [ "$kinds" = "$want" ]; then ok "each decision kind once at least"; else ko "each decision kind" "$kinds"; fi
+missing=""
+while IFS= read -r line; do
+  grep -qxF -- "$line" "$ROOT/src/workflows/profile/learn.md" || missing="$missing [$line]"
+done <"$D"
+if [ -z "$missing" ]; then ok "every fixture line is in profile:learn's example"; else ko "fixture in learn.md" "$missing"; fi
+if grep -rlF 'adorno-decisions' "$S" >"$TMP/readers"; then ko "no script reads a decisions block" "$(cat "$TMP/readers")"
+else ok "no script reads a decisions block"; fi
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
