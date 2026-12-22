@@ -15,7 +15,8 @@ lanes, totals, the compression of idle time); the viewer only draws.
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
   GET /api/memory                the owner's memory: the profile's rules with their usage, the waiting
                                  points (each ready or not), the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
-  GET /api/usage                 the same aggregate cost report as run-usage report for this server's runs folder
+  GET /api/usage?since=&until=   the same aggregate cost report as run-usage report for this server's runs folder;
+                                 since / until (optional, ISO UTC like run-usage's) keep the runs started in between
   GET /icon.svg                  the adorno icon (docs/assets/icon/adorno.svg, its one copy): the header's and the favicon
   GET /…                         the viewer's own files
 """
@@ -668,6 +669,25 @@ def resolve_file(roots, rel):
     return None
 
 
+def usage_window(query):
+    """{since, until} of /api/usage's query, as run-usage report takes them, or the reason it is refused."""
+    asked = parse_qs(query, keep_blank_values=True)
+    window = {}
+    for key in ("since", "until"):
+        values = asked.get(key, [])
+        if len(values) > 1:
+            return f"{key}: given more than once"
+        if values:
+            try:
+                usage.instant(values[0])
+            except ValueError:
+                return f"{key}: expected an ISO UTC timestamp like 2026-11-10T17:00:00Z"
+            window[key] = values[0]
+    if len(window) == 2 and usage.instant(window["since"]) > usage.instant(window["until"]):
+        return "since is after until"
+    return window
+
+
 # ── http ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 class Handler(BaseHTTPRequestHandler):
@@ -714,7 +734,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/memory":
                 return self.reply(200, memory_of(self.runs, self.profile, self.memory, self.scans))
             if path == "/api/usage":
-                return self.reply(200, usage.report(self.runs, mem.agent_name))
+                window = usage_window(url.query)
+                if isinstance(window, str):
+                    return self.refuse(400, window)
+                return self.reply(200, usage.report(self.runs, mem.agent_name, **window))
             if path.startswith("/api/runs/"):
                 name, _, rest = path[len("/api/runs/"):].partition("/")
                 folder = mem.run_folders(self.runs).get(name)

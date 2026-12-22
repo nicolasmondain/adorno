@@ -406,6 +406,25 @@ status 200 /api/usage
 expect_jq "count an external collection error without exposing the failure detail" \
   '.runs == 1 and .outcomes.stopped == {runs:1, usd:null} and .usd == null and .session.usd == null
    and (.warning | contains("no measured usage")) and (tostring | contains("private detail") | not)'
+# a window on the report: two runs with a usage, one on 2026-01-01, one on 2026-02-01
+echo '{"source":"unavailable","session":"s","started":"2026-02-01T10:00:00Z"}' >"$MEM/$M1/usage.json"
+status 200 "/api/usage?since=2026-02-01T00:00:00Z"
+cli="$("$ROOT/src/skills/adorno-github/scripts/run-usage" report --runs "$MEM" --since 2026-02-01T00:00:00Z)"
+jq -en --argjson cli "$cli" --argjson api "$out" '$cli == $api and $api.runs == 1' >/dev/null \
+  && ok "since: only the runs started in the window, the CLI's report" || ko "since window" "$(head -c 300 <<<"$out")"
+status 200 "/api/usage?until=2026-01-31T00:00:00Z"
+expect_jq "until: the earlier run only" '.runs == 1 and .window == {since: null, until: "2026-01-31T00:00:00Z"}'
+status 200 "/api/usage?since=2026-01-01T00:00:00.000Z&until=2026-12-31T00:00:00Z"
+expect_jq "both bounds, milliseconds accepted" '.runs == 2'
+got="$(curl -s -I -o /dev/null -w '%{http_code}' "$URL/api/usage?since=2026-02-01T00:00:00Z")"
+[ "$got" = "200" ] && ok "HEAD with a window" || ko "HEAD with a window" "$got"
+for bad in "since=2026-02-01" "since=" "since=2026-02-01T00:00:00%2B01:00" "until=yesterday" \
+  "since=2026-02-01T00:00:00Z&since=2026-03-01T00:00:00Z" "since=2026-03-01T00:00:00Z&until=2026-02-01T00:00:00Z"; do
+  status 400 "/api/usage?$bad"
+  expect_jq "... says what it expects: $bad" '.error | test("since|until")'
+done
+for verb in POST PUT DELETE PATCH; do status 405 "/api/usage?since=2026-02-01T00:00:00Z" -X "$verb"; done
+rm "$MEM/$M1/usage.json"
 status 200 "/api/runs/$M1"
 expect_jq "a finding keeps the profile rules it names, at every stage; one that names none has no rules key" \
   '[.events[] | select(.type == "finding") | [.d.stage, .d.rules]]
