@@ -5,7 +5,7 @@ flowchart TD
   S["memory-sync pull"] --> B{"Configured branch checked out?"}
   B -->|no| E["Refuse, exit 3"]
   B -->|yes| F["Fetch origin, fast-forward only"]
-  F -->|blocked| L["Keep local files, report reason once"]
+  F -->|blocked| L["Report reason once, use files on disk"]
   F -->|success| U["Vault up to date"]
   R["repo-recall"] --> V{"Repo memory available?"}
   C["repo-check"] --> V

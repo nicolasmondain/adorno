@@ -72,6 +72,16 @@ rc=0
 ADORNO_DRY_RUN=1 local_only "dry run"
 [ ! -e "$vault/.git/FETCH_HEAD" ]
 
+lock="$(git -C "$vault" rev-parse --path-format=absolute --git-path "refs/heads/$branch.lock")"
+echo busy >"$lock"
+local_only "a locked branch leaves the index and working files intact"
+jq -e '.reason | contains("locked")' "$tmp/out" >/dev/null
+[ "$(cat "$lock")" = busy ]
+git -C "$vault" diff --cached --quiet HEAD
+[ "$(cat "$vault/note.md")" = first ]
+[ ! -e "$vault/new.md" ] && [ ! -e "$vault/post-merge" ] || exit 1
+mv "$lock" "$tmp/old-lock"
+
 echo staged >"$vault/note.md"
 git -C "$vault" add note.md
 echo unstaged >"$vault/note.md"
@@ -125,6 +135,18 @@ guard deny "$tmp" 'git -C "$HOME/notes" pull'
 guard deny "$tmp" 'git -C link -c alias.update=pull update'
 guard deny "$tmp" 'cd "my vault" && git pull'
 guard deny "$tmp" 'cd "my vault" >/dev/null && git pull'
+guard deny "$vault" '(cd ../source && git status) && git pull'
+guard pass "$source_repo" '(cd "../my vault" && git status) && git pull'
+guard deny "$vault" 'pushd ../source && popd && git pull'
+guard pass "$source_repo" 'pushd "../my vault" && popd && git pull'
+guard deny "$vault" 'cd ../missing || git pull'
+guard pass "$source_repo" 'cd "../my vault" || git pull'
+guard ask "$source_repo" 'cd "../my vault" || true; git pull'
+guard ask "$vault" 'cd ../source && git status || git pull'
+guard deny "$vault" 'cd ../source | cat; git pull'
+guard ask "$source_repo" 'popd && git pull'
+guard ask "$source_repo" 'cd "$unknown" && git pull'
+guard pass "$source_repo" 'cd "$unknown" && git status'
 guard pass "$source_repo" "git pull"
 guard pass "$vault" "git -C ../source pull"
 guard deny "$vault" "git push"

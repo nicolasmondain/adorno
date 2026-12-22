@@ -50,7 +50,7 @@ jq -e --arg dir "$app" '
   and .applied[0].text == "Keep invoice amounts in cents."
   and .confirmed == [{id:"app/rules#refund",file:($dir+"/rules/refund.md"),
     text:"Refund once.\n\nCheck that retrying a refund cannot issue it twice.",status:"confirmed",
-    seen:4,last:"2026-06-05",links:["https://example.org/refunds"]}]
+    seen:2,last:"2026-06-05",links:["https://example.org/refunds"]}]
   and .observed == [] and [.decisions[].id] == ["app/decisions#currency"]
   and .revisit_due == .decisions and .bad_notes == 0 and (.truncated|not)' "$TMP/diff"
 "$S/repo-recall" example/shop --tags auth,irrelevant --for plan |
@@ -68,6 +68,18 @@ echo "ok recall by diff, paths and tags, missing memory and invalid inputs"
 snapshot >"$TMP/after"
 cmp "$TMP/before" "$TMP/after"
 
+git config diff.relative true
+(cd src && "$S/repo-recall" example/app --diff HEAD^) | cmp "$TMP/paths" -
+mkdir src/auth
+git mv src/billing/x.ts src/auth/x.ts
+git -c user.email=t@t -c user.name=t commit -qm move
+"$S/repo-recall" example/app --paths src/billing/x.ts src/auth/x.ts >"$TMP/moved"
+for renames in true false; do
+  git config diff.renames "$renames"
+  "$S/repo-recall" example/app --diff HEAD^ | cmp "$TMP/moved" -
+done
+echo "ok repo-relative paths and both sides of a move regardless of diff settings"
+
 for n in {1..29}; do
   printf '%s\n' '---' "rule: Invoice $n." 'tags: [billing]' "seen: $((n+2))" '---' >"$app/rules/r$n.md"
 done
@@ -81,16 +93,24 @@ printf '%s\n' '---' 'rule: type' 'seen: many' '---' >"$app/rules/type.md"
 printf '%s\n' '---' 'rule: tags' 'tags: invalid' '---' >"$app/rules/list.md"
 printf '%s\n' '---' 'rule: list syntax' 'tags: [billing, "broken]' '---' >"$app/rules/broken.md"
 printf '%s\n' '---' 'rule: Only top level' 'paths: ["src/*.ts"]' '---' >"$app/rules/direct.md"
-"$S/repo-recall" example/app --diff HEAD^ |
+"$S/repo-recall" example/app --paths src/billing/x.ts |
   jq -e '(.confirmed|length)==10 and (.observed|length)==5 and (.decisions|length)==5
     and .truncated and .bad_notes == 5 and .confirmed[0].seen == 31
     and .observed[0].id=="app/rules#o1"
     and [.revisit_due[].id] == ["app/decisions#currency"]'
 "$S/repo-recall" example/app --paths src/file.ts |
   jq -e '[.observed[].id] == ["app/rules#direct"] and .applied == [] and .confirmed == []'
+cp "$app/rules/amount.md" "$app/rules/tax.md"
 "$S/repo-recall" example/app --paths src/billing/sub/file --limit 1 |
   jq -e '(.confirmed|length)==1 and (.observed|length)==1 and (.decisions|length)==1
-    and (.applied|length)==1 and .truncated'
+    and [.applied[].id]==["app/rules#amount","app/rules#tax"] and .truncated'
+for value in 20260101 2026-W01-1; do
+  sed "s/^last:.*/last: $value/" "$app/rules/refund.md" >"$app/rules/$value.md"
+done
+sed 's/^first:.*/first: 20260101/' "$app/rules/refund.md" >"$app/rules/first.md"
+sed 's/^date:.*/date: 2026-W01-1/' "$app/decisions/currency.md" >"$app/decisions/week.md"
+"$S/repo-recall" example/app --tags refunds --limit 1 |
+  jq -e '.bad_notes == 9 and [.confirmed[].id] == ["app/rules#refund"]'
 echo "ok limits, ranking, matching decisions and malformed notes"
 
 snapshot >"$TMP/before-checks"

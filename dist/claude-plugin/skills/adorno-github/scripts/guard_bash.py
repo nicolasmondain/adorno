@@ -131,13 +131,15 @@ def words(command):
     return list(lex)
 
 
-def simple_commands(tokens):
+def simple_commands(tokens, operators=False):
     cur = []
     for t in tokens:
         if t in OPS or set(t) <= set(";&|()"):
             if cur:
                 yield cur
             cur = []
+            if operators:  # shlex can group adjacent operators, e.g. )&&(
+                yield from re.findall(r"&&|\|\||\|&|.", t)
         else:
             cur.append(t)
     if cur:
@@ -203,14 +205,23 @@ def git_sub(args, cwd):
     return None, cwd
 
 
-def in_memory_vault(cwd):
+def registry_value(*keys):
     try:
         with open(os.path.expanduser("~/.adorno/registry.json")) as f:
-            vault = json.load(f).get("defaults", {}).get("owner", {}).get("memory")
+            value = json.load(f)
+        for key in keys:
+            value = value.get(key)
+        return value
     except (OSError, ValueError, AttributeError):
-        return False
+        return None
+
+
+def in_memory_vault(cwd):
+    vault = registry_value("defaults", "owner", "memory")
     if not isinstance(vault, str) or not os.path.isabs(vault):
         return False
+    if not os.path.isabs(cwd) or EXPANDS.search(cwd) or not os.path.isdir(cwd):
+        raise ValueError("the directory for git pull is uncertain")
     root = os.path.realpath(vault)
     return os.path.realpath(cwd) == root or toplevel(cwd) == root
 
@@ -474,11 +485,32 @@ def check(command, depth=0, cwd=None):
         if found:
             return found
     tokens = words(command)
-    cwd = cwd or os.getcwd()
+    if cwd is None:
+        cwd = os.getcwd()
     whole_mentions_adorno = "adorno" in command
     loops = {}  # for VAR in WORDS: what $VAR can be, globs expanded
     in_adorno = False
-    for cmd in simple_commands(tokens):
+    subshells, dirs = [], ()
+    before = branch = None
+    for cmd in simple_commands(tokens, operators=True):
+        if isinstance(cmd, str):
+            if cmd == "(":
+                subshells.append((cwd, dirs, branch))
+                branch = None
+            elif cmd == ")":
+                cwd, dirs, branch = subshells.pop() if subshells else ("", (), None)
+            else:
+                # After 'cd x || fallback; ...' or 'cd x && test || ...' either directory is possible.
+                if (branch == "||" and cmd != "||") or (branch == "&&" and cmd == "||"):
+                    cwd, dirs = "", ()
+                elif before and cmd in ("||", "|", "|&", "&"):
+                    cwd, dirs = before
+                if cmd not in ("&&", "||"):
+                    branch = None
+                elif before:
+                    branch = cmd
+            before = None
+            continue
         if len(cmd) >= 3 and cmd[0] == "for" and cmd[2] == "in":
             names = []
             for w in cmd[3:]:
@@ -506,10 +538,23 @@ def check(command, depth=0, cwd=None):
         if not words_:
             continue
         prog, args = program(words_[0]), words_[1:]
-        if prog in ("cd", "pushd") and args:
-            path = next((a for a in args if not a.startswith("-")), None)
-            if path:
-                cwd = os.path.normpath(shell_dir(cwd, path))
+        if prog in ("cd", "pushd", "popd"):
+            before = cwd, dirs
+            dest = without_redirects(args)
+            # An unknown directory stays relative until an absolute path or a saved directory restores it.
+            if prog == "popd":
+                cwd, dirs = dirs if dirs and dest == [] else ("", ())
+            else:
+                if prog == "pushd":
+                    dirs = before
+                if prog == "cd" and dest == []:
+                    dest = ["~"]
+                if dest and dest[0] == "--":
+                    dest = dest[1:]
+                if dest and len(dest) == 1 and not dest[0].startswith(("-", "+")):
+                    cwd = os.path.normpath(shell_dir(cwd, dest[0]))
+                else:
+                    cwd = ""
         if "$" in prog:
             raise ValueError("the program is a variable")
         if prog in SHELLS:
@@ -1028,21 +1073,13 @@ def lifts_watch(command, session):
 
 def own_user():
     """Your Slack user id (registry › slack.user_id), or None: then no recipient counts as you."""
-    try:
-        with open(os.path.join(os.path.expanduser("~"), ".adorno", "registry.json")) as f:
-            user = (json.load(f).get("slack") or {}).get("user_id")
-    except (OSError, ValueError, AttributeError):
-        return None
+    user = registry_value("slack", "user_id")
     return user if isinstance(user, str) and user else None
 
 
 def post_channels():
     """The channels the guard lets a message go to without asking (registry › slack.post_channels), else none; your permission mode still applies."""
-    try:
-        with open(os.path.join(os.path.expanduser("~"), ".adorno", "registry.json")) as f:
-            ids = (json.load(f).get("slack") or {}).get("post_channels") or []
-    except (OSError, ValueError, AttributeError):
-        return set()
+    ids = registry_value("slack", "post_channels")
     return {i for i in ids if isinstance(i, str) and i} if isinstance(ids, list) else set()
 
 

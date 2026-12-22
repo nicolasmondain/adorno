@@ -21,8 +21,9 @@ scripts/repo-check example/app --diff main
 
 `repo-recall owner/repo [--paths FILE… | --diff BASE] [--tags t1,t2] [--for build|review|plan] [--limit N]`
 matches a rule or decision if a path glob matches a repo-relative file, or if a tag equals a requested tag
-or a complete path segment. Matching is case-sensitive. `--diff` uses `BASE...HEAD`. A single `*` stays in
-one segment, and a `**` segment matches any number of segments.
+or a complete path segment. Matching is case-sensitive. `--diff` uses paths from the repo root in
+`BASE...HEAD`, including both paths of a move. A single `*` stays in one segment, and a `**` segment
+matches any number of segments.
 
 The JSON result contains the `memory` directory and the paths of existing `principles.md` and `architecture.md`
 in `always`, even without a match. Read those first. Each match has `id`, `file` (absolute), `text`, `status`,
@@ -79,5 +80,6 @@ invalid diff exit 2, an undeclared repo exits 3 and a read failure exits 1.
 When a run needs fresh notes, call `scripts/memory-sync pull` once before the first recall. This separate
 command fetches the configured `owner.memory_branch` from the vault's `origin` and fast-forwards that branch
 only. A wrong branch exits 3. Success returns `{"synced":true}`. If the remote is unavailable, the history
-diverged or a local edit blocks the update, the script returns `{"synced":false,"reason":"…"}` and exits 0.
-Continue with the local notes and report the reason once.
+diverged, a branch lock already exists or a local edit blocks the update, the script returns
+`{"synced":false,"reason":"…"}` and exits 0. Continue with the local notes and report the reason once.
+The lock check precedes the merge. A later Git failure can still leave changes in the index or worktree.

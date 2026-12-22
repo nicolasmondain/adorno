@@ -82,8 +82,8 @@ def front_matter(path):
     if any(not all(fields.get(k, [])) for k in LIST_FIELDS):
         raise ValueError("empty list item")
     for key in ("date", "first", "last"):
-        if key in fields:
-            date.fromisoformat(fields[key])
+        if key in fields and date.fromisoformat(fields[key]).isoformat() != fields[key]:
+            raise ValueError(f"{key} must use YYYY-MM-DD")
     return fields, "\n".join(lines[end + 1:]).strip()
 
 
@@ -229,8 +229,9 @@ def main():
     repo = args.repo.split("/")[1]
     paths = []
     if args.diff:
-        diff = subprocess.run(["git", "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z",
-                               args.diff + "...HEAD", "--"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        diff = subprocess.run(["git", "diff", "--no-ext-diff", "--no-textconv", "--no-relative", "--no-renames",
+                               "--name-only", "-z", args.diff + "...HEAD", "--"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if diff.returncode:
             parser.error("cannot diff BASE...HEAD in this worktree")
         if check:
