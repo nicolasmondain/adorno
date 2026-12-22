@@ -6,6 +6,7 @@
 import { el } from "./dom.js";
 import { formatCount } from "./model.js";
 import { NAMES_A_RULE, NOTE, VERBS, choose, decisions, entries, line, problem, read, write } from "./triage.js";
+import { copyText } from "./ui.js";
 
 const NEIGHBOURS = 20; // runs and candidates listed in a rule's panel, then "+N more"
 
@@ -120,12 +121,7 @@ function inbox(queue, decide) {
     items.length ? el("ul", { class: "points", id: "memory-points" }, ...cards) : null,
     el("p", { class: "command" }, "Decide them in the command ", el("code", { text: queue.command }), " ",
       el("button", { class: "copy", text: "copy",
-        on: { click: (e) => {
-          const say = (text) => { e.target.textContent = text; };
-          // no clipboard API (an insecure origin) or a refused write: said on the button, never a silent no-op
-          if (!navigator.clipboard) return say("copy refused: select the command");
-          navigator.clipboard.writeText(queue.command).then(() => say("copied"), () => say("copy refused: select the command"));
-        } } })));
+        on: { click: (e) => copyText(queue.command, e.target, (b) => { b.textContent = "copy refused: select the command"; }) } })));
 }
 
 // A rule's state over the window: cited, loaded (its file was loaded) but not cited, or not loaded at all.
@@ -193,10 +189,7 @@ function copier({ text, count, stale, problems }) {
     block.select();
   };
   const copy = el("button", { type: "button", class: "copy", text: "Copy decisions", disabled: !count, "aria-describedby": said.id,
-    on: { click: (e) => {
-      if (!navigator.clipboard) return refused(e.target);
-      navigator.clipboard.writeText(text).then(() => told(e.target, "copied"), () => refused(e.target));
-    } } });
+    on: { click: (e) => copyText(text, e.target, refused).then((ok) => ok && told(e.target, "copied")) } });
   return [el("p", { class: "decisions-copy" }, copy, " ", said, " ", result), shown];
 }
 
