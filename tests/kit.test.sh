@@ -535,6 +535,29 @@ sed -i.bak '/^implicit:/,/^$/s/, ci_rerun\]/]/' "$SB/repos.yaml"; rm -f "$SB/rep
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "implicit.permissions.deny must list every action but review: missing ci_rerun" <<<"$out"; then ok "an implicit scope that lets a known action through fails"; else ko "an implicit scope that lets a known action through fails" "exit $got: $(tail -c 300 <<<"$out")"; fi
 cp "$ROOT/repos.yaml" "$SB/repos.yaml"
+for example in agents/core/router.md workflows/feature/refactor.md workflows/issue/fix.md; do
+  # A second fenced plan must also be checked, with the line in the original document.
+  printf '\n   ```yaml\n   {inputs: {steps: [unrelated]}}\n   ```\n' >>"$SB/src/$example"
+  if [ "$example" = agents/core/router.md ]; then
+    printf '\n   ```yaml\n   {steps: [{id: test, needs: [missing]}]}\n   ```\n' >>"$SB/src/$example"
+  else
+    printf '\n   ```yaml\n   steps:\n     - {id: test, needs: [missing]}\n   ```\n' >>"$SB/src/$example"
+  fi
+  line="$(grep -n 'needs: \[missing\]' "$SB/src/$example" | cut -d: -f1)"
+  expect_exit 1 "check run plan in $example" -- env ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check
+  if grep -q "$example.*line $line: unknown id missing" "$TMP/err"; then ok "names the file, line and id"
+  else ko "missing run plan diagnostic" "$(cat "$TMP/err")"; fi
+  cp "$ROOT/src/$example" "$SB/src/$example"
+done
+example=agents/core/router.md
+for invalid in 'workflow: workflow:feature:build\n   steps: []' '{workflow: workflow:feature:build,\n   steps: bad}'; do
+  printf '\n   ```yaml\n   %b\n   ```\n' "$invalid" >>"$SB/src/$example"
+  line="$(grep -n '^   steps:' "$SB/src/$example" | tail -1 | cut -d: -f1)"
+  expect_exit 1 "reject invalid steps in $example" -- env ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check
+  if grep -q "$example.*line $line: expected a nonempty steps list" "$TMP/err"; then ok "names the file and steps line"
+  else ko "wrong steps location" "$(cat "$TMP/err")"; fi
+  cp "$ROOT/src/$example" "$SB/src/$example"
+done
 printf -- '---\ndescription: A lonely agent no role names.\ntools: [read]\nmodel: fast\n---\n\nNothing.\n' >"$SB/src/agents/feat/lonely.md"
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "orphan agent 'agent:feat:lonely': no area role, fallback or entry names it" <<<"$out"; then ok "an orphan agent fails the public check"; else ko "an orphan agent fails the public check" "exit $got: $(tail -c 300 <<<"$out")"; fi
