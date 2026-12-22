@@ -83,7 +83,7 @@ records="$(jq -cRn --arg since "$since" --arg until "$until" '
          and (($r.timestamp | epoch) as $t | $t >= $s and $t <= $u) then
       $r.message.usage as $x
       | {file: (input_filename | split("/") | last | sub("\\.jsonl$"; "")), id: ($r.message.id // $r.uuid),
-         t: ($r.timestamp | epoch),
+         t: ($r.timestamp | epoch), sidechain: $r.isSidechain,
          model: (($r.message.model // "unknown") + (if $x.speed == "fast" then "@fast" else "" end)),
          input: ($x.input_tokens // 0),
          cw5: ($x.cache_creation.ephemeral_5m_input_tokens // ($x.cache_creation_input_tokens // 0)),
@@ -92,7 +92,7 @@ records="$(jq -cRn --arg since "$since" --arg until "$until" '
     else empty end' "${files[@]}")"
 
 jq -n --arg session "$session" --arg since "$since" --arg until "$until" --arg main "$(basename "$main" .jsonl)" \
-  --argjson prices "$prices" --argjson metas "$metas" "$head_jq"'
+  --argjson prices "$prices" --argjson metas "$metas" --arg closing "${ADORNO_RUN_END:-}" "$head_jq"'
   | [inputs] as $all
   | ($all | map(select(.bad)) | length) as $bad
   | ($all | map(select(.bad | not)) | group_by(.file + "\u0000" + .id) | map(.[0])) as $msgs
@@ -122,6 +122,8 @@ jq -n --arg session "$session" --arg since "$since" --arg until "$until" --arg m
      agents: $agents,
      totals: {agents: ($agents | length), messages: ($msgs | length), tokens: $tok, usd: $total, models: $models},
      unpriced: $unpriced, skipped_lines: $bad}
+  # Sidechains in the main transcript are billed too. Only run-end needs the separate advisory evidence.
+  + (if $closing == "1" then {_session_models: ($own | map(select(.sidechain | not) | .model) | unique)} else {} end)
   | .summary = "\($d | dur) · \($agents | length) agent\(if ($agents | length) == 1 then "" else "s" end) · \($total | money)"
       + (if ($models | length) > 0
          then " (" + ($models | to_entries | sort_by(-(.value.usd // 0))

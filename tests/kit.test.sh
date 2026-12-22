@@ -364,6 +364,8 @@ done
 check "frontier becomes fable" 'grep -q "^model: fable" "$A/.claude/agents/adorno-agent-core-planner.md"'
 check "an agent's effort reaches Claude" 'grep -q "^effort: low" "$A/.claude/agents/adorno-agent-core-triage.md"'
 check "a workflow's tier and effort reach its command" 'grep -q "^model: haiku" "$A/.claude/commands/adorno-pr-status.md" && grep -q "^effort: low" "$A/.claude/commands/adorno-pr-status.md"'
+check "feature:build asks for Sonnet in the plugin and installed command" \
+  '[ "$(fm_model "$ROOT/dist/claude-plugin/commands/adorno-feature-build.md")" = sonnet ] && [ "$(fm_model "$A/.claude/commands/adorno-feature-build.md")" = sonnet ]'
 check "the vision is in every agent" 'grep -q "owner.s vision" "$A/.claude/agents/adorno-agent-fix-patch.md"'
 check "the private profile is installed" '[ -f "$A/.claude/skills/adorno-profile/references/product.md" ] || [ -d "$A/.claude/skills/adorno-profile" ]'
 expect_exit 0 "reinstall" -- "${KIT[@]}" install "$A" --targets claude,codex
@@ -387,11 +389,12 @@ check "your identical file survives uninstall" '[ -f "$B/.claude/skills/adorno-c
 echo "per-repo models"
 # a layer with no defaults: only the repo's own models.agents can move review:mongodb off its family tier (deep)
 ML="$TMP/models-layer"; mkdir -p "$ML"
-printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  acme/models:\n    models: {agents: {agent:review:mongodb: balanced}}\n' >"$ML/adorno.yaml"
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  acme/models:\n    models: {agents: {agent:review:mongodb: balanced}, workflows: {workflow:feature:build: deep}}\n' >"$ML/adorno.yaml"
 M="$TMP/code/acme/models"; mkrepo "$M" acme/models
 expect_exit 0 "install with a repo-level models override" -- env ADORNO_LOCAL="$ML" "${KIT[@]}" install "$M" --targets claude
 check "a repo's models.agents tier reaches the installed agent" \
   'grep -q "^model: sonnet" "$M/.claude/agents/adorno-agent-review-mongodb.md" && grep -q "^model: opus" "$M/.claude/agents/adorno-agent-review-back.md"'
+check "the repo's workflow override reaches the installed command" '[ "$(fm_model "$M/.claude/commands/adorno-feature-build.md")" = opus ]'
 ADORNO_LOCAL="$ML" "${KIT[@]}" uninstall "$M" --force >/dev/null
 rm -rf "$ML" "$M"
 
@@ -535,6 +538,29 @@ sed -i.bak '/^implicit:/,/^$/s/, ci_rerun\]/]/' "$SB/repos.yaml"; rm -f "$SB/rep
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "implicit.permissions.deny must list every action but review: missing ci_rerun" <<<"$out"; then ok "an implicit scope that lets a known action through fails"; else ko "an implicit scope that lets a known action through fails" "exit $got: $(tail -c 300 <<<"$out")"; fi
 cp "$ROOT/repos.yaml" "$SB/repos.yaml"
+for example in agents/core/router.md workflows/feature/refactor.md workflows/issue/fix.md; do
+  # A second fenced plan must also be checked, with the line in the original document.
+  printf '\n   ```yaml\n   {inputs: {steps: [unrelated]}}\n   ```\n' >>"$SB/src/$example"
+  if [ "$example" = agents/core/router.md ]; then
+    printf '\n   ```yaml\n   {steps: [{id: test, needs: [missing]}]}\n   ```\n' >>"$SB/src/$example"
+  else
+    printf '\n   ```yaml\n   steps:\n     - {id: test, needs: [missing]}\n   ```\n' >>"$SB/src/$example"
+  fi
+  line="$(grep -n 'needs: \[missing\]' "$SB/src/$example" | cut -d: -f1)"
+  expect_exit 1 "check run plan in $example" -- env ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check
+  if grep -q "$example.*line $line: unknown id missing" "$TMP/err"; then ok "names the file, line and id"
+  else ko "missing run plan diagnostic" "$(cat "$TMP/err")"; fi
+  cp "$ROOT/src/$example" "$SB/src/$example"
+done
+example=agents/core/router.md
+for invalid in 'workflow: workflow:feature:build\n   steps: []' '{workflow: workflow:feature:build,\n   steps: bad}'; do
+  printf '\n   ```yaml\n   %b\n   ```\n' "$invalid" >>"$SB/src/$example"
+  line="$(grep -n '^   steps:' "$SB/src/$example" | tail -1 | cut -d: -f1)"
+  expect_exit 1 "reject invalid steps in $example" -- env ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check
+  if grep -q "$example.*line $line: expected a nonempty steps list" "$TMP/err"; then ok "names the file and steps line"
+  else ko "wrong steps location" "$(cat "$TMP/err")"; fi
+  cp "$ROOT/src/$example" "$SB/src/$example"
+done
 printf -- '---\ndescription: A lonely agent no role names.\ntools: [read]\nmodel: fast\n---\n\nNothing.\n' >"$SB/src/agents/feat/lonely.md"
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "orphan agent 'agent:feat:lonely': no area role, fallback or entry names it" <<<"$out"; then ok "an orphan agent fails the public check"; else ko "an orphan agent fails the public check" "exit $got: $(tail -c 300 <<<"$out")"; fi

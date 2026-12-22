@@ -10,15 +10,19 @@ its input.
 
 0. **Resume first.** From the original worktree, before regenerating a plan or repeating work, check the validated
    folder for `state.json`. If present, confirm the workflow matches and run `adorno-github/scripts/run-resume <folder>`.
-   On a mismatch or `resumable: false`, give the reason and stop. Otherwise skip every index in `done` and start at
-   `next` on the existing branch. With `next: null`, report completion. Check the unfinished step's effects before
-   retrying it, especially commits and PR creation. Keep the recorded rounds, caps and stop conditions. State never
+   On a mismatch or `resumable: false`, give the reason and stop. Skip every index in `done`. Check the effects of
+   every `running` step before finishing its mark or retrying it, especially commits and PR creation. On a graph,
+   `next` points to one unfinished step. Read the full batch in step 2. On a sequential plan resume at `next` on
+   the existing branch. With `next: null`, report the actual outcomes, including failures. Keep rounds, caps and stops. State never
    grants rights. Reopen the run under the current session when necessary and use its new ID for marks and budget checks.
 1. Read `run-plan.yaml` and `spec.md` (for an issue fix, `diagnosis.md`). The level is the one of the run opened by the workflow (`run-begin`); never
    widen it.
-2. For each step, delegate to the agent named, passing only its input (the previous deliverable and the spec) and the `skills` of its areas and the `ponytail` level (`pr-areas`), never
-   the whole history. `parallel` steps: start them in the same turn. Before each step and each loop round,
-   `adorno-github/scripts/run-budget <id>`: a non-zero exit → stop (step 5).
+2. Ask `adorno-run-plan/scripts/plan-next <run folder>` from the worktree. Start the entire `ready` batch in
+   the same turn, mark the results (step 7), then ask again. A `parallel` group remains one step. Give each
+   agent only its inputs, spec, area skills and `ponytail` from `pr-areas`. Before each delegation, batch and
+   loop round run `adorno-github/scripts/run-budget <id>`. Any non-zero exit stops the run (step 5).
+   Record `skipped[].why`. If nothing is ready, inspect `waiting[].on` for active work or missing facts
+   and stop with the reason if blocked. Never spin. `done` means the graph is exhausted. Report any failures.
 3. **Loops**: `loop.evaluator: tests` = the repo's `test`/`lint` commands; send the failing output back to the agent,
    up to `max`. `loop.evaluator: refactor-gate` = those tests, then `adorno-github/scripts/refactor-gate` (no
    existing test changed or lost, `workflow:feature:refactor` step 4); its refusal goes back like a failing test.
@@ -51,13 +55,38 @@ its input.
 6. After each step, update `status.md` in the run folder: step, result, rounds used, next action, and the `Ponytail`
    note of an agent's deliverable (lite: the smaller option, ultra: the pushback) and its `Self-review` section,
    both copied as is. At the end, `run-end <id> --status <run folder>/status.md` adds the run's cost line there.
-7. Mark steps from the worktree, adding `--run <id>` to each command. Number the executed plan from 1, expanding
-   `per: slice` in plan order and keeping each parallel group together. Use stable names, including the slice number.
-   Call `adorno-github/scripts/run-mark step-begin <index> <name> --model <model>` before a step and
-   `run-mark step-end <index> <name> --next <next-name>` after success. Omit `--next` only at the end of the plan.
-   On failure use `--status failed` instead of `--next`. Stop on a failed mark and report it in `status.md`.
-   Call `run-mark round <n> <max> "<why>" --model <model>` when a loop round starts, `run-mark self-review <agent> <N>` after a step
+7. Mark steps from the worktree, adding `--run <id>` to each command. Call
+   `adorno-github/scripts/run-mark step-begin <index> <name> --model <model>` before delegating and
+   `run-mark step-end <index> <name>` after success. On terminal failure add `--status failed`. Stop on a failed
+   mark and report it in `status.md`.
+   - In a graph use the returned `index` and `id` as the name. Never pass `--next`. A named `per: slice` step
+     groups the slices of `plan.md`. Track each slice and its rounds in `slices.log` and `status.md` before
+     advancing the group. For independent slices give each its own ID in the original plan.
+   - With no graph fields, keep the old order. Number from 1, expanding `per: slice` in plan order.
+     Use stable names including the slice number. Add `--next <next-name>` after each nonfinal success.
+   - Call `run-mark round <n> <max> "<why>" --model <model>` when a loop round starts (add `--step <index>`
+     for concurrent steps), `run-mark self-review <agent> <N>` after a step
    whose agent returned a `Self-review` (`<agent>` its logical id, `<N>` the count of its `Fixed (N):`).
+
+## Graph inputs
+
+Use the router's YAML subset. Indent with spaces, use block mappings and lists or flow `{...}` and `[...]`
+collections, and quote text that contains YAML punctuation. Keep quoted scalars on one line. Avoid tags,
+anchors and multiline scalars. Validate with `adorno-run-plan/scripts/plan-next --check <plan file>` before
+the first mark. Exit 2 names the problem and line. Keep the plan unchanged thereafter.
+
+Give each step a unique word or hyphenated `id` (unnamed steps get `step-N`). A `needs: [a, b]` list requires
+both successes. Failed or skipped prerequisites skip dependents. A reference in `when` waits for the outcome
+without requiring success. For a failure handler use `when: build.status == failed` without `needs: [build]`.
+Supported predicates are `always`, `never`, `ID.status == done|failed`, `ID.verdict == pass|fix|block`,
+`state.blockers > 0` and `areas has NAME`. Use one value per comparison. Precedence is `not`, then `and`,
+then `or`. A false condition skips the step. No code runs from the plan.
+
+Record the facts used by conditions as soon as available, before ending their producer. For example,
+`run-mark set areas '["api","back"]'`, `run-mark set blockers 0` and `run-mark set review.verdict pass`
+for the merged result of the review step named `review`. Use the same `--run <id>` as the other marks.
+A completed review keeps its verdict. A started step keeps the blocker count and area names its condition
+used. Later updates affect pending steps only and cannot reopen an exhausted plan.
 
 Deliverable: `status.md` up to date and a five-line report — what is done, what was verified, where it stopped and
 why, what waits for the owner, and the cost line `run-end` printed.

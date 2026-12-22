@@ -15,8 +15,14 @@ Input: {{args}}
 
 Given a folder with a validated `diagnosis.md` and `state.json`, check the diagnosis gate and apply
 `adorno-run-plan` step 0 before any new investigation. Reuse the branch and plan. After a fresh checkpoint 1,
-write `run-plan.yaml` with `workflow: workflow:issue:fix` and `steps: [patch, ship, watch]`. Mark these three
-steps as in `adorno-run-plan` step 7, starting with the patch in step 4 below. At a stop, record the reason and
+write this `run-plan.yaml`.
+
+```yaml
+workflow: workflow:issue:fix
+steps: [patch, ship, watch]
+```
+
+Mark these three steps as in `adorno-run-plan` step 7, starting with the patch in step 4 below. At a stop, record the reason and
 `/adorno-issue-fix <run folder>` in `status.md`, keeping the budget stop rules.
 
 `--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.

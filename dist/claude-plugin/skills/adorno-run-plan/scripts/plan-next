@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Usage: plan-next RUN_FOLDER | plan-next --check [PLAN_FILE|-]
+set -euo pipefail
+exec python3 -BS "$(dirname "$0")/../../adorno-github/scripts/run_state.py" next "$@"
