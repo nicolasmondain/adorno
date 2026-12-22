@@ -113,12 +113,13 @@ run_cli() {
     wait "$pid" || rc=$?
   } 2>/dev/null
 }
-# reason — why a run of the CLI failed, from its output (error texts are no contract: unknown → error: <one line>)
+# Native diagnostics may echo credentials. Only the review-run contract includes a first line.
 reason() {
   local text line
   text="$(cat "$tmp/stderr" "$tmp/stdout")"
   if grep -qiE 'rate.?limit|too many requests|(^|[^0-9])429([^0-9]|$)' <<<"$text"; then echo "rate limit"
   elif grep -qiE 'context.?(length|window)|too many tokens|maximum context|token limit' <<<"$text"; then echo tokens
+  elif [ -z "$runner" ]; then echo "error: exit $rc"
   else
     line="$(grep -v '^[[:space:]]*$' <<<"$text" | head -n 1 | tr -d '\000-\037' | cut -c 1-200 || true)"
     echo "error: ${line:-exit $rc}"
@@ -132,7 +133,11 @@ SHAPE='if length == 1 and (.[0] | type) == "object" then .[0] else error end
     then {verdict, findings} else error end'
 answer() {
   [ -s "$1" ] || return 1
-  if [ "$format" = text ]; then
+  if [ "$format" != review ]; then
+    if [ "$format" = plan ]; then
+      # The parser may quote model output. Keep that out of logs and the failed marker.
+      "$ADORNO_GITHUB_DIR/../../adorno-run-plan/scripts/plan-next" --check - <"$1" >/dev/null 2>&1 || return 1
+    fi
     jq -Rse 'select(test("\\S"))' "$1"
     return
   fi
@@ -195,6 +200,7 @@ else
     if [ -n "$timed_out" ]; then why=timeout
     elif [ "$rc" != 0 ]; then why="$(reason)"
     elif answer "$tmp/last" >"$tmp/answer"; then why=""; break
+    elif [ "$format" = plan ]; then why="invalid plan"
     else why="invalid json"; fi
     log "${runner:-$agent}, attempt $attempt: $why"
   done

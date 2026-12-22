@@ -30,7 +30,8 @@ and follow the remaining steps only. On a fresh plan, start marking at its first
 3. **Plan** — Inspect `agent:core:planner`'s `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
    tests). Its § Deviations from the provided plan follow orchestration › Challenge gate. A blocking one adds its line
    to `status.md`: the deviation, the question, and the resume command once it is answered in `spec.md`.
-4. **Build and verify** — On `needs-session`, perform and mark the returned step, then call `run-exec` again
+4. **Build and verify** — On `needs-session`, perform and mark the returned step, then call
+   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-run-plan/scripts/run-exec <run folder> [--review-panel <value>]` again
    (skill `adorno-run-plan`). On the branch `<type>/<slug>`, build slices (test loop, three rounds, the `qa` agent of `pr-areas` with
    screenshots and video for visible slices), then, per slice, `pr-areas` on its diff and its review runs in
    parallel (fix loop, two rounds, each 🔴 or 🟠 to the `fix` or `perf` of its file's area): `review-panel` with

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: review-run RUNNER AGENT OUT_JSON BRIEF_FILE --repo owner/repo --dir WORKTREE --base REF [--spec FILE]
-#                   [--untrusted] [--timeout SECONDS, default 900]
+#                   [--untrusted] [--timeout SECONDS, default 900] [--run ID]
+# --run limits the agent's lifecycle events to this session's active run for the repo.
 # Untrusted: --untrusted, or a WORKTREE whose git dir holds pr-workspace's `adorno-untrusted` marker (a fork's PR).
 # One review run of a panel on a runner of the repo's models.runners (review-panel's runs that carry `runner`):
 # headless, read-only, never waiting on an approval. The runner is read from the repo's resolved config only, never
@@ -28,14 +29,15 @@
 # key variable, or a base_url without token_env (or the reverse). Nothing is written on a non-zero exit.
 . "$(dirname "$0")/_lib.sh"
 
-usage="usage: review-run RUNNER AGENT OUT_JSON BRIEF_FILE --repo owner/repo --dir WORKTREE --base REF [--spec FILE] [--untrusted] [--timeout SECONDS]"
-n=0 runner="" agent="" out="" brief="" repo="" dir="" base="" spec="" untrusted="" timeout=900
+usage="usage: review-run RUNNER AGENT OUT_JSON BRIEF_FILE --repo owner/repo --dir WORKTREE --base REF [--spec FILE] [--untrusted] [--timeout SECONDS] [--run ID]"
+n=0 runner="" agent="" out="" brief="" repo="" dir="" base="" spec="" untrusted="" timeout=900 run_id=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo|--dir|--base|--spec|--timeout)
       [ $# -ge 2 ] || die "$usage" "$E_USAGE"
       case "$1" in --repo) repo="$2" ;; --dir) dir="$2" ;; --base) base="$2" ;; --spec) spec="$2" ;; *) timeout="$2" ;; esac
       shift 2 ;;
+    --run) [ -z "$run_id" ] && [ -n "${2:-}" ] || die "$usage" "$E_USAGE"; run_id="$2"; shift 2 ;;
     --untrusted) untrusted=1; shift ;;
     -*) die "$usage" "$E_USAGE" ;;
     *) n=$((n + 1))
@@ -53,6 +55,11 @@ done
 [ -z "$spec" ] || [ -f "$spec" ] || die "--spec: no file '$spec'" "$E_USAGE"
 [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || die "--timeout: a number of seconds, got '$timeout'" "$E_USAGE"
 split_repo "$repo"
+if [ -n "$run_id" ]; then
+  active_runs | jq -e --arg id "$run_id" --arg s "$(session_id)" --arg repo "$REPO" '
+    any(.[]; .id == $id and (.session // "") == $s and any(.repos[]; ascii_downcase == ($repo | ascii_downcase)))' \
+    >/dev/null || die "--run: expected an active run of this session for $REPO" "$E_USAGE"
+fi
 conf="$(repo_conf "$REPO")"
 [ "$(jq -r '.models.external != false' <<<"$conf")" = true ] \
   || die "models.external is false for $REPO: no runner, nothing leaves this machine" "$E_POLICY"
@@ -73,7 +80,7 @@ elif [ -z "$base_url" ] && [ -n "$token_env" ]; then
   die "runner '$runner': token_env without base_url (they go together)" "$E_POLICY"
 fi
 
-run_id="" effort="" format=review
+effort="" format=review
 . "$(dirname "$0")/_headless.sh"
 
 result="$(mktemp "$out.XXXXXXXX")"

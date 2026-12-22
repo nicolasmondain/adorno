@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" PATH="$TMP/bin:$PATH" CLAUDE_CODE_SESSION_ID=synthetic
 mkdir -p "$HOME/.adorno" "$TMP/bin" "$TMP/kit/skills" "$TMP/work" "$TMP/run"
-cp -R "$ROOT/src/skills/adorno-github" "$ROOT/src/skills/adorno-journal" "$TMP/kit/skills/"
+cp -R "$ROOT/src/skills/adorno-github" "$ROOT/src/skills/adorno-journal" "$ROOT/src/skills/adorno-run-plan" "$TMP/kit/skills/"
 ln -s "$ROOT/dist/claude-plugin/agents" "$TMP/kit/agents"
 ln -s "$ROOT/tests/fake-gh" "$TMP/bin/gh"
 ln -s "$ROOT/tests/fake-claude" "$TMP/bin/claude"
@@ -76,4 +76,49 @@ PATH="$TMP/runner:$PATH" "$S/review-run" fixture agent:review:tests "$TMP/run/re
 jq -e '.verdict == "pass" and .cost_usd == 0.03 and (has("usage") | not)' "$TMP/run/review.json"
 jq -se '[.[] | select(.agent.type == "adorno-agent-review-tests")] |
   map(.type) == ["agent.spawn","agent.return"] and .[1].error == false' "$events"
+
+echo "runner events go only to the active run selected by this session for this repository"
+other="$("$S/run-begin" --workflow workflow:feature:build --mode auto --level L1 --repo acme/strict)"
+other_id="$(jq -r .id <<<"$other")"
+other_events="$(jq -r .journal <<<"$other")/events.jsonl"
+review=("$S/review-run" fixture agent:review:code "$TMP/run/scoped.json" "$brief" --repo acme/docs --dir "$PWD" --base HEAD)
+export PATH="$TMP/runner:$PATH"
+for wrong in "$other_id" "missing" ""; do
+  got=0
+  "${review[@]}" --run "$wrong" >/dev/null 2>"$TMP/err" || got=$?
+  [ "$got" = 2 ]
+done
+got=0
+CLAUDE_CODE_SESSION_ID=another "${review[@]}" --run "$id" >/dev/null 2>"$TMP/err" || got=$?
+[ "$got" = 2 ] && [ ! -e "$TMP/run/scoped.json" ] || exit 1
+"${review[@]}" --run "$id" | jq -e '.file'
+jq -se '[.[] | select(.model == "standard" and .agent.type == "adorno-agent-review-code")] |
+  map(.type) == ["agent.spawn","agent.return"] and .[1].error == false' "$events"
+jq -se 'all(.[]; .type != "agent.spawn" and .type != "agent.return")' "$other_events"
+"$S/run-end" "$other_id" "done" >/dev/null
+
+echo "native failures expose only their category"
+export FAKE_CLAUDE_DIR="$TMP/native" FAKE_CLAUDE_LOG="$TMP/native-calls"
+mkdir "$FAKE_CLAUDE_DIR"
+echo 'private-sentinel' >"$FAKE_CLAUDE_DIR/fail"
+"$S/_run-agent" agent:core:planner opus "$brief" --run "$id" >"$TMP/failed" 2>"$TMP/diagnostics"
+if grep -q 'private-sentinel' "$TMP/failed" "$TMP/diagnostics" "$events"; then
+  echo "native diagnostics escaped" >&2
+  exit 1
+fi
+jq -e '.failed == "error: exit 1"' "$TMP/failed"
+
+echo "invalid plans count as failed attempts inside the router retry"
+export FAKE_CLAUDE_DIR="$TMP/router" FAKE_CLAUDE_LOG="$TMP/router-calls"
+mkdir "$FAKE_CLAUDE_DIR"
+echo '{"result":"steps: []","total_cost_usd":0.01}' >"$FAKE_CLAUDE_DIR/envelope"
+"$S/_run-agent" agent:core:router haiku "$brief" --run "$id" |
+  jq -e '.failed == "invalid plan" and .cost_usd == 0.02 and (has("result") | not)'
+cp "$FAKE_CLAUDE_DIR/envelope" "$FAKE_CLAUDE_DIR/3.envelope"
+echo '{"result":"steps: [{agent: agent:core:planner}]","total_cost_usd":0.03}' >"$FAKE_CLAUDE_DIR/envelope"
+"$S/_run-agent" agent:core:router haiku "$brief" --run "$id" |
+  jq -e '.result == "steps: [{agent: agent:core:planner}]" and .cost_usd == 0.04'
+jq -se 'length == 4 and all(.[]; index(["--model", "haiku"]))' "$FAKE_CLAUDE_LOG"
+jq -se '[.[] | select(.agent.type == "adorno-agent-core-router" and .type == "agent.return") | .error]
+  == [true, false]' "$events"
 "$S/run-end" "$id" "done" >/dev/null

@@ -13,10 +13,17 @@ description: How the main session executes a run-plan.yaml written by agent:core
    Both modes are read-only. The default batch limit is four. Without a plan, the router returns YAML for validation
    before the first mark. If handed back to the session, route once without marking the router and run the executor
    again. With a plan, the executor uses the same scheduler as `plan-next` and skips finished work.
+   The executor reserves up to 16 automatic agent delegations per run folder in `auto-launches.json`,
+   including routing and each expanded panel entry. This bounds headless costs across waves and resumes.
+   Each delegation can retry once. If a batch would exceed the limit, `reason: agent-limit` hands the
+   first step back before starting the batch. Neither the plan nor `--max-parallel` can raise this limit.
 2. On `stopped: needs-session`, run the returned `step` in the session, mark it as below and invoke `run-exec` again.
    This includes builders, workflows and configured routes. Without Claude's CLI or its rendered agent files
    (including Codex and Gemini installs), delegate in the session with the same checks. Give each agent its inputs,
    area skills and ponytail.
+   On `partial: true`, inspect the interrupted panel and complete the missing reviews before deciding
+   on fixes. Adorno notes use completed prerequisite reviews from the checkpoint. On `reason: review-inputs`,
+   inspect missing or inconsistent results before preparing notes in the session.
    The executor can launch only the router, planner, specialist reviews and Adorno branch notes
    (`agent: agent:adorno, out: review-notes.md`). Script steps accept only `script: plan-next` (validate the plan)
    and `script: pr-areas` (classify changes against the repo base). Never run arbitrary text from a plan.
@@ -33,7 +40,8 @@ Use `adorno-github/scripts/run-budget <id>` before each session round or delegat
   use the pending name). For a running step check existing effects first. Mark each attempt with
   `run-mark round N CAP --step INDEX --model MODEL`. Use the returned round, cap, model and effort when present.
   Run the repo tests and lint or the refactor gate as prescribed by the workflow. A review requesting a fix with
-  `fix_with: same_agent` stays running. Delegate fixes and repeat the review in session within its cap.
+  `fix_with: same_agent` stays running. Choose the fixer's model for round one and record it on the round mark.
+  The next escalation uses that model. Delegate fixes and repeat the review in session within its cap.
   Update the verdict before the final mark. On failure, ask `run-exec`
   for the next round before retrying. Keep per-slice outcomes in `slices.log` and self-review notes in `status.md`.
 - Finish with `run-mark step-end INDEX NAME [--out RELATIVE_PATH]`. Use `--status failed` on terminal failure.

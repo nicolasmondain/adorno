@@ -17,7 +17,8 @@ while [ $# -gt 0 ]; do
 done
 format=text
 case "$agent" in
-  agent:core:router|agent:core:planner) [ -z "$base" ] || die "$usage" "$E_USAGE" ;;
+  agent:core:router) [ -z "$base" ] || die "$usage" "$E_USAGE"; format=plan ;;
+  agent:core:planner) [ -z "$base" ] || die "$usage" "$E_USAGE" ;;
   agent:adorno) [ -n "$base" ] || die "$usage" "$E_USAGE" ;;
   *) [[ "$agent" =~ ^agent:review:[a-z0-9-]+$ ]] && [ -n "$base" ] || die "$usage" "$E_USAGE"
      format=review ;;
