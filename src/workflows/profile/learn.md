@@ -94,8 +94,7 @@ How it runs:
    says so, and the normal flow runs (with `--unattended`: as the plain `--unattended` run, step 1 only, report only). Then each line, reported and never applied or guessed: a malformed line (no
    command runs for it); a key or id that does not match the patterns above; a key `learn-list --key` does not
    return (unknown, or already decided); a rule id that `learn-rules --dir` on the reference folder of the
-   selected source (`<local>/src/skills/adorno-profile/references`, or `<memory>/profile/` in memory mode: the
-   mapping above, the profile step 4 edits) does not list; two lines on one key or one rule
+   selected source (the mapping above) does not list; two lines on one key or one rule
    (both reported, neither applied). The rest of the block goes on.
 2. **Pre-fill** the diff of step 3: `accept` puts the point in the accepted part, `reject`, `later` and `rephrase`
    are the choice of a removed point (the note becomes the `learn-decide` note, or the dictated sentence).
