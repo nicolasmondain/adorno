@@ -802,6 +802,17 @@ def main(argv):
         panel.locator("dd", has_text=transcript).locator(".copy").click()
         check("the transcript's path is copied", *retried(lambda: expect(panel.locator("dd", has_text=transcript).locator(".copy")).to_have_text("copied")))
         check("... the path itself, nothing else", page.evaluate("navigator.clipboard.readText()") == transcript)
+        path_copy = panel.locator("dd", has_text=transcript).locator(".copy")
+        for case, stub in (("refused", "navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))"),
+                           ("missing", "Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })")):
+            page.evaluate(f"{stub}; null")  # a statement, so Playwright does not call the stub
+            path_copy.evaluate("(b) => { b.textContent = 'copy'; }")
+            before = len(problems)
+            path_copy.click()
+            check(f"a clipboard {case} on the path: the button says it, never a silent no-op",
+                  *retried(lambda: expect(path_copy).to_have_text("copy refused: select the transcript")))
+            check("... and no page error", len(problems) == before, str(problems[before:]))
+        page.evaluate("delete navigator.clipboard; delete navigator.clipboard.writeText")  # the real clipboard back
         page.keyboard.press("Escape")
 
         print("the summary, the switch")

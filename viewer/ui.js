@@ -78,10 +78,18 @@ export function field(name, value) {
   return value === undefined || value === null || value === "" ? null : [el("dt", { text: name }), el("dd", { text: String(value) })];
 }
 
+// `text` on the clipboard and "copied" on `button`; no clipboard API (an insecure origin) or a refused write calls
+// refused(button), never a silent no-op. Resolves to whether it copied.
+export function copyText(text, button, refused) {
+  if (!navigator.clipboard) return Promise.resolve(refused(button));
+  return navigator.clipboard.writeText(text).then(() => { button.textContent = "copied"; return true; }, () => refused(button));
+}
+
 function copyable(name, value) {
   if (!value) return null;
   return [el("dt", { text: name }), el("dd", {}, el("code", { text: value }), " ",
-    el("button", { class: "copy", text: "copy", on: { click: (e) => navigator.clipboard?.writeText(value).then(() => { e.target.textContent = "copied"; }) } }))];
+    el("button", { class: "copy", text: "copy",
+      on: { click: (e) => copyText(value, e.target, (b) => { b.textContent = `copy refused: select the ${name}`; }) } }))];
 }
 
 function tokensTable(tokens) {
