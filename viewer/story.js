@@ -42,7 +42,7 @@ function side(story) {
     findings.left ? field("findings left", facts(findings.left)) : null,
     field("tokens", formatTokens(tokens)),
   ].filter(Boolean).map((pair) => el("div", {}, ...pair));
-  const box = (cls, title, ...body) => el("section", { class: `story-box ${cls}` }, el("h3", { text: title }), ...body);
+  const box = (cls, title, ...body) => el("section", { class: `card story-box ${cls}` }, el("h3", { text: title }), ...body);
   const parts = [
     outcome.length ? box("outcome", "Outcome", el("dl", {}, ...outcome)) : null,
     story.time_share ? box("time-share", "Where the time went", el("ol", {}, ...story.time_share.map((s) => {

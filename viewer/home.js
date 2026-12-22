@@ -47,7 +47,7 @@ const NEEDS = {
 function card({ kind, runs }) {
   const { title, hint, detail } = NEEDS[kind];
   const [count, text] = title(runs);
-  return el("li", { class: "need", "data-need": kind },
+  return el("li", { class: "card need", "data-need": kind },
     el("h3", {}, el("span", { class: "need-count", text: String(count) }), " ", text),
     hint ? el("p", { class: "hint", text: hint }) : null,
     el("ul", {}, ...runs.map((run) => el("li", {},
@@ -105,7 +105,7 @@ function day({ day: key, runs }, now, view, limit = runs.length) {
 }
 
 // runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, query, days}, kept by the caller across renders.
-// Typing redraws the days only, so the field keeps its focus and caret.
+// The search field is the header's (app.js): it sets view.query and draws the home again.
 export function renderHome(root, runs, now, view) {
   const counts = new Map();
   for (const run of runs) counts.set(run.workflow, (counts.get(run.workflow) || 0) + 1);
@@ -114,7 +114,7 @@ export function renderHome(root, runs, now, view) {
     on: { click: () => { view.workflow = workflow; renderHome(root, runs, now, view); root.querySelector(`.chip[data-workflow="${CSS.escape(workflow)}"]`).focus(); } },
   }, label, " ", el("span", { class: "count", text: String(count) }));
   const days = el("div");
-  const found = el("output", { class: "count", for: "search" });
+  const found = el("output", { class: "count found", for: "search" });
   const list = () => {
     const shown = runs.filter((run) => (!view.workflow || run.workflow === view.workflow) && (!view.query || holds(run, view.query)));
     found.textContent = view.query ? `${shown.length} of ${runs.length} runs` : "";
@@ -130,14 +130,9 @@ export function renderHome(root, runs, now, view) {
   list();
   root.replaceChildren(
     ...(runs.length ? [strip(runs, now), band(runs, now)] : []),
-    el("div", { class: "search", role: "search" },
-      el("input", { type: "search", id: "search", value: view.query || null, autocomplete: "off",
-        placeholder: "Find a run, a PR, an agent, a repo…", "aria-label": "Find a run, a PR, an agent, a repo",
-        "aria-keyshortcuts": "Control+K Meta+K", on: { input: (e) => { view.query = e.target.value.trim(); list(); } } }),
-      el("kbd", { "aria-hidden": "true", text: "⌘K" }), found),
     el("div", { class: "chips", role: "group", "aria-label": "Workflow" },
       chip("", "all", runs.length),
-      ...[...counts].filter(([w]) => w).sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, shortName(w), n))),
+      ...[...counts].filter(([w]) => w).sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, shortName(w), n)), found),
     runs.length === 0
       ? el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." })
       : days);

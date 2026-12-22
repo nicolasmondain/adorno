@@ -45,7 +45,7 @@ export class Diagram {
       // the summary above tells the run; its id here only tells two compared diagrams apart (viewer.css)
       el("h2", {}, el("span", { text: run.workflow || "run" }), " ", el("small", { text: run.id })),
       derived ? el("p", { class: "rail-note", text: "Phases derived from the delegations: this run did not mark its steps." }) : null,
-      el("div", { class: "frame" }, this.heads, this.scroll));
+      el("div", { class: "card frame" }, this.heads, this.scroll));
     parent.append(this.root);
   }
 

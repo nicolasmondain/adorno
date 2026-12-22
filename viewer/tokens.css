@@ -26,9 +26,13 @@
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --size: 14px;
   --size-small: 12px;
+  --h1: 26px;             /* a page's title */
+  --h2: 20px;             /* a section's title, the header's name */
+  --kpi: 28px;            /* a figure of the home's band */
 
   --radius: 10px;
   --radius-small: 6px;
+  --radius-round: 50%;    /* a dot */
   --rule: 1px;
   --rule-heavy: 2px;
   --gap: 12px;

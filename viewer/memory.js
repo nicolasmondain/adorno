@@ -82,7 +82,7 @@ function triage(kind, id, entry, others, save) {
 // A waiting point: where it would land, how often and how strongly it was seen, when, what it proposes, and whether
 // /adorno-profile-learn would propose it now (`ready`, the server's); then the owner's choice for it.
 function point(c, decide) {
-  return el("li", { class: "point", "data-key": c.key, "data-kind": c.kind },
+  return el("li", { class: "card point", "data-key": c.key, "data-kind": c.kind },
     el("h4", {}, el("code", { text: c.key })),
     el("p", { class: "route", text: `${c.kind} → ${c.target}` }),
     el("p", { class: "origin", text: c.origin || "agent" }),

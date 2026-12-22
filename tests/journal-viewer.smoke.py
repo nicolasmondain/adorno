@@ -6,6 +6,7 @@
 
 Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN STOPPED_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
+       uv run --script tests/journal-viewer.smoke.py --volume URL BIG_RUN   (the big volume at 1440x1000: volume())
 LIVE_RUN and SILENT_RUN are open runs dated from now, STOPPED_RUN a run stopped today (tests/fixtures/journal/gen-recent.py).
 Six more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
 viewer-home-light.png, the text log with a focused row as viewer-log-focus.png, the lanes at 320 px as viewer-lanes-320.png,
@@ -46,6 +47,8 @@ def main(argv):
     if argv == ["--install"]:
         extra = ["--with-deps"] if os.environ.get("GITHUB_ACTIONS") and sys.platform.startswith("linux") else []
         return subprocess.run([sys.executable, "-m", "playwright", "install", *extra, "chromium"]).returncode
+    if argv[:1] == ["--volume"]:
+        return volume(argv[1:])
     if len(argv) != 8:
         print(__doc__, file=sys.stderr)
         return 2
@@ -103,6 +106,20 @@ def main(argv):
         days = toggles.evaluate_all("(ts) => ts.map((t) => [t.textContent, t.getAttribute('aria-expanded'), t.querySelector('.count').textContent])")
         check("the header's nav says the runs are the page shown",
               page.locator("#to-runs").get_attribute("aria-current") == "page" and page.locator("#to-memory").get_attribute("aria-current") is None)
+        check("the header holds the name, the Runs and Memory chips, the search with its ⌘K and the runs live; the page body no search",
+              page.locator("header.top h1").inner_text() == "adorno journal"
+              and page.locator("header.top nav a.chip").all_inner_texts() == ["Runs", "Memory"]
+              and page.locator("header.top #search").count() == 1 and page.locator("header.top .search kbd").inner_text() == "⌘K"
+              and page.locator("main #search, main [role=search]").count() == 0
+              and page.locator("#running").inner_text() == "1 run live",
+              page.locator("#running").inner_text())
+        page.route(f"{base}/api/runs", lambda route: route.fulfill(json={**route.fetch().json(), "now": "2099-01-01T00:00:00Z"}))
+        page.reload()
+        page.wait_for_selector("#runs .day")
+        check("... and with no run live, the header leaves the count out, never '0 runs live'", page.locator("#running").is_hidden())
+        page.unroute(f"{base}/api/runs")
+        page.reload()
+        page.wait_for_selector("#runs .day")
         check("today's group comes first and open, every earlier day collapsed with its count",
               days[0][0].startswith("Today") and days[0][1] == "true" and len(days) >= 3
               and all(d[1] == "false" and (d[2].endswith(" runs") or d[2] == "1 run") for d in days[1:]), str(days))
@@ -195,7 +212,7 @@ def main(argv):
             want = sum(1 for r in listed if holds(r, query))
             check(f"typing a {kind} narrows the rows to the runs that hold it, their days open ({query})",
                   0 < want < len(listed) and page.locator("tr[data-run]").count() == want
-                  and page.locator("#runs .search .count").text_content() == f"{want} of {len(listed)} runs",
+                  and page.locator("#runs .found").text_content() == f"{want} of {len(listed)} runs",
                   str(page.locator("tr[data-run]").count()))
         page.fill("#search", "")
         check("clearing the search gives the days back as they were: today open, the earlier ones closed",
@@ -230,8 +247,19 @@ def main(argv):
                            "feature-build-1 pr-review-2", ""], str(searched))
         page.fill("#search", "   ")
         check("a query of spaces is no query: no count, the days as they were",
-              page.locator("#runs .search .count").text_content() == ""
+              page.locator("#runs .found").text_content() == ""
               and page.locator("tr[data-run]").count() == int(days[0][2].split()[0]), str(page.locator("tr[data-run]").count()))
+        page.fill("#search", "")
+        page.goto(base + "/#memory")
+        page.wait_for_selector("#memory tr[data-rule]")
+        page.focus("#search")
+        page.keyboard.type(other_id)
+        page.wait_for_selector("#runs:not([hidden])")
+        check("typed from the memory, the header's search shows the home with that query, the focus kept in the field",
+              page.locator("#memory").is_hidden() and page.locator("tr[data-run]").count() == 1
+              and page.locator("#runs .found").text_content() == f"1 of {len(listed)} runs"
+              and page.evaluate("document.activeElement.id") == "search" and page.input_value("#search") == other_id,
+              page.locator("#runs .found").text_content())
         page.fill("#search", "")
         for i in range(1, len(days)):   # every day open again, for what follows
             toggles.nth(i).click()
@@ -1873,7 +1901,7 @@ def main(argv):
                 const ring = c('#search', 'outlineColor');
                 field.blur();
                 return { bg: c('body', 'backgroundColor'), card: c('.need', 'backgroundColor'), ink: c('body', 'color'),
-                         soft: c('.kpis dt', 'color'), accent: c('#to-runs', 'color'), signal: c('.need-count', 'color'),
+                         soft: c('.kpis dt', 'color'), accent: c('.top h1 span', 'color'), signal: c('.need-count', 'color'),
                          edge: c('#search', 'borderTopColor'), chip: c('.chip[aria-pressed=true]', 'backgroundColor'), ring };
             }""")
 
@@ -1936,6 +1964,101 @@ def main(argv):
         check("every request of the whole test was a GET: the page never sends anything (C24)", methods and not sent, "; ".join(sent[:3]))
         browser.close()
     print(f"\n{passed} passed, {failed} failed")
+    return 1 if failed else 0
+
+
+# --volume URL BIG_RUN: the screens on the big synthetic volume (tests/fixtures/journal/gen-volume.py, served by its
+# own kit serve) at 1440x1000, the mockups' size (spec criterion 25). A check whose screen a later slice builds starts
+# as todo(): printed, not failed, until that slice turns it into a check().
+VOLUME_VIEWPORT = {"width": 1440, "height": 1000}
+todos = 0
+
+
+def todo(name, ok, detail="", until=""):
+    """A check of a screen not built yet: red is expected and not counted as a failure; green says it can become a
+    check(). shortcut: todo() is for this branch's slices only, gone once each volume_<screen> holds check() only."""
+    global todos, passed
+    if ok:
+        passed += 1
+        print(f"  ok   {name}  (todo now passes: make it a check())")
+    else:
+        todos += 1
+        print(f"  todo {name}  (red until {until})" + (f"\n       {detail}" if detail else ""))
+
+
+def in_viewport(locator):
+    """(ok, detail): the element is drawn whole inside the viewport, the page not scrolled."""
+    if locator.count() == 0:
+        return False, "not in the page"
+    box, size = locator.first.bounding_box(), locator.page.viewport_size
+    scrolled = locator.page.evaluate("[scrollX, scrollY]")
+    ok = (box is not None and scrolled == [0, 0] and box["x"] >= 0 and box["y"] >= 0
+          and box["x"] + box["width"] <= size["width"] and box["y"] + box["height"] <= size["height"])
+    return ok, f"box {box}, scrolled {scrolled}, viewport {size}"
+
+
+def volume_home(page, base):
+    page.goto(base + "/")
+    page.wait_for_selector("#runs .day")
+    check("the home opens on the volume, today's day first",
+          page.locator(".day-toggle").first.inner_text().startswith("Today") and page.locator("tr[data-run]").count() > 0)
+    check("the header's search is inside the viewport", *in_viewport(page.locator("#search")))
+    todo("the KPI row is inside the viewport", *in_viewport(page.locator("#runs .kpis")), until="slice 1 home-needs (a bounded strip)")
+    todo("the first run row of today is inside the viewport, without scrolling",
+         *in_viewport(page.locator(".day").first.locator("tr[data-run]")), until="slice 1 home-needs (a bounded strip)")
+
+
+def volume_run(page, base, big):
+    page.goto(f"{base}/#run={big}")
+    page.wait_for_selector("#story .story-phase .story-lines > li")
+    check("the 600-event run opens on Story, one section per marked phase",
+          page.locator("#story .story-phase").count() >= 4, str(page.locator("#story .story-phase").count()))
+    lines = page.locator("#story .story-lines").evaluate_all(
+        "(lists) => lists.map((ol) => [...ol.children].filter((li) => !/^\\+ ?\\d+ more/.test(li.textContent.trim())).length)")
+    todo("no Story phase holds more than 10 lines before its '+ N more' line", bool(lines) and max(lines) <= 10,
+         f"lines per phase: {lines}", until="slice 4 story (key moments, 10 lines a phase)")
+
+
+def volume_memory(page, base):
+    page.goto(base + "/#memory")
+    page.wait_for_selector("#memory-health")
+    check("the memory view opens on the 90 waiting points", page.locator("#memory-inbox").inner_text() == "90 points waiting",
+          page.locator("#memory-inbox").inner_text())
+    todo("the 'Rule health' heading is inside the viewport", *in_viewport(page.get_by_role("heading", name="Rule health")),
+         until="slice 6 memory-layout (two columns)")
+    todo("the sticky bar's Copy decisions button is inside the viewport",
+         *in_viewport(page.get_by_role("button", name="Copy decisions")), until="slice 6 memory-layout (sticky bar)")
+
+
+def volume(argv):
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    base, big = argv
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        return NO_BROWSER
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Error as e:
+            print(f"no browser: {str(e).splitlines()[0]}", file=sys.stderr)
+            return NO_BROWSER
+        problems = []
+        offset = 12 - datetime.now(timezone.utc).hour   # about noon, as in main(): gen-volume.py's today is that day
+        page = browser.new_page(timezone_id=f"Etc/GMT{-offset:+d}", viewport=VOLUME_VIEWPORT)
+        page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: problems.append(str(e)))
+        print("the home, on the volume")
+        volume_home(page, base)
+        print("a run of 600 events")
+        volume_run(page, base, big)
+        print("the memory, on the volume")
+        volume_memory(page, base)
+        check("no error in the console on the volume", not problems, "; ".join(problems[:3]))
+        browser.close()
+    print(f"\n{passed} passed, {failed} failed, {todos} todo")
     return 1 if failed else 0
 
 

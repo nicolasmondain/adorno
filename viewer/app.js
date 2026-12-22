@@ -3,7 +3,7 @@
 
 import { el } from "./dom.js";
 import { Diagram } from "./diagram.js";
-import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, tOf, tokenPrefix, uOf, visible } from "./model.js";
+import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
 import { renderStory } from "./story.js";
@@ -94,6 +94,9 @@ async function loadRuns() {
     const list = await (await api("/api/runs")).json();
     state.runs = list.runs;
     state.now = Date.parse(list.now);
+    const live = state.runs.filter((run) => liveness(run, state.now) === "live").length;
+    $("running").hidden = !live;   // none live: left out, never "0 runs live"
+    $("running").textContent = `${live} run${live === 1 ? "" : "s"} live`;
     say("");
   } catch (error) {
     say(`The runs could not be read (${error.message}).`);
@@ -440,7 +443,7 @@ function setSpeed(speed) {
 }
 
 function keyboard(event) {
-  // ⌘K / Ctrl+K: the home's search, from any view
+  // ⌘K / Ctrl+K: the header's search, on the home, from any view
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
     event.preventDefault();
     if ($("runs").hidden) {
@@ -522,6 +525,12 @@ function start() {
   });
   $("uncompare").addEventListener("click", () => go([state.open[0].id]));
   $("help-open").addEventListener("click", () => $("help").showModal());
+  // the header's search narrows the home; typed from another view, it shows the home with that query
+  $("search").addEventListener("input", (event) => {
+    state.home.query = event.target.value.trim();
+    if ($("runs").hidden) go([]);
+    else renderHome($("runs"), state.runs, state.now, state.home);   // the field is the header's: it keeps its focus
+  });
   $("help-close").addEventListener("click", () => $("help").close());
   document.addEventListener("keydown", keyboard);
   window.addEventListener("hashchange", route);

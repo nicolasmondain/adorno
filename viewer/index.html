@@ -13,9 +13,18 @@
 <body>
   <header class="top">
     <img class="logo" src="icon.svg" alt="adorno icon" width="28" height="28">
-    <h1><a href="#" id="home">adorno</a> <span>run journal</span></h1>
+    <h1><a href="#" id="home">adorno</a> <span>journal</span></h1>
+    <nav aria-label="Views"><a href="#" id="to-runs" class="chip">Runs</a> <a href="#memory" id="to-memory" class="chip">Memory</a></nav>
+    <div class="search" role="search">
+      <svg class="search-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+        <circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path>
+      </svg>
+      <input type="search" id="search" autocomplete="off" placeholder="Find a run, a PR, an agent, a repo…"
+        aria-label="Find a run, a PR, an agent, a repo" aria-keyshortcuts="Control+K Meta+K">
+      <kbd aria-hidden="true">⌘K</kbd>
+    </div>
     <p id="status" role="status"></p>
-    <nav aria-label="Views"><a href="#" id="to-runs">Runs</a> <a href="#memory" id="to-memory">Memory</a></nav>
+    <p id="running" hidden></p>
     <button id="theme" type="button" aria-pressed="false">Light theme</button>
   </header>
 
