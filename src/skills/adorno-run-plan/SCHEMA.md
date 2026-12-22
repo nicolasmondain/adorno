@@ -4,13 +4,15 @@
 flowchart TD
   T["Trigger: workflow:feature:build unrolls a run-plan.yaml from agent:core:router"] --> RD["Read run-plan.yaml and spec.md; level = the run's, never widened"]
   RD --> CK{"state.json?"}
-  CK -->|"absent"| ST["Next step"]
+  CK -->|"absent"| ST["plan-next: inspect ready, waiting and skipped"]
   CK -->|"present"| RS{"run-resume"}
   RS -->|"refused"| NO["Report reason and stop"]
-  RS -->|"next"| ST
+  RS -->|"next"| RC["Check interrupted steps and recorded effects"] --> ST
   RS -->|"complete"| OUT
-  ST --> BG{"run-budget id: non-zero exit?"}
-  BG -->|"no"| P{"parallel step?"}
+  ST -->|"ready"| BG{"run-budget id: non-zero exit?"}
+  ST -->|"done"| OUT
+  ST -->|"waiting only"| NO
+  BG -->|"no"| P{"Several ready or parallel group?"}
   BG -->|"yes"| BS["Stop: status.md opens with Stopped: budget, run-end id stopped"]
   P -->|"yes"| PA["Start the agents in the same turn"]
   P -->|"no"| SA["Delegate to the named agent with only its input"]
@@ -37,9 +39,8 @@ flowchart TD
   RT --> LP
   LP -->|"green"| UP["Update status.md: step, result, rounds, next action"]
   ESC --> IN["Spec disputed: back to agent:core:intake. Cap reached, missing right, unregistered repo: stop"]
-  UP --> MORE{"More steps?"}
-  MORE -->|"yes"| ST
-  MORE -->|"no"| OUT["Output: status.md and a five-line report"]
+  UP --> MK["run-mark: record facts and step outcomes"] --> ST
+  OUT["Output: status.md and a five-line report including failures"]
   IN --> OUT
   BS --> OUT
 ```

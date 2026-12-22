@@ -6,7 +6,7 @@ description: Write as the owner — their voice charter (openers per channel, em
 # Write as the owner
 
 1. **Read `references/voice.md` in full**, every time: it is the owner's charter, installed from their personal
-   layer (`local/src/skills/adorno-voice/`, git-ignored). Missing → the voice is not set up: say so, point to the
+   layer (`local/src/skills/adorno-voice/`) or `profile/voice.md` under `owner.memory`. Missing → the voice is not set up: say so, point to the
    `adorno-setup` skill, and write plainly and briefly in the meantime. Never write from memory of a previous session.
    Then the repo's `voice` knobs: `adorno-github/scripts/repo-conf` › `.voice`. For this repo they **win over the
    charter** (see "Voice knobs" below).

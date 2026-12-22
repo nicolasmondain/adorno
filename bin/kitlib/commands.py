@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 
 import yaml
@@ -18,7 +19,7 @@ from kitlib.paths import DIST, KINDS, LEGACY_LOCAL, LOCAL, LOCAL_CONF, NAME_RE, 
 from kitlib.util import deep_merge, die, load_yaml, rel, warn
 from kitlib.registry import github_repo, local_conf, registry, resolve_repo
 from kitlib.model import collect, Config
-from kitlib.validate import AGENT_RENAMES, orphan_agents, ROLE_FAMILIES, validate
+from kitlib.validate import AGENT_RENAMES, orphan_agents, ROLE_FAMILIES, validate, validate_memory
 from kitlib.build import build_all, committed, tree_digest
 
 
@@ -32,14 +33,41 @@ def load_valid() -> tuple[Config, dict]:
     return cfg, items
 
 
+def check_run_plans(items: dict) -> None:
+    """Check the original Markdown so diagnostics use source lines, before agent family expansion."""
+    validator = SRC / "skills/adorno-run-plan/scripts/plan-next"
+    for kind in ("agent", "workflow"):
+        for item in items[kind].values():
+            source = item.path.read_text(encoding="utf-8")
+            for block in re.finditer(r"^ *```ya?ml *\n(.*?)^ *``` *$", source, re.M | re.S):
+                example = textwrap.dedent(block[1])
+                if not re.search(r"^(steps:|workflow: +workflow:)", example, re.M):
+                    if not re.search(r"[{,]\s*steps:", example):
+                        continue
+                    # Check only outer flow mappings. A nested steps key can describe unrelated YAML.
+                    try:
+                        mapping = yaml.safe_load(example)
+                    except yaml.YAMLError:
+                        pass  # let plan-next report the syntax error on the original line
+                    else:
+                        if not isinstance(mapping, dict) or "steps" not in mapping:
+                            continue
+                example = "\n" * source.count("\n", 0, block.start(1)) + example
+                result = subprocess.run([validator, "--check"], input=example, capture_output=True, text=True)
+                if result.returncode:
+                    die(f"{rel(item.path)}: {result.stderr.strip()}")
+
+
 def cmd_check(args) -> None:
     ctx.USE_LOCAL = False
     cfg, items = load_valid()
+    check_run_plans(items)
     counts = ", ".join(f"{len(items[k])} {KINDS[k]}" for k in KINDS)
     print(f"ok: public — {counts}")
     if LOCAL.is_dir() or LEGACY_LOCAL.exists():
         ctx.USE_LOCAL = True
         _, private = load_valid()
+        check_run_plans(private)
         loc = local_conf()
         extra = sum(1 for k in private for i in private[k].values() if i.origin == "private" or i.overlay_dirs)
         print(f"ok: with {rel(LOCAL)} — {len(loc.get('repos') or {})} repo entr(ies), "
@@ -126,6 +154,11 @@ def cmd_doctor(args) -> None:
 
 def cmd_conf(args) -> None:
     ctx.USE_LOCAL = True
+    if args.memory:
+        owner = local_conf().get("owner", {})
+        validate_memory(owner)
+        print(json.dumps(owner.get("memory")))
+        return
     reg = registry()
     repo = args.repo or github_repo(Path.cwd())
     if not repo:

@@ -78,6 +78,12 @@ def skill_tree(cfg: Config, it: Item, target: str, extra: dict | None = None) ->
             r = f.relative_to(base).as_posix()
             if r != "SKILL.md":
                 out[r] = (f.read_bytes(), os.access(f, os.X_OK))
+    if it.name == "adorno-voice" and "voice.md" in cfg.profile:
+        out["references/voice.md"] = (cfg.profile["voice.md"], False)
+    if it.name == "adorno-profile":
+        for name, content in cfg.profile.items():
+            if name not in ("owner.md", "voice.md"):
+                out[f"references/{name}"] = (content, False)
     out["SKILL.md"] = (dump_md(clean_skill_meta(it, target, extra), it.body).encode(), False)
     out.update(skill_data(cfg, it))
     return out
@@ -175,7 +181,10 @@ def render_instructions(cfg: Config, items: dict[str, dict[str, Item]]) -> str:
     files = {p.name: p for p in (SRC / "instructions").glob("*.md")}
     if local_on():
         files.update({p.name: p for p in (LOCAL_SRC / "instructions").glob("*.md")})
-    parts = [files[n].read_text(encoding="utf-8").strip() for n in sorted(files)]
+    texts = {n: path.read_text(encoding="utf-8").strip() for n, path in files.items()}
+    if "owner.md" in cfg.profile:
+        texts["20-owner.md"] = cfg.profile["owner.md"].decode("utf-8").strip()
+    parts = [texts[n] for n in sorted(texts)]
     vision = vision_text()
     if vision:
         parts.append(vision_section(vision).strip())

@@ -1,8 +1,8 @@
 # local/src — your private src/
 
 Same tree as `src/`; each file here replaces (or adds) the public file at the same path on install.
-The profile, the voice and the summary exist **only** here: the public repo ships none of them. The files in this
-template are starting points; the `adorno-setup` skill (`profile` mode) helps you write your own.
+By default the profile, voice and summary live here. If you set `owner.memory`, keep them in its `profile/`
+folder instead. The `adorno-setup` skill (`profile` mode) helps you write your own.
 
 | To… | Write |
 | --- | --- |

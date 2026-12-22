@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -18,6 +19,7 @@ from kitlib.paths import BEGIN, BLOCK_RE, CLAUDE_RULES, DIST, END, LOCAL, LOCAL_
 from kitlib.util import as_list, die, rel, sha, warn
 from kitlib.registry import github_repo, local_conf, local_on, registry, resolve_repo, workspace_dirs
 from kitlib.model import Config, Item
+from kitlib.validate import PROFILE_FILES
 from kitlib.render import build_target, global_path, managed_files, render_instructions
 from kitlib.build import build_all, CLAUDE_GUARD_MATCHER, CLAUDE_GUARD_TIMEOUT, GUARD_NAME, guard_command
 from kitlib.commands import cmd_check, cmd_doctor, load_valid
@@ -282,11 +284,36 @@ def cmd_init(args) -> None:
     print("with a personal layer, a repo it does not declare is refused (code 3) until adorno-setup repo mode declares it")
 
 
+def read_profile(root: str) -> dict[str, bytes]:
+    """Keep the directory open and refuse links even if a file changes after validation."""
+    profile = Path(root) / "profile"
+    files = {}
+    try:
+        fd = os.open(profile, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for name in PROFILE_FILES:
+                try:
+                    file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+                except FileNotFoundError:
+                    continue
+                with os.fdopen(file, "rb") as f:
+                    if not stat.S_ISREG(os.fstat(file).st_mode):
+                        die(f"owner.memory: expected a regular file at {profile / name}")
+                    files[name] = f.read()
+        finally:
+            os.close(fd)
+    except OSError as e:
+        die(f"owner.memory: cannot read {profile}: {e}")
+    return files
+
+
 def cmd_install(args) -> None:
     ctx.USE_LOCAL = not args.public_only
     if args.link and local_on():
         die("--link points to the public dist/, which has no local/: install by copy (or add --public-only)")
     cfg, items = load_valid()
+    if root := local_conf().get("owner", {}).get("memory"):
+        cfg.profile = read_profile(root)
     for dest in install_dests(args):
         install_into(args, cfg, items, dest)
 
