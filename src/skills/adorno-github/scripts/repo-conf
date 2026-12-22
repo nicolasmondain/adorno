@@ -8,6 +8,10 @@
 
 split_repo "${1:-$(current_repo)}"
 conf="$(repo_conf "$REPO")"
+memory="$(jq -r '.memory // empty' <<<"$conf")"
+if [ -n "$memory" ] && { [ -L "${memory%/*/*}" ] || [ -L "${memory%/*}" ] || [ -L "$memory" ] || [ ! -d "$memory" ]; }; then
+  conf="$(jq '.memory = null' <<<"$conf")"
+fi
 if [ "$(jq -r '.base // empty' <<<"$conf")" = "" ]; then
   base="$(gh repo view "$REPO" --json defaultBranchRef --jq .defaultBranchRef.name)"
   conf="$(jq --arg b "$base" '.base = $b' <<<"$conf")"

@@ -38,6 +38,7 @@ class Item:
 
 class Config:
     def __init__(self) -> None:
+        self.profile: dict[str, bytes] = {}  # personal files loaded once by install, never by build
         self.manifest = load_yaml(ROOT / "kit.yaml")
         adapters = load_yaml(ROOT / "adapters" / "targets.yaml")
         self.targets: dict = adapters.get("targets", {})
