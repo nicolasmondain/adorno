@@ -329,6 +329,65 @@ echo "router, planner and concurrent reviews with restricted CLI"
 mkdir -p "$TMP/claude" "$TMP/slices/headless"
 export FAKE_CLAUDE_DIR="$TMP/claude" FAKE_CLAUDE_LOG="$TMP/calls"
 export FAKE_CLAUDE_ENVELOPE="$ROOT/tests/fixtures/bench/claude-result.json"
+echo "a misplaced fix loop cannot start a planner or consume a delegation"
+mkdir "$TMP/slices/bad-fixer"
+cd "$TMP/slices/bad-fixer"
+echo 'steps: [{id: plan, agent: agent:core:planner, loop: {fix_with: same_agent, max: 2}}]' >run-plan.yaml
+begin
+mark set blockers 0
+echo '{"delegations":1}' >auto-launches.json
+cp state.json "$TMP/before"
+reject 2 "$EXEC" .
+cmp state.json "$TMP/before"
+jq -e '.delegations == 1' auto-launches.json
+[ ! -e "$FAKE_CLAUDE_LOG" ]
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "a changed condition skips the entire unstarted panel between waves"
+mkdir "$TMP/slices/changed"
+cd "$TMP/slices/changed"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: classify, script: pr-areas}
+  - {id: audit, parallel: [agent:review:code, agent:review:tests], when: areas has api}
+YAML
+begin
+mark set areas '["api"]'
+check_next '(.ready | map(.id)) == ["classify","audit"]'
+"$EXEC" . --max-parallel 1 --review-panel off | jq -e '.done and (.skipped | map(.id)) == ["audit"]'
+jq -e '.vars.areas == [] and .steps[0].status == "done" and .steps[1].status == "pending"' state.json
+[ ! -e panel.json ] && [ ! -e reviews ] && [ ! -e auto-launches.json ] && [ ! -e "$FAKE_CLAUDE_LOG" ] || exit 1
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "interruption after verdict marks and before step-end only offers a round for a complete fix"
+mkdir -p "$TMP/slices/interrupted/review-1" "$TMP/slices/interrupted/review-2"
+cd "$TMP/slices/interrupted"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: first, agent: agent:review:code, loop: {fix_with: same_agent, max: 2}}
+  - {id: second, agent: agent:review:tests, loop: {fix_with: same_agent, max: 2}}
+YAML
+begin
+mark step-begin 1 first
+mark set first.verdict pass
+mark set blockers 0
+echo '{"complete":true,"verdict":"pass","findings":[]}' >review-1/review.json
+"$EXEC" . | jq -e '.stopped == "needs-session" and .running and .round == null and (.partial | not)'
+mark set first.verdict fix
+echo '{"complete":true,"verdict":"fix","findings":[]}' >review-1/review.json
+"$EXEC" . | jq -e '.stopped == "needs-session" and .running and .round == 1'
+mark step-begin 2 second
+mark set second.verdict pass
+echo '{"complete":false,"verdict":"pass","findings":[]}' >review-2/review.json
+"$EXEC" . | jq -e '.stopped == "incomplete" and .step.id == "second" and .round == null'
+mark set second.verdict block
+mark set blockers 1
+echo '{"complete":true,"verdict":"block","findings":[{"severity":"blocker","title":"Stop"}]}' >review-2/review.json
+"$EXEC" . | jq -e '.stopped == "block" and .step.id == "second" and .round == null'
+jq -e 'all(.steps[]; .status == "running" and .rounds == 0)' state.json
+[ ! -e auto-launches.json ] && [ ! -e "$FAKE_CLAUDE_LOG" ] || exit 1
+"$S/run-end" "$rid" stopped >/dev/null
+
 echo "other tool installations and reviewers routed by area stay in the session"
 mkdir "$TMP/slices/session"
 cd "$TMP/slices/session"

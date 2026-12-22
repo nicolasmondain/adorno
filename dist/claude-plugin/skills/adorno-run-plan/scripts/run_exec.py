@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 GITHUB = HERE.parents[1] / "adorno-github" / "scripts"
 sys.path.insert(0, str(GITHUB))
 from run_state import read_progress  # plan-next's validated snapshot and scheduler
+from run_plan import VERDICTS
 
 TIERS = ("fast", "balanced", "deep", "frontier")
 PLANNER = "agent:core:planner"
@@ -54,6 +55,17 @@ def reviewers(step):
     if isinstance(agents, list) and agents and all(re.fullmatch(r"agent:review:[a-z0-9-]+", str(a)) for a in agents):
         return agents
     return []
+
+
+def review_outcome(step, merged):
+    if merged["complete"] is not True:
+        return "incomplete"
+    verdict = merged["verdict"]
+    if verdict not in VERDICTS:
+        raise ValueError("invalid review verdict")
+    if verdict == "fix" and step.get("loop", {}).get("fix_with") == "same_agent":
+        return "needs-session"
+    return verdict
 
 
 def operation(step):
@@ -132,6 +144,8 @@ class Executor:
         if not 1 <= cap <= (2 if "fix_with" in loop else 3):
             raise ValueError("invalid round cap")
         if loop.get("fix_with") == "same_agent":
+            if not reviewers(step):
+                raise ValueError("fix_with: same_agent requires a review")
             # The session chooses the fixer. Only its round mark can establish the next model.
             if not used or not previous or "," in previous:
                 return dict(round=used + 1, cap=cap)
@@ -192,15 +206,32 @@ class Executor:
             for previous in progress:
                 if previous["status"] == "failed" and (not plan.graph or plan.is_review(previous["name"])):
                     return dict(stopped="failed", step=previous)
+            # A merged review may survive a failed step-end. Inspect every running panel before offering a round.
+            interrupted = None
             for step, previous in zip(plan.steps.values(), progress):
                 step["name"] = previous["name"]
-                if previous["status"] == "running":
-                    if step["id"] in reports and not checked(reports[step["id"]]).exists():
-                        return dict(stopped="needs-session", step=step, running=True, partial=True)
+                if previous["status"] != "running":
+                    continue
+                if step["id"] in reports:
+                    path = checked(reports[step["id"]])
+                    if not path.exists():
+                        interrupted = dict(stopped="needs-session", step=step, running=True, partial=True)
+                        continue
+                    result = review_outcome(step, json.loads(path.read_text()))
+                    if result not in ("pass", "needs-session"):
+                        return dict(stopped=result, step=step, running=True)
+                    recorded = state.get("vars", {}).get("verdict", {}).get(step["id"])
+                    if result == "pass" or plan.graph and recorded != "fix":
+                        interrupted = dict(stopped="needs-session", step=step, running=True, reason="review-mark")
+                        continue
+                if not interrupted:
                     advice = self.round(step, previous["rounds"], previous["model"])
                     if previous["rounds"] >= advice["cap"]:
-                        return dict(stopped="cap", step=step, running=True, cap=advice["cap"])
-                    return dict(stopped="needs-session", step=step, running=True, **advice)
+                        interrupted = dict(stopped="cap", step=step, running=True, cap=advice["cap"])
+                    else:
+                        interrupted = dict(stopped="needs-session", step=step, running=True, **advice)
+            if interrupted:
+                return interrupted
             if not batch["ready"]:
                 failures = [s["name"] for s in progress if s["status"] == "failed"]
                 return dict(**batch, failed=failures, **({} if batch["done"] else {"stopped": "waiting"}))
@@ -354,7 +385,7 @@ class Executor:
             self.mark("round", 1, self.round(step)["cap"], "--step", index)
 
     def batch(self, plan, steps, state, reports):
-        jobs, outputs, starters, failed = [], {}, {}, set()
+        jobs, outputs, starters = [], {}, {}
         count = self.launched
         for step in steps:
             index, op = step["index"], operation(step)
@@ -398,11 +429,20 @@ class Executor:
         # A wave starts only after its budget check. Finish collected steps before the next check.
         self.blockers = 0
         stop = None
+        skipped = set()
         with ThreadPoolExecutor(max_workers=self.limit) as pool:
             for start in range(0, len(jobs), self.limit):
+                part = jobs[start:start + self.limit]
+                if start and plan.graph and starters:
+                    # A previous wave can change areas or blockers. Started panels retain their original inputs.
+                    _, _, current = read_progress(self.folder)
+                    ready = {s["index"] for s in current["ready"]}
+                    skipped.update(starters.keys() - ready)
+                    part = [j for j in part if j["step"]["index"] not in skipped]
+                    if not part:
+                        continue
                 if start:
                     self.budget()
-                part = jobs[start:start + self.limit]
                 for job in part:
                     index = job["step"]["index"]
                     if index in starters:
@@ -411,10 +451,8 @@ class Executor:
                 for job, answer in zip(part, pool.map(self.launch, part)):
                     self.cost(job, answer)
                     index = job["step"]["index"]
-                    if "failed" in answer:
-                        failed.add(index)
                     if job.get("last"):
-                        result = self.finish(plan, job["step"], outputs[index], index in failed)
+                        result = self.finish(plan, job["step"], outputs[index], "failed" in answer)
                         if result and (not stop or stop["stopped"] == "needs-session"):
                             stop = result
                 if stop and stop["stopped"] != "needs-session":
@@ -427,19 +465,17 @@ class Executor:
         if op == "review":
             merged = call(GITHUB / "review-merge", "--expect", out.parent / "panel.json", out.parent / "reviews")
             save(out, merged)
-            error = not merged["complete"] or merged["verdict"] != "pass"
+            reason = review_outcome(step, merged)
+            error = reason != "pass"
             if plan.graph:
                 self.blockers += merged["counts"].get("blocker", 0)
                 self.mark("set", name + ".verdict", merged["verdict"])
                 self.mark("set", "blockers", self.blockers)
-            if not merged["complete"]:
+            if reason == "incomplete":
                 self.note("Missing review · complete: false")
-                reason = "incomplete"
-            elif merged["verdict"] == "fix" and step.get("loop", {}).get("fix_with") == "same_agent":
+            elif reason == "needs-session":
                 self.note(f"{name} needs fixes · inspect {out.relative_to(self.folder)} before round 1")
                 return dict(stopped="needs-session", step=step, running=True, **self.round(step))
-            elif error:
-                reason = merged["verdict"]
         elif error:
             out = out.with_suffix(".failed.json")
         elif op == "pr-areas" and plan.graph:
