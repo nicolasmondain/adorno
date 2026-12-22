@@ -9,7 +9,10 @@ Everything this skill writes goes to the owner's **personal layer** (`local/` of
 to a tracked file of the adorno repo, never to the current project. Nothing is written before the owner has read and
 validated it. Ask **one question at a time**, propose a default each time, and move on when they say "skip".
 
-Locate the layer first: `scripts/adorno-source` → `source` (the adorno repo), `local` (the layer), `localExists`.
+Locate the layer first with `scripts/adorno-source` for `source` (the adorno repo), `local` (the layer),
+`localExists` and `memory` (resolved root or null). Stop on error. When `memory` is set, the profile and
+voice already have their own source. For those modes, point to `workflow:profile:learn` for updates and
+skip the local profile steps below. Never create a competing copy. Repo mode still uses `local/adorno.yaml`.
 `localExists: false` → offer `cp -r <source>/local.example <local>` and continue once they agree.
 Exit 3 (no adorno checkout, e.g. a plugin-only session) → show its message, tell the owner that once that install has
 a personal layer the implicit scope is gone (every repo it does not declare exits 3 until mode `repo` declares it),

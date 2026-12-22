@@ -29,19 +29,21 @@ measured optimization…). Reviewers are not yours to pick: the review step take
 
 ## What you return
 
-`run-plan.yaml`:
+Write `run-plan.yaml` with stable step IDs. List every prerequisite in `needs`. Steps without dependencies
+can run together, so keep the merge rule explicit. Use a condition to select a predeclared branch. A condition
+cannot override a review, budget or permission stop. Keep the plan unchanged after the first mark.
 
 ```yaml
 workflow: workflow:feature:build
 pattern: sequential
 why: "<one sentence>"
 steps:
-  - {agent: agent:core:planner, out: plan.md}
-  - {per: slice, agent: from_plan, loop: {evaluator: tests, max: 3}}
-  - {parallel: [agent:review:code, agent:review:ponytail], merge: strictest,
+  - {id: plan, agent: agent:core:planner, out: plan.md}
+  - {id: build, needs: [plan], per: slice, agent: from_plan, loop: {evaluator: tests, max: 3}}
+  - {id: review, needs: [build], parallel: [agent:review:code, agent:review:ponytail], merge: strictest,
      loop: {fix_with: same_agent, until: no_blocker, max: 2}}
-  - {workflow: workflow:pr:ship}
-  - {workflow: workflow:pr:watch, mode: auto}
+  - {id: ship, needs: [review], workflow: workflow:pr:ship}
+  - {id: watch, needs: [ship], when: review.verdict == pass, workflow: workflow:pr:watch, mode: auto}
 permissions: L3
 budget: {max_agents: 4, max_iterations: 3}
 gates: [spec, merge]

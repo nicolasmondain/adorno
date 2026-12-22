@@ -7,11 +7,12 @@ import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 from kitlib import ctx
-from kitlib.paths import (ACTIONS, CLAUDE_RULES, EFFORTS, LEGACY_LOCAL, LEVELS, NAME_RE, PONYTAIL_LEVELS, QA_DEPTHS,
+from kitlib.paths import (ACTIONS, CLAUDE_RULES, EFFORTS, LEGACY_LOCAL, LEVELS, LOCAL_SRC, NAME_RE, PONYTAIL_LEVELS, QA_DEPTHS,
                           PRICE_KEYS, ROOT, SECRET_ENV_RE, SRC, TIERS, VENDOR)
-from kitlib.util import as_list, license_files, load_yaml, rel, warn
+from kitlib.util import as_list, die, license_files, load_yaml, rel, warn
 from kitlib.registry import local_conf, local_on, registry
 from kitlib.model import Config, Item
 
@@ -635,6 +636,35 @@ def runner_names(confs) -> set:
     return names
 
 
+PROFILE_FILES = ("owner.md", "voice.md", "engineering-types.md", "engineering-scale.md", "process.md",
+                 "personality.md", "people.md")
+
+
+def validate_memory(owner: dict) -> None:
+    if "memory_branch" in owner:
+        branch = owner["memory_branch"]
+        if (not isinstance(branch, str) or branch == "HEAD" or "@{" in branch or "\0" in branch
+                or subprocess.run(["git", "check-ref-format", "--branch", branch], capture_output=True).returncode):
+            die("owner.memory_branch must be a literal Git branch name other than HEAD")
+    if "memory" not in owner:
+        return
+    root = Path(owner["memory"])
+    if not root.is_dir():
+        die(f"owner.memory: folder missing: {root}")
+    profile = root / "profile"
+    if profile.is_symlink() or not profile.is_dir():
+        die(f"owner.memory: expected a real directory at {profile}")
+    for name in PROFILE_FILES:
+        path = profile / name
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            die(f"owner.memory: expected a regular file at {path}")
+    summary = LOCAL_SRC / "instructions/20-owner.md"
+    refs = (LOCAL_SRC / "skills" / skill / "references" for skill in ("adorno-profile", "adorno-voice"))
+    if summary.is_symlink() or summary.exists() or any(
+            p.is_symlink() or (p.exists() and (not p.is_dir() or any(p.iterdir()))) for p in refs):
+        die("owner.memory conflicts with a profile in local/src/: remove one of the two sources")
+
+
 def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: set,
                       workflow_ids: set) -> list[str]:
     """repos.yaml and the personal layer: references, levels, permissions, shapes."""
@@ -645,11 +675,13 @@ def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: se
     where = "local/adorno.yaml" if local_on() else "repos.yaml"
     presets = reg.get("presets") or {}
     if local_on():
+        loc = local_conf()
+        validate_memory(loc.get("owner", {}))
         public = set(load_yaml(ROOT / "repos.yaml").get("presets") or {})
-        for name in sorted(public & set(local_conf().get("presets") or {})):
+        for name in sorted(public & set(loc.get("presets") or {})):
             errors.append(f"{where}: presets.{name} reuses the name of a public preset (repos.yaml): give yours "
                           f"another name and `use: [{name}]` in it, then add your keys")
-        if "implicit" in local_conf():
+        if "implicit" in loc:
             errors.append(f"{where}: implicit is a public setting (repos.yaml): declare your repos instead")
     imp = reg.get("implicit")
     if isinstance(imp, dict):  # fail closed: a level, and every write denied but the pending review
@@ -688,6 +720,11 @@ def validate_registry(reg: dict, agent_ids: set, delegable: set, skill_names: se
             path = conf["rules_dir"]
             if not isinstance(path, str) or not path.strip() or os.path.isabs(path) or ".." in path.split("/"):
                 errors.append(f"{where}: {scope}.rules_dir must be a relative path without '..' components")
+        if "memory_dir" in conf:
+            name = conf["memory_dir"]
+            if (not isinstance(name, str) or not name.strip() or name in (".", "..")
+                    or re.search(r"[/\\\x00-\x1f]", name)):
+                errors.append(f"{where}: {scope}.memory_dir must be a single directory name")
         for key in ("context", "vision"):
             if conf.get(key) is not None and not (isinstance(conf[key], list)
                                                   and all(isinstance(x, str) for x in conf[key])):

@@ -260,6 +260,7 @@ echo "runs: usage"
 mkdir -p "$HOME/.claude"; cp -R "$ROOT/tests/fixtures/claude-projects" "$HOME/.claude/projects"
 U() { "$S/run-usage" collect --session sess-usage --since 2026-11-10T10:00:00Z --until "$1"; }
 expect_exit 0 "usage of a session window" -- U 2026-11-10T10:30:00Z
+expect_jq "the public collector excludes private advisory evidence" 'has("_session_models") | not'
 expect_jq "... duplicate lines of one message counted once, out-of-window messages and agents left out" \
   '.source == "claude-code" and .session_usage.messages == 1 and .totals.messages == 3 and .totals.agents == 1
    and .totals.tokens == {input: 20, cache_write: 4000, cache_read: 210000, output: 3500, total: 217520}'
@@ -398,6 +399,102 @@ grep -qx 'run-usage report: ambiguous usage.json' "$TMP/err" && ok "explicit amb
 cp "$TMP/collection-error" "$shared/usage.json"
 expect_exit 2 "ambiguous external collection failure without a session" -- report
 grep -qx 'run-usage report: ambiguous usage.json' "$TMP/err" && ok "no guessed failure" || ko "misattributed failure"
+
+echo "runs: session tier"
+project="$HOME/.claude/projects/-work-acme-docs"
+turn="$project/sess-tier.jsonl"
+head -1 "$project/sess-usage.jsonl" >"$turn"
+jq '.repos["acme/strict"].models.workflows["workflow:feature:build"] = {tier:"deep"}
+  | .repos["acme/strict"].models.workflows["workflow:test:native"] = "claude-sonnet-5-5"
+  | .repos["acme/strict"].models.workflows["workflow:test:alias"] = {model:"haiku"}
+  | .repos["acme/app"].models.tiers.claude.balanced = "opus"
+  | .repos["acme/app"].models.workflows["workflow:test:ambiguous"] = "opus"
+  | .repos["acme/inherit"].models.tiers.claude.balanced = "inherit"
+  | .repos["acme/empty"].models.tiers.claude.balanced = ""
+  | .repos["acme/missing"].models.tiers.claude.balanced = null
+  | .declared_models["workflow:test:inherit"] = "inherit"' "$TMP/declared.json" >"$TMP/tier.json"
+reg "$TMP/tier.json"
+tier_run() {
+  env CLAUDE_CODE_SESSION_ID=sess-tier "$S/run-begin" --mode report --level L0 --max-usd 8 --workflow "$1" --repo "$2"
+}
+expect_exit 0 "a session above the workflow tier can start" -- tier_run workflow:feature:build acme/docs
+expect_jq "unchanged permissions and cap" '.level == "L0" and .dry_run and .max_usd == 8'
+tier_id="$(jq -r .id <<<"$out")"
+mkdir "$TMP/tier"; printf '# Status\n' >"$TMP/tier/status.md"
+sed -n '1s/opus/sonnet/gp' "$project/sess-usage.jsonl" >>"$turn"
+expect_exit 0 "close after a model switch" -- "$S/run-end" "$tier_id" --status "$TMP/tier/status.md"
+notice="Session: claude-opus-5-5, declared balanced: start it with /adorno-feature-build or set the scheduler's model"
+expect_jq "the report gets the model at launch and keeps the cost line" \
+  ".session_notice == \"$notice\" and (.usage | startswith(\"Cost: \"))"
+[ "$(grep -c '^Session:' "$TMP/tier/status.md")" = 1 ] && grep -Fxq "$notice" "$TMP/tier/status.md" \
+  && tail -1 "$TMP/tier/status.md" | grep -q '^Cost: ' && ok "one session line before cost" || ko "session line"
+quiet_tier() {
+  local id
+  id="$(tier_run "$2" "$3" | jq -r .id)"
+  expect_exit 0 "$1" -- "$S/run-end" "$id"
+  expect_jq "no advisory or new status file" '.session_notice == null and .status == null'
+}
+quiet_tier "the latest session turn is on tier" workflow:feature:build acme/docs
+quiet_tier "on the declared native model" workflow:test:native acme/strict
+quiet_tier "a lower tier" workflow:pr:review acme/docs
+expect_exit 0 "native alias in a workflow override" -- tier_run workflow:test:alias acme/strict
+expect_exit 0 "close a session above Haiku" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "Sonnet exceeds the alias tier" '.session_notice | startswith("Session: claude-sonnet-5-5, declared fast:")'
+expect_exit 0 "start on the declared tier" -- tier_run workflow:feature:build acme/docs
+tier_id="$(jq -r .id <<<"$out")"; tier_status="$(jq -r .dir <<<"$out")/status.md"
+printf '# Status\n' >"$tier_status"
+head -1 "$project/sess-usage.jsonl" | jq -c '.timestamp = (now | todate)' >>"$turn"
+expect_exit 0 "an expensive turn later in the run" -- "$S/run-end" "$tier_id"
+expect_jq "the report includes the later drift" ".session_notice == \"$notice\""
+[ "$(grep -Fxc "$notice" "$tier_status")" = 1 ] && ok "one warning in the default status" || ko "later drift"
+head -1 "$project/sess-usage.jsonl" >"$turn"
+expect_exit 0 "native ID in a workflow override" -- tier_run workflow:test:native acme/strict
+expect_exit 0 "close a session above Sonnet" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "Opus exceeds the native ID tier" '.session_notice | startswith("Session: claude-opus-5-5, declared balanced:")'
+quiet_tier "a repo workflow override" workflow:feature:build acme/strict
+quiet_tier "a remapped tier" workflow:feature:build acme/app
+quiet_tier "a native alias shared by two tiers" workflow:test:ambiguous acme/app
+quiet_tier "inherit" workflow:test:inherit acme/docs
+quiet_tier "an empty tier alias" workflow:feature:build acme/empty
+quiet_tier "a missing tier alias" workflow:feature:build acme/missing
+quiet_tier "no declaration" workflow:test:unknown acme/docs
+echo '{"type":"user","message":{"content":"new prompt"}}' >>"$turn"
+quiet_tier "a new prompt has no response yet" workflow:feature:build acme/docs
+head -1 "$project/sess-usage.jsonl" >"$turn"
+echo '{broken' >>"$turn"
+quiet_tier "an incomplete turn" workflow:feature:build acme/docs
+for launch in opus sonnet; do
+  later=opus; [ "$launch" != opus ] || later=sonnet
+  jq -cn '{padding: ("x" * 262144)}' >"$turn"
+  sed -n "1s/opus/$launch/p" "$project/sess-usage.jsonl" >>"$turn"
+  expect_exit 0 "balanced maps to inherit, starting on $launch" -- tier_run workflow:feature:build acme/inherit
+  if grep -q "session model unavailable" "$TMP/err"; then ko "inherit reported as unavailable"; fi
+  tier_id="$(jq -r .id <<<"$out")"; tier_status="$(jq -r .dir <<<"$out")/status.md"
+  printf '# Status\n' >"$tier_status"
+  sed -n "1s/opus/$later/p" "$project/sess-usage.jsonl" | jq -c '.timestamp = (now | todate)' >>"$turn"
+  expect_exit 0 "close after switching to $later" -- "$S/run-end" "$tier_id"
+  expect_jq "inherited model changes are silent" '.session_notice == null and (.usage | startswith("Cost: "))'
+  grep -q '^Cost: ' "$tier_status" && ! grep -q '^Session:' "$tier_status" && ok "only cost in status" || ko "inherit notice"
+  jq -e '.totals.usd > 0' "$(jq -r .usage_file <<<"$out")" >/dev/null && ok "turn still billed" || ko "turn cost lost"
+done
+sed -n '1s/opus/sonnet/gp' "$project/sess-usage.jsonl" >"$turn"
+expect_exit 0 "a sidechain shares the main transcript" -- tier_run workflow:feature:build acme/docs
+tier_id="$(jq -r .id <<<"$out")"; tier_status="$(jq -r .dir <<<"$out")/status.md"
+printf '# Status\n' >"$tier_status"
+head -1 "$project/sess-usage.jsonl" | jq -c '.timestamp = (now | todate)
+  | (.message.model = "claude-sonnet-5-5"), (.isSidechain = true | .message.id = "side")' >>"$turn"
+expect_exit 0 "close with only a higher sidechain turn" -- "$S/run-end" "$tier_id"
+expect_jq "no warning for the sidechain" '.session_notice == null and (.usage | startswith("Cost: "))'
+grep -q '^Cost: ' "$tier_status" && ! grep -q '^Session:' "$tier_status" && ok "only cost in status" || ko "sidechain notice"
+jq -e '.totals.messages == 2 and .totals.usd == 0.006 and .session_usage.messages == 2 and (has("_session_models") | not)' \
+  "$(jq -r .usage_file <<<"$out")" >/dev/null && ok "both turns billed, no private fields stored" || ko "sidechain usage"
+mkdir -p "$project/sess-tier/subagents"
+sed -n '1s/opus/sonnet/gp' "$project/sess-usage.jsonl" >"$turn"
+tier_id="$(tier_run workflow:feature:build acme/docs | jq -r .id)"
+head -1 "$project/sess-usage.jsonl" | jq -c '.timestamp = (now | todate)' >"$project/sess-tier/subagents/agent-one.jsonl"
+expect_exit 0 "only an expensive subagent" -- "$S/run-end" "$tier_id"
+expect_jq "the agent counts towards usage but never triggers a session advisory" \
+  '.session_notice == null and (.usage | contains("opus"))'
 reg "$ROOT/tests/fixtures/repos.json"
 
 # The overlap tests compare dates: pin them, never read the wall clock.
@@ -588,6 +685,26 @@ expect_jq "repo-conf: repo value wins, base filled from GitHub" \
 expect_jq "repo-conf: the repo's ponytail level wins" '.ponytail == "ultra"'
 expect_exit 0 "repo-conf without a ponytail override" -- "$S/repo-conf" acme/docs
 expect_jq "repo-conf: ponytail from defaults" '.ponytail == "full"'
+expect_jq "no configured memory" 'has("memory") and .memory == null'
+vault="$TMP/my vault"
+mkdir -p "$vault/repos/docs" "$vault/repos/shared" "$vault/private"
+jq --arg root "$vault" '.defaults.owner.memory = $root | .repos["acme/strict"].memory_dir = "shared"' \
+  "$FAKE_FIX/repos.json" >"$TMP/memory.json"
+reg "$TMP/memory.json"
+expect_exit 0 "repo-conf with memory" -- "$S/repo-conf" acme/docs
+expect_jq "repo name is the default" ".memory == \"$vault/repos/docs\""
+expect_exit 0 "repo-conf with memory_dir" -- "$S/repo-conf" acme/strict
+expect_jq "repo override" ".memory == \"$vault/repos/shared\""
+rmdir "$vault/repos/docs"
+expect_exit 0 "memory folder removed after install" -- "$S/repo-conf" acme/docs
+expect_jq "no folder" '.memory == null'
+ln -s ../private "$vault/repos/docs"
+expect_exit 0 "linked memory folder" -- "$S/repo-conf" acme/docs
+expect_jq "no escape to private" '.memory == null'
+mv "$vault/repos" "$vault/real"; ln -s real "$vault/repos"
+expect_exit 0 "linked memory parent" -- "$S/repo-conf" acme/strict
+expect_jq "no linked repos" '.memory == null'
+reg "$FAKE_FIX/repos.json"
 
 for url in git@github.com:acme/strict.git https://github.com/acme/strict ssh://git@github.com/acme/strict.git \
     https://someone@github.com/acme/strict.git ssh://git@github.com:22/acme/strict.git; do

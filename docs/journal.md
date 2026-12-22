@@ -9,15 +9,19 @@ what: the [`adorno-journal` skill](../src/skills/adorno-journal/SKILL.md).
 
 The session writes the human summary in `status.md`. Next to it, `run-mark` replaces `state.json` atomically at
 each step and round. It records progress against the original `run-plan.yaml`, including the worktree commit at
-step end. Each successful nonfinal mark includes `--next NAME` so a stop between steps keeps the next one pending.
+step end. In sequential plans without IDs, each successful nonfinal mark includes `--next NAME` to keep the
+next step pending. In graph plans each step has its own slot, so a sibling can finish first. The session sets
+the review verdicts, blocker count and area names under `vars` with `run-mark set`. These stay in the checkpoint.
 Keep the plan and worktree together. The journal stays private, even with `run-begin --dir` pointing at this folder.
 Each attempt keeps its usage with its own journal when the plan folder is reused. Read `usage_file` from
 `run-end` or the corresponding entry in `~/.adorno/runs/usage.jsonl` for that attempt's costs. A separate
 worktree folder also holds the latest `usage.json`. A plan in the original journal keeps the first attempt's file.
 
-From that worktree, `adorno-github/scripts/run-resume <run id or folder>` checks the plan and the last completed
-commit without changing anything. An edited plan, a missing checkpoint or a checkout outside that commit's
-descendants stops resumption. A closed run's ID works while its journal exists. The folder works independently.
+From that worktree, `adorno-github/scripts/run-resume <run id or folder>` checks the plan and completed commits
+without changing anything. An edited plan, a missing checkpoint or a checkout missing completed work stops
+resumption. A closed run's ID works while its journal exists. The folder works independently.
+For graphs, inspect interrupted steps before retrying and use `adorno-run-plan/scripts/plan-next <folder>`
+for the full ready batch. A finished graph can include failed steps. Check their outcomes before reporting success.
 
 To continue, pass the folder to the original command, for example `/adorno-feature-build .agent-run/my-feature`,
 `/adorno-feature-refactor .agent-run/my-refactor` or `/adorno-issue-fix .agent-run/my-fix`. The session checks

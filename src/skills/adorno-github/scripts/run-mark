@@ -3,7 +3,7 @@
 . "$(dirname "$0")/_lib.sh"
 trap - EXIT  # the mark is the event: no script.call on top of it
 
-usage="usage: run-mark (step-begin INDEX NAME | step-end INDEX NAME [--status failed | --next NAME] | round N CAP [REASON] | self-review AGENT N) [--model MODEL] [--run ID]"
+usage="usage: run-mark (step-begin INDEX NAME | step-end INDEX NAME [--status failed | --next NAME] | round N CAP [REASON] [--step INDEX] | self-review AGENT N | set KEY VALUE) [--model MODEL] [--run ID]"
 mark="${1:-}" model="" status="" next="" id="" consumed=3
 case "${1:-}" in
   step-begin|step-end)
@@ -16,6 +16,9 @@ case "${1:-}" in
     if [ "$#" -gt 3 ] && [[ "$4" != --* ]]; then reason="$4"; consumed=4; fi
     fields="$(jq -n --argjson r "$2" --argjson c "$3" --arg why "$reason" \
       '{round: $r, cap: $c} + (if $why == "" then {} else {reason: $why} end)')" ;;
+  set)
+    [ "$#" -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] || die "$usage" "$E_USAGE"
+    fields="$(jq -n --arg key "$2" --arg value "$3" '{key: $key, value: $value}')" ;;
   self-review)
     [ -n "${2:-}" ] && [[ "${3:-}" =~ ^(0|[1-9][0-9]*)$ ]] || die "$usage" "$E_USAGE"
     event=self-review
@@ -27,7 +30,9 @@ while [ "$#" -gt 0 ]; do
   [ -n "${2:-}" ] || die "$usage" "$E_USAGE"
   case "$1" in
     --run) [[ "$2" =~ ^[0-9T]+-[0-9]+-[0-9]+$ ]] || die "$usage" "$E_USAGE"; id="$2" ;;
-    --model) [ "$mark" != self-review ] || die "$usage" "$E_USAGE"; model="$2" ;;
+    --model) [ "$mark" != self-review ] && [ "$mark" != set ] || die "$usage" "$E_USAGE"; model="$2" ;;
+    --step) [ "$mark" = round ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "$usage" "$E_USAGE"
+      fields="$(jq --argjson i "$2" '. + {index: $i}' <<<"$fields")" ;;
     --status) [ "$mark" = step-end ] && [ "$2" = failed ] && [ -z "$next" ] || die "$usage" "$E_USAGE"; status="$2" ;;
     --next) [ "$mark" = step-end ] && [ -z "$status" ] || die "$usage" "$E_USAGE"; next="$2" ;;
     *) die "$usage" "$E_USAGE" ;;
@@ -39,15 +44,17 @@ done
 runs="$(active_runs | jq -c --arg session "$(session_id)" --arg id "$id" \
   'map(select((.session // "") == $session and ($id == "" or .id == $id)))')"
 case "$(jq length <<<"$runs")" in
-  0) [ -z "$id" ] || die "no active run $id in this session" "$E_USAGE" ;;
+  0) [ -z "$id" ] && [ "$mark" != set ] || die "no active run $id in this session" "$E_USAGE" ;;
   1)
     id="$(jq -r '.[0].id' <<<"$runs")"
     dir="$(jq -r '.[0].dir' <<<"$runs")"
+    [ "$mark" != set ] || [ -f "$dir/run-plan.yaml" ] || die "set requires a plan" "$E_USAGE"
     if [ "$mark" != self-review ] && { [ -f "$dir/run-plan.yaml" ] || [ -f "$dir/state.json" ]; }; then
       python3 "$ADORNO_GITHUB_DIR/run_state.py" mark "$dir" "$id" "$(jq -r '.[0].workflow' <<<"$runs")" \
         "$mark" "$fields" "$model" "$status" "$next"
     fi
-    journal_event "$event" "$fields" --run "$id" ;;
+    # Variables are private checkpoint inputs, not journal events.
+    [ "$mark" = set ] || journal_event "$event" "$fields" --run "$id" ;;
   *)
     # Legacy self-review calls have no checkpoint to update.
     [ "$mark" = self-review ] || die "several runs in this session, select one with --run ID" "$E_USAGE"

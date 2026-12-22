@@ -6,8 +6,8 @@ description: How the owner designs, ships and reviews code — types and single 
 # The owner's profile
 
 Who the owner is and how they decide. **This profile is personal**: the public repo ships no `references/`; the
-owner's files come from their personal layer (`local/src/skills/adorno-profile/references/`, git-ignored) and are
-installed here. **No `references/` folder next to this file → the profile is not set up**: say so once, point the
+kit installs the owner's files here from `local/src/skills/adorno-profile/references/` or, when `owner.memory`
+is set, from its `profile/` folder. **No `references/` folder next to this file → the profile is not set up**: say so once, point the
 owner to the `adorno-setup` skill (mode `profile`), and meanwhile rely on the instructions and the repo settings only.
 
 The always-on summary lives in the kit instructions (`20-owner.md`, personal too). The detail is in `references/`,
@@ -20,6 +20,7 @@ read **in full** when the task calls for it:
 | `references/process.md` | delivering: method, verifying the input, scope, git and stacks, PRs, fixing errors, conflicts, delegating, **review discipline** |
 | `references/product.md` | judging scope, priorities, user impact, a trade-off between shipping and polishing (if present) |
 | `references/personality.md` | before any decision, review, reply or text in the owner's name (how they react and approach a problem, situation by situation); always for a text that mentions a person (SBI charter, non-negotiable) |
+| `references/people.md` | when a task involves a person, the owner's team or another team (if present) |
 
 Then the current repo's settings: `adorno-github/scripts/repo-conf` (no argument = the repo of the current directory),
 from the git-ignored `local/adorno.yaml`: `team`, default `reviewers`, `commit_skill` / `pr_skill` / `setup_skill`, `context` (facts
