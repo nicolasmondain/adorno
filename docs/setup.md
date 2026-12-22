@@ -594,9 +594,24 @@ each tool:
 | Gemini CLI | the session's model (`inherit`) | `models.tiers.gemini` (e.g. `gemini-2.5-flash` / `gemini-2.5-pro`; a flash model for `balanced` is not measured, see [Known limits](models.md#known-limits)) |
 | Codex | the session's model: Codex has no subagents, the agents are skills there | the session's model (`.codex/config.toml`) |
 
-The repo's defaults: `triage`, `router` and `workflow:pr:status` on `fast`; the sessions that orchestrate the other
-workflows on `balanced`; `review:api` and `review:tests` on `balanced` (measured, [models.md](models.md#measuring)); every other agent on `deep`; `intake`, `planner` and `fix:investigate` on `frontier`. A capped
+Workflows default to `balanced`, except `workflow:pr:status` (`fast`) and `workflow:profile:learn` (`deep`).
+`triage` and `router` use `fast`. [Measurements](models.md#measuring) put `review:api` and `review:tests` on
+`balanced`. The other agents use `deep`, except `intake`, `planner` and `fix:investigate` on `frontier`. A capped
 loop's last round climbs one tier (`adorno-run-plan` › Loops).
+
+**Launching a workflow in Claude Code.** Check the installed command's `model:` after changing an override.
+
+| Launch | How to use the intended model |
+| --- | --- |
+| Slash command | Invoke `/adorno-feature-build` explicitly. Its [model setting](https://code.claude.com/docs/en/skills) applies to that turn. Subsequent prompts can use the session's model. |
+| Free prompt | Naming a workflow in chat can leave the current model in effect. Select the workflow's model in the session or invoke the command explicitly. |
+| Takt or another scheduler | Set the job's model to the workflow's resolved model, for example `sonnet` for the default feature build. The scheduler chooses the session model. |
+| Nested workflow | Start the parent with the intended model. A nested call reuses its caller's session. |
+
+`run-begin` checks the latest visible main-session turn. At close, `run-end` also checks the session models in
+`usage.json`. If either shows a higher tier, one `Session:` line appears in the final report and the run's
+status file when present. It never stops the run. Missing transcripts or ambiguous mappings can leave the
+comparison inconclusive. If the registry predates workflow declarations, rerun your usual `bin/kit install`.
 
 **Setting it**, at any level of `local/adorno.yaml` (defaults, preset, workspace, repo):
 
