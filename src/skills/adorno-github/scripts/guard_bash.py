@@ -69,6 +69,7 @@ ADORNO_STATE = re.compile(r"\.adorno/(registry\.json|runs/active(/|$)|runs/?$)")
 OPS = {";", "&&", "||", "|", "&", "(", ")", "|&", ";;", "\n"}
 
 MESSAGES = {
+    "pull": "update the memory vault with adorno-memory/scripts/memory-sync pull on the configured branch",
     "push": "push with adorno-github/scripts/git-push (a branch without PR) or pr-push (a PR's branch): they check the "
             "run's level and the repo's rights",
     "gh": "publish on GitHub with the adorno-github scripts (pr-comment, pr-reply, pr-review-submit, pr-open, "
@@ -178,17 +179,40 @@ def program(word):
     return word.rsplit("/", 1)[-1]
 
 
-def git_sub(args):
+def shell_dir(cwd, path):
+    return os.path.join(cwd, os.path.expanduser(os.path.expandvars(path)))
+
+
+def git_sub(args, cwd):
+    """The subcommand and its directory after Git's successive -C options."""
     i = 0
     while i < len(args):
         a = args[i]
-        if a in GIT_OPTS_WITH_VALUE:
+        if a == "-C" and i + 1 < len(args):
+            cwd = shell_dir(cwd, args[i + 1])
+            i += 2
+        elif a.startswith("-C"):
+            cwd = shell_dir(cwd, a[2:])
+            i += 1
+        elif a in GIT_OPTS_WITH_VALUE:
             i += 2
         elif a.startswith("-"):
             i += 1
         else:
-            return a
-    return None
+            return a, cwd
+    return None, cwd
+
+
+def in_memory_vault(cwd):
+    try:
+        with open(os.path.expanduser("~/.adorno/registry.json")) as f:
+            vault = json.load(f).get("defaults", {}).get("owner", {}).get("memory")
+    except (OSError, ValueError, AttributeError):
+        return False
+    if not isinstance(vault, str) or not os.path.isabs(vault):
+        return False
+    root = os.path.realpath(vault)
+    return os.path.realpath(cwd) == root or toplevel(cwd) == root
 
 
 def gh_verdict(args):
@@ -383,20 +407,15 @@ def scan_code(text):
     return None
 
 
-def git_alias(args, cwd):
+def git_alias(args, sub, cwd):
     """-> what a git alias expands to ('push -f', '!sh …'), or None when the subcommand is not an alias."""
-    sub = git_sub(args)
     if not sub:
         return None
     for j, a in enumerate(args):  # git -c alias.p=push p
         if a == "-c" and j + 1 < len(args) and args[j + 1].startswith(f"alias.{sub}="):
             return args[j + 1].split("=", 1)[1]
-    where = cwd
-    for j, a in enumerate(args):
-        if a == "-C" and j + 1 < len(args):
-            where = os.path.join(where or ".", os.path.expanduser(args[j + 1]))
     try:
-        r = subprocess.run(["git", "config", "--get", f"alias.{sub}"], cwd=where or None, capture_output=True,
+        r = subprocess.run(["git", "config", "--get", f"alias.{sub}"], cwd=cwd, capture_output=True,
                            text=True, timeout=3)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -455,6 +474,7 @@ def check(command, depth=0, cwd=None):
         if found:
             return found
     tokens = words(command)
+    cwd = cwd or os.getcwd()
     whole_mentions_adorno = "adorno" in command
     loops = {}  # for VAR in WORDS: what $VAR can be, globs expanded
     in_adorno = False
@@ -486,6 +506,10 @@ def check(command, depth=0, cwd=None):
         if not words_:
             continue
         prog, args = program(words_[0]), words_[1:]
+        if prog in ("cd", "pushd") and args:
+            path = next((a for a in args if not a.startswith("-")), None)
+            if path:
+                cwd = os.path.normpath(shell_dir(cwd, path))
         if "$" in prog:
             raise ValueError("the program is a variable")
         if prog in SHELLS:
@@ -508,16 +532,20 @@ def check(command, depth=0, cwd=None):
                     if found:
                         return found
         if prog == "git":
-            sub = git_sub(args)
+            sub, where = git_sub(args, cwd)
             if sub and "$" in sub:
                 raise ValueError("the git subcommand is a variable")
             if sub == "push":
                 return "push"
-            alias = git_alias(args, cwd)
+            if sub == "pull" and in_memory_vault(where):
+                return "pull"
+            alias = git_alias(args, sub, where)
             if alias:
                 if alias.startswith("!"):
-                    if check(alias[1:], depth + 1, cwd) or scan_code(alias[1:]):
+                    if check(alias[1:], depth + 1, where) or scan_code(alias[1:]):
                         return "alias"
+                elif re.match(r"^\s*pull\b", alias) and in_memory_vault(where):
+                    return "pull"
                 elif re.match(r"^\s*push\b", alias) or scan_code("git " + alias):
                     return "alias"
         if prog == "gh":
@@ -537,7 +565,7 @@ def check(command, depth=0, cwd=None):
         redirected = any(t in (">", ">>") for t in cmd) and any(
             ADORNO_STATE.search(cmd[k + 1]) for k, t in enumerate(cmd[:-1]) if t in (">", ">>"))
         is_adorno_script = "adorno-github/scripts/" in words_[0] or "adorno-watch/scripts/" in words_[0] \
-            or "adorno-learn/scripts/" in words_[0] or "adorno-llm/scripts/" in words_[0]
+            or "adorno-learn/scripts/" in words_[0] or "adorno-llm/scripts/" in words_[0] or memory_sync(words_, cwd)
         if redirected or (writes_state and prog not in READ_ONLY and not is_adorno_script):
             return "state"
         # a cd into ~/.adorno, its runs or their grants is a read; what follows it there may only read, or be an
@@ -665,6 +693,14 @@ def adorno_script(word, cwd):
     """True when the word runs one of ALLOWED_SCRIPTS, in the adorno-github folder this guard ships in."""
     path = os.path.realpath(os.path.join(cwd or ".", os.path.expanduser(word)))
     return os.path.isfile(path) and os.path.dirname(path) == HERE and os.path.basename(path) in ALLOWED_SCRIPTS
+
+
+def memory_sync(ws, cwd):
+    """Only the sibling script shipped alongside this guard, invoked with exactly 'pull'."""
+    if not ws[0].endswith("/memory-sync") or ws[1:] != ["pull"]:
+        return False
+    path = os.path.realpath(os.path.join(cwd, os.path.expanduser(ws[0])))
+    return path == os.path.join(SKILLS_ROOT, "adorno-memory", "scripts", "memory-sync") and os.path.isfile(path)
 
 
 def toplevel(here):
@@ -813,7 +849,7 @@ def allowable(command, cwd):
             if len(args) != 1 or ".." in args[0].split("/"):
                 return None
             here = os.path.normpath(os.path.join(here, os.path.expanduser(args[0])))
-        elif adorno_script(ws[0], here):
+        elif adorno_script(ws[0], here) or memory_sync(ws, here):
             if not safe_paths(args, here):
                 return None
             # review-run writes its OUT_JSON (3rd positional), which need not exist yet: in the run folder too
