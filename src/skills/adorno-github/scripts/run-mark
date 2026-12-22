@@ -3,8 +3,8 @@
 . "$(dirname "$0")/_lib.sh"
 trap - EXIT  # the mark is the event: no script.call on top of it
 
-usage="usage: run-mark (step-begin INDEX NAME | step-end INDEX NAME [--status failed | --next NAME] | round N CAP [REASON] [--step INDEX] | self-review AGENT N | set KEY VALUE) [--model MODEL] [--run ID]"
-mark="${1:-}" model="" status="" next="" id="" consumed=3
+usage="usage: run-mark (step-begin INDEX NAME | step-end INDEX NAME [--out PATH] [--status failed | --next NAME] | round N CAP [REASON] [--step INDEX] | self-review AGENT N | set KEY VALUE) [--model MODEL] [--run ID]"
+mark="${1:-}" model="" status="" next="" out="" id="" consumed=3
 case "${1:-}" in
   step-begin|step-end)
     [[ "${2:-}" =~ ^(0|[1-9][0-9]*)$ ]] && [ -n "${3:-}" ] || die "$usage" "$E_USAGE"
@@ -35,6 +35,7 @@ while [ "$#" -gt 0 ]; do
       fields="$(jq --argjson i "$2" '. + {index: $i}' <<<"$fields")" ;;
     --status) [ "$mark" = step-end ] && [ "$2" = failed ] && [ -z "$next" ] || die "$usage" "$E_USAGE"; status="$2" ;;
     --next) [ "$mark" = step-end ] && [ -z "$status" ] || die "$usage" "$E_USAGE"; next="$2" ;;
+    --out) [ "$mark" = step-end ] || die "$usage" "$E_USAGE"; out="$2" ;;
     *) die "$usage" "$E_USAGE" ;;
   esac
   shift 2
@@ -44,14 +45,14 @@ done
 runs="$(active_runs | jq -c --arg session "$(session_id)" --arg id "$id" \
   'map(select((.session // "") == $session and ($id == "" or .id == $id)))')"
 case "$(jq length <<<"$runs")" in
-  0) [ -z "$id" ] && [ "$mark" != set ] || die "no active run $id in this session" "$E_USAGE" ;;
+  0) [ -z "$id$out" ] && [ "$mark" != set ] || die "no active run $id in this session" "$E_USAGE" ;;
   1)
     id="$(jq -r '.[0].id' <<<"$runs")"
     dir="$(jq -r '.[0].dir' <<<"$runs")"
-    [ "$mark" != set ] || [ -f "$dir/run-plan.yaml" ] || die "set requires a plan" "$E_USAGE"
+    { [ "$mark" != set ] && [ -z "$out" ]; } || [ -f "$dir/run-plan.yaml" ] || die "$mark requires a plan" "$E_USAGE"
     if [ "$mark" != self-review ] && { [ -f "$dir/run-plan.yaml" ] || [ -f "$dir/state.json" ]; }; then
       python3 "$ADORNO_GITHUB_DIR/run_state.py" mark "$dir" "$id" "$(jq -r '.[0].workflow' <<<"$runs")" \
-        "$mark" "$fields" "$model" "$status" "$next"
+        "$mark" "$fields" "$model" "$status" "$next" "$out"
     fi
     # Variables are private checkpoint inputs, not journal events.
     [ "$mark" = set ] || journal_event "$event" "$fields" --run "$id" ;;

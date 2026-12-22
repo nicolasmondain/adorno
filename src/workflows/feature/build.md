@@ -28,13 +28,13 @@ and follow the remaining steps only. On a fresh plan, start marking at its first
    `## Blocking`, `## Assumptions` to it, then step 5. Once the gate is passed, either way: `adorno-notion-sync
    start <spec folder> owner/repo` (the Notion page of the request gets the repo's `notion_spec.start` properties;
    nothing to do without a Notion page or without that setting).
-2. **Route** — `agent:core:router` reads `spec.md` and writes `run-plan.yaml`. If the router concludes that a single
-   agent is enough, the plan has only one step: that is normal.
-3. **Plan** — `agent:core:planner` writes `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
-   tests). Its § Deviations from the provided plan follow orchestration › Challenge gate; a blocking one adds its line
+2. **Route** — Run `adorno-run-plan/scripts/run-exec <run folder> [--review-panel <value>]` from the worktree.
+   On a fresh spec it calls `agent:core:router` for `run-plan.yaml` before advancing the read-only steps.
+3. **Plan** — Inspect `agent:core:planner`'s `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
+   tests). Its § Deviations from the provided plan follow orchestration › Challenge gate. A blocking one adds its line
    to `status.md`: the deviation, the question, and the resume command once it is answered in `spec.md`.
-4. **Build and verify** — you run `run-plan.yaml` yourself (skill `adorno-run-plan`: a subagent cannot launch
-   others) on the branch `<type>/<slug>`: slices (test loop, three rounds; the `qa` agent of `pr-areas` with
+4. **Build and verify** — On `needs-session`, perform and mark the returned step, then call `run-exec` again
+   (skill `adorno-run-plan`). On the branch `<type>/<slug>`, build slices (test loop, three rounds, the `qa` agent of `pr-areas` with
    screenshots and video for visible slices), then, per slice, `pr-areas` on its diff and its review runs in
    parallel (fix loop, two rounds, each 🔴 or 🟠 to the `fix` or `perf` of its file's area): `review-panel` with
    `--workflow workflow:feature:build` and the flag's value, the runs, retry, `failed` marker and `review-merge
