@@ -216,11 +216,15 @@ def registry_value(*keys):
         return None
 
 
+def known_git_dir(cwd):
+    return os.path.isabs(cwd) and not EXPANDS.search(cwd) and os.path.isdir(cwd)
+
+
 def in_memory_vault(cwd):
     vault = registry_value("defaults", "owner", "memory")
     if not isinstance(vault, str) or not os.path.isabs(vault):
         return False
-    if not os.path.isabs(cwd) or EXPANDS.search(cwd) or not os.path.isdir(cwd):
+    if not known_git_dir(cwd):
         raise ValueError("the directory for git pull is uncertain")
     root = os.path.realpath(vault)
     return os.path.realpath(cwd) == root or toplevel(cwd) == root
@@ -425,6 +429,10 @@ def git_alias(args, sub, cwd):
     for j, a in enumerate(args):  # git -c alias.p=push p
         if a == "-c" and j + 1 < len(args) and args[j + 1].startswith(f"alias.{sub}="):
             return args[j + 1].split("=", 1)[1]
+    if not known_git_dir(cwd):
+        if sub in GIT_READS or sub == "pull":  # pull already went through the vault check
+            return None
+        raise ValueError("cannot resolve a git alias in an uncertain directory")
     try:
         r = subprocess.run(["git", "config", "--get", f"alias.{sub}"], cwd=cwd, capture_output=True,
                            text=True, timeout=3)
@@ -492,25 +500,39 @@ def check(command, depth=0, cwd=None):
     in_adorno = False
     subshells, dirs = [], ()
     before = branch = None
+    previous = skipped = success = None
+    if_depth = 0
     for cmd in simple_commands(tokens, operators=True):
         if isinstance(cmd, str):
+            success = None
             if cmd == "(":
-                subshells.append((cwd, dirs, branch))
-                branch = None
+                subshells.append((cwd, dirs, branch, skipped))
+                branch = skipped = None
             elif cmd == ")":
-                cwd, dirs, branch = subshells.pop() if subshells else ("", (), None)
+                cwd, dirs, branch, skipped = subshells.pop() if subshells else ("", (), None, None)
             else:
-                # After 'cd x || fallback; ...' or 'cd x && test || ...' either directory is possible.
-                if (branch == "||" and cmd != "||") or (branch == "&&" and cmd == "||"):
+                # At a join the directory change may have failed or been skipped entirely.
+                if ((skipped and cmd != skipped) or (branch == "||" and cmd != "||")
+                        or (branch == "&&" and cmd == "||")):
                     cwd, dirs = "", ()
                 elif before and cmd in ("||", "|", "|&", "&"):
+                    if cmd == "||":
+                        success = cwd, dirs
                     cwd, dirs = before
                 if cmd not in ("&&", "||"):
-                    branch = None
+                    branch = skipped = None
                 elif before:
                     branch = cmd
+            previous = cmd
             before = None
             continue
+        if success and cmd[0] == "exit" and (len(cmd) == 1 or (len(cmd) == 2 and cmd[1].isdigit())):
+            cwd, dirs = success  # only a successful 'cd x || exit 1' reaches the next command
+            branch = None
+        if cmd[0] == "if":
+            if_depth += 1
+        elif cmd[0] == "fi" and if_depth:
+            if_depth -= 1
         if len(cmd) >= 3 and cmd[0] == "for" and cmd[2] == "in":
             names = []
             for w in cmd[3:]:
@@ -539,6 +561,10 @@ def check(command, depth=0, cwd=None):
             continue
         prog, args = program(words_[0]), words_[1:]
         if prog in ("cd", "pushd", "popd"):
+            if if_depth:
+                skipped = "if"
+            elif previous in ("&&", "||"):
+                skipped = previous
             before = cwd, dirs
             dest = without_redirects(args)
             # An unknown directory stays relative until an absolute path or a saved directory restores it.
