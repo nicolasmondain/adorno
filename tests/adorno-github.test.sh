@@ -588,6 +588,26 @@ expect_jq "repo-conf: repo value wins, base filled from GitHub" \
 expect_jq "repo-conf: the repo's ponytail level wins" '.ponytail == "ultra"'
 expect_exit 0 "repo-conf without a ponytail override" -- "$S/repo-conf" acme/docs
 expect_jq "repo-conf: ponytail from defaults" '.ponytail == "full"'
+expect_jq "no configured memory" 'has("memory") and .memory == null'
+vault="$TMP/my vault"
+mkdir -p "$vault/repos/docs" "$vault/repos/shared" "$vault/private"
+jq --arg root "$vault" '.defaults.owner.memory = $root | .repos["acme/strict"].memory_dir = "shared"' \
+  "$FAKE_FIX/repos.json" >"$TMP/memory.json"
+reg "$TMP/memory.json"
+expect_exit 0 "repo-conf with memory" -- "$S/repo-conf" acme/docs
+expect_jq "repo name is the default" ".memory == \"$vault/repos/docs\""
+expect_exit 0 "repo-conf with memory_dir" -- "$S/repo-conf" acme/strict
+expect_jq "repo override" ".memory == \"$vault/repos/shared\""
+rmdir "$vault/repos/docs"
+expect_exit 0 "memory folder removed after install" -- "$S/repo-conf" acme/docs
+expect_jq "no folder" '.memory == null'
+ln -s ../private "$vault/repos/docs"
+expect_exit 0 "linked memory folder" -- "$S/repo-conf" acme/docs
+expect_jq "no escape to private" '.memory == null'
+mv "$vault/repos" "$vault/real"; ln -s real "$vault/repos"
+expect_exit 0 "linked memory parent" -- "$S/repo-conf" acme/strict
+expect_jq "no linked repos" '.memory == null'
+reg "$FAKE_FIX/repos.json"
 
 for url in git@github.com:acme/strict.git https://github.com/acme/strict ssh://git@github.com/acme/strict.git \
     https://someone@github.com/acme/strict.git ssh://git@github.com:22/acme/strict.git; do
