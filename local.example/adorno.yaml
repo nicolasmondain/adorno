@@ -16,6 +16,8 @@ owner:                                 # you: the person agent:adorno represents
   name: Jane Doe
   github: janedoe                      # your GitHub login
   language: fr                         # language of exchanges with the agents (GitHub stays in English)
+  # memory: ~/my-memory                # use its profile/ instead of the local/src/ profile (docs/setup.md › Memory)
+  # memory_branch: memory              # optional Git branch name, validated only
 
 defaults:                              # your settings for all repos (on top of those in repos.yaml)
   voice:                               # how your agent writes (details: adorno-voice skill)

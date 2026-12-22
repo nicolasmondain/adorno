@@ -19,7 +19,7 @@ from kitlib.paths import DIST, KINDS, LEGACY_LOCAL, LOCAL, LOCAL_CONF, NAME_RE, 
 from kitlib.util import deep_merge, die, load_yaml, rel, warn
 from kitlib.registry import github_repo, local_conf, registry, resolve_repo
 from kitlib.model import collect, Config
-from kitlib.validate import AGENT_RENAMES, orphan_agents, ROLE_FAMILIES, validate
+from kitlib.validate import AGENT_RENAMES, orphan_agents, ROLE_FAMILIES, validate, validate_memory
 from kitlib.build import build_all, committed, tree_digest
 
 
@@ -154,6 +154,11 @@ def cmd_doctor(args) -> None:
 
 def cmd_conf(args) -> None:
     ctx.USE_LOCAL = True
+    if args.memory:
+        owner = local_conf().get("owner", {})
+        validate_memory(owner)
+        print(json.dumps(owner.get("memory")))
+        return
     reg = registry()
     repo = args.repo or github_repo(Path.cwd())
     if not repo:
