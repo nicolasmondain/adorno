@@ -268,6 +268,14 @@ def main(argv):
                   and page.locator("#runs .found").text_content() == f"{want} of {len(listed)} runs",
                   str(page.locator("tr[data-run]").count()))
         page.fill("#search", "")
+        page.evaluate("void (window.__live = document.querySelector('#runs > output.sr'))")
+        page.keyboard.type(other_id)
+        region = page.evaluate("[document.querySelector('#runs > output.sr') === window.__live, window.__live.isConnected,"
+                             " window.__live.textContent, document.querySelectorAll('#runs output').length]")
+        check("the count is said by one live region: the same node after a keystroke, still in the page, its text changed",
+              region == [True, True, f"1 of {len(listed)} runs", 1], str(region))
+        page.fill("#search", "")
+        check("... and emptied with the search", page.evaluate("window.__live.isConnected && window.__live.textContent") == "")
         check("clearing the search gives the days back as they were: today open, the earlier ones closed",
               toggles.evaluate_all("(ts) => ts.map((t) => t.getAttribute('aria-expanded'))") == [d[1] for d in days]
               and page.locator("tr[data-run]").count() == int(days[0][2].split()[0]))
@@ -478,14 +486,20 @@ def main(argv):
             renderHome(pressed, [run('old', 'workflow:w', 'open', 9)], now, { workflow: '', query: '', days: {}, need: '', older: false });
             pressed.querySelector('.need[data-need=silent] .need-press').click();
             const kept = [pressed.querySelector('.empty')?.textContent, document.activeElement === pressed.querySelector('.need[data-need=silent] .need-press')];
+            // '+ N older' with a workflow chosen that no silent run is of: no row either, the focus stays on the control
+            const view = { workflow: 'workflow:v', query: '', days: {}, need: '', older: false };
+            renderHome(pressed, [run('old', 'workflow:w', 'open', 9), run('ended', 'workflow:v', 'done', 3)], now, view);
+            pressed.querySelector('.need[data-need=silent] .older').click();
+            const widened = [view.older, pressed.querySelectorAll('tr[data-run]').length,
+              document.activeElement === pressed.querySelector('.need[data-need=silent] .older')];
             pressed.remove();
             return [silent.querySelector('.need-text').textContent, silent.querySelector('.older').textContent, silent.querySelector('.older').getAttribute('aria-pressed'),
-                    [...box.querySelectorAll('.chip')].map((c) => [c.textContent, c.getAttribute('aria-pressed')]), box.querySelector('.empty')?.textContent, kept];
+                    [...box.querySelectorAll('.chip')].map((c) => [c.textContent, c.getAttribute('aria-pressed')]), box.querySelector('.empty')?.textContent, kept, widened];
         }""")
         check("only older silent runs: the card says none this week; a chosen workflow with no run today keeps its chip at 0; a card and a chip that share no run say so;"
-              " the card pressed alone points to '+ N older', the focus kept on it",
+              " the card pressed alone points to '+ N older', the focus kept on it; '+ N older' that leaves no row keeps the focus too",
               corner == ["None silent in the last 7 days.", "+ 1 older", "true", [["all 0", "false"], ["v 0", "true"]],
-                         "None of this card's runs is of that workflow.", ["None silent in the last 7 days: + 1 older shows the rest.", True]], str(corner))
+                         "None of this card's runs is of that workflow.", ["None silent in the last 7 days: + 1 older shows the rest.", True], [True, 0, True]], str(corner))
         band = page.locator(".kpis")
         figures = dict(band.locator(":scope > div").evaluate_all("(ds) => ds.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent])"))
         outcome = lambda *o: sum(1 for r in today if r["outcome"] in o)
@@ -1200,20 +1214,20 @@ def main(argv):
             const run = (outcome, rounds, events = [], pr = null) => ({ workflow: 'workflow:feature:build', outcome, pr, events,
               story: rounds ? { reviews: Array.from({ length: rounds }, (_, t) => ({ t })) } : {} });
             const github = (action, d) => ({ type: 'github', d: { action, ...d } });
-            const opened = github('open_pr', { target: 'acme/app@feat/x', url: 'https://github.com/acme/app/pull/77' });
+            const opened = github('open_pr', { target: 'acme/app@feat/x', url: 'https://github.com/acme/app/pull/12' });
             const pushed = github('push', { target: 'acme/app@feat/x', url: 'https://github.com/acme/app/tree/feat/x' });
             const pr = { repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12' };
             const same = run('done', 2, [opened], pr);
             return [runTitle(run('done', 0)), runTitle(run('stopped', 1)), runTitle(run('open', 2)), runTitle(run('draft', 3)),
               runTitle(run('failed', 0, [], pr)), runTitle(run('done', 2, [pushed, opened], pr)),
-              runTitle(run('ended', 0, [github('open_pr', { target: 'acme/app#5' })])), runTitle(run('ended', 0, [github('open_pr', { target: 'acme/app@b' })])),
+              runTitle(run('ended', 0, [github('open_pr', { target: 'acme/app#5' })], { ...pr, number: 5 })), runTitle(run('ended', 0, [github('open_pr', { target: 'acme/app@b' })])),
               runTitle({ ...run('done', 0), workflow: null }), runTitle(same) === runTitle(same)];
         }""")
         check("the title is a pure function of the run: done / stopped / still open, reviewed once / twice / N times, "
-              "'PR #N opened' when an open_pr event names it, else 'PR #N' when the run names one; an unknown part left out",
+              "the PR the run names (run.pr, the server's reading), 'opened' when it holds an open_pr event; an unknown part left out",
               titles == ["feature:build done", "feature:build stopped, reviewed once", "feature:build still open, reviewed twice",
                          "feature:build ended as a draft, reviewed 3 times", "feature:build failed, PR #12",
-                         "feature:build done, reviewed twice, PR #77 opened", "feature:build ended, PR #5 opened", "feature:build ended",
+                         "feature:build done, reviewed twice, PR #12 opened", "feature:build ended, PR #5 opened", "feature:build ended",
                          "done", True], str(titles))
 
         print("a large run")
@@ -1345,9 +1359,11 @@ def main(argv):
               and "null" not in page.locator("#story").text_content())
         broken_id = next(r["id"] for r in listed if r["id"].startswith("broken-"))
         page.goto(f"{base}/#run={broken_id}")
-        page.wait_for_selector("#story .story-phase")
+        # the previous run's Story is still in the page until this one is read: wait for this run's, not for any
+        told = retried(lambda: (expect(page.locator("#summary .when code")).to_have_text(broken_id),
+                                expect(page.locator("#story .story-phase h3 span")).to_have_text(["The run"])))
         check("a run with no phase is told in one section, 'The run', with no minimap",
-              page.locator("#story .story-phase h3 span").all_text_contents() == ["The run"] and page.locator("#story .minimap").count() == 0)
+              told[0] and page.locator("#story .minimap").count() == 0, told[1])
 
         print("the memory, keyboard only")
         memory = api(base, "/api/memory")

@@ -170,7 +170,8 @@ export function renderHome(root, runs, now, view) {
   const widen = () => {
     view.older = !(view.need === "silent" && view.older);
     view.need = "silent";
-    draw(view.older ? "tr[data-run] a" : '.need[data-need="silent"] .older');
+    const older = '.need[data-need="silent"] .older';
+    draw(view.older ? "tr[data-run] a" : older, older);
   };
   // the chips count today's runs (spec criterion 8) and narrow every day shown; a chosen workflow with no run today
   // keeps its chip, at 0, so it can be let go
@@ -181,12 +182,21 @@ export function renderHome(root, runs, now, view) {
     class: "chip", "data-workflow": workflow, "aria-pressed": String(view.workflow === workflow),
     on: { click: () => { view.workflow = workflow; draw(`.chip[data-workflow="${CSS.escape(workflow)}"]`); } },
   }, label, " ", el("span", { class: "count", text: String(count) }));
-  const found = el("output", { class: "count found", for: "search" });
+  const found = el("span", { class: "count found" });
+  // The count is said by one live region that stays in the page while the rest of the home is redrawn under it: a
+  // region put in the page with its text already set is not announced (WCAG 4.1.3).
+  const live = root.querySelector(":scope > output.sr") || el("output", { class: "sr", for: "search" });
+  if (live.parentNode !== root) root.replaceChildren(live);
+  const put = (...nodes) => {
+    while (live.nextSibling) live.nextSibling.remove();
+    live.after(...nodes);
+    live.textContent = found.textContent;
+  };
   const chips = el("div", { class: "chips", role: "group", "aria-label": "Workflow" },
     chip("", "all", today.length),
     ...[...counts].filter(([w]) => w).sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, shortName(w), n)), found);
   if (!runs.length) {
-    root.replaceChildren(chips, el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." }));
+    put(chips, el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." }));
     return;
   }
   const narrowed = Boolean(view.query || only);
@@ -199,7 +209,7 @@ export function renderHome(root, runs, now, view) {
     left -= limit;
     return day(d, now, view, narrowed, limit, d.day === dayOf(now) ? chips : null);
   });
-  root.replaceChildren(strip(needs, view, press, widen), band(runs, now, spent(root, now, view)),
+  put(strip(needs, view, press, widen), band(runs, now, spent(root, now, view)),
     ...(days.some((d) => d.contains(chips)) ? [] : [chips]),
     ...(narrowed && !shown.length ? [el("p", { class: "empty", text: view.query
       ? "No run's id, workflow, repo, agent or PR holds that text."

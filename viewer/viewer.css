@@ -208,6 +208,8 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 button.head { box-sizing: border-box; width: 100%; margin: 0; border: 0; border-bottom: var(--rule) solid var(--line); background: none;
   color: inherit; font: inherit; text-align: left; align-items: stretch; cursor: pointer; }
 button.head:not(.active):hover { background: var(--surface-2); }
+/* the lanes clip its sides: the focus ring is drawn inside the button */
+button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .scroll { overflow-x: auto; overflow-y: hidden; }
 /* the phase rail: a row of its own above the ruler, the same height in the heads and on the canvas (diagram.js RAIL) */
 .rail-head {

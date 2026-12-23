@@ -268,24 +268,18 @@ export function compareRows(a, b) {
   ];
 }
 
-// The PR number a `github` event names, as bin/kit_serve.py › pr_of reads it (a pull URL, or owner/repo#N), else null.
-function prNumber(d) {
-  const m = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)(?!\d)/.exec(d.url || "") || /^[^/\s]+\/[^#\s]+#(\d+)(?!\d)/.exec(d.target || "");
-  return m ? Number(m[1]) : null;
-}
-
 const ENDED = { done: "done", draft: "ended as a draft", stopped: "stopped", failed: "failed", ended: "ended", open: "still open" };
 const TIMES = { 1: "once", 2: "twice" };
 
 // The run's title (spec criterion 10), from its fields only: same run, same sentence. "<workflow> <how it ended>", then
-// how often it was reviewed, then its PR ("opened" when an open_pr event names it); a part the journal does not hold
-// is left out.
+// how often it was reviewed, then its PR as the server read it (run.pr), "opened" when the run holds an open_pr event;
+// a part the journal does not hold is left out.
 export function runTitle(run) {
   const rounds = run.story?.reviews?.length || 0;
-  const opened = run.events.map((e) => (e.type === "github" && e.d.action === "open_pr" ? prNumber(e.d) : null)).find(Boolean);
+  const opened = run.events.some((e) => e.type === "github" && e.d.action === "open_pr");
   return [
     [shortName(run.workflow), ENDED[run.outcome] || run.outcome].filter(Boolean).join(" "),
     rounds ? `reviewed ${TIMES[rounds] || `${rounds} times`}` : null,
-    opened ? `PR #${opened} opened` : run.pr ? `PR #${run.pr.number}` : null,
+    run.pr ? `PR #${run.pr.number}${opened ? " opened" : ""}` : null,
   ].filter(Boolean).join(", ");
 }
