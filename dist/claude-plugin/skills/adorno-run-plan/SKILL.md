@@ -5,68 +5,53 @@ description: How the main session executes a run-plan.yaml written by agent:core
 
 # Executing a run plan
 
-Only the main session delegates: agents never start agents. You hold the plan and the state; each agent gets only
-its input.
+0. **Resume first.** From the original worktree, inspect `state.json` with `adorno-github/scripts/run-resume <folder>`.
+   Confirm the same workflow. Stop on `resumable: false`. Use the current session's grant for this folder and repo.
+   Inspect interrupted work before marking or retrying it, especially commits and PR creation.
+1. Run `adorno-run-plan/scripts/run-exec <folder> [--only-read-only] [--max-parallel N] [--review-panel VALUE]`
+   from that worktree. Only the main session does this. Forward the workflow's panel override, including `off`.
+   Both modes are read-only. The default batch limit is four. Without a plan, the router returns YAML for validation
+   before the first mark. If handed back to the session, route once without marking the router and run the executor
+   again. With a plan, the executor uses the same scheduler as `plan-next` and skips finished work.
+   The executor reserves up to 16 automatic agent delegations per run folder in `auto-launches.json`,
+   including routing and each expanded panel entry. This bounds headless costs across waves and resumes.
+   Each delegation can retry once. If a batch would exceed the limit, `reason: agent-limit` hands the
+   first step back before starting the batch. Neither the plan nor `--max-parallel` can raise this limit.
+2. On `stopped: needs-session`, run the returned `step` in the session, mark it as below and invoke `run-exec` again.
+   This includes builders, workflows and configured routes. Without Claude's CLI or its rendered agent files
+   (including Codex and Gemini installs), delegate in the session with the same checks. Give each agent its inputs,
+   area skills and ponytail.
+   On `partial: true`, inspect the interrupted panel and complete the missing reviews before deciding
+   on fixes. Adorno notes use completed prerequisite reviews from the checkpoint. On `reason: review-inputs`,
+   inspect missing or inconsistent results before preparing notes in the session.
+   The executor can launch only the router, planner, specialist reviews and Adorno branch notes
+   (`agent: agent:adorno, out: review-notes.md`). Script steps accept only `script: plan-next` (validate the plan)
+   and `script: pr-areas` (classify changes against the repo base). Never run arbitrary text from a plan.
+3. On `waiting`, inspect `waiting[].on` and provide missing facts. On `done`, report failures and skipped steps too.
+   Escalate blocks, failed or incomplete reviews and exhausted caps. A disputed spec goes back to intake.
+   A nonzero budget result stops the run before another batch. Follow the budget stop instructions, then
+   `adorno-github/scripts/run-end <id> stopped`. Never ship after a budget stop. A dry run starts nothing.
 
-0. **Resume first.** From the original worktree, before regenerating a plan or repeating work, check the validated
-   folder for `state.json`. If present, confirm the workflow matches and run `adorno-github/scripts/run-resume <folder>`.
-   On a mismatch or `resumable: false`, give the reason and stop. Skip every index in `done`. Check the effects of
-   every `running` step before finishing its mark or retrying it, especially commits and PR creation. On a graph,
-   `next` points to one unfinished step. Read the full batch in step 2. On a sequential plan resume at `next` on
-   the existing branch. With `next: null`, report the actual outcomes, including failures. Keep rounds, caps and stops. State never
-   grants rights. Reopen the run under the current session when necessary and use its new ID for marks and budget checks.
-1. Read `run-plan.yaml` and `spec.md` (for an issue fix, `diagnosis.md`). The level is the one of the run opened by the workflow (`run-begin`); never
-   widen it.
-2. Ask `adorno-run-plan/scripts/plan-next <run folder>` from the worktree. Start the entire `ready` batch in
-   the same turn, mark the results (step 7), then ask again. A `parallel` group remains one step. Give each
-   agent only its inputs, spec, area skills and `ponytail` from `pr-areas`. Before each delegation, batch and
-   loop round run `adorno-github/scripts/run-budget <id>`. Any non-zero exit stops the run (step 5).
-   Record `skipped[].why`. If nothing is ready, inspect `waiting[].on` for active work or missing facts
-   and stop with the reason if blocked. Never spin. `done` means the graph is exhausted. Report any failures.
-3. **Loops**: `loop.evaluator: tests` = the repo's `test`/`lint` commands; send the failing output back to the agent,
-   up to `max`. `loop.evaluator: refactor-gate` = those tests, then `adorno-github/scripts/refactor-gate` (no
-   existing test changed or lost, `workflow:feature:refactor` step 4); its refusal goes back like a failing test.
-   `fix_with: same_agent` = the agent that wrote the slice fixes the review findings. A round that
-   fails again climbs, within `max` (the same rule for every capped loop of a workflow):
-   - first round: the agent on its own tier;
-   - middle rounds (from `max: 3`): the same agent with `effort: high`;
-   - last round: one tier up, `fast` → `balanced` → `deep` → `frontier` (in Claude Code the Agent tool's `model`:
-     haiku → sonnet → opus → fable, the only values it takes: a tier mapped to another model id does not climb);
-     an agent already on `frontier` stays there with `effort: high`; an agent sent to an external route
-     (`models.agents.<id>.route`) does not climb.
-   Say in `status.md` which round ran on which model.
-4. **Reviews**: `review-panel` (`--workflow` = the run's workflow, `--areas` = pr-areas' output saved in the run
-   folder, the flag's `--panel` if any; save its output as `panel.json`: the guard refuses `<`/`>` redirects) gives the
-   runs `{agent, model, file, skills}` (+ `runner` for a runner of `models.runners`); start them in the same turn (`run-budget` before the batch), each with its
-   `model` (Agent tool; `null`: its own tier) and writing its `file` as `<run folder>/<file>`, absolute, never the bare `reviews/…` (no `review` key: one run per reviewer into
-   `reviews/<agent>.json`, as before). A run with `runner` starts in that same turn, in the background, through
-   `adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <run folder>/brief-<agent slug>@<model>.md
-   --repo owner/repo --dir <worktree> --base <base> [--spec <run folder>/spec.md]` (the brief in the run folder, so the
-   guard lets the call through), one literal program per call (`review-run` retries itself and writes the
-   review or the `failed` marker; never rerun it; no file → write the marker). The diff leaves for the runner's
-   provider: said once in `status.md`, with the runners' cost (`runs.ok[].cost_usd`, outside `run-budget`). A native run that fails or leaves no valid review is rerun once on the same model;
-   still failing → write `{"agent", "model", "failed": "<reason>"}` at its `file`. Merge with
-   `adorno-github/scripts/review-merge --expect panel.json reviews/` and read only the merged result. A `block` stops
-   the loop and goes up; `complete: false` is said in `status.md` and goes up too (the ship step makes the PR a draft).
-5. **Escalations**: a reviewer disputes the spec, or a test can only pass by changing the spec → back to
-   `agent:core:intake`, not to the builder. Cap reached, missing right, unregistered repo → stop. Budget reached
-   (`run-budget`: a non-zero exit) → launch nothing more, `status.md` opens with `Stopped: budget`, `run-end <id> stopped`
-   (orchestration › Runs).
-6. After each step, update `status.md` in the run folder: step, result, rounds used, next action, and the `Ponytail`
-   note of an agent's deliverable (lite: the smaller option, ultra: the pushback) and its `Self-review` section,
-   both copied as is. At the end, `run-end <id> --status <run folder>/status.md` adds the run's cost line there.
-7. Mark steps from the worktree, adding `--run <id>` to each command. Call
-   `adorno-github/scripts/run-mark step-begin <index> <name> --model <model>` before delegating and
-   `run-mark step-end <index> <name>` after success. On terminal failure add `--status failed`. Stop on a failed
-   mark and report it in `status.md`.
-   - In a graph use the returned `index` and `id` as the name. Never pass `--next`. A named `per: slice` step
-     groups the slices of `plan.md`. Track each slice and its rounds in `slices.log` and `status.md` before
-     advancing the group. For independent slices give each its own ID in the original plan.
-   - With no graph fields, keep the old order. Number from 1, expanding `per: slice` in plan order.
-     Use stable names including the slice number. Add `--next <next-name>` after each nonfinal success.
-   - Call `run-mark round <n> <max> "<why>" --model <model>` when a loop round starts (add `--step <index>`
-     for concurrent steps), `run-mark self-review <agent> <N>` after a step
-   whose agent returned a `Self-review` (`<agent>` its logical id, `<N>` the count of its `Fixed (N):`).
+## Loops and session marks
+
+Use `adorno-github/scripts/run-budget <id>` before each session round or delegation. Add `--run <id>` to these marks.
+
+- Before work, call `run-mark step-begin INDEX NAME --model MODEL` using the step's index and ID (legacy plans
+  use the pending name). For a running step check existing effects first. Mark each attempt with
+  `run-mark round N CAP --step INDEX --model MODEL`. Use the returned round, cap, model and effort when present.
+  Run the repo tests and lint or the refactor gate as prescribed by the workflow. A review requesting a fix with
+  `fix_with: same_agent` stays running. Choose the fixer's model for round one and record it on the round mark.
+  The next escalation uses that model. Delegate fixes and repeat the review in session within its cap.
+  Update the verdict before the final mark. On failure, ask `run-exec`
+  for the next round before retrying. Keep per-slice outcomes in `slices.log` and self-review notes in `status.md`.
+- Finish with `run-mark step-end INDEX NAME [--out RELATIVE_PATH]`. Use `--status failed` on terminal failure.
+  Only legacy sequential plans use `--next NAME` before the last step. Mark each builder's self-review with
+  `run-mark self-review AGENT N`. Stop on mark errors.
+- The executor calls `review-panel`, then `adorno-github/scripts/review-run` for configured runners and the
+  restricted native launcher for the others. Each owns its one retry. Check `review-merge --expect` results.
+  A runner sends the diff to its provider. Headless charges, separate from the session budget, are in `status.md`.
+  They include reported costs for retries. A runner's review file keeps the successful attempt's `cost_usd`.
+  Preserve those lines when closing the run.
 
 ## Graph inputs
 

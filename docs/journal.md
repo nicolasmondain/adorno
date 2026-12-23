@@ -9,7 +9,8 @@ what: the [`adorno-journal` skill](../src/skills/adorno-journal/SKILL.md).
 
 The session writes the human summary in `status.md`. Next to it, `run-mark` replaces `state.json` atomically at
 each step and round. It records progress against the original `run-plan.yaml`, including the worktree commit at
-step end. In sequential plans without IDs, each successful nonfinal mark includes `--next NAME` to keep the
+step end and, with `--out PATH`, the deliverable relative to the run folder. In sequential plans without IDs,
+each successful nonfinal mark includes `--next NAME` to keep the
 next step pending. In graph plans each step has its own slot, so a sibling can finish first. The session sets
 the review verdicts, blocker count and area names under `vars` with `run-mark set`. These stay in the checkpoint.
 Keep the plan and worktree together. The journal stays private, even with `run-begin --dir` pointing at this folder.
@@ -22,6 +23,11 @@ without changing anything. An edited plan, a missing checkpoint or a checkout mi
 resumption. A closed run's ID works while its journal exists. The folder works independently.
 For graphs, inspect interrupted steps before retrying and use `adorno-run-plan/scripts/plan-next <folder>`
 for the full ready batch. A finished graph can include failed steps. Check their outcomes before reporting success.
+
+Within an open run, `adorno-run-plan/scripts/run-exec <folder>` advances the read-only steps. On
+`needs-session`, perform and mark the returned step in the owning session before calling the executor again.
+Headless launches record their own start and return events. Their reported costs appear separately in
+`status.md` because `run-budget` measures the parent transcript.
 
 To continue, pass the folder to the original command, for example `/adorno-feature-build .agent-run/my-feature`,
 `/adorno-feature-refactor .agent-run/my-refactor` or `/adorno-issue-fix .agent-run/my-fix`. The session checks

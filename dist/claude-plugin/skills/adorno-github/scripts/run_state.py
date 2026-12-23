@@ -121,6 +121,7 @@ def advance(state, plan, result, action, fields, model, status, following, now):
     if model:
         step["model"] = model
     if action == "step-begin":
+        step.pop("out", None)
         step.update(status="running", started=step["started"] or now, ended=None, head=None)
     elif step["status"] != "running":
         raise ValueError("no running step")
@@ -133,7 +134,7 @@ def advance(state, plan, result, action, fields, model, status, following, now):
             steps.append(pending(step["index"] + 1, following))
 
 
-def mark(folder, run, workflow, action, fields, model, status, following):
+def mark(folder, run, workflow, action, fields, model, status, following, out=""):
     # Lock the stable plan file, since state.json is replaced on each mark.
     path = folder / "state.json"
     with (folder / "run-plan.yaml").open("rb") as source:
@@ -151,7 +152,14 @@ def mark(folder, run, workflow, action, fields, model, status, following):
             raise ValueError("workflow changed")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
         state.update(run=run, updated=now)
-        advance(state, plan, result, action, json.loads(fields), model, status, following, now)
+        fields = json.loads(fields)
+        advance(state, plan, result, action, fields, model, status, following, now)
+        if out:
+            target = folder.resolve() / out
+            if (Path(out).is_absolute() or ".." in Path(out).parts
+                    or target.resolve() != target or not target.is_file()):
+                raise ValueError("--out must name a file inside the run folder")
+            state["steps"][fields["index"] - 1]["out"] = out
         tmp = tempfile.NamedTemporaryFile(dir=folder, mode="w", delete=False)
         try:
             with tmp:
