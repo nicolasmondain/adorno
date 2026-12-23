@@ -94,14 +94,16 @@ export function entries(draft, memory) {
 
 // The decisions block "Copy decisions" puts on the clipboard (learn.md › Decisions block): `adorno-decisions v1`, then
 // one line per valid choice, LF on each, the last too. Stale entries and entries with a problem are left out (counted);
-// only keys, ids, verbs and notes, never a point's observation or proposal. Order: the points as the inbox lists them,
-// then the rules in the profile's order, so the text does not depend on the order the choices were made in.
+// only keys, ids, verbs and notes, never a point's observation or proposal. Order: the points in the server's order (the
+// inbox draws the ready ones first: display only), then the rules in the profile's order, so the text does not depend on the order the choices were made in.
+// `kept`: the entries of its lines, in that order.
 export function decisions(draft, memory) {
   const all = entries(draft, memory);
   const live = all.filter((e) => !e.stale);
   const valid = new Map(live.filter((e) => !problem(e.entry, e.id)).map((e) => [`${e.kind} ${e.id}`, e]));
   const order = [...memory.candidates.items.map((c) => `point ${c.key}`), ...memory.rules.map((r) => `rule ${r.id}`)];
-  const lines = order.filter((k) => valid.has(k)).map((k) => { const e = valid.get(k); return line(e.kind, e.id, e.entry); });
+  const kept = order.filter((k) => valid.has(k)).map((k) => valid.get(k));
+  const lines = kept.map((e) => line(e.kind, e.id, e.entry));
   return { text: lines.length ? `adorno-decisions v1\n${lines.map((l) => `${l}\n`).join("")}` : "", count: lines.length,
-    stale: all.length - live.length, problems: live.length - valid.size };
+    stale: all.length - live.length, problems: live.length - valid.size, kept };
 }
