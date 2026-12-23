@@ -250,6 +250,17 @@ expect_jq "the Agent call links the instance to its prompt and its model" \
 hook "{\"hook_event_name\":\"PostToolUse\",$common,\"agent_id\":\"a1b2\",\"agent_type\":\"adorno-agent-review-code\",\"tool_name\":\"Bash\",\"duration_ms\":422,\"tool_input\":{\"command\":\"git diff master...HEAD\",\"description\":\"d\"},\"tool_response\":{\"stdout\":\"+ a line\",\"stderr\":\"\",\"interrupted\":false}}"; hl
 expect_jq "a tool call inside a subagent belongs to that agent" \
   '.type == "tool.call" and .actor == "agent:a1b2" and .parent == "session" and .tool == "Bash" and .input == "git diff master...HEAD" and .excerpt == "+ a line" and .dur == 422'
+for reader in repo-recall repo-check; do
+  for kind in PostToolUse PostToolUseFailure; do
+    hook "$(jq -cn --arg k "$kind" --arg cmd "/synthetic/adorno-memory/scripts/$reader example/app --diff main" '
+      {hook_event_name:$k, session_id:"sess-h",tool_name:"Bash",tool_input:{command:$cmd},
+       tool_response:{stdout:"PRIVATE_NOTE",stderr:"PRIVATE_PATH"},error:"PRIVATE_FAILURE"}')"
+    hl
+    expect_jq "$reader $kind records only the operation" \
+      ".tool == \"Bash\" and .input == \"$reader\" and (has(\"excerpt\") or has(\"hash\") or has(\"chars\") | not)"
+  done
+done
+if grep -q 'PRIVATE_' "$H"; then ko "a reader left private data in the journal"; else ok "no reader output in the journal"; fi
 hook "{\"hook_event_name\":\"PostToolUse\",$common,\"tool_name\":\"Edit\",\"duration_ms\":20,\"tool_input\":{\"file_path\":\"src/a.ts\",\"old_string\":\"const password = 1\",\"new_string\":\"const x = 2\"},\"tool_response\":{\"filePath\":\"src/a.ts\"}}"; hl
 expect_jq "an edit is its path, never the code it carried" '.tool == "Edit" and .input == "src/a.ts" and (has("excerpt") | not)'
 grep -q "const x = 2" "$H" && ko "edited code reached the journal" || ok "the edited code is not in the journal"

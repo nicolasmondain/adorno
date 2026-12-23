@@ -369,7 +369,8 @@ def run_case(args, tool, case_id, entry, always, state, dest):
                         shutil.copy(fixture, run_dir / fixture.name)
                         options = ["--memory", run_dir / fixture.name]
                         memory = (f"Read the synthetic recall in `{RUN_DIR}/{fixture.name}`. "
-                                  f"Write `{RUN_DIR}/review-decisions.json` with local citations.\n")
+                                  f"Write `{RUN_DIR}/review-decisions.json` with local rules and decision_ids arrays. "
+                                  "Keep reason shareable.\n")
                     merged = json.loads(out([SCRIPTS / "review-merge", *options, run_dir / "reviews"]))
                 else:
                     merged = reviewers()

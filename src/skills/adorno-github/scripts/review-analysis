@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Usage: review-analysis build owner/repo#N PR_DIR --workspace DIR [--producer TEXT] [--post blocking|all] [--memory FILE]
+# Usage: review-analysis build owner/repo#N PR_DIR --workspace DIR [--producer TEXT] [--post blocking|all]
+#                              [--memory FILE [--memory-slice AGENT FILE]…] [--run ID]
 # Assembles PR_DIR/analysis.json ("PR analysis v1", handed to a host app such as Takt) from the files of the PR's
 # review in PR_DIR: review.json (review-merge), review-decisions.json (agent:adorno: the summary and one decision per
 # finding), review-final.json and, when the session ran pr-review-submit, review-posted.json (its output, which sets
@@ -83,7 +84,8 @@ models() {
     | {analysis: $a, resolved: ($u | map(select(. | not)) | length), unknown: ($u | map(select(.)) | length)}' "$af"
 }
 
-usage="usage: review-analysis build owner/repo#N PR_DIR --workspace DIR [--producer TEXT] [--post blocking|all] [--memory FILE]
+usage="usage: review-analysis build owner/repo#N PR_DIR --workspace DIR [--producer TEXT] [--post blocking|all]
+                             [--memory FILE [--memory-slice AGENT FILE]…] [--run ID]
        review-analysis models PR_DIR --usage FILE --journal FILE"
 if [ "${1:-}" = models ]; then shift; models "$@"; exit 0; fi
 [ "${1:-}" = build ] || die "$usage" "$E_USAGE"
@@ -92,23 +94,22 @@ dir="${3:-}"
 [ -d "$dir" ] || die "$usage" "$E_USAGE"
 dir="$(cd "$dir" && pwd)"  # the host app reads analysis.json by its absolute path
 shift 3
-ws="" producer="adorno workflow:pr:review" post=all recalled=""
+. "$(dirname "$0")/_review.sh"
+ws="" producer="adorno workflow:pr:review" post=all
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || die "$usage" "$E_USAGE"
   case "$1" in
     --workspace) ws="$2" ;;
     --producer) producer="$2" ;;
     --post) post="$2" ;;
-    --memory)
-      [ -z "$recalled" ] && [ -f "$2" ] && [ ! -L "$2" ] || die "$usage" "$E_USAGE"
-      recalled="$(jq -L "$ADORNO_GITHUB_DIR" -ces --arg repo "$NAME" 'include "_memory"; recalled($repo)' <"$2" 2>/dev/null)" \
-        || die "--memory: expected the review scope's repo-recall JSON" "$E_USAGE" ;;
+    --memory|--memory-slice|--run) review_option "$@"; shift "$consumed"; continue ;;
     *) die "$usage" "$E_USAGE" ;;
   esac
   shift 2
 done
 case "$post" in all|blocking) ;; *) die "$usage" "$E_USAGE" ;; esac
 [ -n "$ws" ] && [ -n "$producer" ] || die "$usage" "$E_USAGE"
+review_context "$REPO"
 sha="$(git -C "$ws" rev-parse HEAD 2>/dev/null)" || die "--workspace is not a git checkout: $ws" "$E_USAGE"
 key="$(jq -rn --arg r "$REPO" --arg n "$((10#$NUM))" --arg s "$sha" "$ANALYZED_KEY_JQ"' analyzed_key($r; $n; $s)')"
 
@@ -252,29 +253,35 @@ with_lock review-analyzed record
 # skill: only recalled IDs are known. Any other failure of learn-rules is said, and the build keeps its exit status: the journal never
 # fails its caller.
 if journal_on; then
-  known="${recalled:-[]}" failed=""
+  known='[]' failed=""
   LEARN_RULES="$ADORNO_GITHUB_DIR/../../adorno-learn/scripts/learn-rules"
   if [ -f "$LEARN_RULES" ] && jq -e --slurpfile r "$rj" 'any(.decisions[], $r[0].findings[]; has("rules"))' "$dj" >/dev/null; then
     err="$(mktemp)" rc=0
     listed="$("$LEARN_RULES" 2>"$err")" || rc=$?
     why="$(tail -n 1 "$err")"; rm -f "$err"  # the last line: a Python traceback's own error, a one-line message itself
     case "$rc" in
-      0) known="$(jq -c --argjson recalled "$known" 'map(.id) + $recalled' <<<"$listed")" ;;
+      0) known="$(jq -c 'map(.id)' <<<"$listed")" ;;
       3) ;;
       *) failed="learn-rules failed (exit $rc): $why"; log "$failed; the decided findings are recorded without profile rules" ;;
     esac
   fi
-  RULES='($known | map({(.): true}) | add // {}) as $k | def ids: [.rules | arrays | .[] | strings | select($k[.])] | unique;'
-  events="$(jq -c --slurpfile r "$rj" --argjson known "$known" "$RULES"'
-    [.decisions[] | select(.status != "dropped") | (if has("ref") then $r[0].findings[.ref] else . end) as $src
-     | (ids | if . == [] then $src | ids else . end) as $ids
+  # A specialist-only rule follows the finding that cited it, never another decision or an unrelated role.
+  decisions="$(jq -c --slurpfile r "$rj" --argjson known "$known" --argjson memory "$recalled" '
+    def named: [.rules | arrays | .[] | strings];
+    ($known + $memory["agent:adorno"] | map({(.):true}) | add // {}) as $global
+    | [.decisions[] | (if has("ref") then $r[0].findings[.ref] else . end) as $src
+       | (if has("ref") then [$src.agents[] as $a | $memory[$a][]?] else [] end) as $slice
+       | ($src | named | map(select($global[.] or IN($slice[]))) | unique) as $fallback
+       | (named | map(select($global[.] or IN($fallback[]))) | unique) as $ids
+       | {status,severity,src:$src,ids:(if $ids == [] then $fallback else $ids end),
+          left:(if has("rules") then .rules | if type == "array" then . - $ids else [.] end else [] end)}]' "$dj")"
+  events="$(jq -c '
+    [.[] | select(.status != "dropped") | .src as $src | .ids as $ids
      | {severity, title: $src.title, stage: "decided", reviewer: "agent:adorno"}
        + ($src | if (.file | type) == "string" then {file} else {} end)
        + ($src | if (.line | type) == "number" then {line: (.line | floor)} else {} end)
-       + (if $ids == [] then {} else {rules: $ids} end)]' "$dj")"
-  [ "$events" = "[]" ] || journal_event finding "$events"
-  left="$(jq -r --argjson known "$known" "$RULES"'
-    [.decisions[] | select(has("rules")) | .rules | if type == "array" then .[] | select(type != "string" or ($k[.] | not)) else . end]
-    | unique | map(tojson) | join(", ")' "$dj")"
+       + (if $ids == [] then {} else {rules: $ids} end)]' <<<"$decisions")"
+  [ "$events" = "[]" ] || review_event finding "$events"
+  left="$(jq -r '[.[].left[]] | unique | map(tojson) | join(", ")' <<<"$decisions")"
   [ -z "$left" ] || [ -n "$failed" ] || log "$dj: rules left out of the journal (unknown IDs or invalid array): $left"
 fi

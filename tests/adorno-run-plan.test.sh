@@ -668,33 +668,40 @@ git -C "$TMP/vault" symbolic-ref HEAD refs/heads/memory
 jq --arg vault "$TMP/vault" '
   .defaults.owner.memory = $vault | .defaults.owner.memory_branch = "memory"
   | .repos["acme/docs"].memory_dir = "app"
-  | .defaults.areas.billing = {paths:["src/billing/*"], review:["agent:review:tests"]}
+  | .defaults.areas.billing = {paths:["src/billing/*","*.test.ts"], review:["agent:review:tests"]}
 ' "$TMP/registry" >"$HOME/.adorno/registry.json"
 cd "$TMP/slices"
 git checkout -q -b with-memory main
 mkdir -p src/billing src/auth with-memory
 echo 'export const cents = 125' >src/billing/x.ts
 echo 'export const timeout = 60' >src/auth/session.ts
-git add src
-git -c user.email=t@t -c user.name=t commit -qm change
+echo 'test("amount")' >-invoice.test.ts
+printf '%s\n' '---' 'rule: Test rounding.' 'paths: ["-invoice.test.ts"]' 'seen: 3' '---' >"$TMP/vault/repos/app/rules/invoice.md"
+for n in {1..10}; do
+  printf '%s\n' '---' 'rule: Check auth.' 'tags: [auth]' 'seen: 12' '---' >"$TMP/vault/repos/app/rules/auth$n.md"
+done
 cd with-memory
 cat >run-plan.yaml <<'YAML'
 steps:
   - {id: plan, agent: agent:core:planner}
   - {id: build, needs: [plan], agent: agent:feat:back}
-  - {id: audit, needs: [build], agent: agent:review:code}
+  - {id: audit, needs: [build], parallel: [agent:review:code, agent:review:front], merge: strictest}
   - {id: notes, needs: [audit], agent: agent:adorno, out: review-notes.md}
 YAML
 echo 'PRIVATE_SPEC' >spec.md
 echo 'PRIVATE_PRINCIPLE' >"$TMP/vault/repos/app/principles.md"
 echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
-cp "$FAKE_CLAUDE_DIR/code.message" "$FAKE_CLAUDE_DIR/tests.message"
+cp "$FAKE_CLAUDE_DIR/code.message" "$FAKE_CLAUDE_DIR/front.message"
+echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Refund twice","file":"src/billing/x.ts","line":1,"rules":["docs/rules#refund"]}]}' >"$FAKE_CLAUDE_DIR/tests.message"
 cat >"$TMP/capture/claude" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 IFS= read -r role
 { echo "$role"; cat; } | tee "$FAKE_CLAUDE_DIR/${role##*:}.prompt" | "$FAKE_CLAUDE_DIR/../bin/claude" "$@"
 SH
+reader="$TMP/kit/skills/adorno-memory/scripts/repo-recall"
+"$reader" acme/docs --for plan --tags auth >memory-core-intake.json
+"$reader" acme/docs --for plan --paths src/billing/x.ts >memory-core-planner.json
 begin
 ADORNO_DRY_RUN=1 "$EXEC" . | jq -e '.dryRun'
 [ ! -e memory-sync.json ]
@@ -703,15 +710,31 @@ reject 2 "$S/run-mark" memory agent:feat:back '["app/rules#../bad"]' --run "$rid
 reject 3 "$EXEC" .
 [ ! -e state.json ]
 git -C "$TMP/vault" symbolic-ref HEAD refs/heads/memory
+mv memory-core-planner.json "$TMP/planner.json"
+jq '.memory = "/other/repo"' "$TMP/planner.json" >memory-core-planner.json
+reject 2 "$EXEC" .
+grep -q 'does not match this repository' "$TMP/err"
+jq '.decisions = [false]' "$TMP/planner.json" >memory-core-planner.json
+reject 2 "$EXEC" .
+grep -q 'invalid memory-core-planner.json' "$TMP/err"
+mv "$TMP/planner.json" memory-core-planner.json
 PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.step.id == "build"'
 grep -q 'docs/decisions#currency' "$FAKE_CLAUDE_DIR/planner.prompt"
+if grep -q 'docs/decisions#cookies' "$FAKE_CLAUDE_DIR/planner.prompt"; then exit 1; fi
 mark step-begin 2 build
+git -C .. add -- src -invoice.test.ts
+git -C .. -c user.email=t@t -c user.name=t commit -qm change
 mark step-end 2 build
 PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
 [ "$(grep -c 'no origin remote' status.md)" = 1 ]
-jq -e 'map([.agent, .runner != null]) | sort == [["agent:review:code",true],["agent:review:tests",false]]' panel.json
-jq -e '.applied[0].id == "docs/rules#amount" and .observed == []' memory-review-tests.json
-jq -e '.observed[0].id != null and .applied[0].id == "docs/rules#amount"' memory-adorno.json
+jq -e 'map([.agent, .runner != null]) | sort == [["agent:review:code",true],["agent:review:front",false],["agent:review:tests",false]]' panel.json
+jq -e '.applied[0].id == "docs/rules#amount" and .observed == []
+  and [.confirmed[].id] == ["docs/rules#invoice","docs/rules#refund"]' memory-review-tests.json
+jq -e '.observed[0].id != null and .applied[0].id == "docs/rules#amount"
+  and .truncated and all(.confirmed[]; .id != "docs/rules#refund")' memory-adorno.json
+jq -e '.findings[0].rules == ["docs/rules#refund"]' review.json
+[ ! -e memory-review-front.json ]
+if grep -Eq 'docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/front.prompt"; then exit 1; fi
 grep -q 'docs/rules#amount' "$FAKE_CLAUDE_DIR/tests.prompt"
 grep -q 'PRIVATE_PRINCIPLE' "$FAKE_CLAUDE_DIR/adorno.prompt"
 grep -q 'Check the rounding mode' "$FAKE_CLAUDE_DIR/adorno.prompt"
@@ -721,3 +744,30 @@ jq -se '[.[] | select(.type == "message" and .kind == "memory")] as $m
 test -s "$FAKE_CLAUDE_DIR/code.prompt"
 if grep -Eq 'PRIVATE_|docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
 "$S/run-end" "$rid" "done" >/dev/null
+
+echo "a real diff replaces cached intake and planner selections"
+mkdir ../memory-changed
+cp memory-core-*.json ../memory-changed/
+cd ../memory-changed
+echo 'steps: [{id: plan, agent: agent:core:planner}]' >run-plan.yaml
+begin
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+jq -e '[.decisions[].id] == ["docs/decisions#cookies","docs/decisions#currency"]' memory-core-planner.json
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "missing or linked memory skips sync even with a wrong vault branch"
+git -C "$TMP/vault" symbolic-ref HEAD refs/heads/wrong
+mv "$TMP/vault/repos/app" "$TMP/app"
+for kind in missing linked; do
+  if [ "$kind" = linked ]; then ln -s "$TMP/app" "$TMP/vault/repos/app"; fi
+  mkdir "../memory-$kind"
+  cp run-plan.yaml "../memory-$kind/"
+  cd "../memory-$kind"
+  echo 'PLAIN_SPEC' >spec.md
+  begin
+  PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+  [ ! -e memory-sync.json ] && [ ! -e memory-core-planner.json ] || exit 1
+  grep -q 'PLAIN_SPEC' "$FAKE_CLAUDE_DIR/planner.prompt"
+  if grep -Eq 'docs/rules#|/vault/' "$FAKE_CLAUDE_DIR/planner.prompt" || grep -q 'Memory sync' status.md; then exit 1; fi
+  "$S/run-end" "$rid" "done" >/dev/null
+done

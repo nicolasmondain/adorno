@@ -304,7 +304,7 @@ if [ -f "$REAL" ]; then
   printf '%s\n' '{"comments":[{"path":"server/lib/invoice.ts","line":5,"body":"issue (blocking): Send integer cents."}]}' \
     >"$FK/adorno.final.json"
   printf '%s\n' '{"decisions":[{"ref":0,"status":"posted","severity":"major","rules":["bench/rules#amount"]},
-    {"ref":1,"status":"dropped","severity":"major","reason":"Settlement uses shop currency (bench/decisions#currency)."}]}' \
+    {"ref":1,"status":"dropped","severity":"major","reason":"Settlement uses shop currency.","decision_ids":["bench/decisions#currency"]}]}' \
     >"$FK/adorno.decisions.json"
   expect_exit 0 "the memory case runs with its synthetic recall" -- "$B/run" --case adorno-memory --label recall --results "$R"
   calls
@@ -319,7 +319,7 @@ if [ -f "$REAL" ]; then
        and $f[$d[0].ref].line == $case.findings[0].lines[0] and $f[$d[0].ref].rules == [$m.applied[0].id]
        and $d[0].status == "posted" and $d[0].rules == [$m.applied[0].id]
        and $f[$d[1].ref].line == $case.planted[0].lines[0] and $d[1].status == "dropped"
-       and ($d[1].reason | contains($m.decisions[0].id))'
+       and $d[1].decision_ids == [$m.decisions[0].id] and $d[1].reason == "Settlement uses shop currency."'
   rm "$FK/adorno.decisions.json"
   mv "$FK/saved-final.json" "$FK/adorno.final.json"
 

@@ -408,6 +408,14 @@ def hook_events(payload):
             return [("checkpoint", {"question": " / ".join(str(q) for q in asked if q), "by": "you", "dur": dur,
                                     "answer": " / ".join(str(a) for a in answers.values()) or None}, actor)]
         fields = {"tool": tool, "input": tool_summary(tool, given), "dur": dur}
+        if tool == "Bash":
+            reader = re.search(r"(?<![\w.-])(repo-recall|repo-check)(?![\w.-])", str(given.get("command") or ""))
+            if reader:
+                # The command and its diagnostics may contain private paths, notes or evidence.
+                fields["input"] = reader[1]
+                if name == "PostToolUseFailure":
+                    fields["error"] = True
+                return [("tool.call", fields, actor)]
         if name == "PostToolUseFailure":
             fields.update(error=True, text=payload.get("error"))
         elif tool == "Bash":

@@ -26,6 +26,8 @@ goes to stderr, the exit code is 0, and the run goes on.
   event is written as it ends: the writer sets `t` to now minus `dur`.
 - `actor` is who acts: `you` (the owner), `session` (the main session) or `agent:<instance id>`; `parent` is `session`
   for an agent, `null` otherwise.
+- Shell calls to `adorno-memory/scripts/repo-recall` and `adorno-memory/scripts/repo-check` record the reader's
+  name and outcome only. Their arguments, results and failure details may contain private evidence.
 - A long text (prompt, result, message) is kept as `excerpt` (500 characters), `hash` (SHA-256 of the whole) and
   `chars`; the whole text stays in the tool's transcript.
 

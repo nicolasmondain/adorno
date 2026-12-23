@@ -19,11 +19,12 @@ scripts/repo-check example/app --diff main
 
 ## Recall
 
-`repo-recall owner/repo [--paths FILE… | --diff BASE] [--tags t1,t2] [--for build|review|plan] [--limit N]`
+`repo-recall owner/repo [--paths FILE… | --paths-json | --diff BASE] [--tags t1,t2] [--for build|review|plan] [--limit N]`
 matches a rule or decision if a path glob matches a repo-relative file, or if a tag equals a requested tag
 or a complete path segment. Matching is case-sensitive. `--diff` uses paths from the repo root in
 `BASE...HEAD`, including both paths of a move. A single `*` stays in one segment, and a `**` segment
-matches any number of segments.
+matches any number of segments. Use `--paths-json` for machine input, including names beginning with
+a dash. It reads a JSON array of repo-relative paths from stdin.
 
 The JSON result contains the `memory` directory and the paths of existing `principles.md` and `architecture.md`
 in `always`, even without a match. Read those first. Each match has `id`, `file` (absolute), `text`, `status`,
@@ -80,15 +81,16 @@ invalid diff exit 2, an undeclared repo exits 3 and a read failure exits 1.
 ## Session handoff
 
 Skip this section when `repo-conf` returns `memory: null`. The session owns sync and recall, including
-on handoffs from `run-exec`. Save the pull result with the file tool as `<run>/memory-sync.json` before
+on handoffs from `adorno-run-plan/scripts/run-exec`. Save the pull result with the file tool as `<run>/memory-sync.json` before
 delegating. Reuse it across steps, retries and child workflows in this run.
 
 - Use `--for plan` with paths or tags from the request and sources before code exists. Refine the scope
   when the planner identifies files. Use `--for build` on the planned files and `--for review` on the
   actual diff. Use `--diff BASE` for the whole diff or `--paths` with the union of a specialist's files
-  from `pr-areas.areas`. Include the whole diff for always-on reviewers and Adorno.
+  from `pr-areas.areas`. Skip unmatched specialists. Include the whole diff for always-on reviewers,
+  `agent:review:code` and Adorno.
 - Save each non-null result as `memory-<agent slug>.json` in the run folder (per PR in a batch).
-  Refresh on scope changes. Give native agents only their file. Preserve `memory-adorno.json` for
+  Refresh on scope changes. Pass native agents only a local reference to their file. Preserve `memory-adorno.json` for
   citation checks. For external routes omit the file and any private spec or diagnosis, then apply
   the checks locally. Keep IDs, note content, links and vault paths out of public answers.
 - With a run open, record each native handoff that includes rules via

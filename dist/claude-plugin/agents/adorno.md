@@ -173,9 +173,10 @@ Register: short, direct, sourced, English on GitHub, no ceremony, no em dash, ne
   each exactly once: `{"ref", "severity", "status", "reason"}` with your final severity, `status` `posted` (an inline
   comment of `review-final.json`: one `posted` decision per comment, 🔴 only under `--post blocking`; the script
   refuses any other count), `kept` (in the report only) or `dropped`, and `reason` (one sentence) when dropped or when the
-  severity differs from `review.json`. Cite a deciding note's ID in the local `reason` and recalled rule
-  IDs alongside profile IDs (`learn-rules`) in `rules` when applicable. Keep rule IDs, private links and
-  notes out of `review-final.json` and public output. A finding of your own: no `ref`, a `title`, and `detail`,
+  severity differs from `review.json`. Keep `reason` shareable, including for dropped points. Cite decisions
+  only in a local `decision_ids` array and recalled rules alongside profile IDs (`learn-rules`) in `rules`.
+  Keep private IDs, links, paths and notes out of all exported text and `review-final.json`.
+  A finding of your own: no `ref`, a `title`, and `detail`,
   `file`, `line`, `fix` when they apply. Your write refused there → return the file's content in a fenced `json` block
   titled `review-decisions.json` (the same for `review-final.json`); the workflow saves it verbatim.
 - **Replies** (situation 3, `replies/<item>.md`): one per item, in their voice, with the commit SHA when fixed.
