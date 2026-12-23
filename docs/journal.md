@@ -159,7 +159,8 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   A switch under it, `Story` | `Lanes` | `Raw log` (arrow keys move along it), is kept in the hash (`view=story`,
   `view=lanes`, `view=log`), so a reload reopens the same mode. Story is the default, on a narrow window too; a hash
   that compares two runs opens Lanes, the only mode that draws a comparison. `Compare…` draws a second run next to the
-  first, with a table of what differs; it is offered in Lanes only.
+  first, with a table of what differs; the button is in the header in every mode. At the right of the header, "N runs
+  live" counts the open runs whose last event is under an hour old; it is left out when there are none.
 - **Story**: the run told phase by phase, one section per step of the run plan or phase derived from the agents
   (the same as the rail of Lanes below), each with its time range; events that fall in no phase go in a section of their
   own. A section tells its key moments only: a delegation, an agent's return, a guard refusal, a PR opening, the run's
@@ -184,7 +185,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   refusal. An agent's bar is labelled with what its journal recorded and nothing else: its fix round, its findings by
   severity, what its self-review fixed. No such event, no label. An agent has one bar per delegation, from its spawn
   to its return (to the end of the recording when it never returned); the label sits inside the bar, cut with "…"
-  when it does not fit, the whole text in its tooltip. A click on a bar shows that delegation in the inspector. A
+  when it does not fit, the whole text in its tooltip. A click on a bar, or Enter on its lane head, shows that delegation in the inspector. A
   tool call is a tick on the bar in the `everything` view only.
 - **Phases**: a rail above the time axis, one block per step of the run plan or, when the run did not mark any, per
   phase derived from the agents' families (Frame, Build, Fix, Review, Decide, then Ship for the GitHub writes after
@@ -192,15 +193,15 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   zooms the lanes to it.
 - **Replay**: under the lanes, play, pause, speed (0.5× to 8×), step, the view (below), a scrubber and the clock.
   Elapsed time and tokens add up as it plays.
-- **Inspector**: from 1100 px wide, always beside Story and the lanes, as a card: the
-  run (workflow, mode, level, repos, files) at rest, while nothing is selected, else the selected event. Click a mark (or press Enter on the current event) for its prompt
+- **Inspector**: from 1100 px wide, a card beside the lanes, showing the run (workflow, mode, level, repos, files) at
+  rest and the selected event otherwise. Beside Story it shows only once a line is selected. Click a mark (or press Enter on the current event) for its prompt
   excerpt, model, tokens, tool call, exit code, and the run's files (reviews, plan, status), opened as text; a refusal
   shows its command and reason in a box of their own. The return of an agent also lists the files it wrote, read from
   its own Write, Edit and NotebookEdit calls that did not fail. "Text log at this moment" opens the Raw log on that
-  event. The transcript's path is there to copy. On a narrower window the inspector shows only while an event is
-  selected, and closes with Esc.
-- **Views**: everything; agents only (no tool calls); tokens (a lane is as tall as in the other views, plus what it
-  spent); workflow (the steps of the run plan, or phases derived from the delegations when the run did not mark them).
+  event. The transcript's path is there to copy. Under 1100 px the inspector opens only while an event is
+  selected, as a panel on the right (over the bottom of the window under 720 px), and closes with Esc.
+- **Views**: everything; agents only; tokens (a lane is as tall as in the other views, plus what it spent); workflow (the steps of the run plan, or phases derived from the delegations when the run did not mark them).
+  Tool calls show only in `everything`: the other views hide them from the lanes, the Raw log and the ←/→ stepping.
 - **Memory** (the `Memory` link of the header, `#memory`): what the profile does, read only. From top to bottom:
   - **The decisions bar**, held at the top while you scroll: how many decisions are drafted, by verb, with the
     rule tags counted, a reminder that nothing is written here, and **Copy decisions** (below).
