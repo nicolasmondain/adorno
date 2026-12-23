@@ -1,6 +1,6 @@
 ---
 name: adorno-memory
-description: Find the rules and decisions that match a repo diff, read the full review checklist or explicitly fast-forward the configured memory vault. Use before planning, building or reviewing a change.
+description: Find matching repository rules and decisions, read review checks, record evidence, and sync the configured memory vault. Use during planning, review or repository learning.
 ---
 
 # Repo memory
@@ -83,3 +83,26 @@ only. A wrong branch exits 3. Success returns `{"synced":true}`. If the remote i
 diverged, a branch lock already exists or a local edit blocks the update, the script returns
 `{"synced":false,"reason":"…"}` and exits 0. Continue with the local notes and report the reason once.
 The lock check precedes the merge. A later Git failure can still leave changes in the index or worktree.
+
+## Repository learning
+
+Only `scripts/repo-note` edits notes. Run from a trusted workspace in a matching L2 or L3 run. Supply
+`--run ID` before the verb to disambiguate concurrent runs. Report mode, dry runs and fork workspaces
+never record sightings. The writer commits only clean target files on `owner.memory_branch`.
+
+- `repo-note seen example/app app/rules#amount --evidence https://example.org/1` adds one dated occurrence
+  for a new link. Use only a verified recurrence. Reading or citing a note alone does not count.
+- `repo-note propose rule example/app --text "Keep amounts in cents." --tags billing,money --evidence https://example.org/2 --path src/billing`
+  queues a candidate. Other kinds are `decision`, `feedback` (optional `--from USER`) and `radar`.
+  Reuse identical text to add distinct evidence. Only the local candidate store changes.
+- `repo-note list example/app [--days 90] [--since YYYY-MM-DD]` previews promotions and purge IDs without writing.
+  Treat the later of last sighting and capture restart as the start of the retention period.
+  Archive entries use `- Check rounding. (seen: 1) (last: 2026-03-10)` in `review-radar-archive.md`.
+  Leave entries without a reliable date alone.
+- Only `/adorno-repo-learn owner/repo` after the owner's answer may apply, promote, demote, drop or purge.
+  Promotion writes paths, a severity of `major` or `blocker` and a dated marker. Demotion keeps the paths
+  and evidence and removes the marker and severity. A drop deletes the rule.
+
+`run-end` calls `memory-sync push` once when a run recorded sightings. Repository learning synchronizes its
+own validated batch once. Report `pushed:false` with its reason and pending count. Disable publication with
+`owner.memory_push: false`.

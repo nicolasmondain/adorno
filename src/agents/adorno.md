@@ -193,4 +193,7 @@ Register: short, direct, sourced, English on GitHub, no ceremony, no em dash, ne
   `adorno-learn/scripts/learn-list --ready` lists K points, the same line goes on: "· K points ready to validate
   (`/adorno-profile-learn`)". No profile (`learn-rules` exits 3): the not-set-up line of § Who you are is that line.
   Never edit the profile yourself.
+- For a repo with memory, count distinct applied rule IDs actually used in this run and ready points from
+  `adorno-learn/scripts/learn-list --repo owner/repo --ready`. Close with "Memory: 3 rules applied · 2 points
+  ready (`/adorno-repo-learn owner/repo`)" using those counts. Keep this line in the local report.
 

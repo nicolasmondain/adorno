@@ -410,6 +410,93 @@ expect_jq "two shortened texts share a voice key" '[.[] | select(.origin=="learn
 printf '%s\n' '{"repo":"acme/docs","pr":{"number":41}}' >"$TMP/pr/feedback.json"
 expect_exit 1 "refuses feedback from another PR" -- "$S/learn-diff" replies acme/docs#42 "$replies"
 
+echo "learn-diff repo memory"
+vault="$TMP/vault"
+git init -q -b memory "$vault"
+git -C "$vault" config user.email fixture@example.com
+git -C "$vault" config user.name Fixture
+mkdir -p "$vault/repos/docs"
+radar="$vault/repos/docs/review-radar.md"
+printf -- '- [ ]\302\240Check rounding. (seen: 2)\n\n## Occurrences\n### 2026-03-10 %s#discussion_r90' "$pr" >"$radar"
+git -C "$vault" add repos
+git -C "$vault" commit -qm base
+jq --arg vault "$vault" '.defaults.owner={memory:$vault,memory_branch:"memory",memory_push:false}' \
+  "$ROOT/tests/fixtures/repos.json" >"$HOME/.adorno/registry.json"
+export ADORNO_JOURNAL=0
+ghs="$ROOT/src/skills/adorno-github/scripts"
+active="$("$ghs/run-begin" --workflow workflow:review:requested --mode pending --level L3 --repo acme/docs | jq -er .id)"
+echo '{"comments":[]}' >"$draft"
+jq '.inline=0' "$TMP/folded" >"$TMP/pr/review-posted.json"
+jq -n --arg pr "$pr" '[{id:8,state:"COMMENTED",user:{login:"octocat"},html_url:($pr+"#pullrequestreview-8")}]' >"$FAKE_REVIEWS"
+jq --arg pr "$pr" '.[0:2] | .[0].body="Check rounding." | .[1].body="Another test case."
+  | map(.html_url=($pr+"#discussion_r9"+(.id|tostring)))' "$TMP/submitted" >"$FAKE_INLINE"
+cp "$radar" "$TMP/radar-before"
+radar_id() { (cd "$vault" && "$ROOT/src/skills/adorno-memory/scripts/repo-check" acme/docs --diff HEAD) | jq -er '.[0].id'; }
+before_id="$(radar_id)"
+echo edit >>"$radar"
+expect_exit 4 "dirty repository note refuses the sighting" -- compare_review
+expect_exit 0 "profile captured independently" -- "$S/learn-list" --all
+expect_jq "both profile signals survived refusal" '[.[] | .evidence[] | select(test("#discussion_r9[12]$"))] | length == 2'
+cp "$TMP/radar-before" "$radar"
+second="$("$ghs/run-begin" --workflow workflow:pr:watch --mode auto --level L3 --repo acme/docs | jq -er .id)"
+expect_exit 0 "retry with the chosen overlapping run" -- "$S/learn-diff" --run "$active" review Acme/DOCS#42 "$draft"
+expect_exit 0 "close unrelated run" -- "$ghs/run-end" "$second" "done"
+expect_jq "unrelated run received no sighting" 'has("memory") | not'
+expect_exit 0 "replay repository review signals" -- compare_review
+cp "$FAKE_INLINE" "$TMP/current-review"
+jq '.[0:1] | .[0].html_url |= sub("91$";"90")' "$TMP/current-review" >"$FAKE_INLINE"
+expect_exit 0 "replay the first unterminated occurrence" -- compare_review
+[ "$before_id" = "$(radar_id)" ] && ok "radar ID survives increment and replay" || ko "radar ID changed"
+cp "$TMP/current-review" "$FAKE_INLINE"
+expect_exit 0 "only repo candidates" -- "$S/learn-list" --repo acme/docs
+expect_jq "one radar suggestion with its path" 'map([.repo_kind,.proposal,.seen,.paths])==[["radar","Another test case.",1,["a"]]]'
+if grep -q 'Check rounding. (seen: 3)$' "$radar" && [ "$(git -C "$vault" rev-list --count HEAD)" = 2 ] \
+    && [ "$(grep -c '^### .*discussion_r9[01]$' "$radar")" = 2 ]; then
+  ok "only one commit for a matched line"
+else ko "wrong radar count or commits"; fi
+jq -n --arg pr "$pr" '{repo:"acme/docs",viewer:"octocat",pr:{number:42,mine:true,crossRepository:false},
+  threads:[{id:"F1",path:"src/price",comments:[{author:"reviewer",body:"Validate inputs.",url:($pr+"#discussion_r11")}]}],
+  conversation:[{author:"octocat",body:"Mine",url:($pr+"#issuecomment-2")} ]}' >"$TMP/pr/feedback.json"
+expect_exit 0 "received feedback and own comments" -- "$S/learn-diff" replies acme/docs#42 "$replies"
+expect_exit 0 "replay received feedback" -- "$S/learn-diff" replies acme/docs#42 "$replies"
+expect_exit 0 "feedback queue" -- "$S/learn-list" --repo acme/docs
+expect_jq "only incoming feedback is a candidate" 'map(select(.repo_kind=="feedback")|[.proposal,.from,.seen])==[["Validate inputs.","reviewer",1]]'
+cp "$F" "$TMP/repo-diff"
+jq '.pr.mine=false | .threads[0].comments[0].url+="not-mine"' "$TMP/pr/feedback.json" >"$TMP/foreign"
+mv "$TMP/foreign" "$TMP/pr/feedback.json"
+expect_exit 0 "feedback on a colleague's PR" -- "$S/learn-diff" replies acme/docs#42 "$replies"
+cmp -s "$F" "$TMP/repo-diff" && ok "no feedback learned from another author's PR" || ko "foreign feedback queued"
+expect_exit 0 "end the trusted learn-diff run" -- "$ghs/run-end" "$active" "done"
+expect_jq "disabled memory push is reported" '.memory.pushed == false and (.memory.reason|contains("disabled"))'
+
+repo_note="$ROOT/src/skills/adorno-memory/scripts/repo-note"
+radar_key="$(jq -er '.[]|select(.repo_kind=="radar")|.key' "$F")"
+decision="$("$ghs/run-begin" --workflow workflow:repo:learn --mode auto --level L2 --repo acme/docs | jq -er .id)"
+expect_exit 0 "approve the radar proposal" -- "$repo_note" apply "$radar_key"
+"$ghs/run-end" "$decision" "done" >/dev/null
+active="$("$ghs/run-begin" --workflow workflow:review:requested --mode pending --level L3 --repo acme/docs | jq -er .id)"
+tip="$(git -C "$vault" rev-parse HEAD)"
+expect_exit 0 "replay after acceptance" -- compare_review
+workspace="$HOME/.adorno/workspaces/acme__docs/pr-42"
+git init -q "$workspace"
+touch "$workspace/.git/adorno-untrusted"
+jq 'map(.html_url+="new")' "$FAKE_INLINE" >"$TMP/from-fork"
+mv "$TMP/from-fork" "$FAKE_INLINE"
+expect_exit 0 "prior fork workspace despite a trusted cwd" -- compare_review
+mv "$workspace" "$TMP/cleaned-workspace"
+for cross in true null; do
+  jq --arg suffix "$cross" 'map(.html_url+=$suffix)' "$TMP/current-review" >"$FAKE_INLINE"
+  FAKE_CROSS="$cross" expect_exit 0 "preserve comparison after workspace cleanup (cross=$cross)" -- compare_review
+  expect_jq "profile signals preserved" '.added|length==2'
+  expect_exit 0 "profile after cleanup" -- "$S/learn-list" --all
+  expect_jq "both signals recorded on the profile" "[.[]|.evidence[]|select(endswith(\"$cross\"))]|length==2"
+done
+[ "$tip" = "$(git -C "$vault" rev-parse HEAD)" ] && ok "no replay or untrusted increment" || ko "unexpected radar write"
+: >"$TMP/trace"
+GIT_TRACE="$TMP/trace" expect_exit 0 "end without new sightings" -- "$ghs/run-end" "$active" "done"
+expect_jq "no receipt and no attempted sync" 'has("memory") | not'
+if grep -q 'built-in: git push ' "$TMP/trace"; then ko "unexpected push"; else ok "no push for forks"; fi
+
 echo "one point, by key"
 cp "$MEMFIX/learn/candidates.json" "$F"
 expect_exit 0 "a pending point that is ready" -- "$S/learn-list" --key batch-reads

@@ -104,6 +104,19 @@ repos:
 `memory_branch` defaults to `memory`. The kit validates a literal branch name other than `HEAD`. It performs
 no Git operations on the folder.
 
+**Automatic push is on by default.** If the folder is a Git worktree, `run-end` calls `memory-sync push`
+once after a run records new occurrences. `/adorno-repo-learn` does the same after the last approved change.
+This sends all pending commits on `owner.memory_branch` to the same branch on the vault's own `origin`,
+including any changes you committed yourself. Keep that remote private and use the same URL for fetching
+and pushing. To keep writes local, set
+`memory_push: false` under `owner` and reinstall. Use a YAML boolean. Report runs, dry runs and fork
+workspaces leave the vault untouched by these writes.
+
+Check out the configured branch before writing. If the remote has moved, sync tries one fast-forward
+and retries the push once after it succeeds. When the push cannot complete, the report gives the reason
+and the number of pending commits. Offline, the count uses the last known `origin` branch, or the full
+local branch history if Git has no tracking ref. Resolve any divergence yourself. Sync never forces a push.
+
 The folder must contain a real `profile/` directory. Each file below is optional.
 
 | Under `profile/` | Where it goes on install |
