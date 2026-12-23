@@ -58,9 +58,12 @@
       </div>
       <p id="note" class="note"></p>
       <div id="delta"></div>
-      <div id="story" role="tabpanel" aria-labelledby="tab-story"></div>
-      <div id="diagrams" role="tabpanel" aria-labelledby="tab-lanes"></div>
-      <div id="log" role="tabpanel" aria-labelledby="tab-log" hidden></div>
+      <div id="work">
+        <div id="story" role="tabpanel" aria-labelledby="tab-story"></div>
+        <div id="diagrams" role="tabpanel" aria-labelledby="tab-lanes"></div>
+        <div id="log" role="tabpanel" aria-labelledby="tab-log" hidden></div>
+        <aside id="panel" aria-label="Inspector" hidden></aside>
+      </div>
       <div id="playback" class="bar playback" role="toolbar" aria-label="Playback">
         <button id="back" aria-label="Previous event" title="Previous event (←)">◂</button>
         <button id="play" title="Play or pause (Space)">Play</button>
@@ -83,8 +86,6 @@
       <p id="live" class="sr" aria-live="polite"></p>
     </section>
   </main>
-
-  <aside id="panel" aria-label="Inspector" hidden></aside>
 
   <dialog id="help" aria-label="Keyboard shortcuts">
     <h2>Keyboard</h2>

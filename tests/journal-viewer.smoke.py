@@ -582,15 +582,21 @@ def main(argv):
               page.evaluate("document.activeElement.matches('.story-phase h3')")
               and page.evaluate("document.activeElement.querySelector('span').textContent") == run["steps"][1]["name"])
         panel = page.locator("#panel")
-        check("on a wide window the inspector is beside Story, on the run, not over it",
-              panel.is_visible() and panel.get_attribute("data-shows") == "run"
-              and page.evaluate("document.querySelector('#story').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
+        check("in Story, no inspector before a line is selected (spec criterion 17)", panel.is_hidden())
         row.locator("button.line").focus()
         page.keyboard.press("Enter")
         check("Enter on a line of Story shows its event in the inspector beside it, still in Story",
               *retried(lambda: (expect(panel).to_have_attribute("data-shows", "event"), expect(panel.locator(".label")).to_have_text(moment["label"]),
                                 expect(story).to_be_visible(), expect(page.locator("#tab-story")).to_have_attribute("aria-selected", "true"))))
+        check("... a card beside Story, not over it",
+              panel.evaluate("(p) => p.classList.contains('card') && getComputedStyle(p).position") == "sticky"
+              and page.evaluate("document.querySelector('#story').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
         check("... the hash still on Story", "view=story" in page.url, page.url)
+        page.keyboard.press("Escape")
+        check("... Esc closes it, the focus back on the line",
+              *retried(lambda: (expect(panel).to_be_hidden(), expect(row.locator("button.line")).to_be_focused())))
+        row.locator("button.line").focus()
+        page.keyboard.press("Enter")
         panel.get_by_role("button", name="Text log at this moment").click()
         check("... and 'Text log at this moment' lands on its row of the raw log, focused",
               *retried(lambda: (expect(page.locator("#log")).to_be_visible(),
@@ -654,11 +660,26 @@ def main(argv):
                               + [f"{found[s]} {s}" for s in ("blocker", "major", "minor", "question") if s in found]
                               + ([f'self-review fixed {facts["self_review_fixed"]}'] if "self_review_fixed" in facts else []))
         want = {lane["id"]: told(lane["facts"]) for lane in run["lanes"] if lane["kind"] == "agent" and told(lane["facts"])}
-        bars = dict(page.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => [t.dataset.lane, t.textContent])"))
+        agents = [lane for lane in run["lanes"] if lane["kind"] == "agent"]
+        zoom = (float(page.locator(".diagram .canvas").get_attribute("width")) - 24) / run["time"]["width"]
+        of_lane = lambda e: f'agent:{e["d"]["agent"]["id"]}' if e["d"].get("agent") else None
+        span = {lane["id"]: [12 + next(e["u"] for e in run["events"] if e["type"] == "agent.spawn" and of_lane(e) == lane["id"]) * zoom,
+                             12 + next((e["u"] for e in run["events"] if e["type"] == "agent.return" and of_lane(e) == lane["id"]),
+                                       run["time"]["width"]) * zoom] for lane in agents if not lane.get("orphan")}
+        bars = page.locator(".diagram .delegation").evaluate_all("""(gs) => gs.map((g) => { const r = g.querySelector('.agent-bar');
+            return [g.dataset.lane, g.querySelector('title').textContent, +r.getAttribute('x'), +r.getAttribute('x') + +r.getAttribute('width')]; })""")
+        check("one bar per delegation, on its agent's lane, from its spawn to its return (spec criterion 15)",
+              [b[0] for b in bars] == [lane["id"] for g, _ in groups for lane in agents if lane["group"] == g] != []
+              and all(abs(x0 - span[i][0]) <= 1 and abs(x1 - span[i][1]) <= 1 for i, _, x0, x1 in bars), f"{bars} {span}")
+        labels = dict(page.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => [t.dataset.lane, t.textContent])"))
+        titles = {i: title for i, title, _, _ in bars}
         spoken = dict(page.locator(".diagram .head .sr").evaluate_all("(ss) => ss.map((s) => [s.closest('.head').dataset.lane, s.textContent])"))
-        check("an agent's bar is labelled with its recorded facts only (round, findings, self-review), read in its head too",
-              bars == want == spoken and len(want) < sum(1 for lane in run["lanes"] if lane["kind"] == "agent")
-              and any("round" in t for t in want.values()) and any("self-review" in t for t in want.values()), f"{bars} {spoken}")
+        check("... named by its agent, then its recorded facts only (round, findings, self-review), whole in its title, read in its head too",
+              titles == {lane["id"]: " · ".join(filter(None, [lane["label"], want.get(lane["id"])])) for lane in agents}
+              and want == spoken and len(want) < len(agents)
+              and any("round" in t for t in want.values()) and any("self-review" in t for t in want.values()), f"{titles} {spoken}")
+        check("... inside the bar, cut with an ellipsis when the facts do not fit",
+              labels and all(t == titles[i] or (t.endswith("…") and titles[i].startswith(t[:-1])) for i, t in labels.items()), str(labels))
         labelled = page.evaluate("""async () => {
             const { factsLabel } = await import('/model.js');
             return [factsLabel({ round: 1, self_review_fixed: 0, findings: { minor: 1, major: 2 } }), factsLabel({}), factsLabel(undefined),
@@ -768,9 +789,10 @@ def main(argv):
         page.keyboard.press("Escape")
         tools = sum(1 for e in run["events"] if e["type"] == "tool.call")
         x_before = page.locator(".t-agent-spawn .shaft").first.get_attribute("x1")
+        ticked = page.locator(".mark.t-tool-call").count()
         page.keyboard.press("2")
-        check("the agents-only view hides the tool calls and moves nothing",
-              page.locator(".mark.t-tool-call").count() == 0 and page.locator(".t-agent-spawn .shaft").first.get_attribute("x1") == x_before)
+        check("the agents-only view hides the tool calls 'everything' draws, and moves nothing",
+              ticked > 0 and page.locator(".mark.t-tool-call").count() == 0 and page.locator(".t-agent-spawn .shaft").first.get_attribute("x1") == x_before)
         page.keyboard.press("l")
         check("L shows the same events as text, minus what the view hides", *counted(page.locator("#log li"), len(run["events"]) - tools))
         page.keyboard.press("1")
@@ -805,8 +827,15 @@ def main(argv):
         tall = dict(heights)
         check("the tokens view sizes a lane by what it spent, never below a lane of the other views (a head's two lines)",
               tall["session"] > tall["agent:a-fix-1"] >= lane_h > 0 and tall["you"] == lane_h, f"{heights}, other views {lane_h}")
+        drawn_in = lambda: [page.locator(".diagram .mark.t-tool-call").count(), page.locator(".diagram .delegation").count(),
+                            page.locator(".diagram .mark.arrow").count(), page.locator(".diagram .t-guard").count()]
+        tokens_view = drawn_in()
         page.keyboard.press("4")
         check("the workflow view shows the steps of the plan", page.locator("rect.step").count() == len(run["steps"]) == 3)
+        workflow_view = drawn_in()
+        check("tool calls are drawn in 'everything' only: the tokens and workflow views keep the bars, the arrows and the "
+              "singular marks without them (spec criterion 16)",
+              tokens_view == workflow_view and tokens_view[0] == 0 and all(tokens_view[1:]), f"{tokens_view} {workflow_view}")
         for _ in range(4):   # labels of neighbouring steps and gaps now closer than their text
             page.keyboard.press("-")
         spans = sorted(page.evaluate("[...document.querySelectorAll('.step-label, .gap-label')]"
@@ -877,6 +906,23 @@ def main(argv):
               and page.evaluate("[...document.querySelectorAll('.diagram .heads h3')].find((h) => h.textContent === 'Other')"
                                 ".nextElementSibling.matches('.head.orphan')"),
               str(page.locator(".diagram .heads h3").all_text_contents()))
+        opened = api(base, f"/api/runs/{other_id}")
+        r2 = next(lane for lane in opened["lanes"] if lane["id"] == "agent:r2")
+        delegation = lambda: dict(page.locator("#panel dl").first.evaluate(
+            "(dl) => [...dl.querySelectorAll('dt')].map((t) => [t.textContent, t.nextElementSibling.textContent])"))
+        unreturned = page.locator('.diagram .delegation[data-lane="agent:r2"]')
+        unreturned.click(position=bare(unreturned))
+        page.wait_for_selector('#panel[data-shows="delegation"]')
+        check("a bar of an agent that never returned runs to the end of the recording, and its delegation says so",
+              delegation().get("delegation") == f'{clock(r2["start"])} → end of the recording, no return', str(delegation()))
+        page.keyboard.press("Escape")
+        orphan = page.locator('.diagram .delegation[data-lane="agent:zz"]')
+        orphan.click(position=bare(orphan))
+        first_of = next(e["i"] for e in opened["events"] if e["from"] == "agent:zz")
+        check("... and one seen without its spawn shows its delegation from the first event it names, said so",
+              *retried(lambda: (expect(page.locator("#panel .label")).to_have_text("agent, seen without its spawn"),
+                                expect(stage).to_have_attribute("data-index", str(first_of)))))
+        page.keyboard.press("Escape")
 
         print("the inspector")
         page.goto(f"{base}/#run={run_id}&view=lanes")
@@ -888,13 +934,35 @@ def main(argv):
               and panel.locator(".files button").count() == len(run["files"]) > 0, panel.text_content()[:200])
         check("... beside them, not over them",
               page.evaluate("document.querySelector('#diagrams').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
-        check("... and the header's controls stay uncovered",
-              page.evaluate("document.querySelector('#theme').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
+        card = page.evaluate("""() => { const p = document.querySelector('#panel'), r = p.getBoundingClientRect();
+            return [p.classList.contains('card'), getComputedStyle(p).position, r.top >= document.querySelector('header.top').getBoundingClientRect().bottom,
+                    Math.round(r.height), document.querySelector('#diagrams').offsetHeight]; }""")
+        check("... a card under the header, as tall as what it holds, never a full-height column (spec criterion 17)",
+              card[:3] == [True, "sticky", True] and 0 < card[3] < card[4], str(card))
         panel.locator(".files button", has_text="plan.md").click()
         page.wait_for_selector("#panel .file-view:not([hidden])")
         check("a file of the run opens as text from the summary", "paginate the teams list" in panel.locator(".file-view").text_content())
         page.keyboard.press("Escape")
         check("Esc with nothing selected leaves the summary", panel.get_attribute("data-shows") == "run" and panel.is_visible())
+        planner_spawn = next(e for e in run["events"] if e["type"] == "agent.spawn")
+        planner_lane = lanes[planner_spawn["to"]]
+        planner_back = next(e for e in run["events"] if e["type"] == "agent.return" and e["from"] == planner_lane["id"])
+        bar = page.locator(f'.diagram .delegation[data-lane="{planner_lane["id"]}"]')
+        page.focus(".diagram .scroll")
+        bar.click(position=bare(bar))
+        told_bar = lambda: dict(panel.locator("dl").first.evaluate("(dl) => [...dl.querySelectorAll('dt')].map((t) => [t.textContent, t.nextElementSibling.textContent])"))
+        check("a click on a delegation's bar shows that delegation in the inspector: its agent, from its spawn to its return, "
+              "its model, its facts and what it wrote; the playhead on its spawn",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "delegation"), expect(panel.locator("h2")).to_have_text(planner_lane["label"]),
+                                expect(panel.locator("h2")).to_be_focused(), expect(stage).to_have_attribute("data-index", str(planner_spawn["i"])),
+                                expect(panel.locator(".wrote li")).to_have_text([w["path"] for w in planner_lane["wrote"]]))))
+        got_bar = told_bar()
+        check("... its facts as the journal recorded them, never null",
+              got_bar.get("delegation") == f'{clock(planner_spawn["t"])} → {clock(planner_back["t"])}' and got_bar.get("model") == planner_lane["model"]
+              and got_bar.get("facts", "") == told(planner_lane["facts"]) and "null" not in panel.text_content(), str(got_bar))
+        page.keyboard.press("Escape")
+        check("... Esc gives the run back to the inspector and the focus to the lanes",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "run"), expect(page.locator(".diagram .scroll")).to_be_focused())))
         refusal = next(e for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny")
         page.focus(".diagram .scroll")
         page.keyboard.press("Home")
@@ -1957,8 +2025,11 @@ def main(argv):
             const out = [read('Canvas'), read('CanvasText')]; probe.remove(); return out; }""")
         bands = contrast.locator(".diagram .group-band").evaluate_all("(rs) => rs.map((r) => getComputedStyle(r).fill)")
         labels = contrast.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => getComputedStyle(t).fill)")
-        check("in forced colours, the group bands are the forced Canvas, never a theme bar over the arrows, and the bar labels CanvasText",
-              bands and labels and set(bands) == {system[0]} and set(labels) == {system[1]}, f"{system} {bands} {labels}")
+        edged = contrast.locator(".diagram .agent-bar").evaluate_all("(rs) => rs.map((r) => [getComputedStyle(r).fill, getComputedStyle(r).stroke])")
+        check("in forced colours, the group bands and the delegations' bars are the forced Canvas, never a theme fill over the arrows, "
+              "a bar edged and labelled in CanvasText",
+              bands and labels and edged and set(bands) == {system[0]} and set(labels) == {system[1]} and {tuple(e) for e in edged} == {tuple(system)},
+              f"{system} {bands} {labels} {edged[:2]}")
         contrast.evaluate("document.activeElement && document.activeElement.blur()")
         selected = contrast.locator('[role=tab][aria-selected="true"]')
         check("in forced colours, the selected view tab keeps a mark",
@@ -2011,6 +2082,14 @@ def main(argv):
         small.goto(f"{base}/#run={run_id}&view=lanes")
         check("... unless the hash asks for the lanes", *retried(lambda: (expect(small.locator("#diagrams")).to_be_visible(),
                                                                          expect(small.locator("#log")).to_be_hidden())))
+        small.wait_for_selector(".diagram .delegation", state="attached")
+        hidden_at_rest = small.locator("#panel").is_hidden()
+        small.locator(".diagram .delegation").first.click(position=bare(small.locator(".diagram .delegation").first))
+        check("under 1100 px the lanes have no inspector at rest; a bar opens it over the bottom of the window, not as a card",
+              hidden_at_rest and small.locator("#panel").get_attribute("data-shows") == "delegation"
+              and small.locator("#panel").evaluate("(p) => [p.classList.contains('card'), getComputedStyle(p).position]") == [False, "fixed"])
+        small.keyboard.press("Escape")
+        check("... and Esc closes it", small.locator("#panel").is_hidden())
         small.set_viewport_size({"width": 320, "height": 800})
         small.goto(f"{base}/#run={run_id}")
         small.wait_for_selector("#story .story-lines > li")
@@ -2157,6 +2236,15 @@ def todo(name, ok, detail="", until=""):
     else:
         todos += 1
         print(f"  todo {name}  (red until {until})" + (f"\n       {detail}" if detail else ""))
+
+
+def bare(bar):
+    """A point of a delegation's bar no mark covers (the tool calls, the arrows are drawn over it), for click(position=)."""
+    bar.scroll_into_view_if_needed()
+    return bar.evaluate("""(g) => { const rect = g.querySelector('.agent-bar'), r = rect.getBoundingClientRect();
+        for (let x = 4; x < r.width - 2; x += 2) for (const y of [4, r.height - 4])
+          if (document.elementFromPoint(r.left + x, r.top + y) === rect) return { x, y };
+        return null; }""")
 
 
 def in_viewport(locator):
@@ -2317,12 +2405,31 @@ def volume_run(page, base, big):
           "view=lanes" in page.url and page.get_attribute("#tab-lanes", "aria-selected") == "true"
           and all(abs(x - y) <= 2 for x, y in zip(seen, phase))
           and page.evaluate("document.activeElement === document.querySelector('.diagram .scroll')"), f"{page.url} {seen} {phase}")
+    agents = [lane for lane in run["lanes"] if lane["kind"] == "agent"]
+    bars = page.locator(".diagram .delegation").evaluate_all("(gs) => gs.map((g) => [g.dataset.lane, g.querySelector('title').textContent])")
+    check("Lanes: one bar per delegation, named by its agent", len(bars) == len(agents) > 10
+          and all(title.startswith(next(a["label"] for a in agents if a["id"] == lane)) for lane, title in bars), str(bars[:3]))
+    titles = dict(bars)
+    labels = page.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => [t.dataset.lane, t.textContent])")
+    check("... zoomed on Build, each bar's label its title, or cut with an ellipsis where it does not fit",
+          labels and all(t == titles[i] or (t.endswith("…") and titles[i].startswith(t[:-1])) for i, t in labels), str(labels[:4]))
+    panel = page.locator("#panel")
+    card = page.evaluate("""() => { const p = document.querySelector('#panel');
+        return [p.classList.contains('card'), p.offsetHeight, document.querySelector('#diagrams').offsetHeight,
+                p.getBoundingClientRect().left >= document.querySelector('#diagrams').getBoundingClientRect().right]; }""")
+    facts = dict(panel.locator("dl").evaluate("(dl) => [...dl.querySelectorAll('dt')].map((t) => [t.textContent, t.nextElementSibling.textContent])"))
+    check("... the inspector a card beside them, shorter than the lanes, showing the run: workflow, mode, level, repos",
+          panel.get_attribute("data-shows") == "run" and card[0] and 0 < card[1] < card[2] and card[3]
+          and facts == {"workflow": run["workflow"], "mode": run["mode"], "level": run["level"], "repos": ", ".join(run["repos"])}, f"{card} {facts}")
+    page.click("#tab-story")
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    check("... Story scrolled down, for the memory to open from", page.evaluate("scrollY") > 0)
 
 
 def volume_memory(page, base):
-    page.goto("about:blank")   # a page load, not a hash change: the scroll the run left must not count as the memory's
-    page.goto(base + "/#memory")
+    page.goto(base + "/#memory")   # a hash change from the run left scrolled down
     page.wait_for_selector("#memory-health")
+    check("from a run scrolled down, the memory opens at its top", page.evaluate("scrollY") == 0, str(page.evaluate("scrollY")))
     check("the memory view opens on the 90 waiting points", page.locator("#memory-inbox").inner_text() == "90 points waiting",
           page.locator("#memory-inbox").inner_text())
     check("the 'Rule health' heading is inside the viewport", *in_viewport(page.get_by_role("heading", name="Rule health")))

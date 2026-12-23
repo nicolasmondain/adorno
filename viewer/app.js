@@ -11,7 +11,7 @@ import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary,
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const wide = matchMedia("(min-width: 1100px)");   // room for the inspector beside Story and the lanes
+const wide = matchMedia("(min-width: 1100px)");   // room for the inspector as a card beside Story and the lanes
 const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead at most this often
 const MODES = ["story", "lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
 
@@ -20,6 +20,7 @@ const state = {
   now: 0,          // its `now`, in ms: what live, silent and today are told against
   home: { workflow: "", query: "", days: {} }, // the home's chip, its search and the days the reader opened or closed
   find: false,     // ⌘K away from the home: focus the search once the home is drawn
+  screen: "",      // what the window shows: "home", "memory" or the open runs' ids; another one opens at the top
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
   diagrams: [],
   prefix: null,    // token prefix sums of the first run
@@ -120,6 +121,11 @@ async function route() {
   header(null);
   const params = new URLSearchParams(location.hash.slice(1));
   const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
+  // a hash change keeps the window's scroll: the scroll a run left would open the memory or the home part way down
+  const ids = hashRuns();
+  const screen = onMemory ? "memory" : ids.join("&") || "home";
+  if (screen !== state.screen) window.scrollTo(0, 0);
+  state.screen = screen;
   $("memory").hidden = !onMemory;
   $("runs").hidden = true;
   if (onMemory) {
@@ -140,7 +146,6 @@ async function route() {
     if ($("rule-panel").hidden) $("memory").querySelector("h2").focus();   // else the rule's panel holds the focus
     return;
   }
-  const ids = hashRuns();
   nav(ids.length ? null : "to-runs");
   if (!ids.length) {
     state.open = [];
@@ -176,7 +181,7 @@ function stage() {
   $("stage").hidden = false;
   $("diagrams").replaceChildren();
   $("diagrams").classList.toggle("compare", Boolean(b));
-  state.diagrams = state.open.map((run, i) => new Diagram($("diagrams"), run, (indices) => select(indices, i)));
+  state.diagrams = state.open.map((run, i) => new Diagram($("diagrams"), run, (indices, lane) => select(indices, i, lane)));
   header(a);
   renderSummary($("summary"), a);
   renderDelta($("delta"), a, b);
@@ -359,25 +364,36 @@ async function reload() {
 
 // ── the detail ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-// The inspector: beside Story and the lanes on a wide window it is always there, showing the run until something is
-// selected; elsewhere (the raw log, a narrower window) it opens on a selection and closes with it.
+// The inspector (spec criterion 17). From 1100 px it is a card beside the lanes, showing the run until something is
+// selected, and beside Story only once a line is; in the raw log, or on a narrower window, it opens on a selection
+// over the side of the window and closes with it.
 function inspect() {
-  if (state.detail) return;
-  const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab !== "log" && wide.matches;
-  if (shown) fillPanel([], 0);
-  $("panel").hidden = !shown;
-  document.body.classList.toggle("with-panel", shown);
+  if (!state.detail) {
+    const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab === "lanes" && wide.matches;
+    if (shown) fillPanel([], 0);
+    $("panel").hidden = !shown;
+  }
+  place();
 }
 
-function fillPanel(indices, which) {
+// Where the inspector sits: a card in the flow beside the content, or fixed at the side of the window.
+function place() {
+  const shown = !$("panel").hidden;
+  const card = shown && wide.matches && state.tab !== "log";
+  $("panel").classList.toggle("card", card);
+  $("work").classList.toggle("beside", card);
+  document.body.classList.toggle("with-panel", shown && !card);
+}
+
+function fillPanel(indices, which, lane = null) {
   const run = state.open[which];
   renderPanel($("panel"), run, indices, {
     onClose: closePanel,
     onPick: (picked) => select(picked, which),
     onFile: (path) => openFile(run, path, $("panel")),
     onLog: which === 0 ? atThisMoment : null,   // the raw log shows the first run only
-  });
-  $("panel").dataset.shows = indices.length ? "event" : "run";
+  }, lane);
+  $("panel").dataset.shows = lane ? "delegation" : indices.length ? "event" : "run";
 }
 
 // A file of the run, as text, in `root` (the inspector, or a line of Story, which gets a place for it).
@@ -390,16 +406,17 @@ async function openFile(run, path, root) {
   }
 }
 
-// indices: events of the run `which` (0, or 1 for the run compared with): one event, or those one mark stands for.
-function select(indices, which = 0) {
+// indices: events of the run `which` (0, or 1 for the run compared with): one event, or those one mark stands for;
+// lane: the agent lane of a delegation's bar, indices then holding its first event.
+function select(indices, which = 0, lane = null) {
   const run = state.open[which];
   if (!run || !indices.length) return;
   if (!state.detail) state.focusBack = document.activeElement;
   state.detail = true;
   if (which === 0 && indices.length === 1) seek(run.events[indices[0]].u / Math.max(1, run.time.width), { index: indices[0] });
-  fillPanel(indices, which);
+  fillPanel(indices, which, lane);
   $("panel").hidden = false;
-  document.body.classList.add("with-panel");
+  place();
   $("panel").querySelector("h2").focus();
 }
 

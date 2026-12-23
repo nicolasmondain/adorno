@@ -11,7 +11,7 @@ const GROUP_H = 20; // px, the row that names a group of lanes
 const PAD = 12;   // px left and right of the drawing
 
 export class Diagram {
-  // onSelect(indices): the events of the mark the reader clicked
+  // onSelect(indices, lane): the events of the mark the reader clicked, or the first event of a delegation and its lane
   constructor(parent, run, onSelect) {
     this.run = run;
     this.onSelect = onSelect;
@@ -33,7 +33,7 @@ export class Diagram {
     }));
     const derived = run.steps.some((s) => s.source === "derived");
     this.rail = this.phases.length ? el("div", { class: `rail${derived ? " derived" : ""}`, role: "group", "aria-label": "Phases" }, ...this.phases) : null;
-    this.layers = Object.fromEntries(["bands", "lanes", "gaps", "rounds", "marks"].map((name) => [name, svg("g", { class: name })]));
+    this.layers = Object.fromEntries(["bands", "lanes", "gaps", "rounds", "marks", "labels"].map((name) => [name, svg("g", { class: name })]));
     this.playhead = svg("line", { class: "playhead", y1: 0 });
     this.canvas = svg("svg", { class: "canvas", "aria-hidden": "true" }, ...Object.values(this.layers), this.playhead);
     this.scroll = el("div", {
@@ -90,6 +90,7 @@ export class Diagram {
     let y = RULER;
     this.heads.replaceChildren(el("div", { class: "ruler" }));
     this.layers.lanes.replaceChildren();
+    this.layers.labels.replaceChildren();   // the bars' names, over the marks so the tool calls never hide them
     const width = this.x(run.time.width) + PAD;
     if (this.rail) {
       const name = el("div", { class: "rail-head", text: "Phases" });
@@ -122,16 +123,13 @@ export class Diagram {
           facts ? el("span", { class: "sr", text: facts }) : null);   // the canvas is hidden from assistive tech
         head.style.height = `${h}px`;
         this.heads.append(head);
-        const x1 = this.x(lived ? uOf(run, lane.start) : 0);
-        this.layers.lanes.append(
-          svg("line", { class: "lane-rule", x1: 0, x2: width, y1: y + h, y2: y + h }),
-          svg("line", {
-            class: `lifeline ${lane.kind}`, "data-lane": lane.id, y1: this.mid[lane.id], y2: this.mid[lane.id],
-            x1, x2: this.x(lived ? uOf(run, lane.end) : run.time.width),
+        this.layers.lanes.append(svg("line", { class: "lane-rule", x1: 0, x2: width, y1: y + h, y2: y + h }));
+        if (lived) this.bar(lane, y, h, facts);
+        else {
+          this.layers.lanes.append(svg("line", {
+            class: `lifeline ${lane.kind}`, "data-lane": lane.id, y1: this.mid[lane.id], y2: this.mid[lane.id], x1: this.x(0), x2: this.x(run.time.width),
           }));
-        // shortcut: the label runs right from the bar's start and is clipped at the canvas's edge for an agent started
-        // near the run's end; anchor it to the end of the bar when a reader misses one
-        if (facts) this.layers.lanes.append(svg("text", { class: "bar-label", "data-lane": lane.id, x: x1 + 4, y: this.mid[lane.id] - 5, text: facts }));
+        }
         y += h;
       }
     }
@@ -179,6 +177,27 @@ export class Diagram {
         svg("text", { class: "round-label", x: x0 + 4, y: top - 3, text: `round ${round.round} / ${round.cap}` }),
       ];
     }));
+  }
+
+  // A delegation (spec criterion 15): one bar on its agent's lane, from its spawn to its return (the server ends it with
+  // the recording when it never returned), the agent's name inside, then its recorded facts while they fit (cut with
+  // an ellipsis, whole in its title). A click shows the delegation in the inspector.
+  bar(lane, top, h, facts) {
+    const { run } = this;
+    const x0 = this.x(uOf(run, lane.start));
+    const w = Math.max(2, this.x(uOf(run, lane.end)) - x0);
+    const text = facts ? `${lane.label} · ${facts}` : lane.label;
+    const fit = Math.floor((w - 8) / CHAR_W);
+    const label = text.length <= fit ? text : fit > 1 ? `${text.slice(0, fit - 1)}…` : "";
+    // its spawn, else (an agent seen without it) the first event that names its lane; looked up on the click only
+    const pick = () => {
+      const named = (e) => `agent:${e.d.agent?.id}` === lane.id;
+      const spawn = run.events.findIndex((e) => e.type === "agent.spawn" && named(e));
+      this.onSelect([spawn >= 0 ? spawn : run.events.findIndex((e) => e.from === lane.id || named(e))], lane.id);
+    };
+    this.layers.lanes.append(svg("g", { class: "delegation", "data-lane": lane.id, on: { click: pick } },
+      svg("title", { text }), svg("rect", { class: "agent-bar", x: x0, y: top + 3, width: w, height: h - 6 })));
+    if (label) this.layers.labels.append(svg("text", { class: "bar-label", "data-lane": lane.id, x: x0 + 4, y: this.mid[lane.id] + 4, text: label }));
   }
 
   schedule() {

@@ -224,15 +224,19 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 
 .lane-rule { stroke: var(--line); stroke-width: 1; }
 .lifeline { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 4; }
-.lifeline.agent { stroke-dasharray: none; stroke-width: var(--rule); }
+/* a delegation: a soft bar from its spawn to its return, the agent's name inside it, in ink on the tint */
+.delegation { cursor: pointer; }
+.agent-bar { fill: var(--accent-tint); stroke: var(--accent); stroke-width: var(--rule); rx: var(--radius-small); }
+.delegation:hover .agent-bar { stroke-width: var(--rule-heavy); }
 .gap { fill: var(--surface-2); }
 .gap-label, .round-label, .step-label, .bar-label, .count { fill: var(--ink-soft); font: var(--size-small) var(--font-mono); }
+/* a halo of the surface around each letter: readable over the tool calls drawn on the bar */
+.bar-label { fill: var(--ink); stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; pointer-events: none; }
 .round { fill: none; stroke: var(--ink); stroke-width: var(--rule); stroke-dasharray: 6 3; }
 .round.last { stroke: var(--accent); }
 .round.last + .round-label { fill: var(--accent); }
 .step { fill: none; stroke: var(--ink); stroke-width: 1; }
 .step-label { fill: var(--ink); }
-.bar-label { pointer-events: none; }
 .playhead { stroke: var(--accent); stroke-width: var(--rule); pointer-events: none; }
 
 .mark { cursor: pointer; opacity: 0; transition: opacity 120ms linear; }
@@ -329,6 +333,13 @@ thead th { border-bottom: var(--rule) solid var(--line-strong); font-weight: 500
 #panel h2, #panel h3, #rule-panel h2, #rule-panel h3, #help h2 { margin: 0 0 8px; font-size: var(--size); font-weight: 600; }
 #panel .label, #rule-panel .label { margin: 0 0 var(--gap); border-bottom: var(--rule) solid var(--line); padding-bottom: 8px; }
 #panel .hint { margin: 0 0 var(--gap); color: var(--ink-soft); }
+/* from 1100 px, a card beside the lanes (or Story) as tall as what it holds, held in view while the page scrolls */
+#work.beside { display: grid; grid-template-columns: minmax(0, 1fr) var(--panel-w); gap: var(--gap); align-items: start; }
+#work.beside > * { grid-area: 1 / 1; min-width: 0; }
+#panel.card {
+  grid-column: 2; position: sticky; top: var(--gap); right: auto; bottom: auto; width: auto;
+  max-height: calc(100vh - 2 * var(--gap)); padding: 16px 18px; border: var(--rule) solid var(--line);
+}
 /* a guard refusal: its command and reason apart, edged with the signal of its red mark */
 .refusal { margin: 0 0 var(--gap); padding: 4px 0 4px 10px; border-left: var(--rule-heavy) solid var(--signal); }
 .refusal dl { margin: 0; }
@@ -450,7 +461,8 @@ button.sq:hover { border-color: var(--accent); }
   .sq.cited { background: var(--forced-mark); border-color: var(--forced-mark); }
   /* an SVG fill is not forced: a theme band would hide the arrows crossing it, a soft label lose its contrast */
   .group-band { fill: var(--forced-bg); }
-  .bar-label { fill: var(--forced-ink); }
+  .bar-label { fill: var(--forced-ink); stroke: var(--forced-bg); }
+  .agent-bar { fill: var(--forced-bg); stroke: var(--forced-ink); }
 }
 
 @media (max-width: 960px) {

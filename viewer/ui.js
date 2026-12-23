@@ -2,7 +2,7 @@
 // the comparison table. Each function fills an element from data and calls back; none keeps state.
 
 import { el } from "./dom.js";
-import { compareRows, dayOf, formatClock, formatCount, formatDuration, formatTokens, runTitle, visible } from "./model.js";
+import { compareRows, dayOf, factsLabel, formatClock, formatCount, formatDuration, formatTokens, runTitle, visible } from "./model.js";
 
 const LOG_CHUNK = 200; // rows of the text log added per tick, so a long run never freezes the page
 
@@ -98,24 +98,43 @@ function tokensTable(tokens) {
       .map(([name, n]) => el("tr", {}, el("th", { text: name, scope: "row" }), el("td", { text: formatCount(n || 0) })))));
 }
 
-// The inspector: the run when nothing is selected (indices empty), else what the reader selected: one event, or the
-// events one mark stands for. onClose(), onPick(indices), onFile(path), onLog(index) (absent: no "Text log" link).
-export function renderPanel(root, run, indices, handlers) {
+// The inspector: the run when nothing is selected (indices empty), a delegation when its bar was clicked (laneId, with
+// its first event in indices), else what the reader selected: one event, or the events one mark stands for.
+// onClose(), onPick(indices), onFile(path), onLog(index) (absent: no "Text log" link).
+export function renderPanel(root, run, indices, handlers, laneId = null) {
   const lanes = Object.fromEntries(run.lanes.map((l) => [l.id, l]));
   const files = run.files.length ? el("section", { class: "files" }, el("h3", { text: "Files of the run" }),
     el("ul", {}, ...run.files.map((f) => el("li", {}, el("button", { class: "file", text: f.path, on: { click: () => handlers.onFile(f.path) } })))))
     : null;
+  const close = el("button", { class: "close", text: "close", "aria-label": "Close the detail", on: { click: handlers.onClose } });
+  const lane = lanes[laneId];
+  // what an agent wrote (the server reads it from its own Write and Edit calls): a file of the run as a button
+  const wroteList = (wrote) => (wrote.length ? el("section", { class: "wrote" }, el("h3", { text: "What it wrote" }),
+    el("ul", {}, ...wrote.map((w) => el("li", {}, w.file
+      ? el("button", { class: "file", text: w.path, on: { click: () => handlers.onFile(w.file) } }) : el("code", { text: w.path })))))
+    : null);
+  if (lane) {
+    const first = run.events[indices[0]];
+    const returned = run.events.some((e) => e.type === "agent.return" && `agent:${e.d.agent?.id}` === lane.id);
+    root.replaceChildren(...[el("header", {}, el("h2", { text: lane.label, tabindex: "-1" }), close),
+      el("p", { class: "label", text: lane.orphan ? `${lane.label}, seen without its spawn` : first.label }),
+      handlers.onLog ? el("p", {}, el("button", { text: "Text log at this moment", on: { click: () => handlers.onLog(first.i) } })) : null,
+      el("dl", {}, ...[field("delegation", `${formatClock(lane.start)} → ${returned ? formatClock(lane.end) : "end of the recording, no return"}`),
+        field("lasted", formatDuration(lane.end - lane.start)), field("agent", [lane.agent, lane.instance].filter(Boolean).join(" · ")),
+        field("model", lane.model), field("facts", factsLabel(lane.facts))].filter(Boolean).flat()),
+      wroteList(lane.wrote), files, el("pre", { class: "file-view", hidden: true })].filter(Boolean));
+    return;
+  }
   if (!indices.length) {
     root.replaceChildren(...[el("header", {}, el("h2", { text: "This run", tabindex: "-1" })),
-      el("p", { class: "hint", text: "Select a mark, or press Enter on the current event, to see its detail here." }),
+      el("p", { class: "hint", text: "Select a bar or a mark, or press Enter on the current event, to see its detail here." }),
       el("dl", {}, ...[field("workflow", run.workflow), field("mode", run.mode), field("level", run.level),
         field("repos", run.repos.join(", "))].filter(Boolean).flat()),
       files, el("pre", { class: "file-view", hidden: true })].filter(Boolean));
     return;
   }
   const e = indices.length > 1 ? null : run.events[indices[0]];
-  const head = el("header", {}, el("h2", { text: e ? e.type : `${indices.length} events`, tabindex: "-1" }),
-    el("button", { class: "close", text: "close", "aria-label": "Close the detail", on: { click: handlers.onClose } }));
+  const head = el("header", {}, el("h2", { text: e ? e.type : `${indices.length} events`, tabindex: "-1" }), close);
   if (!e) {
     root.replaceChildren(head, el("ol", { class: "group" }, ...indices.map((i) => el("li", {},
       el("button", { text: `${formatClock(run.events[i].t)} ${run.events[i].label}`, on: { click: () => handlers.onPick([i]) } })))));
@@ -152,10 +171,7 @@ export function renderPanel(root, run, indices, handlers) {
     el("dl", {}, ...rows),
     e.tokens ? tokensTable(e.tokens) : null,
     d.reasoning ? el("details", {}, el("summary", { text: "reasoning" }), el("pre", { text: d.reasoning })) : null,
-    wrote.length ? el("section", { class: "wrote" }, el("h3", { text: "What it wrote" }),
-      el("ul", {}, ...wrote.map((w) => el("li", {}, w.file
-        ? el("button", { class: "file", text: w.path, on: { click: () => handlers.onFile(w.file) } }) : el("code", { text: w.path })))))
-      : null,
+    wroteList(wrote),
     files,
     el("pre", { class: "file-view", hidden: true })].filter(Boolean));
 }

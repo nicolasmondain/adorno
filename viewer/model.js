@@ -42,9 +42,10 @@ export function tOf(run, u) {
   return s.t0 + ((Math.min(Math.max(u, s.u0), s.u1) - s.u0) * (s.t1 - s.t0)) / (s.u1 - s.u0);
 }
 
-// What a view shows. The position of an event never depends on the view.
+// What a view shows: the tool calls in "everything" only (spec criterion 16). The position of an event never depends on
+// the view.
 export function visible(event, view) {
-  return !(view === "agents" && event.type === "tool.call");
+  return view === "everything" || event.type !== "tool.call";
 }
 
 export function sumTokens(tokens) {
