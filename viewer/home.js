@@ -83,7 +83,7 @@ function figure(label, value, ...more) {
 // The report's warning (overlapping sessions, unmatched models) folded under its card, a keyboard press away, so the
 // row of five stays one card tall.
 function costCard(report) {
-  return figure("spent today", [`$${report.usd.toFixed(2)}`],
+  return figure("spent today", [report.usd < 0.005 ? "< $0.01" : `$${report.usd.toFixed(2)}`],   // a cost is never read "$0.00"
     el("dd", { class: "note" }, "ended runs",
       report.warning ? el("details", {}, el("summary", { text: "a warning" }), report.warning) : null));
 }
@@ -156,14 +156,16 @@ export function renderHome(root, runs, now, view) {
   const need = needs.find((n) => n.kind === view.need);
   if (!need) view.need = "";   // none pressed, or its kind has no run any more
   const only = need && new Set([...need.runs, ...(view.older ? need.older || [] : [])]);
-  const draw = (focus) => {
+  // back: where the focus goes when `focus` is not in the page (a pressed card that leaves no row)
+  const draw = (focus, back) => {
     renderHome(root, runs, now, view);
-    root.querySelector(focus)?.focus();
+    (root.querySelector(focus) || (back && root.querySelector(back)))?.focus();
   };
   const press = (kind) => {
     view.need = view.need === kind ? "" : kind;
     view.older = false;
-    draw(view.need ? "tr[data-run] a" : `.need[data-need="${kind}"] .need-press`);
+    const pressed = `.need[data-need="${kind}"] .need-press`;
+    draw(view.need ? "tr[data-run] a" : pressed, pressed);
   };
   const widen = () => {
     view.older = !(view.need === "silent" && view.older);
@@ -201,5 +203,7 @@ export function renderHome(root, runs, now, view) {
     ...(days.some((d) => d.contains(chips)) ? [] : [chips]),
     ...(narrowed && !shown.length ? [el("p", { class: "empty", text: view.query
       ? "No run's id, workflow, repo, agent or PR holds that text."
-      : "None of this card's runs is of that workflow." })] : days));
+      : view.workflow ? "None of this card's runs is of that workflow."
+      // the one card that can hold no run: the silent one with older runs only (needsYou)
+      : `None silent in the last ${SILENT_DAYS} days: + ${need.older.length} older shows the rest.` })] : days));
 }

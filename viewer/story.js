@@ -143,9 +143,10 @@ export function renderStory(root, run, onFile, onMoment, onSelect, onPhase) {
     const more = told.length - shown.length + section.events.filter((e) => !key(e)).length;
     const calls = section.events.filter((e) => e.type === "tool.call").length;
     const span = section.step || { start: section.events[0].t, end: section.events[section.events.length - 1].t };
+    const text = `+ ${more} more${calls ? ` (${calls} tool call${calls === 1 ? "" : "s"})` : ""}`;
     list.append(...shown.map((item) => (item instanceof Node ? item : line(item))),
       more ? el("li", { class: "more" }, el("button", {
-        text: `+ ${more} more${calls ? ` (${calls} tool call${calls === 1 ? "" : "s"})` : ""}`, title: "Show this phase in Lanes",
+        text, "aria-label": `${text}, in Lanes`, title: "Show this phase in Lanes",   // its name says where it goes
         on: { click: () => onPhase(span) } })) : null);
   }
 }

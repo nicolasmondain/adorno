@@ -132,7 +132,6 @@ esac
 if [ "$rc" = 0 ]; then   # a browser is here: the volume at 1440x1000, then its captures
   uv run --offline --script "$ROOT/tests/journal-viewer.smoke.py" --volume "$VURL" "$BIG" >"$TMP/volume.out" 2>"$TMP/volume.err" \
     && ok "the volume smoke test passed ($(tail -n 1 "$TMP/volume.out"))" || ko "the volume smoke test failed" "$(grep FAIL "$TMP/volume.out"; tail -n 5 "$TMP/volume.err")"
-  sed -n '/^  todo /p' "$TMP/volume.out"
   # a mockup for the home only: the home gets its side-by-side twin, the other screens none
   mkdir -p "$TMP/mocks" && cp "$SHOT" "$TMP/mocks/mock-T-Home.png"
   uv run --offline --script "$ROOT/tests/journal-viewer.capture.py" "$VURL" "$BIG" "$TMP/mocks" "$TMP/captures" >"$TMP/capture.out" 2>"$TMP/capture.err"

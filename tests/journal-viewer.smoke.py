@@ -473,12 +473,19 @@ def main(argv):
             renderHome(box, [run('old', 'workflow:w', 'open', 9), run('ended', 'workflow:v', 'done', 3)], now,
               { workflow: 'workflow:v', query: '', days: {}, need: 'silent', older: true });
             const silent = box.querySelector('.need[data-need=silent]');
+            // pressed with no workflow chosen: its own sentence, and the focus kept on the card (no row to take it)
+            const pressed = document.body.appendChild(document.createElement('div'));
+            renderHome(pressed, [run('old', 'workflow:w', 'open', 9)], now, { workflow: '', query: '', days: {}, need: '', older: false });
+            pressed.querySelector('.need[data-need=silent] .need-press').click();
+            const kept = [pressed.querySelector('.empty')?.textContent, document.activeElement === pressed.querySelector('.need[data-need=silent] .need-press')];
+            pressed.remove();
             return [silent.querySelector('.need-text').textContent, silent.querySelector('.older').textContent, silent.querySelector('.older').getAttribute('aria-pressed'),
-                    [...box.querySelectorAll('.chip')].map((c) => [c.textContent, c.getAttribute('aria-pressed')]), box.querySelector('.empty')?.textContent];
+                    [...box.querySelectorAll('.chip')].map((c) => [c.textContent, c.getAttribute('aria-pressed')]), box.querySelector('.empty')?.textContent, kept];
         }""")
-        check("only older silent runs: the card says none this week; a chosen workflow with no run today keeps its chip at 0; a card and a chip that share no run say so",
+        check("only older silent runs: the card says none this week; a chosen workflow with no run today keeps its chip at 0; a card and a chip that share no run say so;"
+              " the card pressed alone points to '+ N older', the focus kept on it",
               corner == ["None silent in the last 7 days.", "+ 1 older", "true", [["all 0", "false"], ["v 0", "true"]],
-                         "None of this card's runs is of that workflow."], str(corner))
+                         "None of this card's runs is of that workflow.", ["None silent in the last 7 days: + 1 older shows the rest.", True]], str(corner))
         band = page.locator(".kpis")
         figures = dict(band.locator(":scope > div").evaluate_all("(ds) => ds.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent])"))
         outcome = lambda *o: sum(1 for r in today if r["outcome"] in o)
@@ -963,6 +970,14 @@ def main(argv):
         page.keyboard.press("Escape")
         check("... Esc gives the run back to the inspector and the focus to the lanes",
               *retried(lambda: (expect(panel).to_have_attribute("data-shows", "run"), expect(page.locator(".diagram .scroll")).to_be_focused())))
+        head = page.locator(f'.diagram button.head[data-lane="{planner_lane["id"]}"]')
+        head.focus()
+        page.keyboard.press("Enter")
+        check("from the keyboard, Enter on an agent's lane head shows its delegation in the inspector, the focus on its name",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "delegation"), expect(panel.locator("h2")).to_have_text(planner_lane["label"]),
+                                expect(panel.locator("h2")).to_be_focused())))
+        page.keyboard.press("Escape")
+        check("... Esc gives the focus back to that head", *retried(lambda: expect(head).to_be_focused()))
         refusal = next(e for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny")
         page.focus(".diagram .scroll")
         page.keyboard.press("Home")
@@ -2220,22 +2235,8 @@ def main(argv):
 
 
 # --volume URL BIG_RUN: the screens on the big synthetic volume (tests/fixtures/journal/gen-volume.py, served by its
-# own kit serve) at 1440x1000, the mockups' size (spec criterion 25). A check whose screen a later slice builds starts
-# as todo(): printed, not failed, until that slice turns it into a check().
+# own kit serve) at 1440x1000, the mockups' size (spec criterion 25).
 VOLUME_VIEWPORT = {"width": 1440, "height": 1000}
-todos = 0
-
-
-def todo(name, ok, detail="", until=""):
-    """A check of a screen not built yet: red is expected and not counted as a failure; green says it can become a
-    check(). shortcut: todo() is for this branch's slices only, gone once each volume_<screen> holds check() only."""
-    global todos, passed
-    if ok:
-        passed += 1
-        print(f"  ok   {name}  (todo now passes: make it a check())")
-    else:
-        todos += 1
-        print(f"  todo {name}  (red until {until})" + (f"\n       {detail}" if detail else ""))
 
 
 def bare(bar):
@@ -2363,6 +2364,8 @@ def volume_home(page, base):
     check("its usd is null (an unpriced model): four cards", len(null) == 4 and not errors, str(null))
     no_cost, errors = cards_with(lambda route: route.fulfill(json={**usage, "runs": 0, "usd": 0}))
     check("no run of the day recorded a usage (usd 0): four cards, never '$0'", len(no_cost) == 4 and "$" not in "".join(no_cost), str(no_cost))
+    cent, errors = cards_with(lambda route: route.fulfill(json={**usage, "usd": 0.003}))
+    check("a cost under half a cent reads '< $0.01', never '$0.00'", len(cent) == 5 and "< $0.01" in cent[4] and "$0.00" not in cent[4], str(cent))
     warned, errors = cards_with(lambda route: route.fulfill(json={**usage, "warning": "Overlapping runs may include the same messages."}))
     check("a report's warning is on the card, folded, and Enter unfolds it", len(warned) == 5
           and "Overlapping runs may include the same messages." in warned[4], str(warned))
@@ -2393,8 +2396,9 @@ def volume_run(page, base, big):
           page.locator("#story .minimap .refusal-mark").count() == sum(1 for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny") == 10)
     build = page.locator("#story .story-phase").nth(1)
     more = build.locator(".story-lines > .more button")
-    check("Build, with its 10 refusals, ends on '+ N more (M tool calls)'",
-          build.locator("h3 span").text_content() == "Build" and re.fullmatch(r"\+ \d+ more \(108 tool calls\)", more.text_content()) is not None,
+    check("Build, with its 10 refusals, ends on '+ N more (M tool calls)', named as it reads and where it goes",
+          build.locator("h3 span").text_content() == "Build" and re.fullmatch(r"\+ \d+ more \(108 tool calls\)", more.text_content()) is not None
+          and more.get_attribute("aria-label") == f"{more.text_content()}, in Lanes",
           more.text_content())
     more.focus()
     page.keyboard.press("Enter")
@@ -2525,7 +2529,7 @@ def volume(argv):
         volume_memory(page, base)
         check("no error in the console on the volume", not problems, "; ".join(problems[:3]))
         browser.close()
-    print(f"\n{passed} passed, {failed} failed, {todos} todo")
+    print(f"\n{passed} passed, {failed} failed")
     return 1 if failed else 0
 
 

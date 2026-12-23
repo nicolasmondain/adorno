@@ -117,7 +117,12 @@ export class Diagram {
         const spent = run.totals.by_lane[lane.id];
         const lived = lane.kind === "agent";
         const facts = lived ? factsLabel(lane.facts) : "";
-        const head = el("div", { class: `head ${lane.kind}${lane.orphan ? " orphan" : ""}`, "data-lane": lane.id },
+        // an agent's head is the keyboard's way to its delegation (the bar is on the hidden canvas): one lane, one delegation
+        const head = el(lived ? "button" : "div", {
+          class: `head ${lane.kind}${lane.orphan ? " orphan" : ""}`, "data-lane": lane.id,
+          type: lived ? "button" : null, title: lived ? "Show this delegation in the inspector" : null,
+          on: lived ? { click: () => this.pick(lane) } : null,
+        },
           el("strong", { text: lane.label }),
           el("small", { text: this.view === "tokens" ? formatTokens(spent) || "no tokens" : lane.model || "" }),
           facts ? el("span", { class: "sr", text: facts }) : null);   // the canvas is hidden from assistive tech
@@ -181,7 +186,7 @@ export class Diagram {
 
   // A delegation (spec criterion 15): one bar on its agent's lane, from its spawn to its return (the server ends it with
   // the recording when it never returned), the agent's name inside, then its recorded facts while they fit (cut with
-  // an ellipsis, whole in its title). A click shows the delegation in the inspector.
+  // an ellipsis, whole in its title). A click, or its lane's head, shows the delegation in the inspector.
   bar(lane, top, h, facts) {
     const { run } = this;
     const x0 = this.x(uOf(run, lane.start));
@@ -189,15 +194,17 @@ export class Diagram {
     const text = facts ? `${lane.label} · ${facts}` : lane.label;
     const fit = Math.floor((w - 8) / CHAR_W);
     const label = text.length <= fit ? text : fit > 1 ? `${text.slice(0, fit - 1)}…` : "";
-    // its spawn, else (an agent seen without it) the first event that names its lane; looked up on the click only
-    const pick = () => {
-      const named = (e) => `agent:${e.d.agent?.id}` === lane.id;
-      const spawn = run.events.findIndex((e) => e.type === "agent.spawn" && named(e));
-      this.onSelect([spawn >= 0 ? spawn : run.events.findIndex((e) => e.from === lane.id || named(e))], lane.id);
-    };
-    this.layers.lanes.append(svg("g", { class: "delegation", "data-lane": lane.id, on: { click: pick } },
+    this.layers.lanes.append(svg("g", { class: "delegation", "data-lane": lane.id, on: { click: () => this.pick(lane) } },
       svg("title", { text }), svg("rect", { class: "agent-bar", x: x0, y: top + 3, width: w, height: h - 6 })));
     if (label) this.layers.labels.append(svg("text", { class: "bar-label", "data-lane": lane.id, x: x0 + 4, y: this.mid[lane.id] + 4, text: label }));
+  }
+
+  // A delegation in the inspector: its spawn, else (an agent seen without it) the first event that names its lane.
+  pick(lane) {
+    const { run } = this;
+    const named = (e) => `agent:${e.d.agent?.id}` === lane.id;
+    const spawn = run.events.findIndex((e) => e.type === "agent.spawn" && named(e));
+    this.onSelect([spawn >= 0 ? spawn : run.events.findIndex((e) => e.from === lane.id || named(e))], lane.id);
   }
 
   schedule() {

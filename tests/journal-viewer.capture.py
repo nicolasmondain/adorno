@@ -21,9 +21,9 @@ NO_BROWSER = 77
 SIZE = {"width": 1440, "height": 1000}
 # screen: (hash, what tells it is drawn, its mockup)
 SCREENS = {
-    "home": ("", "#runs .day", "mock-T-Home.png"),
+    "home": ("", '#runs .kpis > [data-kpi="spent today"]', "mock-T-Home.png"),   # the fifth card: /api/usage answered
     "story": ("#run={big}", "#story .story-phase", "mock-T-Run.png"),
-    "lanes": ("#run={big}&view=lanes", ".diagram", "mock-T-Run.png"),
+    "lanes": ("#run={big}&view=lanes", "#diagrams:not([hidden]) .diagram", "mock-T-Run.png"),   # Lanes itself, not Story's
     "memory": ("#memory", "#memory-health", "mock-T-Memory.png"),
 }
 
