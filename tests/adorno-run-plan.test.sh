@@ -228,6 +228,7 @@ mark step-begin 2 slice-1
 mark step-end 2 slice-1 --next slice-2
 check_next '.ready[0].per == "slice" and .ready[0].index == 3'
 mark step-begin 3 slice-2
+"$ROOT/src/skills/adorno-run-plan/scripts/run-exec" . | jq -e '.running and .step.name == "slice-2"'
 mark step-end 3 slice-2 --next review
 check_next '.ready[0].index == 4 and .ready[0].loop.max == 2 and (.ready[0].parallel | length) == 2'
 mark step-begin 4 review
@@ -260,3 +261,564 @@ mark step-end 1 patch
 check_next '.ready[0].name == "ship"'
 resume '.resumable and .next == {index:2,name:"ship"} and .done == [1]'
 "$S/run-end" "$rid" stopped >/dev/null
+
+echo "read-only executor: checkpoint paths and session handoff"
+mkdir -p "$TMP/kit/skills"
+cp -R "$ROOT/src/skills/adorno-github" "$ROOT/src/skills/adorno-run-plan" "$ROOT/src/skills/adorno-journal" "$TMP/kit/skills/"
+cp -R "$ROOT/dist/claude-plugin/agents" "$TMP/kit/agents"
+ln -s "$ROOT/tests/fake-claude" "$TMP/bin/claude"
+EXEC="$TMP/kit/skills/adorno-run-plan/scripts/run-exec"
+git rev-parse --verify main >/dev/null 2>&1 || git branch main
+git remote add origin https://github.com/acme/docs.git
+jq --slurpfile kit "$ROOT/dist/claude-plugin/skills/adorno-github/repos.json" '
+  . + ($kit[0] | {tiers, declared_models})
+  | .defaults.review = {agents:["agent:review:code"], panel:["fixture"]}
+  | .defaults.models.runners.fixture = {cli:"claude",model:"fake-provider"}
+' "$ROOT/tests/fixtures/repos.json" >"$HOME/.adorno/registry.json"
+mkdir "$TMP/slices/build"
+cd "$TMP/slices/build"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: build, agent: agent:feat:api, model: balanced, loop: {evaluator: tests, max: 3}}
+  - {id: check, needs: [build], script: plan-next}
+YAML
+begin
+reject 2 "$EXEC" . --max-parallel 0
+reject 2 env CLAUDE_CODE_SESSION_ID=other "$EXEC" .
+"$EXEC" . --only-read-only | jq -e '.stopped == "needs-session" and .step.id == "build" and .model == "sonnet"'
+[ ! -e state.json ]
+mark step-begin 1 build
+mark round 1 3
+"$EXEC" . | jq -e '.round == 2 and .effort == "high"'
+mark round 2 3
+"$EXEC" . | jq -e '.round == 3 and .model == "opus"'
+mark round 3 3
+"$EXEC" . | jq -e '.stopped == "cap"'
+ln -s "$TMP/legacy" unsafe
+reject 1 mark step-end 1 build --out unsafe
+reject 1 mark step-end 1 build --out ../tail/run-plan.yaml
+echo "done" >slice.md
+mark step-end 1 build --out slice.md
+"$EXEC" . | jq -e '.done'
+jq -e '.steps[0].out == "slice.md" and .steps[1].status == "done"' state.json
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "no plan-supplied commands, writes or link escapes"
+mkdir "$TMP/slices/unsafe"
+cd "$TMP/slices/unsafe"
+begin
+echo 'steps: [{id: trick, script: "touch ../escaped"}]' >run-plan.yaml
+"$EXEC" . | jq -e '.stopped == "needs-session"'
+[ ! -e ../escaped ]
+echo 'steps: [{id: trick, agent: agent:core:planner, out: ../escaped}]' >run-plan.yaml
+reject 2 "$EXEC" .
+echo 'steps: [{id: trick, agent: agent:core:planner}]' >run-plan.yaml
+echo 'prior plan' >plan.md
+reject 2 "$EXEC" .
+grep -qx 'prior plan' plan.md
+echo 'steps: [{id: check, script: plan-next}]' >run-plan.yaml
+echo '{"delegations":-1}' >auto-launches.json
+reject 2 "$EXEC" .
+mv auto-launches.json "$TMP/invalid-counter"
+ln -s "$TMP/legacy" status.md
+reject 2 "$EXEC" .
+[ ! -e state.json ]
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "router, planner and concurrent reviews with restricted CLI"
+mkdir -p "$TMP/claude" "$TMP/slices/headless"
+export FAKE_CLAUDE_DIR="$TMP/claude" FAKE_CLAUDE_LOG="$TMP/calls"
+export FAKE_CLAUDE_ENVELOPE="$ROOT/tests/fixtures/bench/claude-result.json"
+echo "a misplaced fix loop cannot start a planner or consume a delegation"
+mkdir "$TMP/slices/bad-fixer"
+cd "$TMP/slices/bad-fixer"
+echo 'steps: [{id: plan, agent: agent:core:planner, loop: {fix_with: same_agent, max: 2}}]' >run-plan.yaml
+begin
+mark set blockers 0
+echo '{"delegations":1}' >auto-launches.json
+cp state.json "$TMP/before"
+reject 2 "$EXEC" .
+cmp state.json "$TMP/before"
+jq -e '.delegations == 1' auto-launches.json
+[ ! -e "$FAKE_CLAUDE_LOG" ]
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "a changed condition skips the entire unstarted panel between waves"
+mkdir "$TMP/slices/changed"
+cd "$TMP/slices/changed"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: classify, script: pr-areas}
+  - {id: audit, parallel: [agent:review:code, agent:review:tests], when: areas has api}
+YAML
+begin
+mark set areas '["api"]'
+check_next '(.ready | map(.id)) == ["classify","audit"]'
+"$EXEC" . --max-parallel 1 --review-panel off | jq -e '.done and (.skipped | map(.id)) == ["audit"]'
+jq -e '.vars.areas == [] and .steps[0].status == "done" and .steps[1].status == "pending"' state.json
+[ ! -e panel.json ] && [ ! -e reviews ] && [ ! -e auto-launches.json ] && [ ! -e "$FAKE_CLAUDE_LOG" ] || exit 1
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "interruption after verdict marks and before step-end only offers a round for a complete fix"
+mkdir -p "$TMP/slices/interrupted/review-1" "$TMP/slices/interrupted/review-2"
+cd "$TMP/slices/interrupted"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: first, agent: agent:review:code, loop: {fix_with: same_agent, max: 2}}
+  - {id: second, agent: agent:review:tests, loop: {fix_with: same_agent, max: 2}}
+YAML
+begin
+mark step-begin 1 first
+mark set first.verdict pass
+mark set blockers 0
+echo '{"complete":true,"verdict":"pass","findings":[]}' >review-1/review.json
+"$EXEC" . | jq -e '.stopped == "needs-session" and .running and .round == null and (.partial | not)'
+mark set first.verdict fix
+echo '{"complete":true,"verdict":"fix","findings":[]}' >review-1/review.json
+"$EXEC" . | jq -e '.stopped == "needs-session" and .running and .round == 1'
+mark step-begin 2 second
+mark set second.verdict pass
+echo '{"complete":false,"verdict":"pass","findings":[]}' >review-2/review.json
+"$EXEC" . | jq -e '.stopped == "incomplete" and .step.id == "second" and .round == null'
+mark set second.verdict block
+mark set blockers 1
+echo '{"complete":true,"verdict":"block","findings":[{"severity":"blocker","title":"Stop"}]}' >review-2/review.json
+"$EXEC" . | jq -e '.stopped == "block" and .step.id == "second" and .round == null'
+jq -e 'all(.steps[]; .status == "running" and .rounds == 0)' state.json
+[ ! -e auto-launches.json ] && [ ! -e "$FAKE_CLAUDE_LOG" ] || exit 1
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "other tool installations and reviewers routed by area stay in the session"
+mkdir "$TMP/slices/session"
+cd "$TMP/slices/session"
+echo 'steps: [{id: plan, agent: agent:core:planner}]' >run-plan.yaml
+begin
+mv "$TMP/kit/agents" "$TMP/kit/claude-agents"
+"$EXEC" . | jq -e '.stopped == "needs-session"'
+mkdir "$TMP/kit/agents"
+printf '%s\n' '---' 'tools:' '- read_file' '---' >"$TMP/kit/agents/adorno-agent-core-planner.md"
+"$EXEC" . | jq -e '.stopped == "needs-session"'
+mv "$TMP/kit/agents" "$TMP/kit/gemini-agents"
+mv "$TMP/kit/claude-agents" "$TMP/kit/agents"
+cp "$HOME/.adorno/registry.json" "$TMP/registry"
+jq '.defaults.areas.always.review = ["agent:review:security"]
+  | .defaults.models.agents["agent:review:security"] = {route:"custom"}' "$TMP/registry" >"$HOME/.adorno/registry.json"
+echo 'steps: [{id: audit, agent: agent:review:code}]' >run-plan.yaml
+"$EXEC" . | jq -e '.stopped == "needs-session" and .step.id == "audit"'
+[ ! -e state.json ] && [ ! -e "$FAKE_CLAUDE_LOG" ] || exit 1
+cp "$TMP/registry" "$HOME/.adorno/registry.json"
+"$S/run-end" "$rid" stopped >/dev/null
+
+cd "$TMP/slices/headless"
+echo '# Validated request' >spec.md
+cat >"$FAKE_CLAUDE_DIR/router.message" <<'YAML'
+workflow: workflow:feature:build
+steps:
+  - {id: plan, agent: agent:core:planner, out: plan.md}
+  - {id: review, needs: [plan], parallel: [agent:review:code, agent:review:tests], merge: strictest}
+YAML
+echo '# Plan' >"$FAKE_CLAUDE_DIR/planner.message"
+echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+cp "$FAKE_CLAUDE_DIR/code.message" "$FAKE_CLAUDE_DIR/tests.message"
+start="$("$S/run-begin" --dir "$PWD" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs)"
+rid="$(jq -r .id <<<"$start")"
+journal="$(jq -r .journal <<<"$start")"
+ADORNO_DRY_RUN=1 "$EXEC" . | jq -e '.dryRun'
+[ ! -e "$FAKE_CLAUDE_LOG" ] && [ ! -e run-plan.yaml ] || exit 1
+mkdir "$TMP/barrier"
+FAKE_CLAUDE_BARRIER="$TMP/barrier" "$EXEC" . --max-parallel 2 --review-panel off | jq -e '.done'
+[ -f "$TMP/barrier/code" ] && [ -f "$TMP/barrier/tests" ] || exit 1
+jq -e '.steps[0].out == "plan.md" and .steps[1].out == "review.json"
+    and all(.steps[]; .status == "done") and .vars.verdict.review == "pass"' state.json
+jq -e '.complete and (.runs.ok | length) == 2' review.json
+[ ! -e memory-sync.json ] && [ ! -e memory-adorno.json ] || exit 1
+test -f reviews/review-code.json
+grep -q '0.01' status.md
+jq -se '([.[]|select(.type=="agent.spawn")] | length) == 4 and
+    ([.[]|select(.type=="agent.return")] | length) == 4' "$journal/events.jsonl"
+"$EXEC" . | jq -e '.done'
+jq -se 'length == 4 and (.[0] | index("haiku")) and (.[1] | index("fable"))' "$FAKE_CLAUDE_LOG"
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "configured panel, read-only scripts, notes and charged retries"
+mkdir "$TMP/slices/panel"
+cd "$TMP/slices/panel"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: areas, script: pr-areas}
+  - {id: audit, needs: [areas], agent: agent:review:code}
+  - {id: notes, needs: [audit], agent: agent:adorno, out: review-notes.md}
+YAML
+echo 'Clean.' >"$FAKE_CLAUDE_DIR/adorno.message"
+begin
+"$EXEC" . | jq -e '.done'
+jq -e '.steps[2].out == "review-notes.md" and .vars.areas == []' state.json
+jq -e '.runs.ok[0].model == "fixture"' review.json
+grep -q 'diff sent to provider' status.md
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "notes consume only completed prerequisite panels and fail closed on missing output"
+mkdir "$TMP/slices/notes" "$TMP/capture"
+cd "$TMP/slices/notes"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: first, agent: agent:review:code}
+  - {id: skipped, agent: agent:review:security, when: never}
+  - {id: second, needs: [first], agent: agent:review:tests}
+  - {id: notes, needs: [second], agent: agent:adorno, out: review-notes.md}
+YAML
+echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Code finding"}]}' >"$FAKE_CLAUDE_DIR/code.message"
+echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Tests finding"}]}' >"$FAKE_CLAUDE_DIR/tests.message"
+echo 'stale report' >review.json
+cat >"$TMP/capture/claude" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+tee "$FAKE_CLAUDE_DIR/prompt" | "$FAKE_CLAUDE_DIR/../bin/claude" "$@"
+SH
+chmod +x "$TMP/capture/claude"
+begin
+PATH="$TMP/capture:$PATH" "$EXEC" . --review-panel off | jq -e '.done'
+grep -q 'Code finding' "$FAKE_CLAUDE_DIR/prompt"
+grep -q 'Tests finding' "$FAKE_CLAUDE_DIR/prompt"
+if grep -q 'stale report' "$FAKE_CLAUDE_DIR/prompt"; then exit 1; fi
+"$S/run-end" "$rid" "done" >/dev/null
+mkdir missing
+cd missing
+cp ../run-plan.yaml .
+begin
+mark step-begin 1 first
+mark step-end 1 first
+mark step-begin 3 second
+mark step-end 3 second
+: >"$FAKE_CLAUDE_LOG"
+"$EXEC" . | jq -e '.stopped == "needs-session" and .step.id == "notes"'
+[ ! -s "$FAKE_CLAUDE_LOG" ]
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "the cumulative delegation cap applies to expanded panels before the next batch"
+mkdir "$TMP/slices/limit"
+cd "$TMP/slices/limit"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: plan, agent: agent:core:planner}
+  - {id: a, needs: [plan], agent: agent:review:code}
+  - {id: b, needs: [plan], agent: agent:review:code}
+  - {id: c, needs: [plan], agent: agent:review:code}
+  - {id: d, needs: [plan], agent: agent:review:code}
+YAML
+begin
+for attempt in 1 2; do
+  echo "delegation limit on call $attempt"
+  "$EXEC" . --max-parallel 1 --review-panel fast,balanced,deep,frontier | jq -e '
+    .stopped == "needs-session" and .reason == "agent-limit" and .step.id == "a"'
+  jq -se 'length == 1' "$FAKE_CLAUDE_LOG"
+  jq -e '.steps[0].status == "done" and all(.steps[1:][]; .status == "pending")' state.json
+done
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "invalid router YAML twice records a single failed delegation with both charges"
+mkdir "$TMP/slices/invalid-route"
+cd "$TMP/slices/invalid-route"
+echo '# Request' >spec.md
+echo 'steps: []' >"$FAKE_CLAUDE_DIR/router.message"
+start="$("$S/run-begin" --dir "$PWD" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs)"
+rid="$(jq -r .id <<<"$start")"
+journal="$(jq -r .journal <<<"$start")"
+: >"$FAKE_CLAUDE_LOG"
+"$EXEC" . | jq -e '.stopped == "failed" and .step.agent == "agent:core:router"'
+jq -e '.failed == "invalid plan"' run-plan.failed.json
+"$EXEC" . | jq -e '.stopped == "failed"'
+jq -se 'length == 2 and all(.[]; index("haiku"))' "$FAKE_CLAUDE_LOG"
+jq -se '[.[] | select(.type == "agent.return") | .error] == [true]' "$journal/events.jsonl"
+[ ! -e run-plan.yaml ] && [ ! -e plan.md ] || exit 1
+grep -q 'USD 0.02' status.md
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "a review requesting fixes hands the loop to the session without using a fix round"
+echo '{"verdict":"fix","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+for shape in 'agent: agent:review:code' 'parallel: [agent:review:tests, agent:review:code]'; do
+  mkdir "$TMP/slices/fix-${shape%%:*}"
+  cd "$TMP/slices/fix-${shape%%:*}"
+  echo "steps: [{id: audit, $shape, loop: {fix_with: same_agent, max: 2}}]" >run-plan.yaml
+  begin
+  "$EXEC" . --review-panel off --max-parallel 1 | jq -e '
+    .stopped == "needs-session" and .running and .round == 1 and .model == null'
+  jq -e '.steps[0].status == "running" and .steps[0].rounds == 0 and .steps[0].model == null
+    and .vars.verdict.audit == "fix"' state.json
+  mark round 1 2 --model opus --step 1
+  "$EXEC" . | jq -e '.round == 2 and .model == "fable"'
+  mark round 1 2 --model fable --step 1
+  "$EXEC" . | jq -e '.round == 2 and .model == "fable" and .effort == "high"'
+  mark round 1 2 --model fixture --step 1
+  "$EXEC" . | jq -e '.round == 2 and .model == "fixture"'
+  mark round 2 2 --step 1
+  "$EXEC" . | jq -e '.stopped == "cap"'
+  "$S/run-end" "$rid" stopped >/dev/null
+done
+
+echo "a terminal review wins over a fix request, including on resume"
+fix='{id: fix, agent: agent:review:code, loop: {fix_with: same_agent, max: 2}}'
+terminal='{id: terminal, agent: agent:review:tests}'
+for failure in block incomplete; do
+  if [ "$failure" = block ]; then
+    echo '{"verdict":"block","findings":[{"severity":"blocker","title":"Stop"}]}' >"$FAKE_CLAUDE_DIR/tests.message"
+  else
+    echo 'invalid' >"$FAKE_CLAUDE_DIR/tests.message"
+  fi
+  for order in "$fix, $terminal" "$terminal, $fix"; do
+    cd "$(mktemp -d "$TMP/slices/terminal.XXXXXX")"
+    echo "steps: [$order, {id: pass, agent: agent:review:security}]" >run-plan.yaml
+    echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/security.message"
+    begin
+    "$EXEC" . --review-panel off | jq -e --arg failure "$failure" '.stopped == $failure and .step.id == "terminal"'
+    if [ "$failure" = block ]; then
+      jq -e '.vars.blockers == 1 and .vars.verdict.terminal == "block" and .vars.verdict.pass == "pass"' state.json
+      jq -e '.complete and .verdict == "block"' "$(jq -r '.steps[] | select(.name=="terminal").out' state.json)"
+    fi
+    : >"$FAKE_CLAUDE_LOG"
+    "$EXEC" . | jq -e '.stopped == "failed" and .step.name == "terminal"'
+    [ ! -s "$FAKE_CLAUDE_LOG" ]
+    "$S/run-end" "$rid" stopped >/dev/null
+  done
+done
+cp "$FAKE_CLAUDE_DIR/security.message" "$FAKE_CLAUDE_DIR/tests.message"
+
+echo "ordinary graph failures still allow a failure handler"
+mkdir "$TMP/slices/handler"
+cd "$TMP/slices/handler"
+echo 'steps: [{id: build}, {id: report, when: build.status == failed, script: plan-next}]' >run-plan.yaml
+begin
+mark step-begin 1 build
+mark step-end 1 build --status failed
+"$EXEC" . | jq -e '.done and .failed == ["build"]'
+"$S/run-end" "$rid" stopped >/dev/null
+
+mkdir "$TMP/slices/retry"
+cd "$TMP/slices/retry"
+echo 'steps: [{id: audit, agent: agent:review:code}]' >run-plan.yaml
+echo 'invalid' >"$FAKE_CLAUDE_DIR/code.message"
+begin
+"$EXEC" . | jq -e '.stopped == "incomplete"'
+grep -q 'USD 0.02' status.md
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "one failed reviewer gets one retry, incomplete review cannot advance"
+mkdir "$TMP/slices/failed"
+cd "$TMP/slices/failed"
+echo 'steps: [{id: review, agent: agent:review:tests}, {id: follow, needs: [review], script: plan-next}]' >run-plan.yaml
+begin
+: >"$FAKE_CLAUDE_LOG"
+FAKE_CLAUDE_FAIL=tests "$EXEC" . | jq -e '.stopped == "incomplete"'
+jq -se 'length == 2' "$FAKE_CLAUDE_LOG"
+jq -e '.failed' reviews/review-tests.json
+jq -e '.complete == false and .runs.failed[0].agent == "agent:review:tests"' review.json
+jq -e '.steps[0].status == "failed" and .steps[1].status == "pending"' state.json
+grep -q 'Missing review' status.md
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "a nonzero budget check prevents the next batch"
+mkdir "$TMP/slices/budget"
+cd "$TMP/slices/budget"
+echo 'steps: [{id: first, script: plan-next}, {id: second, needs: [first], agent: agent:core:planner}]' >run-plan.yaml
+begin
+cp "$TMP/kit/skills/adorno-github/scripts/run-budget" "$TMP/budget"
+cat >"$TMP/kit/skills/adorno-github/scripts/run-budget" <<'SH'
+#!/usr/bin/env bash
+if [ -f state.json ]; then echo "over test cap" >&2; exit 7; fi
+echo '{}'
+SH
+: >"$FAKE_CLAUDE_LOG"
+reject 7 "$EXEC" .
+[ ! -s "$FAKE_CLAUDE_LOG" ]
+head -1 status.md | grep -qx 'Stopped: budget'
+jq -e '.steps[0].status == "done" and .steps[1].status == "pending"' state.json
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "parallelism applies inside a review panel, budget checked between waves"
+mkdir "$TMP/slices/waves"
+cd "$TMP/slices/waves"
+echo 'steps: [{id: audit, parallel: [agent:review:tests, agent:review:code]}]' >run-plan.yaml
+begin
+reject 7 "$EXEC" . --max-parallel 1
+jq -se 'length == 1' "$FAKE_CLAUDE_LOG"
+[ ! -e review.json ]
+"$EXEC" . | jq -e '.stopped == "needs-session" and .partial and .round == null'
+"$S/run-end" "$rid" stopped >/dev/null
+
+echo "budget stop before a second ready step leaves that review unstarted"
+mkdir "$TMP/slices/ready"
+cd "$TMP/slices/ready"
+echo 'steps: [{id: first, script: plan-next}, {id: next, agent: agent:review:tests, loop: {max: 1}}]' >run-plan.yaml
+begin
+reject 7 "$EXEC" . --max-parallel 1
+jq -e '.steps[0].status == "done" and .steps[1].status == "pending" and .steps[1].rounds == 0' state.json
+[ ! -e panel.json ] && [ ! -e reviews ] || exit 1
+"$S/run-end" "$rid" stopped >/dev/null
+cp "$TMP/budget" "$TMP/kit/skills/adorno-github/scripts/run-budget"
+begin
+"$EXEC" . | jq -e '.done'
+jq -e '.steps[1].status == "done" and .steps[1].rounds == 1' state.json
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "per-agent memory, offline sync once across a handoff, external brief without private inputs"
+cp -R "$ROOT/src/skills/adorno-memory" "$TMP/kit/skills/"
+cp -R "$ROOT/tests/fixtures/memory" "$TMP/vault"
+git -C "$TMP/vault" init -q
+git -C "$TMP/vault" symbolic-ref HEAD refs/heads/memory
+jq --arg vault "$TMP/vault" '
+  .defaults.owner.memory = $vault | .defaults.owner.memory_branch = "memory"
+  | .repos["acme/docs"].memory_dir = "app"
+  | .defaults.areas.billing = {paths:["src/billing/*","*.test.ts"], review:["agent:review:tests"]}
+' "$TMP/registry" >"$HOME/.adorno/registry.json"
+cd "$TMP/slices"
+git checkout -q -b with-memory main
+mkdir -p src/billing src/auth with-memory
+echo 'export const cents = 125' >src/billing/x.ts
+echo 'export const timeout = 60' >src/auth/session.ts
+echo 'test("amount")' >-invoice.test.ts
+printf '%s\n' '---' 'rule: Test rounding.' 'paths: ["-invoice.test.ts"]' 'seen: 3' '---' >"$TMP/vault/repos/app/rules/invoice.md"
+for n in {1..10}; do
+  printf '%s\n' '---' 'rule: Check auth.' 'tags: [auth]' 'seen: 12' '---' >"$TMP/vault/repos/app/rules/auth$n.md"
+done
+cd with-memory
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: plan, agent: agent:core:planner}
+  - {id: build, needs: [plan], agent: agent:feat:back}
+  - {id: audit, needs: [build], parallel: [agent:review:code, agent:review:front], merge: strictest}
+  - {id: notes, needs: [audit], agent: agent:adorno, out: review-notes.md}
+YAML
+echo 'PRIVATE_SPEC' >spec.md
+echo 'PRIVATE_PRINCIPLE' >"$TMP/vault/repos/app/principles.md"
+echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+cp "$FAKE_CLAUDE_DIR/code.message" "$FAKE_CLAUDE_DIR/front.message"
+echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Refund twice","file":"src/billing/x.ts","line":1,"rules":["docs/rules#refund"]}]}' >"$FAKE_CLAUDE_DIR/tests.message"
+cat >"$TMP/capture/claude" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+IFS= read -r role
+pwd >"$FAKE_CLAUDE_DIR/${role##*:}.cwd"
+{ echo "$role"; cat; } | tee "$FAKE_CLAUDE_DIR/${role##*:}.prompt" | "$FAKE_CLAUDE_DIR/../bin/claude" "$@"
+SH
+reader="$TMP/kit/skills/adorno-memory/scripts/repo-recall"
+"$reader" acme/docs --for plan --tags auth >memory-core-intake.json
+"$reader" acme/docs --for plan --paths src/billing/x.ts >memory-core-planner.json
+begin
+ADORNO_DRY_RUN=1 "$EXEC" . | jq -e '.dryRun'
+[ ! -e memory-sync.json ]
+git -C "$TMP/vault" symbolic-ref HEAD refs/heads/wrong
+reject 2 "$S/run-mark" memory agent:feat:back '["app/rules#../bad"]' --run "$rid"
+reject 3 "$EXEC" .
+[ ! -e state.json ]
+git -C "$TMP/vault" symbolic-ref HEAD refs/heads/memory
+mv memory-core-planner.json "$TMP/planner.json"
+jq '.memory = "/other/repo"' "$TMP/planner.json" >memory-core-planner.json
+reject 2 "$EXEC" .
+grep -q 'does not match this repository' "$TMP/err"
+jq '.decisions = [false]' "$TMP/planner.json" >memory-core-planner.json
+reject 2 "$EXEC" .
+grep -q 'invalid memory-core-planner.json' "$TMP/err"
+mv "$TMP/planner.json" memory-core-planner.json
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.step.id == "build"'
+grep -q 'docs/decisions#currency' "$FAKE_CLAUDE_DIR/planner.prompt"
+if grep -q 'docs/decisions#cookies' "$FAKE_CLAUDE_DIR/planner.prompt"; then exit 1; fi
+mark step-begin 2 build
+git -C .. add -- src -invoice.test.ts
+git -C .. -c user.email=t@t -c user.name=t commit -qm change
+mark step-end 2 build
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+[ "$(grep -c 'no origin remote' status.md)" = 1 ]
+jq -e 'map([.agent, .runner != null]) | sort == [["agent:review:code",true],["agent:review:front",false],["agent:review:tests",false]]' panel.json
+jq -e '.applied[0].id == "docs/rules#amount" and .observed == []
+  and [.confirmed[].id] == ["docs/rules#invoice","docs/rules#refund"]' memory-review-tests.json
+jq -e '.observed[0].id != null and .applied[0].id == "docs/rules#amount"
+  and .truncated and all(.confirmed[]; .id != "docs/rules#refund")' memory-adorno.json
+jq -e '.findings[0].rules == ["docs/rules#refund"]' review.json
+[ ! -e memory-review-front.json ]
+if grep -Eq 'docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/front.prompt"; then exit 1; fi
+grep -q 'docs/rules#amount' "$FAKE_CLAUDE_DIR/tests.prompt"
+grep -q 'PRIVATE_PRINCIPLE' "$FAKE_CLAUDE_DIR/adorno.prompt"
+grep -q 'Check the rounding mode' "$FAKE_CLAUDE_DIR/adorno.prompt"
+jq -se '[.[] | select(.type == "message" and .kind == "memory")] as $m
+  | ($m | map(.to) | sort) == ["agent:adorno","agent:core:planner","agent:review:tests"]
+  and all($m[]; (.rules | index("docs/rules#amount")) != null and (has("excerpt") | not))' "$HOME/.adorno/runs/"*"-$rid/events.jsonl"
+test -s "$FAKE_CLAUDE_DIR/code.prompt"
+if grep -Eq 'PRIVATE_|docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "a real diff replaces cached intake and planner selections"
+mkdir ../memory-changed
+cp memory-core-*.json ../memory-changed/
+cd ../memory-changed
+echo 'steps: [{id: plan, agent: agent:core:planner}]' >run-plan.yaml
+begin
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+jq -e '[.decisions[].id] == ["docs/decisions#cookies","docs/decisions#currency"]' memory-core-planner.json
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "a pure rename from a subdirectory refreshes the planner from both sides of the move"
+git -C .. branch -f main HEAD
+git -C .. config diff.renames true
+git -C .. config diff.relative true
+git -C .. mv src/billing/x.ts src/auth/x.ts
+git -C .. -c user.email=t@t -c user.name=t commit -qm move
+mkdir ../memory-move
+cp run-plan.yaml ../memory-move/
+cd ../memory-move
+"$reader" acme/docs --for plan --tags refunds >memory-core-intake.json
+cp memory-core-intake.json memory-core-planner.json
+begin
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+jq -e '[.decisions[].id] == ["docs/decisions#cookies","docs/decisions#currency"]' memory-core-planner.json
+"$S/run-end" "$rid" "done" >/dev/null
+git -C .. config diff.relative false
+
+echo "a mixed review resumed after planning keeps the provider brief and prompt isolated"
+runner="$TMP/kit/skills/adorno-github/scripts/review-run"
+mv "$runner" "$runner.original"
+cat >"$runner" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+cp "$4" "$FAKE_CLAUDE_DIR/runner.brief"
+exec "$0.original" "$@"
+SH
+chmod +x "$runner"
+for kind in missing linked; do
+  mkdir "../resume-$kind"
+  cd "../resume-$kind"
+  cp ../with-memory/run-plan.yaml ../with-memory/spec.md .
+  begin
+  PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.step.id == "build"'
+  grep -q 'docs/decisions#currency' "$FAKE_CLAUDE_DIR/planner.prompt"
+  mark step-begin 2 build
+  mv "$TMP/vault/repos/app" "$TMP/app"
+  if [ "$kind" = linked ]; then ln -s "$TMP/app" "$TMP/vault/repos/app"; fi
+  mark step-end 2 build
+  : >"$FAKE_CLAUDE_LOG"
+  PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+  grep -q 'PRIVATE_SPEC' "$FAKE_CLAUDE_DIR/front.prompt"
+  grep -q 'rename from src/billing/x.ts' "$FAKE_CLAUDE_DIR/code.prompt"
+  if grep -Eq 'PRIVATE_|docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt" "$FAKE_CLAUDE_DIR/runner.brief"; then exit 1; fi
+  jq -se 'any(.[]; index("fake-provider") and index(["--tools",""]) and (index("--add-dir") == null))' "$FAKE_CLAUDE_LOG"
+  [ "$(cat "$FAKE_CLAUDE_DIR/code.cwd")" != "$PWD" ]
+  "$S/run-end" "$rid" "done" >/dev/null
+  if [ "$kind" = linked ]; then unlink "$TMP/vault/repos/app"; fi
+  mv "$TMP/app" "$TMP/vault/repos/app"
+done
+
+echo "missing or linked memory skips sync even with a wrong vault branch"
+git -C "$TMP/vault" symbolic-ref HEAD refs/heads/wrong
+mv "$TMP/vault/repos/app" "$TMP/app"
+for kind in missing linked; do
+  if [ "$kind" = linked ]; then ln -s "$TMP/app" "$TMP/vault/repos/app"; fi
+  mkdir "../memory-$kind"
+  cp ../memory-move/run-plan.yaml "../memory-$kind/"
+  cd "../memory-$kind"
+  echo 'PLAIN_SPEC' >spec.md
+  begin
+  PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+  [ ! -e memory-sync.json ] && [ ! -e memory-core-planner.json ] || exit 1
+  grep -q 'PLAIN_SPEC' "$FAKE_CLAUDE_DIR/planner.prompt"
+  if grep -Eq 'docs/rules#|/vault/' "$FAKE_CLAUDE_DIR/planner.prompt" || grep -q 'Memory sync' status.md; then exit 1; fi
+  "$S/run-end" "$rid" "done" >/dev/null
+done

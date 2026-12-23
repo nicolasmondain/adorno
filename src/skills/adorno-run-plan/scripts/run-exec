@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Usage: run-exec RUN_FOLDER [--only-read-only] [--max-parallel N] [--review-panel ENTRY,...|off]
+set -euo pipefail
+. "$(dirname "$0")/../../adorno-github/scripts/_lib.sh"
+trap - EXIT  # a session handoff launches nothing and leaves no journal entry
+active_runs | jq --arg session "$(session_id)" 'map(select((.session // "") == $session))' |
+  python3 -BS "$(dirname "$0")/run_exec.py" "$REGISTRY" "$@"

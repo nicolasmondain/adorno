@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The only writer of repo notes. See adorno-memory/SKILL.md.
+set -euo pipefail
+exec python3 -BS "$(dirname "$0")/repo_note.py" "$@"

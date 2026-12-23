@@ -12,8 +12,12 @@ printf '%s]\n' "$log" >>"${FAKE_CLAUDE_LOG:?}"
 d="${FAKE_CLAUDE_DIR:?}"
 n=$(($(cat "$d/calls" 2>/dev/null || echo 0) + 1)); echo "$n" >"$d/calls"
 cat >"$d/stdin"
+cp "$d/stdin" "$d/$n.stdin"
+empty=true
+if [ -n "$(ls -A)" ]; then empty=false; fi
 jq -n --arg pwd "$PWD" --arg b "${ANTHROPIC_BASE_URL:-}" --arg t "${ANTHROPIC_AUTH_TOKEN:-}" --arg k "${ANTHROPIC_API_KEY:-}" \
   '{pwd: $pwd, base_url: $b, token: $t, api_key: $k}' >"$d/env"
+jq --argjson empty "$empty" '. + {empty:$empty}' "$d/env" >"$d/$n.env"
 pick() { if [ -f "$d/$n.$1" ]; then echo "$d/$n.$1"; elif [ -f "$d/$1" ]; then echo "$d/$1"; fi; }
 f="$(pick fail)"
 if [ -n "$f" ]; then cat "$f" >&2; exit 1; fi

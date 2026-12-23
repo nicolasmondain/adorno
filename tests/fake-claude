@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Stand-in for `claude -p` in tests: plays one agent of a benchmark run (bench/run) without calling any model.
+# Stand-in for `claude -p` in benchmarks (--agent) and headless steps (--restricted, role on stdin).
+# Restricted agents only return NAME.message. FAKE_CLAUDE_BARRIER waits for two distinct specialists.
 # Reads --agent, --model and the working directory, logs every call (FAKE_CLAUDE_LOG: one JSON array of arguments
 # per line), and answers with the envelope of `claude -p --output-format json` (FAKE_CLAUDE_ENVELOPE: the fixture
 # captured from the real tool), with its own message, cost and model.
@@ -25,16 +26,23 @@ if [ -n "${FAKE_CLAUDE_LOG:-}" ]; then  # the reviewers run in parallel: append 
   line="$(mktemp)"; printf '%s]\n' "$log" >"$line"; cat "$line" >>"$FAKE_CLAUDE_LOG"; rm -f "$line"
 fi
 [ -z "${FAKE_CLAUDE_COMMITS:-}" ] || git log --format=%s >"$FAKE_CLAUDE_COMMITS"
-agent="" model="fake-tier-model" plugin=""
+agent="" model="fake-tier-model" plugin="" restricted=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --restricted) restricted=1 ;;
     --agent) agent="$2"; shift ;;
     --model) model="$2"; shift ;;
     --plugin-dir) plugin="$2"; shift ;;
   esac
   shift
 done
-[ -n "$agent" ] || { echo "fake-claude: no --agent" >&2; exit 2; }
+if [ -z "$agent" ]; then
+  [ -n "$restricted" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && [ "${ADORNO_LEVEL:-}" = L0 ] || exit 2
+  IFS= read -r role
+  cat >/dev/null
+  agent="${role#\# Role: }"
+  [[ "$agent" =~ ^agent:((core|review):[a-z0-9-]+|adorno)$ ]] || exit 2
+fi
 if [ -n "${FAKE_CLAUDE_PROFILE:-}" ]; then
   rm -rf "$FAKE_CLAUDE_PROFILE"
   [ ! -d "$plugin/skills/adorno-profile/references" ] || cp -R "$plugin/skills/adorno-profile/references" "$FAKE_CLAUDE_PROFILE"
@@ -43,9 +51,22 @@ fi
 dir="${FAKE_CLAUDE_DIR:-/nonexistent}"
 run=".agent-run/review"
 name="${agent#adorno:}"; [ "$name" != adorno-agent-core-analyst ] || name=analyst; name="${name#adorno-agent-review-}"
+if [[ "$agent" = agent:* ]]; then name="${agent##*:}"; fi
 message="Verdict: pass."
 if [ "$name" = "${FAKE_CLAUDE_FAIL:-}" ]; then echo "not an envelope"; echo "fake-claude: $name crashed" >&2; exit 1; fi
-if [ "$name" = adorno ]; then
+if [[ "$agent" = agent:* ]]; then
+  if [[ "$agent" = agent:review:* && -n "${FAKE_CLAUDE_BARRIER:-}" ]]; then
+    : >"$FAKE_CLAUDE_BARRIER/$name"
+    until [ "$(find "$FAKE_CLAUDE_BARRIER" -type f | wc -l)" -ge 2 ]; do
+      [ "$SECONDS" -lt 10 ] || { echo "reviewers did not overlap" >&2; exit 1; }
+      sleep 0.1
+    done
+  fi
+  [ -f "$dir/$name.message" ] || { echo "missing $name.message" >&2; exit 2; }
+elif [ "$name" = adorno ]; then
+  if [ -f "$dir/adorno.decisions.json" ] && [ -f "$run/memory-adorno.json" ]; then
+    cp "$dir/adorno.decisions.json" "$run/review-decisions.json"
+  fi
   [ ! -f "$dir/adorno.final.json" ] || cp "$dir/adorno.final.json" "$run/review-final.json"
   if [ -f "$dir/adorno.notes.md" ]; then cp "$dir/adorno.notes.md" "$run/review-notes.md"; else echo "Clean." >"$run/review-notes.md"; fi
 elif [ "$name" = analyst ]; then

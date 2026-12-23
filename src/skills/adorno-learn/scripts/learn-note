@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Usage: learn-note --key SLUG --kind tech|product|code|process|voice|personality --target FILE[#section]
+# Usage: learn-note --key SLUG --kind tech|product|code|process|voice|personality|repo --target FILE[#section]|owner/repo
+#                   [--repo-kind rule|decision|feedback|radar] [--tags CSV] [--from USER] [--path PATH]
 #                   --observation TEXT --proposal TEXT [--evidence URL|file:line]… [--strength explicit|inferred] [--learn-diff ID]
 # Records a candidate adjustment of the owner's profile in ~/.adorno/learn/candidates.json. The same --key seen again
 # adds its evidence and bumps `seen` instead of creating a duplicate; a key the owner rejected stays rejected.
@@ -9,10 +10,15 @@ set -euo pipefail
 command -v jq >/dev/null 2>&1 || die "missing dependency: jq"
 
 key="" kind="" target="" obs="" prop="" strength="inferred" occurrence=""; ev=()
+repo_kind="" tags="" author="" path=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --key) key="${2:-}"; shift 2 ;;
     --kind) kind="${2:-}"; shift 2 ;;
+    --repo-kind) repo_kind="${2:-}"; shift 2 ;;
+    --tags) tags="${2:-}"; shift 2 ;;
+    --from) author="${2:-}"; shift 2 ;;
+    --path) path="${2:-}"; shift 2 ;;
     --target) target="${2:-}"; shift 2 ;;
     --observation) obs="${2:-}"; shift 2 ;;
     --proposal) prop="${2:-}"; shift 2 ;;
@@ -23,7 +29,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 [[ "$key" =~ ^[a-z0-9][a-z0-9-]{2,60}$ ]] || die "--key: a short slug (a-z, 0-9, -)" 2
-case "$kind" in tech|product|code|process|voice|personality) ;; *) die "--kind: tech, product, code, process, voice or personality" 2 ;; esac
+case "$kind" in
+  repo)
+    [[ "$target" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ && ! "$target" =~ (^|/)\.{1,2}(/|$) ]] || die "--target: owner/repo" 2
+    case "${repo_kind:=rule}" in rule|decision|feedback|radar) ;; *) die "invalid --repo-kind" 2 ;; esac ;;
+  tech|product|code|process|voice|personality) [ -z "$repo_kind$tags$author$path" ] || die "expected --kind repo" 2 ;;
+  *) die "unknown --kind" 2 ;;
+esac
 case "$strength" in explicit|inferred) ;; *) die "--strength: explicit (the owner said it) or inferred" 2 ;; esac
 [ -n "$target" ] && [ -n "$obs" ] && [ -n "$prop" ] || die "--target, --observation and --proposal are required" 2
 [ ${#ev[@]} -gt 0 ] || die "at least one --evidence (a link or file:line): no candidate without proof" 2
@@ -31,22 +43,31 @@ case "$strength" in explicit|inferred) ;; *) die "--strength: explicit (the owne
 dir="$HOME/.adorno/learn"; mkdir -p "$dir"; f="$dir/candidates.json"
 learn_lock "$f"
 [ -f "$f" ] || printf '{}\n' >"$f"
+if jq -e --arg k "$key" --arg kind "$kind" --arg target "$target" --arg type "$repo_kind" '
+  .[$k] | . and (.kind == "repo" or $kind == "repo") and
+    (.kind != $kind or (.target|ascii_downcase) != ($target|ascii_downcase) or .repo_kind != $type)' "$f" >/dev/null; then
+  die "candidate key belongs to a different target" 4
+fi
 # Another pass may have recorded the same change after learn-list ran.
 if [ -n "$occurrence" ] && jq -e --arg id "$occurrence" 'any(.[]; (.occurrences // []) | index($id) != null)' "$f" >/dev/null; then
   exit 0
 fi
 now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 jq --arg k "$key" --arg kind "$kind" --arg t "$target" --arg o "$obs" --arg p "$prop" --arg s "$strength" \
+   --arg type "$repo_kind" --arg tags "$tags" --arg author "$author" --arg path "$path" \
    --arg now "$now" --arg id "$occurrence" --args '
   ($ARGS.positional) as $ev
   | if .[$k] == null then
       .[$k] = {key: $k, kind: $kind, target: $t, observation: $o, proposal: $p, strength: $s,
                evidence: $ev, seen: 1, first: $now, last: $now, status: "pending"}
+      | if $kind=="repo" then .[$k] += {repo_kind:$type,tags:($tags|split(",")),from:$author,paths:[]} else . end
       | if $id != "" then .[$k].origin = "learn-diff" else . end
+    elif $kind=="repo" and (($ev - .[$k].evidence) | length)==0 then .
     else
       .[$k] |= (.seen += 1 | .last = $now | .evidence = ((.evidence + $ev) | unique)
                 | if $s == "explicit" then .strength = "explicit" | .proposal = $p else . end)
     end
+    | if $path != "" then .[$k].paths |= (. + [$path] | unique) else . end
     | if $id != "" then .[$k].occurrences += [$id] else . end' "${ev[@]}" <"$f" >"$f.$$.tmp"
 mv "$f.$$.tmp" "$f"
 jq --arg k "$key" '.[$k]' "$f"

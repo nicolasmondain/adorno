@@ -201,6 +201,13 @@ repo_conf() {
   printf '%s\n' "$out"
 }
 
+# resolve.jq computes a location. Only an existing, unlinked repository folder enables memory.
+has_memory() {
+  local memory
+  memory="$(jq -r '.memory // empty' <<<"$1")"
+  [ -n "$memory" ] && [ -d "$memory" ] && [ ! -L "$memory" ] && [ ! -L "${memory%/*}" ] && [ ! -L "${memory%/*/*}" ]
+}
+
 # registered_map -> {"owner/repo": true|false} for the owner/repo names read on stdin (one per line)
 registered_map() {
   local r out="{}" ok

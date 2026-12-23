@@ -443,6 +443,8 @@ echo "the owner's memory"
 MH="$TMP/memory-home/.adorno"; MEMFIX="$ROOT/tests/fixtures/memory"; MP="$MEMFIX/skills/adorno-profile/references"
 MM="$TMP/memory-projects"; L="$ROOT/src/skills/adorno-learn/scripts"; mkdir -p "$MH/runs" "$MH/learn"
 cp -R "$FIX/$M1" "$FIX/$M2" "$MH/runs/"; cp "$MEMFIX/learn/candidates.json" "$MH/learn/"
+HOME="$TMP/memory-home" "$L/learn-note" --kind repo --target example/app --key repo-sample \
+  --observation observed --proposal "Keep repo proposals out of the profile." --evidence https://example.org/1 >/dev/null
 cp -R "$MEMFIX/projects" "$MM"; ln -s "$MM/-synthetic-app/memory/feedback.md" "$MM/-synthetic-lib/memory/linked.md"
 touch "$TMP/stamp-memory"; sleep 1
 "${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
@@ -501,6 +503,18 @@ get "/api/memory?q=zq-probe"
   && header content-security-policy | grep -q "default-src 'self'" && ok "the usual headers, and nothing asked is echoed" || ko "memory headers"
 written="$(find "$MH" "$MEMFIX" "$MM" -newer "$TMP/stamp-memory")"
 [ -z "$written" ] && ok "it wrote nothing: runs, candidates, profile, memory" || ko "the server wrote" "$written"
+M3="memory-20260301T090000-4002-1"
+cp -R "$FIX/$M3" "$MH/runs/"
+printf '%s\n' '{"memory":"/private/vault","applied":[{"text":"PRIVATE_NOTE"}]}' >"$MH/runs/$M3/memory-adorno.json"
+status 200 /api/memory
+expect_jq "repository rules and profile rules coexist, with only IDs from the journal" \
+  '(.rules | length) == 12 and .rules[-2].id == "app/rules#amount" and .rules[-2].lead == "app/rules#amount"
+   and .rules[-1].id == "app/rules#tax" and .rules[-1].loaded.count == 1 and .rules[-1].cited.count == 0
+   and any(.graph.edges[]; .from == "run:memory-20260301T090000-4002-1" and .to == "rule:app/rules#amount")
+   and (tostring | test("PRIVATE_NOTE|/private/vault") | not)'
+"$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
+jq -e --slurpfile usage "$TMP/usage.json" '(.rules | map({id, loaded, cited})) == $usage[0].rules' <<<"$out" >/dev/null \
+  && ok "all rule counts agree with the CLI" || ko "different counts for repository rules"
 printf '{' >"$MH/learn/candidates.json"
 status 500 /api/memory; expect_jq "a candidates file that does not parse is said, never served as an empty queue" '.error == "could not read"'
 printf '[]' >"$MH/learn/candidates.json"
@@ -517,6 +531,11 @@ status 200 /api/memory
 expect_jq "no runs, no candidates, no profile, no memory folder: empty parts" \
   '. == {profile: false, window: {runs: 0, runs_with_rules: 0, first: null, last: null}, bad_lines: 0, rules: [], files: [], unknown: [],
          never_cited: [], candidates: {command: "/adorno-profile-learn", items: []}, graph: {nodes: [], edges: []}}'
+mkdir -p "$TMP/nothing/runs"
+cp -R "$FIX/$M3" "$TMP/nothing/runs/"
+status 200 /api/memory
+expect_jq "a journal alone suffices for repository rules" \
+  '.profile == false and [.rules[].id] == ["app/rules#amount","app/rules#tax"] and .rules[0].cited.count == 2'
 # ten large synthetic journals, served in process with the journal scan counted: one line on stderr per journal read
 LARGE="$TMP/runs-large"; mkdir -p "$LARGE/large-20260102T090000-2000-0"
 python3 "$FIX/gen-large.py" 10000 >"$LARGE/large-20260102T090000-2000-0/events.jsonl"

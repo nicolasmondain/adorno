@@ -1,0 +1,12 @@
+diff --git a/server/lib/invoice.ts b/server/lib/invoice.ts
+--- a/server/lib/invoice.ts
++++ b/server/lib/invoice.ts
+@@ -1 +1,8 @@
+ export type Order = { cents: number; currency: string };
++
++export function invoice(order: Order, shopCurrency: string) {
++  return {
++    amount: order.cents / 100,
++    currency: shopCurrency,
++  };
++}

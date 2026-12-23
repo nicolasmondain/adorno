@@ -1379,6 +1379,7 @@ def main(argv):
               and page.locator("#to-memory").get_attribute("aria-current") == "page"
               and page.evaluate("document.activeElement.matches('#memory h2')"))
         rows = view.locator("tr[data-rule]")
+        repo_rules = [r["id"] for r in memory["rules"] if r.get("kind") == "repository"]
         by_usage = [r["id"] for r in sorted(memory["rules"], key=lambda r: (-r["cited"]["count"], -r["loaded"]["count"]))]
         shown = rows.evaluate_all("(rows) => rows.map((r) => r.dataset.rule)")
         check("the rules, most cited first, then most loaded, equals in the profile's order", shown == by_usage, str(shown))
@@ -1404,7 +1405,8 @@ def main(argv):
         check("... and nothing in the view acts: a rule's square or row only opens its panel, the inbox is only narrowed or drawn"
               " further, its command copied, a card's choice or a rule's tag put in the draft; the decisions block is read-only",
               set(controls) == {"pick", "square", "chip", "copy", "triage", "tag", "block", "more"}
-              and controls.count("pick") == controls.count("square") == view.locator("td.tag select.tag").count() == len(memory["rules"])
+              and controls.count("pick") == controls.count("square") == len(memory["rules"])
+              and view.locator("td.tag select.tag").count() == len(memory["rules"]) - len(repo_rules)
               and view.locator("li.point .triage").count() == len(memory["candidates"]["items"]),
               str(sorted(set(controls))))
         bar = view.locator(".decide-bar")
@@ -1537,9 +1539,10 @@ def main(argv):
         state = lambda r: "cited" if r["cited"]["count"] else "loaded" if r["loaded"]["count"] else "unloaded"
         groups = health.locator(".rule-file").evaluate_all(
             "(gs) => gs.map((g) => [g.dataset.file, [...g.querySelectorAll('.sq')].map((s) => [s.dataset.rule, s.classList[1]])])")
-        files_of = list(dict.fromkeys(r["file"] for r in memory["rules"]))
-        check("one square per rule, grouped by profile file in the profile's order, each in its state",
-              groups == [[f, [[r["id"], state(r)] for r in memory["rules"] if r["file"] == f]] for f in files_of], str(groups))
+        group = lambda r: r.get("file", r["id"].partition("#")[0])
+        files_of = list(dict.fromkeys(group(r) for r in memory["rules"]))
+        check("one square per rule, grouped by profile file or repository, each in its state",
+              groups == [[f, [[r["id"], state(r)] for r in memory["rules"] if group(r) == f]] for f in files_of], str(groups))
         squares = page.evaluate("""async () => {
             const { renderMemory } = await import('/memory.js');
             const rule = (id, cited, loaded) => ({ id: `p#${id}`, file: 'p.md', line: 1, lead: id, cited: { count: cited, by: [] },
@@ -1566,9 +1569,11 @@ def main(argv):
             "(s) => { const c = s.cloneNode(true); c.querySelectorAll('td.tag').forEach((t) => t.remove()); return c.textContent; }")])
         check("never-cited rules: no 'remove' nor 'obsolete' next to them, outside the tag every rule is offered alike",
               not re.search(r"remov|obsolet", rule_text, re.I))
-        per_row = rows.evaluate_all("(rs) => rs.map((r) => [r.matches(':has(.flag)'), r.querySelectorAll('button, a, input, select').length])")
-        check("... no control of their own: the same on every row, never-cited or not, no sort nor filter in the table or the squares",
-              {n for _, n in per_row} == {3} and {f for f, _ in per_row} == {True, False}
+        per_row = rows.evaluate_all("(rs) => rs.map((r) => [r.matches(':has(.flag)'), r.dataset.rule, r.querySelectorAll('button, a, input, select').length])")
+        check("... no control of their own: the same on every profile row, never-cited or not; a repository rule has no tag control,"
+              " no sort nor filter in the table or the squares",
+              repo_rules != [] and all(n == (1 if i in repo_rules else 3) for _, i, n in per_row)
+              and {f for f, _, _ in per_row} == {True, False}
               and health.locator("button, a, input, select, textarea, [tabindex]").evaluate_all("(ns) => ns.map((n) => n.matches('button.sq'))")
               == [True] * len(memory["rules"])
               and view.locator("section[aria-labelledby=memory-rules] th[aria-sort], section[aria-labelledby=memory-rules] th button").count() == 0)
@@ -1587,6 +1592,20 @@ def main(argv):
         panel = page.locator("#rule-panel")
         check("no rule panel on arrival, and no graph drawn: nothing in SVG in the memory view",
               panel.is_hidden() and view.locator("svg").count() == 0 and view.locator("[aria-expanded=true]").count() == 0)
+        view.locator('button.pick[data-rule="app/rules#amount"]').focus()
+        page.keyboard.press("Enter")
+        check("repository rules show only the ID, counts and runs, without profile triage or a private path",
+              panel.locator("h2").text_content() == "app/rules#amount" and "cited 2, loaded 2" in panel.text_content()
+              and panel.locator(".rule-runs a").count() == 1 and panel.locator(".rule-at, .triage").count() == 0
+              and "undefined" not in view.text_content())
+        page.keyboard.press("Escape")
+        without_profile = page.evaluate("""async (memory) => {
+            const { renderMemory } = await import('/memory.js');
+            const box = document.createElement('div');
+            renderMemory(box, { ...memory, profile: false, rules: memory.rules.filter(r => r.kind === 'repository') });
+            return [...box.querySelectorAll('tr[data-rule]')].map(r => r.dataset.rule);
+        }""", memory)
+        check("without a profile the repository rules still have rows", without_profile == ["app/rules#amount", "app/rules#tax"])
         chosen = "engineering-scale#tenant-key-first"   # a candidate landed on it, the first memory run cited it
         chosen_rule = next(r for r in memory["rules"] if r["id"] == chosen)
         labels = {n["id"]: n["label"] for n in memory["graph"]["nodes"]}
@@ -1739,10 +1758,11 @@ def main(argv):
         page.keyboard.type("d")
         check("typing on the tag: duplicate of…; the other rule is asked for, said and marked invalid",
               *retried(lambda: expect(rof).to_be_visible()))
-        check("... among every rule but itself, labelled, the note still hidden",
+        check("... among every profile rule but itself, labelled, the note still hidden",
               stored()["rules"] == {chosen: {"verb": "duplicate-of"}} and rsaid.text_content() == "choose the other rule"
               and rof.get_attribute("aria-invalid") == "true" and rnote.is_hidden()
-              and rof.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == ["", *[r["id"] for r in memory["rules"] if r["id"] != chosen]]
+              and rof.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == [
+                  "", *[r["id"] for r in memory["rules"] if r["id"] != chosen and r.get("kind") != "repository"]]
               and rof.evaluate("(s) => s.labels[0].textContent.startsWith('other rule')"), str(stored()))
         page.keyboard.press("Tab")
         page.keyboard.type(target)
@@ -2489,11 +2509,13 @@ def volume_memory(page, base):
     check("... 'later' shows its note, 'accept' hides it again",
           later and first.locator(".note-field").is_hidden() and first.locator('button.verb[aria-pressed="true"]').text_content() == "accept")
     rows = page.locator("#memory tr[data-rule]")
-    check("the rules table has a 'tag for --review' column, a labelled select in every row",
+    repo_rules = [r["id"] for r in memory["rules"] if r.get("kind") == "repository"]
+    check("the rules table has a 'tag for --review' column, a labelled select in every profile rule's row and none on a repository rule",
           page.locator("#memory section[aria-labelledby=memory-rules] thead th").last.text_content() == "tag for --review"
-          and rows.locator("td.tag select.tag[aria-label]").count() == rows.count() == len(memory["rules"]) > 0)
-    rule = rows.first.get_attribute("data-rule")
-    rows.first.locator("select.tag").select_option("obsolete")
+          and rows.locator("td.tag select.tag[aria-label]").count() == rows.count() - len(repo_rules) == len(memory["rules"]) - len(repo_rules) > 0)
+    tagged = page.locator("#memory tr[data-rule]:has(select.tag)").first
+    rule = tagged.get_attribute("data-rule")
+    tagged.locator("select.tag").select_option("obsolete")
     block = page.locator("#memory .preview textarea.decisions")
     check("the bar and the preview follow at once: two decisions, by verb and rule tag",
           page.locator("#memory .decide-bar .drafted").text_content() == "2 decisions drafted"

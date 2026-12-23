@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Usage: memory-sync pull|push
+set -euo pipefail
+
+if [ "$#" != 1 ] || { [ "$1" != pull ] && [ "$1" != push ]; }; then
+  echo "usage: memory-sync pull|push" >&2
+  exit 2
+fi
+action="$1"
+tracking=""
+
+local_only() {
+  if [ "$action" = push ]; then
+    local ahead=0
+    if [ -n "$tracking" ]; then
+      ahead="$(vault_git rev-list --count "$tracking..$ref" -- || vault_git rev-list --count "$ref" -- || echo 0)"
+    fi
+    jq -cn --arg reason "$1" --argjson ahead "$ahead" '{pushed:false, reason:$reason, ahead:$ahead}'
+  else
+    jq -cn --arg reason "$1" '{synced:false, reason:$reason}'
+  fi
+  exit 0
+}
+
+owner="$(jq -ce '.defaults.owner' "$HOME/.adorno/registry.json" 2>/dev/null)" || local_only "no installed owner"
+vault="$(jq -er '.memory | strings | select(startswith("/"))' <<<"$owner")" || local_only "no memory configured"
+branch="$(jq -er '.memory_branch | strings | select(length > 0)' <<<"$owner")" || local_only "no memory branch configured"
+ref="refs/heads/$branch"
+
+# A caller's checkout must not override -C. Never run hooks from files in the vault.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+vault_git() {
+  GIT_TERMINAL_PROMPT=0 git -C "$vault" -c core.hooksPath=/dev/null -c submodule.recurse=false "$@" 2>/dev/null
+}
+push_branch() {
+  local result
+  [ "$(vault_git symbolic-ref -q HEAD)" = "$ref" ] || local_only "branch changed before push"
+  if result="$(LC_ALL=C vault_git -c remote.origin.mirror=false -c push.pushOption= push --porcelain --no-follow-tags \
+      --recurse-submodules=no origin "$ref:$ref")"; then
+    echo '{"pushed":true}'
+    exit 0
+  fi
+  case "$result" in
+    *$'\t[rejected] (fetch first)'*|*$'\t[rejected] (non-fast-forward)'*) ;;
+    *) local_only "could not push the memory branch to origin" ;;
+  esac
+}
+[ ! -L "$vault" ] && [ ! -L "$vault/.git" ] && root="$(vault_git rev-parse --show-toplevel)" && [ "$vault" -ef "$root" ] \
+  || local_only "memory is not a Git worktree root"
+if [ "$(vault_git symbolic-ref -q HEAD)" != "$ref" ]; then
+  echo "memory-sync: the vault must be on owner.memory_branch ($branch)" >&2
+  exit 3
+fi
+tracking="refs/remotes/origin/$branch"
+[ "${ADORNO_DRY_RUN:-0}" != 1 ] || local_only "dry run"
+if [ "$action" = push ]; then
+  jq -e '(has("memory_push") | not) or .memory_push == true' <<<"$owner" >/dev/null \
+    || local_only "owner.memory_push disabled"
+  repo="" workspace=""
+  # run-end has withdrawn its grant. Pin its receipt to this checkout before contacting origin.
+  if [ -n "${ADORNO_MEMORY_SEEN:-}" ]; then
+    commit="$(jq -er --arg vault "$vault" --arg branch "$branch" '
+      select(.vault == $vault and .branch == $branch)
+      | .commit | strings | select(test("^[a-f0-9]{40}([a-f0-9]{24})?$"))' <<<"$ADORNO_MEMORY_SEEN")" \
+      && vault_git merge-base --is-ancestor "$commit" "$ref" || local_only "seen commit does not match the configured vault"
+    repo="$(jq -er .repo <<<"$ADORNO_MEMORY_SEEN")"
+    workspace="$(jq -er .dir <<<"$ADORNO_MEMORY_SEEN")"
+  fi
+  for directory in . ${workspace:+"$workspace"}; do
+    git_dir="$(git -C "$directory" rev-parse --absolute-git-dir 2>/dev/null || true)"
+    [ -z "$git_dir" ] || { [ ! -e "$git_dir/adorno-untrusted" ] && [ ! -L "$git_dir/adorno-untrusted" ]; } \
+      || local_only "untrusted workspace"
+  done
+  if [ -d "$HOME/.adorno/runs/active" ]; then
+    # Match the guard's resolved script path even when invoked through an install-by-link.
+    library="$(python3 -IS -c 'from pathlib import Path
+import sys
+print(Path(sys.argv[1]).resolve(strict=True).parents[2] / "adorno-github/scripts/_lib.sh")' "$0" 2>/dev/null)" \
+      || local_only "cannot resolve the installed memory-sync"
+    [ -f "$library" ] && [ ! -L "$library" ] || local_only "missing installed grant library"
+    # shellcheck source=../../adorno-github/scripts/_lib.sh
+    . "$library"
+    trap - EXIT
+    grant "$repo" | jq -e '.dry_run == false and (.runs == 0 or (.level | IN("L2","L3")))' >/dev/null \
+      || local_only "active run restricts writes"
+  fi
+fi
+origin="$(vault_git remote get-url origin)" || local_only "no origin remote"
+if [ "$action" = push ]; then
+  [ "$(vault_git remote get-url --push --all origin)" = "$origin" ] || local_only "origin has a different push URL"
+  push_branch  # a non-fast-forward rejection falls through to the same pull, once
+fi
+
+# A tag can share the branch name and another fetch can replace FETCH_HEAD.
+vault_git fetch --no-tags --no-prune --no-recurse-submodules --refmap= origin "$ref:$tracking" >/dev/null \
+  || local_only "could not fetch the memory branch from origin"
+[ "$(vault_git symbolic-ref -q HEAD)" = "$ref" ] || local_only "branch changed during fetch"
+# Git can update the index and worktree before it tries to lock the branch.
+lock="$(vault_git rev-parse --path-format=absolute --git-path "$ref.lock")" || local_only "cannot locate the branch lock"
+[ ! -e "$lock" ] && [ ! -L "$lock" ] || local_only "the memory branch is locked"
+vault_git merge --ff-only --no-squash --no-autostash --no-overwrite-ignore "$tracking" >/dev/null \
+  || local_only "cannot fast-forward the vault without losing local changes"
+if [ "$action" = push ]; then
+  push_branch
+  local_only "origin rejected the memory branch again"
+fi
+echo '{"synced":true}'

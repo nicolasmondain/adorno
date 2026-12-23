@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Private entry for run-exec. The session owns all output files and validates the router's YAML.
+. "$(dirname "$0")/_lib.sh"
+
+usage="usage: _run-agent AGENT MODEL BRIEF --run ID [--effort high] [--base REF]"
+[ $# -ge 5 ] && [ "$4" = --run ] || die "$usage" "$E_USAGE"
+agent="$1" model="$2" brief="$3" run_id="$5" effort="" base=""
+shift 5
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] || die "$usage" "$E_USAGE"
+  case "$1" in
+    --base) base="$2" ;;
+    --effort) [ "$2" = high ] || die "$usage" "$E_USAGE"; effort="$2" ;;
+    *) die "$usage" "$E_USAGE" ;;
+  esac
+  shift 2
+done
+format=text
+case "$agent" in
+  agent:core:router) [ -z "$base" ] || die "$usage" "$E_USAGE"; format=plan ;;
+  agent:core:planner) [ -z "$base" ] || die "$usage" "$E_USAGE" ;;
+  agent:adorno) [ -n "$base" ] || die "$usage" "$E_USAGE" ;;
+  *) [[ "$agent" =~ ^agent:review:[a-z0-9-]+$ ]] && [ -n "$base" ] || die "$usage" "$E_USAGE"
+     format=review ;;
+esac
+[[ "$model" != -* && "$model" =~ ^[^[:space:]]+$ ]] || die "$usage" "$E_USAGE"
+run="$(active_runs | jq -c --arg id "$run_id" --arg s "$(session_id)" '
+  .[] | select(.id == $id and (.session // "") == $s and (.repos | length == 1))')"
+[ -n "$run" ] || die "expected an active run of this session" "$E_USAGE"
+folder="$(jq -r .dir <<<"$run")"
+[[ "$brief" = /* && -f "$brief" && ! -L "$brief" && "$(dirname "$brief")" -ef "$folder" ]] \
+  || die "expected a brief in the run folder" "$E_USAGE"
+REPO="$(jq -r '.repos[0]' <<<"$run")"
+if dry_run; then ADORNO_DRY_RUN=1; fi
+
+dir="$PWD" runner="" cli=claude base_url="" token_env="" spec="" untrusted="" timeout=900
+. "$(dirname "$0")/_headless.sh"
+jq -n --arg m "$model" --arg why "$why" --slurpfile result "$tmp/answer" --argjson meta "$meta" --argjson cost "$cost" '
+  {model: $m} + (if $why == "" then {result: $result[0]} + $meta else {failed: $why} end) + $cost'

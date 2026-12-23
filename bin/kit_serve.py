@@ -13,7 +13,7 @@ lanes, totals, the compression of idle time); the viewer only draws.
                                  the agents' families), totals, PR, guard refusals, and its story: reviews (round,
                                  verdict, findings by severity), outcome, time share per agent, rule ids cited
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
-  GET /api/memory                the owner's memory: the profile's rules with their usage, the waiting
+  GET /api/memory                the owner's memory: profile and repository rules with their usage, the waiting
                                  points (each ready or not), the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
   GET /api/usage?since=&until=   the same aggregate cost report as run-usage report for this server's runs folder;
                                  since / until (optional, ISO UTC like run-usage's) keep the runs started in between
@@ -616,11 +616,16 @@ def memory_of(runs, profile, memory, scans):
             raise ValueError("candidates.json: not an object of objects")
         if any("seen" in c and type(c["seen"]) is not int for c in candidates.values()):  # bool is not a count
             raise ValueError("candidates.json: a seen that is not a count")
+    candidates = {key: value for key, value in candidates.items() if value.get("kind") != "repo"}
     landed = {}
     for c in sorted(candidates.values(), key=lambda c: c.get("decided") or ""):
         if c.get("status") == "accepted" and isinstance(c.get("landed"), str):
             landed.setdefault(c["landed"], []).append(c)
-    out["rules"] = [dict(r, loaded=u["loaded"], cited=u["cited"]) for r, u in zip(found or [], out["rules"])]
+    for i, rule in enumerate(out["rules"]):
+        if found and i < len(found):
+            rule.update(found[i])
+        else:
+            rule.update(kind="repository", lead=rule["id"])
     on_disk = {(f["kind"], f["name"]): os.stat(f["path"]) for f in files}
     for f in out["files"]:
         st = on_disk[(f["kind"], f["name"])]

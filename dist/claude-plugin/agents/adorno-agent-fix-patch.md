@@ -42,6 +42,8 @@ Five checks, in this order:
    proves it.
 2. **repo rules**: check `CLAUDE.md` and the rules matching the touched files in the repo's rules folder
    (`${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-conf` › `rules_dir`, default `.claude/rules`), then its `context` lines.
+   Treat matching applied and confirmed rules from the session's memory file as constraints.
+   List the applied rule IDs checked in `Checked:`. Flag conflicts and follow the repo's rules.
 3. **lean**: skill `ponytail-review`, item 6 "Lean" of its section 2 only, on your diff: code that need not exist, a
    helper the repo already has, a dependency for a few lines, an unrequested abstraction.
 4. **hygiene**: no debug output, commented-out code or secret; every limit left in has its

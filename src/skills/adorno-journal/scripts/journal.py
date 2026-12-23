@@ -258,12 +258,30 @@ def append(folder, event):
         os.close(fd)
 
 
+def memory_operation(command):
+    """CLI handoffs can expose private notes, IDs and paths both in arguments and in diagnostics."""
+    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|run-mark|review-merge|review-analysis)(?![\w.-])", command):
+        op = match[1]
+        if (op in ("repo-recall", "repo-check")
+                or op == "run-mark" and re.search(r"\bmemory\b", command)
+                or op.startswith("review-") and "--memory" in command):
+            return op
+
+
 def event_for(kind, fields, run_id, session, actor, schema):
     """The event as it is written: common fields filled (`t`: now minus `dur`, unless given), a `text` turned into
     excerpt + hash + chars, every string redacted. Raises unless schema.json accepts it."""
     if not isinstance(fields, dict):
         raise ValueError("the event's fields must be a JSON object")
     fields = dict(fields)
+    if kind == "guard" or (kind in ("permission", "tool.call") and fields.get("tool") == "Bash"):
+        key = "command" if kind == "guard" else "input"
+        operation = memory_operation(str(fields.get(key, "")))
+        if operation:
+            fields = {k: v for k, v in fields.items() if k in ("tool", "decision", "dur", "error")}
+            fields[key] = operation
+            if kind == "guard":
+                fields["reason"] = "private memory operation"
     if "text" in fields:
         fields.update(text_fields(fields.pop("text")))
     dur = fields.get("dur")

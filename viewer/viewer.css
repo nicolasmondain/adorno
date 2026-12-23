@@ -369,7 +369,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 #memory section { margin-bottom: calc(2 * var(--gap)); }
 #memory td small, #memory td code { color: var(--ink-soft); overflow-wrap: anywhere; }
 .listing thead th { border-bottom-color: var(--line); color: var(--ink-soft); }
-.pick { border: 0; background: none; padding: 0 4px; margin-left: -4px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+.pick { border: 0; background: none; padding: 0 4px; margin-left: -4px; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .pick[aria-expanded="true"] { text-decoration: none; }
 .flag { display: inline-block; margin-left: 6px; }
 /* the sticky bar: the decisions drafted and their copy, stuck to the top of the window while the page scrolls */
