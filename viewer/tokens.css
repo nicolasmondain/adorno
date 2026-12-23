@@ -54,3 +54,8 @@
   --signal: #b3123b;      /* 6.5:1 on --bg, 6.9:1 on --surface */
   --shadow: 0 1px 2px rgb(20 20 19 / 0.06), 0 6px 16px rgb(20 20 19 / 0.07);
 }
+
+/* the home */
+:root {
+  --size-card: 17px;      /* a "Needs you" card's title */
+}
