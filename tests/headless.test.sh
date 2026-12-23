@@ -97,11 +97,10 @@ jq -se '[.[] | select(.model == "standard" and .agent.type == "adorno-agent-revi
 jq -se 'all(.[]; .type != "agent.spawn" and .type != "agent.return")' "$other_events"
 "$S/run-end" "$other_id" "done" >/dev/null
 
-echo "memory-enabled external reviewers receive fixed instructions and the diff in an empty tool-free directory"
+echo "a fresh run without repository memory keeps its brief, spec and file tools"
 mkdir -p "$TMP/vault/repos" .agent-run
-echo 'PRIVATE_SPEC' >.agent-run/spec.md
-echo 'PRIVATE_BRIEF' >.agent-run/brief.md
-echo 'PRIVATE_RECALL' >.agent-run/memory-adorno.json
+echo 'PLAIN_SPEC' >.agent-run/spec.md
+echo 'PLAIN_BRIEF' >.agent-run/brief.md
 echo 'DIFF_ONLY' >invoice.ts
 git add invoice.ts
 git -c user.email=t@t -c user.name=t commit -qm change
@@ -113,27 +112,47 @@ opts=(agent:review:code "$TMP/run/mixed.json" .agent-run/brief.md --repo acme/do
 for folder in missing linked; do
   if [ "$folder" = linked ]; then ln -s "$TMP/run" "$TMP/vault/repos/docs"; fi
   "$S/review-run" fixture "${opts[@]}" | jq -e '.file'
-  grep -q 'PRIVATE_SPEC' "$TMP/stdin"
-  grep -q 'PRIVATE_BRIEF' "$TMP/stdin"
+  grep -q 'PLAIN_SPEC' "$TMP/stdin"
+  grep -q 'PLAIN_BRIEF' "$TMP/stdin"
   jq -e --arg dir "$PWD" '.pwd == $dir' "$TMP/env"
+  tail -n 1 "$FAKE_CLAUDE_LOG" | jq -e 'index(["--tools","Read,Grep,Glob"])'
 done
 unlink "$TMP/vault/repos/docs"
 mkdir "$TMP/vault/repos/docs"
-: >"$FAKE_CLAUDE_LOG"
-echo 0 >"$TMP/calls"
-"$S/review-run" fixture "${opts[@]}" | jq -e '.cost_usd == 0.04'
-jq -se 'length == 2 and all(.[]; index(["--tools",""]) and index("--restricted")
-  and (index("--add-dir") == null) and (index("--allowedTools") == null))' "$FAKE_CLAUDE_LOG"
-for n in 1 2; do
-  grep -q 'DIFF_ONLY' "$TMP/$n.stdin"
-  if grep -Eq 'PRIVATE_|/vault/|\.agent-run/' "$TMP/$n.stdin"; then exit 1; fi
-  jq -e --arg dir "$PWD" '(.pwd | startswith($dir) | not) and .empty' "$TMP/$n.env"
-done
+echo "memory isolation survives missing and linked vaults, per-PR handoffs and retries"
+echo 'PRIVATE_SPEC' >.agent-run/spec.md
+echo 'PRIVATE_BRIEF' >.agent-run/brief.md
 ln -s "$ROOT/tests/fake-codex" "$TMP/runner/codex"
 export FAKE_CODEX_DIR="$TMP" FAKE_CODEX_LOG="$TMP/codex.log"
-"$S/review-run" second "${opts[@]}" | jq -e '.failed == "memory isolation unavailable"'
-jq -e '.failed == "memory isolation unavailable"' "$TMP/run/mixed.json"
-[ ! -e "$FAKE_CODEX_LOG" ]
+for folder in present missing linked standalone; do
+  case "$folder" in
+    missing)
+      rmdir "$TMP/vault/repos/docs"
+      echo '{}' >"$TMP/run/memory-sync.json" ;;
+    linked)
+      mv "$TMP/run/memory-sync.json" "$TMP/past"
+      mkdir "$TMP/run/pr-42"
+      echo 'PRIVATE_RECALL' >"$TMP/run/pr-42/memory-adorno.json"
+      ln -s "$TMP/run" "$TMP/vault/repos/docs" ;;
+    standalone)
+      mv "$TMP/run/pr-42/memory-adorno.json" .agent-run/
+      opts=(agent:review:code "$TMP/run/mixed.json" .agent-run/brief.md --repo acme/docs --dir "$PWD" --base HEAD^
+        --spec .agent-run/spec.md) ;;
+  esac
+  : >"$FAKE_CLAUDE_LOG"
+  echo 0 >"$TMP/calls"
+  "$S/review-run" fixture "${opts[@]}" | jq -e '.cost_usd == 0.04'
+  jq -se 'length == 2 and all(.[]; index(["--tools",""]) and index("--restricted")
+    and (index("--add-dir") == null) and (index("--allowedTools") == null))' "$FAKE_CLAUDE_LOG"
+  for n in 1 2; do
+    grep -q 'DIFF_ONLY' "$TMP/$n.stdin"
+    if grep -Eq 'PRIVATE_|/vault/|\.agent-run/' "$TMP/$n.stdin"; then exit 1; fi
+    jq -e --arg dir "$PWD" '(.pwd | startswith($dir) | not) and .empty' "$TMP/$n.env"
+  done
+  "$S/review-run" second "${opts[@]}" | jq -e '.failed == "memory isolation unavailable"'
+  jq -e '.failed == "memory isolation unavailable"' "$TMP/run/mixed.json"
+  [ ! -e "$FAKE_CODEX_LOG" ]
+done
 
 echo "native failures expose only their category"
 export FAKE_CLAUDE_DIR="$TMP/native" FAKE_CLAUDE_LOG="$TMP/native-calls"

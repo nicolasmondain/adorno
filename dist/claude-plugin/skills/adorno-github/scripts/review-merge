@@ -30,10 +30,10 @@ JOURNAL_ARGS=("$@")
 # finds the open run and never fails its caller. ADORNO_JOURNAL=0 turns it off.
 JOURNAL_PY="$(dirname "$0")/../../adorno-journal/scripts/journal.py"
 # a run is open (safe without HOME): else the events' JSON is not even built, nor an interpreter started
-journal_open() { ls "${HOME:-/nonexistent}"/.adorno/runs/active/*.json >/dev/null 2>&1; }
+journal_open() { [ "${ADORNO_JOURNAL:-1}" != 0 ] && ls "${HOME:-/nonexistent}"/.adorno/runs/active/*.json >/dev/null 2>&1; }
 journal_event() {
   journal_open || return 0
-  [ "${ADORNO_JOURNAL:-1}" = 0 ] || [ ! -f "$JOURNAL_PY" ] || ! command -v python3 >/dev/null 2>&1 \
+  [ ! -f "$JOURNAL_PY" ] || ! command -v python3 >/dev/null 2>&1 \
     || python3 "$JOURNAL_PY" event "$@" || true
 }
 journal_exit() {

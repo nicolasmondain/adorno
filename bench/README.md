@@ -207,11 +207,12 @@ planted finding is in the given reviews, and that posting them all verbatim scor
 one kept.
 
 [`adorno-memory`](cases/adorno-memory) adds a synthetic `memory-adorno.json` to the fixed review.
-The runner gives it to `review-merge` and Adorno without reading a vault. Compare the local
-`review-decisions.json` with each `citation` in the case. The real finding must name the applied
-rule in `rules`, and the dropped finding must cite the decision in `decision_ids` and give a shareable
-`reason` without private evidence. The usual score covers
-which findings survive. Citation checks are separate in `tests/bench.test.sh`.
+The runner gives it to `review-merge` and Adorno without reading a vault. `bench/run` disables
+journaling for its subprocesses so synthetic reviews leave active workflow journals and usage unchanged.
+Compare the local `review-decisions.json` with each `citation` in the case. The real finding must
+name the applied rule in `rules`, and the dropped finding must cite the decision in `decision_ids`
+and give a shareable `reason` without private evidence. The usual score covers which findings survive.
+Citation checks are separate in `tests/bench.test.sh`.
 
 ## agent:adorno with a profile
 

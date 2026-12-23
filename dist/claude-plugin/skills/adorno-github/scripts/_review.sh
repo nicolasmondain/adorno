@@ -3,6 +3,11 @@
 # Shared by review-merge (no registry or gh) and review-analysis build.
 review_run="" recalled='{}' review_sources=()
 
+# A failed parse still records script.call in every open journal. Drop the arguments before any validation.
+for option in "$@"; do
+  case "${option%%=*}" in --memory|--memory-slice) JOURNAL_ARGS=(); break ;; esac
+done
+
 review_option() {
   local agent=agent:adorno file
   consumed=2
@@ -16,17 +21,15 @@ review_option() {
   esac
   [ "$#" -ge "$consumed" ] || die "$usage" 2
   file="${!consumed}"
-  # A script.call may reach other open journals. Omit local handoff paths.
-  JOURNAL_ARGS[${#JOURNAL_ARGS[@]}-$#+consumed-1]="<recall>"
   [ -f "$file" ] && [ ! -L "$file" ] || die "$usage" 2
   review_sources+=(--slurpfile "$agent" "$file")
 }
 
-review_context() {  # [owner/repo] on analysis. Merge has only the repository names in the supplied IDs.
-  local repo="${1:-}" active="${HOME:-/nonexistent}/.adorno/runs/active" f runs repos='[]'
-  [ -n "$review_run" ] || [ "${#review_sources[@]}" -gt 0 ] || return 0
-  # The journal's explicit selector skips session and expiry checks. Select a current grant first.
-  runs="$(for f in "$active"/*.json; do
+review_grants() {
+  local repo="$1" active="${HOME:-/nonexistent}/.adorno/runs/active" f
+  # A standalone, unrecorded merge (bench/run) has no workflow. A panel or an explicit selector still does.
+  [ -n "$repo$review_run${expect_file:-}" ] || [ "${ADORNO_JOURNAL:-1}" != 0 ] || return 0
+  for f in "$active"/*.json; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     [ -z "$review_run" ] || [ "$f" = "$active/$review_run.json" ] || continue
     jq -c --arg session "${CLAUDE_CODE_SESSION_ID:-}" --arg repo "$repo" --arg file "${f##*/}" '
@@ -34,7 +37,14 @@ review_context() {  # [owner/repo] on analysis. Merge has only the repository na
       | (.repos | map(ascii_downcase)) as $repos
       | select(($repos | length) > 0 and ($repo == "" or ($repos | index($repo | ascii_downcase))))
       | {id, repos: ($repos | map(split("/")[1]))}' "$f" 2>/dev/null || true
-  done | jq -sc .)"
+  done
+}
+
+review_context() {  # [owner/repo] on analysis. Merge has only the repository names in the supplied IDs.
+  local repo="${1:-}" runs repos='[]'
+  [ -n "$review_run" ] || [ "${#review_sources[@]}" -gt 0 ] || return 0
+  # The journal's explicit selector skips session and expiry checks. Select a current grant first.
+  runs="$(review_grants "$repo" | jq -sc .)"
   case "$(jq length <<<"$runs")" in
     0) [ -z "$review_run" ] || die "no active run $review_run for this review in this session" 2 ;;
     1) review_run="$(jq -r '.[0].id' <<<"$runs")"; repos="$(jq -c '.[0].repos' <<<"$runs")" ;;

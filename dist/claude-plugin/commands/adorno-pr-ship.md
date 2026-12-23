@@ -49,7 +49,8 @@ command.
      the run folder so the guard lets the call through, includes scope, files of the area and `skills` names.
      Omit private memory and any memory-bearing `--spec`. Use `--untrusted` when `pr-workspace` says `untrusted: true`), one literal program per call, after `run-budget`. `review-run` already retries once and writes the review
      or the `failed` marker itself: never rerun it; a call refused (exit non-zero) or that left no file → you write
-     the marker at its `file`. With memory enabled the provider receives only the diff and fixed instructions,
+     the marker at its `file`. With memory enabled or a previous sync or handoff in this run, even after the
+     vault becomes unavailable, the provider receives only the diff and fixed instructions,
      tool-free. Codex cannot enforce this and returns a failed marker without launching. Otherwise the diff,
      brief, agent instructions and supplied spec go to the provider. Report the runners and inputs once with the
      `review-panel` stderr line when it dropped runners (`models.external: false`). A run that fails (Agent error, no file) or that `review-merge` lists in `invalid`

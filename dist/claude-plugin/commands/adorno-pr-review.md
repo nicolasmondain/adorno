@@ -50,7 +50,8 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <run folder>/brief-<agent slug>@<model>.md
    --repo owner/repo --dir <workspace> --base <diffBase> --run <id> [--untrusted]` (the brief, written in the run folder so the
    guard lets the call through, excludes private memory and memory-bearing inputs; `--untrusted` from `pr-workspace`; a codex runner has
-   no tool-less mode and returns an `untrusted` marker on a fork), one literal program per call. With memory enabled
+   no tool-less mode and returns an `untrusted` marker on a fork), one literal program per call.
+   With memory enabled or a previous sync or handoff in this run, even after the vault becomes unavailable,
    only the diff and fixed instructions reach the provider, tool-free. Codex returns a failed marker without
    launching. Otherwise the diff, brief and agent instructions go to the provider. Report the inputs once with
    the `review-panel` stderr line when it dropped runners (`models.external: false`).

@@ -258,12 +258,30 @@ def append(folder, event):
         os.close(fd)
 
 
+def memory_operation(command):
+    """CLI handoffs can expose private notes, IDs and paths both in arguments and in diagnostics."""
+    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|run-mark|review-merge|review-analysis)(?![\w.-])", command):
+        op = match[1]
+        if (op in ("repo-recall", "repo-check")
+                or op == "run-mark" and re.search(r"\bmemory\b", command)
+                or op.startswith("review-") and "--memory" in command):
+            return op
+
+
 def event_for(kind, fields, run_id, session, actor, schema):
     """The event as it is written: common fields filled (`t`: now minus `dur`, unless given), a `text` turned into
     excerpt + hash + chars, every string redacted. Raises unless schema.json accepts it."""
     if not isinstance(fields, dict):
         raise ValueError("the event's fields must be a JSON object")
     fields = dict(fields)
+    if kind == "guard" or (kind in ("permission", "tool.call") and fields.get("tool") == "Bash"):
+        key = "command" if kind == "guard" else "input"
+        operation = memory_operation(str(fields.get(key, "")))
+        if operation:
+            fields = {k: v for k, v in fields.items() if k in ("tool", "decision", "dur", "error")}
+            fields[key] = operation
+            if kind == "guard":
+                fields["reason"] = "private memory operation"
     if "text" in fields:
         fields.update(text_fields(fields.pop("text")))
     dur = fields.get("dur")
@@ -408,14 +426,6 @@ def hook_events(payload):
             return [("checkpoint", {"question": " / ".join(str(q) for q in asked if q), "by": "you", "dur": dur,
                                     "answer": " / ".join(str(a) for a in answers.values()) or None}, actor)]
         fields = {"tool": tool, "input": tool_summary(tool, given), "dur": dur}
-        if tool == "Bash":
-            reader = re.search(r"(?<![\w.-])(repo-recall|repo-check)(?![\w.-])", str(given.get("command") or ""))
-            if reader:
-                # The command and its diagnostics may contain private paths, notes or evidence.
-                fields["input"] = reader[1]
-                if name == "PostToolUseFailure":
-                    fields["error"] = True
-                return [("tool.call", fields, actor)]
         if name == "PostToolUseFailure":
             fields.update(error=True, text=payload.get("error"))
         elif tool == "Bash":

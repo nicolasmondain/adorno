@@ -697,6 +697,7 @@ cat >"$TMP/capture/claude" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 IFS= read -r role
+pwd >"$FAKE_CLAUDE_DIR/${role##*:}.cwd"
 { echo "$role"; cat; } | tee "$FAKE_CLAUDE_DIR/${role##*:}.prompt" | "$FAKE_CLAUDE_DIR/../bin/claude" "$@"
 SH
 reader="$TMP/kit/skills/adorno-memory/scripts/repo-recall"
@@ -755,13 +756,63 @@ PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
 jq -e '[.decisions[].id] == ["docs/decisions#cookies","docs/decisions#currency"]' memory-core-planner.json
 "$S/run-end" "$rid" "done" >/dev/null
 
+echo "a pure rename from a subdirectory refreshes the planner from both sides of the move"
+git -C .. branch -f main HEAD
+git -C .. config diff.renames true
+git -C .. config diff.relative true
+git -C .. mv src/billing/x.ts src/auth/x.ts
+git -C .. -c user.email=t@t -c user.name=t commit -qm move
+mkdir ../memory-move
+cp run-plan.yaml ../memory-move/
+cd ../memory-move
+"$reader" acme/docs --for plan --tags refunds >memory-core-intake.json
+cp memory-core-intake.json memory-core-planner.json
+begin
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+jq -e '[.decisions[].id] == ["docs/decisions#cookies","docs/decisions#currency"]' memory-core-planner.json
+"$S/run-end" "$rid" "done" >/dev/null
+git -C .. config diff.relative false
+
+echo "a mixed review resumed after planning keeps the provider brief and prompt isolated"
+runner="$TMP/kit/skills/adorno-github/scripts/review-run"
+mv "$runner" "$runner.original"
+cat >"$runner" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+cp "$4" "$FAKE_CLAUDE_DIR/runner.brief"
+exec "$0.original" "$@"
+SH
+chmod +x "$runner"
+for kind in missing linked; do
+  mkdir "../resume-$kind"
+  cd "../resume-$kind"
+  cp ../with-memory/run-plan.yaml ../with-memory/spec.md .
+  begin
+  PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.step.id == "build"'
+  grep -q 'docs/decisions#currency' "$FAKE_CLAUDE_DIR/planner.prompt"
+  mark step-begin 2 build
+  mv "$TMP/vault/repos/app" "$TMP/app"
+  if [ "$kind" = linked ]; then ln -s "$TMP/app" "$TMP/vault/repos/app"; fi
+  mark step-end 2 build
+  : >"$FAKE_CLAUDE_LOG"
+  PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+  grep -q 'PRIVATE_SPEC' "$FAKE_CLAUDE_DIR/front.prompt"
+  grep -q 'rename from src/billing/x.ts' "$FAKE_CLAUDE_DIR/code.prompt"
+  if grep -Eq 'PRIVATE_|docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt" "$FAKE_CLAUDE_DIR/runner.brief"; then exit 1; fi
+  jq -se 'any(.[]; index("fake-provider") and index(["--tools",""]) and (index("--add-dir") == null))' "$FAKE_CLAUDE_LOG"
+  [ "$(cat "$FAKE_CLAUDE_DIR/code.cwd")" != "$PWD" ]
+  "$S/run-end" "$rid" "done" >/dev/null
+  if [ "$kind" = linked ]; then unlink "$TMP/vault/repos/app"; fi
+  mv "$TMP/app" "$TMP/vault/repos/app"
+done
+
 echo "missing or linked memory skips sync even with a wrong vault branch"
 git -C "$TMP/vault" symbolic-ref HEAD refs/heads/wrong
 mv "$TMP/vault/repos/app" "$TMP/app"
 for kind in missing linked; do
   if [ "$kind" = linked ]; then ln -s "$TMP/app" "$TMP/vault/repos/app"; fi
   mkdir "../memory-$kind"
-  cp run-plan.yaml "../memory-$kind/"
+  cp ../memory-move/run-plan.yaml "../memory-$kind/"
   cd "../memory-$kind"
   echo 'PLAIN_SPEC' >spec.md
   begin

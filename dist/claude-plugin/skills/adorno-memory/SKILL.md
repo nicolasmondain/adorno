@@ -93,6 +93,8 @@ delegating. Reuse it across steps, retries and child workflows in this run.
   Refresh on scope changes. Pass native agents only a local reference to their file. Preserve `memory-adorno.json` for
   citation checks. For external routes omit the file and any private spec or diagnosis, then apply
   the checks locally. Keep IDs, note content, links and vault paths out of public answers.
+  Keep the sync and handoff files for the run, including per-PR folders. They preserve provider
+  isolation on resume even if the vault becomes unavailable.
 - With a run open, record each native handoff that includes rules via
   `run-mark memory agent:feat:back '["app/rules#amount"]' --run <id>`, using the actual agent and
   the IDs it receives. Never log the body or a private path.

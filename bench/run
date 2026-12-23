@@ -428,6 +428,8 @@ def lay_profile(profile):
 
 
 def main():
+    # Routing and both review-merge paths use synthetic inputs, even inside a live workflow.
+    os.environ["ADORNO_JOURNAL"] = "0"
     parser = argparse.ArgumentParser(prog="run", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--case", action="append", default=[])

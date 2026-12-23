@@ -8,7 +8,7 @@
 # from an argument. The prompt goes on the CLI's stdin, never in argv: the agent's rendered body (front matter
 # stripped), the session's brief BRIEF_FILE, --spec, `git -C WORKTREE diff REF...HEAD`, then
 # references/review-prompt.md (the review format, the JSON alone).
-# With repository memory, the provider gets only fixed instructions and the diff. Claude runs tool-free in an
+# With repository memory or an earlier handoff, the provider gets only fixed instructions and the diff. Claude runs tool-free in an
 # empty directory. Codex cannot enforce that boundary and returns "memory isolation unavailable" before launch.
 # cli codex: `codex -a never exec -s read-only --ignore-user-config --ignore-rules --ephemeral -C WORKTREE -m MODEL -o LAST
 # -`, the answer read from LAST: none of the user's config.toml (MCP servers, plugins, trusted projects) nor rules.
@@ -57,11 +57,26 @@ done
 [ -z "$spec" ] || [ -f "$spec" ] || die "--spec: no file '$spec'" "$E_USAGE"
 [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || die "--timeout: a number of seconds, got '$timeout'" "$E_USAGE"
 split_repo "$repo"
+run_dir=""
 if [ -n "$run_id" ]; then
-  active_runs | jq -e --arg id "$run_id" --arg s "$(session_id)" --arg repo "$REPO" '
-    any(.[]; .id == $id and (.session // "") == $s and any(.repos[]; ascii_downcase == ($repo | ascii_downcase)))' \
-    >/dev/null || die "--run: expected an active run of this session for $REPO" "$E_USAGE"
+  run_dir="$(active_runs | jq -er --arg id "$run_id" --arg s "$(session_id)" --arg repo "$REPO" '
+    .[] | select(.id == $id and (.session // "") == $s and any(.repos[]; ascii_downcase == ($repo | ascii_downcase)))
+    | .dir | strings | select(length > 0)')" || die "--run: expected an active run of this session for $REPO" "$E_USAGE"
 fi
+
+# A resumed review may have private inputs even after the vault disappeared. Check the grant, per-PR
+# folders and the caller's handoffs (standalone calls have no grant). Never open the notes.
+memory_handoff() {
+  local folder marker
+  for folder in "$run_dir" "$(dirname "$brief")" "$(dirname "${spec:-$brief}")"; do
+    [ -n "$folder" ] || continue
+    for marker in "$folder"/memory-*.json "$folder"/pr-[0-9]*/memory-*.json; do
+      if [ -e "$marker" ] || [ -L "$marker" ]; then return 0; fi
+    done
+  done
+  return 1
+}
+
 conf="$(repo_conf "$REPO")"
 [ "$(jq -r '.models.external != false' <<<"$conf")" = true ] \
   || die "models.external is false for $REPO: no runner, nothing leaves this machine" "$E_POLICY"

@@ -2929,8 +2929,24 @@ done
 jq '.agent="agent:review:code" | .findings[0].title="Code"' "$scope/reviews/tests.json" >"$scope/reviews/code.json"
 scope_args=(--memory "$scope/memory-adorno.json" --memory-slice agent:review:tests "$scope/memory-review-tests.json")
 panel_merge() { "$SK/adorno-github/scripts/review-merge" "$scope/reviews" --expect "$scope/panel.json" "$@"; }
+bad_recall=(--memory "$scope/missing-before-parse.json" --memory-slice agent:review:tests "$scope/private-later-slice.json")
+expect_exit 2 "merge fails before parsing every recall" -- panel_merge "${bad_recall[@]}"
+expect_exit 2 "analysis fails before parsing every recall" -- dry_build "${bad_recall[@]}"
+expect_exit 2 "even a bad PR reference fails before parsing the recall" -- "$S/review-analysis" build invalid "$PRD" "${bad_recall[@]}"
+expect_exit 2 "a malformed recall flag is private too" -- panel_merge "--memory=$scope/private-later-slice.json"
+for journal in "$JS" "$unrelated"; do
+  out="$(tail -n 4 "$journal" | jq -sc .)"
+  expect_jq "the failure reaches the journal without any handoff arguments" \
+    'map(.script)==["review-merge","review-analysis","review-analysis","review-merge"]
+     and all(.[]; .type=="script.call" and .exit==2 and .args==[] and (.dur | type=="number"))
+     and (tostring | test("missing-before-parse|private-later-slice") | not)'
+done
 expect_exit 2 "a memory panel cannot broadcast findings to concurrent runs" -- panel_merge "${scope_args[@]}"
 expect_exit 2 "nor can an analysis" -- dry_build "${scope_args[@]}"
+ADORNO_JOURNAL=0 expect_exit 2 "a panel still needs its selector with the journal off" -- panel_merge "${scope_args[@]}"
+ADORNO_JOURNAL=0 expect_exit 2 "a standalone merge still validates its recall" -- "$S/review-merge" --memory "$TMP/merged.json" "$scope/reviews"
+ADORNO_JOURNAL=0 expect_exit 2 "a standalone merge still validates a supplied run" -- "$S/review-merge" \
+  --memory "$recall" --run 20260301T090000-123-123 "$scope/reviews"
 expect_exit 2 "no linked handoff" -- panel_merge --run "$target" --memory "$recall" --memory-slice agent:review:tests "$TMP/linked-recall.json"
 expect_exit 0 "the panel uses only the explicit native handoff" -- panel_merge "${scope_args[@]}" --run "$target"
 expect_jq "the local rule survives the global cap, runner and stale files get only profile rules" \
@@ -3503,6 +3519,9 @@ guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:feature:bu
 guard_at allow "$C" "" "$S/review-merge --expect .agent-run/x/panel.json .agent-run/x/reviews"
 # review-run takes no destination argument (the runner comes from local/ only): allowed, its file arguments safe
 guard_at allow "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
+guard_at allow "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123 --run 20260101T100000-1-2 --untrusted"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code /tmp/other/x.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123 --run 20260101T100000-1-2"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123 --run"
 guard_at allow "$C" "" "$S/qa-check .agent-run/x --workflow workflow:issue:fix --head abc1234"
 guard_at pass "$C" "" "$TMP/fake/adorno-github/scripts/repo-conf"
 mkdir -p "$TMP/plugin"; cp -R "$ROOT/dist/claude-plugin/skills" "$TMP/plugin/skills"

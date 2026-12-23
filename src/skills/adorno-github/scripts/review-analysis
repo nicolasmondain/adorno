@@ -30,6 +30,7 @@
 # the sorted models of the linked agents of its name; none linked, a file missing or unreadable -> ["unknown"], said
 # on stderr, exit 0 (never guessed). Prints {analysis, resolved, unknown} (counts of findings[].agents[]).
 . "$(dirname "$0")/_lib.sh"
+. "$(dirname "$0")/_review.sh"
 
 write_json() { printf '%s\n' "$2" >"$1.$$"; mv "$1.$$" "$1"; }  # write_json FILE JSON: whole or not at all
 
@@ -94,7 +95,6 @@ dir="${3:-}"
 [ -d "$dir" ] || die "$usage" "$E_USAGE"
 dir="$(cd "$dir" && pwd)"  # the host app reads analysis.json by its absolute path
 shift 3
-. "$(dirname "$0")/_review.sh"
 ws="" producer="adorno workflow:pr:review" post=all
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || die "$usage" "$E_USAGE"

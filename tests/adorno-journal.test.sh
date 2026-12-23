@@ -250,17 +250,35 @@ expect_jq "the Agent call links the instance to its prompt and its model" \
 hook "{\"hook_event_name\":\"PostToolUse\",$common,\"agent_id\":\"a1b2\",\"agent_type\":\"adorno-agent-review-code\",\"tool_name\":\"Bash\",\"duration_ms\":422,\"tool_input\":{\"command\":\"git diff master...HEAD\",\"description\":\"d\"},\"tool_response\":{\"stdout\":\"+ a line\",\"stderr\":\"\",\"interrupted\":false}}"; hl
 expect_jq "a tool call inside a subagent belongs to that agent" \
   '.type == "tool.call" and .actor == "agent:a1b2" and .parent == "session" and .tool == "Bash" and .input == "git diff master...HEAD" and .excerpt == "+ a line" and .dur == 422'
-for reader in repo-recall repo-check; do
-  for kind in PostToolUse PostToolUseFailure; do
-    hook "$(jq -cn --arg k "$kind" --arg cmd "/synthetic/adorno-memory/scripts/$reader example/app --diff main" '
-      {hook_event_name:$k, session_id:"sess-h",tool_name:"Bash",tool_input:{command:$cmd},
-       tool_response:{stdout:"PRIVATE_NOTE",stderr:"PRIVATE_PATH"},error:"PRIVATE_FAILURE"}')"
+open_run 20260101T100000-8-7 sess-h
+other="$KH/runs/test-20260101T100000-8-7/events.jsonl"
+for command in 'repo-recall example/app --diff main' 'repo-check example/app --diff main' \
+  'run-mark memory agent:review:code ["app/rules#amount"] --run 20260101T100000-7-7' \
+  'review-merge --memory PRIVATE_PATH --expect panel.json reviews' \
+  'review-analysis build example/app#1 report --memory-slice agent:review:code PRIVATE_PATH'; do
+  op="${command%% *}"
+  for kind in PostToolUse PostToolUseFailure PermissionRequest PermissionDenied; do
+    hook "$(jq -cn --arg k "$kind" --arg cmd "/synthetic/scripts/$command" '
+      {hook_event_name:$k, session_id:"sess-h",tool_name:"Bash",tool_input:{command:$cmd},duration_ms:25,
+       tool_response:{stdout:"PRIVATE_NOTE",stderr:"PRIVATE_PATH"},error:"PRIVATE_FAILURE",reason:"PRIVATE_REASON"}')"
     hl
-    expect_jq "$reader $kind records only the operation" \
-      ".tool == \"Bash\" and .input == \"$reader\" and (has(\"excerpt\") or has(\"hash\") or has(\"chars\") | not)"
+    expect_jq "$op $kind records only the operation and outcome" \
+      ".tool == \"Bash\" and .input == \"$op\" and (has(\"excerpt\") or has(\"hash\") or has(\"chars\") | not)
+       and (if .type == \"tool.call\" then .dur == 25 and (.error // false) == (\"$kind\" == \"PostToolUseFailure\") else .type == \"permission\" end)"
   done
+  python3 "$J" event guard "$(jq -cn --arg cmd "/synthetic/scripts/$command" \
+    '{decision:"deny",reason:"PRIVATE_REASON",command:$cmd}')" --session sess-h
+  hl
+  expect_jq "$op guard drops private arguments" ".type == \"guard\" and .decision == \"deny\" and .command == \"$op\""
 done
-if grep -q 'PRIVATE_' "$H"; then ko "a reader left private data in the journal"; else ok "no reader output in the journal"; fi
+python3 "$J" event message '{"kind":"memory","from":"session","to":"agent:review:code","rules":["app/rules#amount"]}' \
+  --session sess-h --run 20260101T100000-7-7
+if grep -q 'PRIVATE_' "$H" "$other" || grep -q 'app/rules#amount' "$other" ||
+   ! jq -se '[.[] | select(tostring | contains("app/rules#amount")) | .kind] == ["memory"]' "$H" >/dev/null; then
+  ko "raw handoff data in a journal"
+else ok "only the scoped handoff carries the ID"; fi
+hook '{"hook_event_name":"PostToolUse","session_id":"sess-h","tool_name":"Bash","tool_input":{"command":"review-merge reviews"},"tool_response":{"stdout":"clean"}}'; hl
+expect_jq "ordinary review output stays available" '.input == "review-merge reviews" and .excerpt == "clean"'
 hook "{\"hook_event_name\":\"PostToolUse\",$common,\"tool_name\":\"Edit\",\"duration_ms\":20,\"tool_input\":{\"file_path\":\"src/a.ts\",\"old_string\":\"const password = 1\",\"new_string\":\"const x = 2\"},\"tool_response\":{\"filePath\":\"src/a.ts\"}}"; hl
 expect_jq "an edit is its path, never the code it carried" '.tool == "Edit" and .input == "src/a.ts" and (has("excerpt") | not)'
 grep -q "const x = 2" "$H" && ko "edited code reached the journal" || ok "the edited code is not in the journal"
