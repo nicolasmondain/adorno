@@ -112,7 +112,7 @@ scripts/run-usage report --since 2026-11-01T00:00:00Z --until 2026-11-30T23:59:5
 ```
 
 Both UTC bounds include the stated instant and apply to the start of each run. `--runs DIR` replaces
-`~/.adorno/runs`. The local server's `GET /api/usage` returns the unfiltered report for its own runs directory.
+`~/.adorno/runs`. The local server's `GET /api/usage` returns the same report for its own runs directory, narrowed by `?since=` and `?until=` when given.
 The report uses journal metadata for workflows, repositories and outcomes. Missing outcomes stay unknown.
 If several journals refer to a shared worktree file, the session and grant start identify the attempt.
 When collection fails without a session ID, the start alone must identify a single attempt. The run still

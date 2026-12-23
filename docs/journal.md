@@ -121,18 +121,27 @@ bin/kit serve            # http://127.0.0.1:8765 — or --port N, --runs DIR, --
 `--profile` is the profile's references folder (default `~/.claude/skills/adorno-profile/references`), `--memory`
 Claude Code's projects folder, where each project's `memory/` holds its auto-memory (default `~/.claude/projects`).
 
-- **The header**: the adorno icon (served at `/icon.svg`, also the favicon), the `Runs` and `Memory` links, and a theme
-  switch. The viewer is dark by default, whatever the OS says; the switch picks light, and the choice stays in the
+- **The header**: the adorno icon (served at `/icon.svg`, also the favicon), the `Runs` and `Memory` links, the search
+  (below) and a theme switch. On a run, the links and the search give way to a breadcrumb, `Runs / <workflow> ·
+  <repos>`, with `Compare…` (`stop comparing` while two runs are open) and `?` (the keys). The viewer is dark by default, whatever the OS says; the switch picks light, and the choice stays in the
   browser's local storage on this machine, never sent.
 - **The home** (`Runs`), top to bottom:
-  - **Needs you**: a card per kind of run that waits for you, none shown when nothing does: runs stopped or failed
-    that started today or yesterday; open runs silent (no event for over an hour and no token spent), with the way
-    out (`run-end <id> stopped`, or resume the workflow); the guard's refusals today. A card links each of its runs.
-  - **Today**: runs, done / stopped / open, the median duration of the ended ones, tokens out.
-  - **Search**, focused by ⌘K or Ctrl+K from any view: a run holds the text, case aside, in its id, workflow, repo,
-    an agent's name or its PR (`owner/repo#N`, or the URL). While a search is on, the days that hold a match open
-    until 200 rows are drawn; the day the bound cuts has a button that draws the rest, the days after it stay folded.
-  - **Workflow chips**, most frequent first, each with its count of runs; `all` clears the choice.
+  - **Needs you**: up to three summary cards, one per kind of run that waits for you, none shown when nothing does:
+    runs stopped or failed that started today or yesterday; open runs silent (no event for over an hour and no token
+    spent) whose last event is at most 7 days old; the runs the guard refused something to today. A card holds
+    counts and workflow names, never a list, so the strip keeps its height; it is a toggle that narrows the runs
+    below to its own. The silent card also carries "+ N older" for the silent runs past 7 days, which widens its list.
+    Nothing in a card acts on a run: the way out of a silent run is `run-end <id> stopped`, or resuming the workflow.
+  - **Today**: five figures: runs, done / stopped / open, the median duration of the ended ones, tokens out and what
+    was spent today (the ended runs' cost, from `GET /api/usage`, below). The cost card is left out, never shown as
+    `$0`, when the request fails or no run of the day recorded a cost; the first paint does not wait for it. A
+    warning of the report (overlapping sessions, models with no price) is folded under the card.
+  - **Search**, in the header, focused by ⌘K or Ctrl+K from any view: a run holds the text, case aside, in its id,
+    workflow, repo, an agent's name or its PR (`owner/repo#N`, or the URL). While a search is on, the days that hold a
+    match open until 200 rows are drawn; the day the bound cuts has a button that draws the rest, the days after it
+    stay folded.
+  - **Workflow chips** of the day, most frequent first, each with its count of today's runs; `all` clears the choice.
+    A chosen workflow with no run today keeps its chip, at 0.
   - **Runs by day**, today's open, each day foldable. A run's state reads `live` (open, last event under an hour old)
     or `silent` (as above), else its outcome; a silent run's duration bar is dashed.
 
@@ -144,15 +153,18 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   verdict, findings by severity), the outcome, the time share per agent and the rule ids cited; a key the journal does
   not support is absent, never 0.
 
-  Pick a run to open it. Above it, a summary: when it ran, its id, "Done in …" (or "Open, … recorded") with its
-  outcome, the agents, tokens out, cache read, the guard's refusals and, when the run has one, a link to its PR. A
-  switch under it, `Story` | `Lanes` | `Raw log` (arrow keys move along it), is kept in the hash (`view=story`,
+  Pick a run to open it. Above it, a head: when it ran and its id, a title sentence built from the run's fields only
+  (`<workflow> <how it ended>`, then how often it was reviewed, then its PR; a part the journal does not hold is left
+  out), and five figures: duration, agents, tokens out, the guard's refusals and, when the run has one, a link to its PR.
+  A switch under it, `Story` | `Lanes` | `Raw log` (arrow keys move along it), is kept in the hash (`view=story`,
   `view=lanes`, `view=log`), so a reload reopens the same mode. Story is the default, on a narrow window too; a hash
   that compares two runs opens Lanes, the only mode that draws a comparison. `Compare…` draws a second run next to the
   first, with a table of what differs; it is offered in Lanes only.
 - **Story**: the run told phase by phase, one section per step of the run plan or phase derived from the agents
   (the same as the rail of Lanes below), each with its time range; events that fall in no phase go in a section of their
-  own. A line is a timestamp, who to whom, what happened, then the model and tokens when it has them; an agent's
+  own. A section tells its key moments only: a delegation, an agent's return, a guard refusal, a PR opening, the run's
+  end, and the review rounds. At most 10 lines are drawn; the rest (checkpoints, tool calls, model turns) is one
+  "+ N more" line, with the number of tool calls it holds, that opens Lanes zoomed on the phase. A line is a timestamp, who to whom, what happened, then the model and tokens when it has them; an agent's
   return lists the files it wrote that the server can show, opened as text in place. A minimap of the phases is held at
   the top: a click on a phase goes to its section, a red tick marks each guard refusal. Two kinds of line are cards: a
   review round (when, its fix round, its verdict when the journal recorded one, its findings by severity) and a guard
@@ -170,16 +182,18 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   Time runs left to right, idle time shortened (a grey band, with its real length). An arrow is an exchange; a framed
   block is a fix round; a red disc on your lane is a question asked to you; a red cross on the guard's lane is a
   refusal. An agent's bar is labelled with what its journal recorded and nothing else: its fix round, its findings by
-  severity, what its self-review fixed. No such event, no label; the label runs right from the bar's start and is
-  cut at the edge of the drawing for an agent that started near the end of the run.
+  severity, what its self-review fixed. No such event, no label. An agent has one bar per delegation, from its spawn
+  to its return (to the end of the recording when it never returned); the label sits inside the bar, cut with "…"
+  when it does not fit, the whole text in its tooltip. A click on a bar shows that delegation in the inspector. A
+  tool call is a tick on the bar in the `everything` view only.
 - **Phases**: a rail above the time axis, one block per step of the run plan or, when the run did not mark any, per
   phase derived from the agents' families (Frame, Build, Fix, Review, Decide, then Ship for the GitHub writes after
   the last agent; a phase with no agent or write is not drawn), with a line saying so. A click, or Enter, on a phase
   zooms the lanes to it.
 - **Replay**: under the lanes, play, pause, speed (0.5× to 8×), step, the view (below), a scrubber and the clock.
   Elapsed time and tokens add up as it plays.
-- **Inspector**: from 1100 px wide, always beside Story and the lanes: the run (workflow, mode, level, repos, files) while
-  nothing is selected, else the selected event. Click a mark (or press Enter on the current event) for its prompt
+- **Inspector**: from 1100 px wide, always beside Story and the lanes, as a card: the
+  run (workflow, mode, level, repos, files) at rest, while nothing is selected, else the selected event. Click a mark (or press Enter on the current event) for its prompt
   excerpt, model, tokens, tool call, exit code, and the run's files (reviews, plan, status), opened as text; a refusal
   shows its command and reason in a box of their own. The return of an agent also lists the files it wrote, read from
   its own Write, Edit and NotebookEdit calls that did not fail. "Text log at this moment" opens the Raw log on that
@@ -188,10 +202,15 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
 - **Views**: everything; agents only (no tool calls); tokens (a lane is as tall as in the other views, plus what it
   spent); workflow (the steps of the run plan, or phases derived from the delegations when the run did not mark them).
 - **Memory** (the `Memory` link of the header, `#memory`): what the profile does, read only. From top to bottom:
+  - **The decisions bar**, held at the top while you scroll: how many decisions are drafted, by verb, with the
+    rule tags counted, a reminder that nothing is written here, and **Copy decisions** (below).
+  - **The page** has two columns from 1100 px wide: the inbox on the left; on the right, rule health, the rules, the
+    block as it will be copied, the draft and the memory files.
   - **The inbox**: "N points waiting", every point `adorno-learn` noted and `/adorno-profile-learn` has not decided,
-    with one chip per kind to narrow the cards. A card shows the point's key, where it would land (`kind → target`),
+    with one chip per kind to narrow the cards. The ready ones come first; 20 compact cards are drawn, then a
+    "Show N more" button for the rest (a chip narrows before that cut). A card shows the point's key, where it would land (`kind → target`),
     where it came from (`origin`: an automatic `learn-diff` correction or an earlier `agent` note), what it proposes,
-    what was observed, how often it was seen, its strength, first and last day, a "postponed" badge when it was put
+    what was observed (folded), how often it was seen, its strength, first and last day, a "postponed" badge when it was put
     off, and "ready to propose" or "one more sighting". The command to decide them is under the cards, with a button
     that copies it. A point is validated in `/adorno-profile-learn`, never here.
     Each card also takes a choice: `accept`, `reject`, `later` or `rephrase` (a note is required on `rephrase`,
@@ -200,19 +219,20 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
     still filling" box: for most rules, "never cited" then means "not measured yet". One square per rule, grouped by
     profile file, in three states: cited, loaded but not cited, not loaded. A square opens the rule's side panel.
   - **Most cited**: the rules, most cited first, each with how many runs and agents cited it, how many loaded it (its
-    file's loaders and its citers) and the ratio of the two, never above 100 %. Only a rule nobody cited over the runs counted is flagged (a hint to read, never a reason to
+    file's loaders and its citers) and the ratio of the two, never above 100 %, and a column with the rule's tag for `--review` (below). Only a rule nobody cited over the runs counted is flagged (a hint to read, never a reason to
     remove a rule). A row opens the side panel too.
   - **Memory files**, by kind (profile, voice, auto-memory), with size, date and loads.
   - **The rule side panel**, opened from a square or a row, its address `#memory&rule=<id>` (the Story's "Rules
     cited" links land there). Three parts: the runs that cited the rule, each a link to its replay; the points that
     landed on it; where it is in the profile (`file:line`). Esc or "close" closes it and gives the focus back.
   - **The triage**: the choices for the points (cards) and for the rules (side panel: `duplicate-of` or `contradicts`
-    another rule, chosen in a list, or `obsolete`, with an optional note). They make a **draft**, saved at each change
+    another rule, chosen in a list, or `obsolete`, with an optional note); a rule can also be tagged from its row of the table. They make a **draft**, saved at each change
     in this browser only (one `localStorage` entry) and never sent: the server stays read-only, and a point or a rule
     is decided in `/adorno-profile-learn`, never here. "Your draft" lists every choice; one whose point is no longer
     waiting, or whose rule (or the rule it names) left the profile, is shown as stale and left out of the copy. A
     choice that breaks the block's rules (a missing note, a note on a verb that takes none, no other rule chosen) says
-    why and is left out too. **Copy decisions** puts the `adorno-decisions v1` block on the clipboard, says how many
+    why and is left out too. "Copied for the command" shows the block as it will be copied (read only, so select-all
+    takes the block alone). **Copy decisions** puts the `adorno-decisions v1` block on the clipboard, says how many
     entries it left out (with a problem, stale), and is disabled while no choice is valid. Paste the block into
     `/adorno-profile-learn`: it shows the diff of each file, then asks one confirmation before writing anything (the
     grammar and what the command does with each line: `src/workflows/profile/learn.md`, "Decisions block"). A rule
@@ -243,6 +263,10 @@ the run's own folder only when that is an `.agent-run/` folder; never a transcri
 
 `GET /api/runs/<id>` carries what the lanes draw: each lane's `group` and, for an agent, the `facts` its journal records;
 each step's `source` (`journal` when marked, `derived` otherwise); the run's `pr` and `guard_denied`.
+
+`GET /api/usage` is the aggregate cost report of `run-usage report` for the server's runs folder, built from the
+runs' `usage.json`. `?since=` and `?until=` (ISO UTC, like `run-usage`'s) keep the runs started in between; a value
+that is not a timestamp, one given twice, or a `since` after `until` is a 400. The home reads it for today's spend.
 
 `GET /api/memory` is the memory view's data, computed by the code behind `learn-rules`, `learn-usage` and
 `learn-list` (`adorno-learn/scripts/memory.py`), so the page and the commands agree: the rules with their usage, the
