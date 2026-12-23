@@ -73,8 +73,14 @@ if [ "$action" = push ]; then
       || local_only "untrusted workspace"
   done
   if [ -d "$HOME/.adorno/runs/active" ]; then
+    # Match the guard's resolved script path even when invoked through an install-by-link.
+    library="$(python3 -IS -c 'from pathlib import Path
+import sys
+print(Path(sys.argv[1]).resolve(strict=True).parents[2] / "adorno-github/scripts/_lib.sh")' "$0" 2>/dev/null)" \
+      || local_only "cannot resolve the installed memory-sync"
+    [ -f "$library" ] && [ ! -L "$library" ] || local_only "missing installed grant library"
     # shellcheck source=../../adorno-github/scripts/_lib.sh
-    . "$(dirname "$0")/../../adorno-github/scripts/_lib.sh"
+    . "$library"
     trap - EXIT
     grant "$repo" | jq -e '.dry_run == false and (.runs == 0 or (.level | IN("L2","L3")))' >/dev/null \
       || local_only "active run restricts writes"

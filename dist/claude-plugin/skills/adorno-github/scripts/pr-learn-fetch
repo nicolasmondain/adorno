@@ -27,12 +27,24 @@ if [ "$mode" = review ]; then
   jq -e '(.id|type) == "number" and (.url|type) == "string" and .url != ""' <<<"$review" >/dev/null || die "invalid submitted review"
 fi
 footer="$(jq -r '.reply_footer // ""' <<<"$conf")"
+# A previous fork checkout may already have been removed. Only fresh PR data can authorize capture.
+capture=false
+if [ "$dry" = false ] && jq -e '.memory' <<<"$conf" >/dev/null; then
+  if gh pr view "$NUM" -R "$REPO" --json number,isCrossRepository,author |
+    jq -e --arg num "$NUM" --arg me "$me" --arg mode "$mode" '
+      (.number | tostring) == $num and .isCrossRepository == false and
+      ($mode == "review" or .author.login == $me)' >/dev/null; then
+    capture=true
+  else
+    log "skipping repository memory: a same-repo PR could not be verified for this comparison"
+  fi
+fi
 {
   mine "pulls/$NUM/comments"
   if [ "$mode" = replies ]; then mine "issues/$NUM/comments"; fi
-} | jq -es --argjson review "$review" --argjson dry "$dry" --arg footer "$footer" '
+} | jq -es --argjson review "$review" --argjson dry "$dry" --argjson capture "$capture" --arg footer "$footer" '
   if length != (if $review then 1 else 2 end) then error("incomplete comments") else
-    {submitted:true, dryRun:$dry, review:$review, comments:[
+    {submitted:true, dryRun:$dry, repoCapture:$capture, review:$review, comments:[
       .[][]
       | if $review then
           if (.pull_request_review_id | type != "number" or . <= 0 or . != floor) then error("missing review identity")

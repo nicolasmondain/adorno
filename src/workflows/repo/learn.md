@@ -31,6 +31,8 @@ Only `adorno-memory/scripts/repo-note` writes repository notes.
    Respect repository limits. Use this ID with `adorno-memory/scripts/repo-note --run ID` for the following commands. Recheck each
    diff before writing, including the purge set. Stop if anything changed.
    - `apply KEY` or `apply KEY --text "approved wording"` records acceptance after the commit.
+     If it fails with a commit SHA and `decision: pending`, include that commit in the batch sync.
+     Retry the identical command to record acceptance. A different note or approval stops recovery.
    - For a listed key only, `adorno-learn/scripts/learn-decide KEY later` or `adorno-learn/scripts/learn-decide KEY rejected`.
    - `promote RULE_ID --paths 'src/**' --severity major`, `demote RULE_ID` or `drop RULE_ID`.
    - `purge owner/repo --days 90` with the same restart date if applicable.

@@ -45,7 +45,7 @@ learn_lock "$f"
 [ -f "$f" ] || printf '{}\n' >"$f"
 if jq -e --arg k "$key" --arg kind "$kind" --arg target "$target" --arg type "$repo_kind" '
   .[$k] | . and (.kind == "repo" or $kind == "repo") and
-    (.kind != $kind or .target != $target or .repo_kind != $type)' "$f" >/dev/null; then
+    (.kind != $kind or (.target|ascii_downcase) != ($target|ascii_downcase) or .repo_kind != $type)' "$f" >/dev/null; then
   die "candidate key belongs to a different target" 4
 fi
 # Another pass may have recorded the same change after learn-list ran.

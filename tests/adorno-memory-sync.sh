@@ -4,6 +4,7 @@ set -euo pipefail
 
 skills="$(cd "$(dirname "$0")/../src/skills" && pwd)"
 sync="$skills/adorno-memory/scripts/memory-sync"
+github="$skills/adorno-github/scripts"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
@@ -57,6 +58,9 @@ echo '{}' >"$registry"
 local_only "no configured owner"
 jq -n '{defaults:{owner:{}}}' >"$registry"
 local_only "no configured memory"
+report="$("$github/run-begin" --workflow workflow:repo:audit --mode report --level L0 --repo example/app | jq -er .id)"
+"$github/run-end" "$report" "done" >/dev/null
+[ ! -e "$HOME/.adorno/runs/repo-note.lock" ]
 mkdir "$vault/sub"
 configure "$vault/sub"
 local_only "a directory inside a checkout is not the vault root"
@@ -178,7 +182,6 @@ deferred "diverged history leaves two local commits" 2
 local_only "diverged history"
 
 echo "run-end scopes the private receipt and retains usage on a deferred push"
-github="$skills/adorno-github/scripts"
 active="$HOME/.adorno/runs/active"
 work="$tmp/work"
 git init -q "$work"
@@ -189,7 +192,7 @@ begin_seen() {
   journal="$(jq -er .journal "$tmp/grant")"
   mkdir -p "$journal"
   jq -n --arg id "$id" --arg vault "$vault" --arg branch "$branch" --arg commit "$tip" \
-    '{run:$id,repo:"example/app",vault:$vault,branch:$branch,commit:$commit}' >"$journal/memory-seen.json"
+    '{run:$id,repo:"EXAMPLE/App",vault:$vault,branch:$branch,commit:$commit}' >"$journal/memory-seen.json"
 }
 end_without_push() {
   echo "  $1"
@@ -321,6 +324,16 @@ ln -s "$sync" "$tmp/adorno-memory/scripts/memory-sync"
 hook="$tmp/adorno-github/scripts/guard_bash.py"
 guard allow "$tmp" "./adorno-memory/scripts/memory-sync pull"
 guard allow "$tmp" "./adorno-memory/scripts/memory-sync push"
+echo "  the linked command reads the real installation's grant library"
+git -C "$vault" remote add origin "$remote"
+printf 'touch "$HOME/caller-library-ran"\n' >"$tmp/adorno-github/scripts/_lib.sh"
+report="$("$github/run-begin" --workflow workflow:repo:audit --mode report --level L0 --repo example/app | jq -er .id)"
+GIT_TRACE="$tmp/linked-trace" "$tmp/adorno-memory/scripts/memory-sync" push >"$tmp/out"
+[ ! -e "$HOME/caller-library-ran" ]
+jq -e '.pushed == false and (.reason | contains("restricts"))' "$tmp/out" >/dev/null
+if grep -q 'built-in: git push ' "$tmp/linked-trace"; then exit 1; fi
+[ "$(git -C "$remote" rev-parse HEAD)" = "$upstream" ]
+"$github/run-end" "$report" "done" >/dev/null
 mv "$tmp/adorno-memory/scripts/memory-sync" "$tmp/old"
 echo 'git push' >"$tmp/adorno-memory/scripts/memory-sync"
 guard deny "$tmp" "./adorno-memory/scripts/memory-sync pull"

@@ -14,10 +14,11 @@ import time
 from memory_lib import checks, note, regular
 
 HOME = Path.home() / ".adorno"
-SKILLS = Path(__file__).absolute().parents[2]
+SKILLS = Path(__file__).resolve().parents[2]
 TODAY = datetime.now(timezone.utc).date().isoformat()
 LEARN = "workflow:repo:learn"
 CANDIDATES = SKILLS / "adorno-learn/scripts"
+LINK = re.compile(r"https?://[^\s<>\x00-\x1f\x7f]+")
 
 
 def refuse(reason, code=4):
@@ -61,10 +62,12 @@ def active_run(args):
             refuse("this change requires workflow:repo:learn")
         if len(run["repos"]) != 1:
             refuse("expected one repository in the learning run")
-    if any(r["level"] not in ("L2", "L3") for r in runs) or os.getenv("ADORNO_LEVEL") in ("L0", "L1"):
-        refuse("a vault commit requires L2", 5)
+    args.repo = next(repo for repo in run["repos"] if repo.lower() == args.repo.lower())
     if run.get("untrusted") or untrusted(".") or untrusted(run["dir"]):
         return None
+    result = subprocess.run([SKILLS / "adorno-github/scripts/run-check", args.repo, "L2"], stdout=subprocess.DEVNULL)
+    if result.returncode:
+        sys.exit(result.returncode)
     return run
 
 
@@ -153,20 +156,22 @@ def update(path, fields):
 
 
 def propose(args):
-    digest = hashlib.sha256(json.dumps([args.repo, args.kind, args.text]).encode()).hexdigest()[:20]
+    digest = hashlib.sha256(json.dumps([args.repo.lower(), args.kind, args.text]).encode()).hexdigest()[:20]
     command = [CANDIDATES / "learn-note", "--key", "repo-" + digest, "--kind", "repo", "--target", args.repo,
                "--observation", "Repository " + args.kind, "--proposal", args.text, "--evidence", args.evidence,
                "--repo-kind", args.kind, "--tags", args.tags, "--from", args.author, "--path", args.path]
     if args.learn_diff:
-        command.extend(["--learn-diff", "repo:" + args.repo + ":" + args.evidence])
+        command.extend(["--learn-diff", "repo:" + args.repo.lower() + ":" + args.evidence])
     output = subprocess.check_output(command)
     return json.loads(output) if output else {"changed": False}
 
 
-def radar_text(previous, line, links):
+def radar_text(previous, line, links, day=TODAY):
     # Headings are outside the checklist, so evidence never becomes a new radar item.
     before, _, after = previous.partition("\n## Occurrences\n")
-    evidence = "".join(f"### {TODAY} {link}\n" for link in links)
+    evidence = "".join(f"### {day} {link}\n" for link in links)
+    if after and not after.endswith("\n"):
+        after += "\n"
     return before.rstrip() + line + "\n\n## Occurrences\n" + after + evidence
 
 
@@ -183,13 +188,33 @@ def radar_match(args, root):
     text = path.read_text()
     if any(line.endswith(" " + args.evidence) for line in text.splitlines()):
         return {}, item
-    before = re.compile(r"(?m)^([ \t]*(?:(?:[-*+] |\d+\. )[ \t]*(?:\[[ xX]\][ \t]*)?)?"
-                        + re.escape(args.text) + r")(?:[ \t]+\(seen:\s*\d+\))?[ \t]*$")
+    before = re.compile(r"(?m)^([^\S\n]*(?:(?:[-*+] |\d+\. )[^\S\n]*(?:\[[ xX]\][^\S\n]*)?)?"
+                        + re.escape(args.text) + r")(?:[^\S\n]+\(seen:[^\S\n]*\d+\))?[^\S\n]*$")
     item["seen"] += 1
     text, count = before.subn(lambda m: f"{m[1]} (seen: {item['seen']})", text)
     if count != 1:
         return None
     return {path: radar_text(text, "", [args.evidence])}, item
+
+
+def candidate_text(point, text, previous, day):
+    kind = point["repo_kind"]
+    if kind == "radar":
+        line = f"\n- {text} (seen: {point['seen']})"
+        return radar_text(previous, line, point["evidence"], day)
+    fields = dict(tags=point["tags"], paths=point["paths"], seen=point["seen"], first=point["first"][:10],
+                  last=point["last"][:10], links=point["evidence"])
+    if kind == "rule":
+        fields["rule"] = text
+    elif kind == "decision":
+        fields.update(date=day, status="accepted")
+    else:
+        fields.update(feedback=text)
+        fields["from"] = point["from"] or "unknown"
+    content = "---\n" + "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n" for key, value in fields.items()) + "---\n"
+    if kind == "decision":
+        content += text + "\n"
+    return content
 
 
 def apply(args, root):
@@ -200,34 +225,37 @@ def apply(args, root):
         refuse("expected an open candidate for this repository")
     point = points[0]
     kind, text = point["repo_kind"], args.text or point["proposal"]
-    if not text.strip() or len(text.splitlines()) != 1:
+    if not text.strip() or len(text.splitlines()) != 1 or text != text.rstrip("\r\n"):
         refuse("expected a single line of approved text")
-    if kind == "radar":
-        path = root / "review-radar.md"
-        if path.is_symlink() or path.exists() and (not regular(path) or path.stat().st_nlink != 1):
-            refuse("unsafe radar file")
-        previous = path.read_text() if path.exists() else "# Review radar\n"
-        if any(c["text"] == text and "/review-radar#" in c["id"] for c in checks(root, args.repo.split("/")[1])):
-            refuse("radar line already exists")
-        line = f"\n- {text} (seen: {point['seen']})"
-        return {path: radar_text(previous, line, point["evidence"])}, {"id": args.key}
-    folder = {"rule": "rules", "decision": "decisions", "feedback": "feedback"}[kind]
-    path = root / folder / (args.key + ".md")
-    if path.parent.is_symlink() or os.path.lexists(path):
-        refuse("note path is unsafe or already exists")
-    fields = dict(tags=point["tags"], paths=point["paths"], seen=point["seen"], first=point["first"][:10],
-                  last=point["last"][:10], links=point["evidence"])
-    if kind == "rule":
-        fields["rule"] = text
-    elif kind == "decision":
-        fields.update(date=TODAY, status="accepted")
-    else:
-        fields.update(feedback=text)
-        fields["from"] = point["from"] or "unknown"
-    content = "---\n" + "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n" for key, value in fields.items()) + "---\n"
-    if kind == "decision":
-        content += text + "\n"
-    return {path: content}, {"id": args.key}
+    if not isinstance(point["evidence"], list) or not point["evidence"] or not all(
+            isinstance(link, str) and LINK.fullmatch(link) for link in point["evidence"]):
+        refuse("expected one link per item of repository evidence")
+    folder = {"rule": "rules", "decision": "decisions", "feedback": "feedback", "radar": ""}[kind]
+    path = root / folder / (args.key + ".md") if folder else root / "review-radar.md"
+    if path.parent.is_symlink() or path.is_symlink() or path.exists() and (not regular(path) or path.stat().st_nlink != 1):
+        refuse("unsafe candidate file")
+    previous = "# Review radar\n"
+    if path.exists():
+        # A previous commit may have succeeded before learn-decide failed. Verify the whole edit on retry.
+        vault = root.parent.parent
+        name = str(path.relative_to(vault))
+        subject = f"adorno: apply {args.key}"
+        record = git(vault, "log", "-1", "--format=%H%n%ct%n%s", f"--grep=^{subject}$", "--", name)
+        if record:
+            sha, stamp, message = record.split("\n", 2)
+            day = datetime.fromtimestamp(int(stamp), timezone.utc).date().isoformat()
+            if kind == "radar":
+                previous = git(vault, "show", f"{sha}^:{name}", check=False) or previous
+            expected = candidate_text(point, text, previous, day)
+            if (message != subject or git(vault, "show", f"{sha}:{name}") != expected.rstrip("\n")
+                    or path.read_text() != expected):
+                refuse("prior apply differs from this approval or the current note")
+            return {}, {"id": args.key, "commit": sha}
+        if kind != "radar" or any(c["text"] == text and "/review-radar#" in c["id"]
+                                  for c in checks(root, args.repo.split("/")[1])):
+            refuse("note or radar line already exists")
+        previous = path.read_text()
+    return {path: candidate_text(point, text, previous, TODAY)}, {"id": args.key}
 
 
 def inventory(args, root, repo):
@@ -248,7 +276,9 @@ def inventory(args, root, repo):
             continue
         if entry["seen"] >= 3:
             promotions.append(dict(entry, paths=fields.get("paths", []), severity="major"))
-        if fields.get("seen") == "1" and entry["last"] and max(date.fromisoformat(entry["last"]), since) < cutoff:
+        last = fields.get("last")
+        if (fields.get("seen") == "1" and last and fields.get("first", last) <= last
+                and max(date.fromisoformat(last), since) < cutoff):
             purged.append(entry["id"])
             changes[path] = None
     archive = root / "review-radar-archive.md"
@@ -256,10 +286,10 @@ def inventory(args, root, repo):
         lines = archive.read_text().splitlines(keepends=True)
         retained = []
         for n, line in enumerate(lines, 1):
-            match = re.fullmatch(r"- .+ \(seen: 1\) \(last: (\d{4}-\d\d-\d\d)\)", line.rstrip())
-            if match and "promoted:" not in line:
+            match = re.fullmatch(r"- (.+) \(seen: 1\) \(last: (\d{4}-\d\d-\d\d)\)", line.rstrip())
+            if match and not re.search(r"\b(?:seen|last|promoted)\s*:", match[1], re.I):
                 try:
-                    if max(date.fromisoformat(match[1]), since) < cutoff:
+                    if max(date.fromisoformat(match[2]), since) < cutoff:
                         purged.append(f"{repo}/review-radar-archive#{n}")
                         continue
                 except ValueError:
@@ -339,7 +369,7 @@ def main():
         command.add_argument("--days", type=int, default=90)
         command.add_argument("--since")
     args = parser.parse_args()
-    if hasattr(args, "evidence") and not re.fullmatch(r"https?://[^\s<>]+", args.evidence):
+    if hasattr(args, "evidence") and not LINK.fullmatch(args.evidence):
         parser.error("expected a single evidence link")
     if args.verb == "propose" and (not args.text.strip() or not all(t.strip() for t in args.tags.split(","))):
         parser.error("expected text and nonempty tags")
@@ -350,12 +380,15 @@ def main():
         os.environ.pop(key, None)
     if args.verb == "list":
         return inventory(args, configuration(args.repo)[1], args.repo.split("/")[1])[1]
-    run = active_run(args)
-    if not run:
-        return {"changed": False, "reason": "dry run or untrusted workspace"}
-    vault, root, branch = configuration(args.repo)
+    if not (HOME / "runs").is_dir():
+        refuse("expected an active run", 5)
+    # run-end takes this lock before withdrawing the grant. Validate only after acquiring it.
     with (HOME / "runs/repo-note.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        run = active_run(args)
+        if not run:
+            return {"changed": False, "reason": "dry run or untrusted workspace"}
+        vault, root, branch = configuration(args.repo)
         if args.verb == "propose":
             if not args.learn_diff or args.kind != "radar":
                 return propose(args)
@@ -374,8 +407,6 @@ def main():
         if changes:
             message = f"adorno: {args.verb} {result['id']}"
             result["commit"] = commit(vault, branch, changes, message)
-            if args.verb == "apply":
-                subprocess.check_output([CANDIDATES / "learn-decide", args.key, "accepted"])
             if args.verb == "seen" and run["workflow"] != LEARN:
                 journal = Path(run["journal"])
                 journal.mkdir(mode=0o700, exist_ok=True)
@@ -383,6 +414,13 @@ def main():
                 tmp = journal / f".memory-seen.{os.getpid()}"
                 tmp.write_text(json.dumps(receipt))
                 tmp.replace(journal / "memory-seen.json")
+        if args.verb == "apply":
+            try:
+                subprocess.check_output([CANDIDATES / "learn-decide", args.key, "accepted"])
+            except (OSError, subprocess.CalledProcessError):
+                print(json.dumps(dict(result, decision="pending")))
+                refuse("vault commit succeeded, retry the same apply to record acceptance", 1)
+            result["decision"] = "accepted"
         return result
 
 

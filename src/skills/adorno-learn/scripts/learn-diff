@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Usage: learn-diff review owner/repo#N REVIEW_FINAL | replies owner/repo#N REPLIES_DIR
+# Usage: learn-diff [--run ID] review owner/repo#N REVIEW_FINAL | replies owner/repo#N REPLIES_DIR
 set -euo pipefail
 . "$(dirname "$0")/_lib.sh"
 here="$(cd "$(dirname "$0")" && pwd)"
 fetch="$here/../../adorno-github/scripts/pr-learn-fetch"
+run=()
+if [ "${1:-}" = --run ]; then
+  [ -n "${2:-}" ] || die "expected a run ID" 2
+  run=(--run "$2"); shift 2
+fi
 [ "$#" = 3 ] || die "expected review owner/repo#N REVIEW_FINAL | replies owner/repo#N REPLIES_DIR" 2
 mode="$1" ref="$2" src="$3"
 if [ "$mode" = review ]; then
@@ -37,7 +42,7 @@ elif [ "$mode" = replies ]; then
   # GitHub has no parent on general comments. Only an explicit receipt can associate one with a draft.
   changes="$(jq -cs --arg ref "$ref" --slurpfile feedback "$feedback" --slurpfile posted "$posted" '
     .[0].comments as $comments | ($posted[0] // {}) as $urls | ($feedback[0] // {}) as $f
-    | if $f.repo and ($f.repo+"#"+($f.pr.number|tostring)) != $ref then error("feedback belongs to a different PR") else . end
+    | if $f.repo and ($f.repo+"#"+($f.pr.number|tostring)|ascii_downcase) != ($ref|ascii_downcase) then error("feedback belongs to a different PR") else . end
     | INDEX($f.threads[]?; .id) as $threads
     | (.[1:] | INDEX(.item)) as $drafts
     | reduce (($drafts + $urls) | keys[]) as $item ({kept:[],added:[],dropped:[],reworded:[]};
@@ -59,14 +64,19 @@ known="$("$here/learn-list" --all)"
 notes="$(jq -cs -f "$here/learn-diff.jq" <<<"$known
 $changes")"
 if [ "$(jq -r .dryRun <<<"$data")" != true ]; then
+  # Profile and repository evidence have separate keys. A refused capture can be retried on its own.
+  jq -r '.[] | [.key,.kind,.target,.observation,.proposal,.evidence[0],.occurrence] | @tsv' <<<"$notes" |
+    while IFS=$'\t' read -r key kind target observation proposal evidence id; do
+      "$here/learn-note" --key "$key" --kind "$kind" --target "$target" --observation "$observation" \
+        --proposal "$proposal" --evidence "$evidence" --strength inferred --learn-diff "$id" >/dev/null
+    done
   # Feedback comes from the previous review:received snapshot. The comparison fetch only contains our own posts.
-  registry="$HOME/.adorno/registry.json"
-  if [ -f "$registry" ] && jq -e '.defaults.owner.memory' "$registry" >/dev/null; then
+  if jq -e '.repoCapture == true' <<<"$data" >/dev/null; then
     jq -j --arg mode "$mode" --arg ref "$ref" --slurpfile feedback "${feedback:-/dev/null}" '
       if $mode == "review" then .added[] | .kind="radar"
       else $feedback[0] as $f
         | select($f.pr.mine == true and $f.pr.crossRepository != true and $f.viewer and
-                 ($f.repo+"#"+($f.pr.number|tostring)) == $ref)
+                 ($f.repo+"#"+($f.pr.number|tostring)|ascii_downcase) == ($ref|ascii_downcase))
         | (($f.threads[]? | .path as $path | .comments[] | .path=$path), $f.conversation[]?, $f.reviews[]?)
         | select(.author and .author != $f.viewer and .bot != true) | .kind="feedback"
       end
@@ -77,15 +87,10 @@ if [ "$(jq -r .dryRun <<<"$data")" != true ]; then
       | select(all(.[]; type=="string" and (index("\u0000")==null))) | .[] + "\u0000"' <<<"$changes" |
       while IFS= read -r -d '' kind && IFS= read -r -d '' body && IFS= read -r -d '' url &&
         IFS= read -r -d '' author && IFS= read -r -d '' path; do
-        "$here/../../adorno-memory/scripts/repo-note" propose "$kind" "${ref%#*}" --text="$body" \
+        "$here/../../adorno-memory/scripts/repo-note" ${run[@]+"${run[@]}"} propose "$kind" "${ref%#*}" --text="$body" \
           --tags "$kind" --evidence="$url" --from="$author" --path="$path" --learn-diff "${ref##*#}" >/dev/null
       done
   fi
-  jq -r '.[] | [.key,.kind,.target,.observation,.proposal,.evidence[0],.occurrence] | @tsv' <<<"$notes" |
-    while IFS=$'\t' read -r key kind target observation proposal evidence id; do
-      "$here/learn-note" --key "$key" --kind "$kind" --target "$target" --observation "$observation" \
-        --proposal "$proposal" --evidence "$evidence" --strength inferred --learn-diff "$id" >/dev/null
-    done
 fi
 jq -s '.[0] + {candidates:.[1]}' <<<"$changes
 $notes"

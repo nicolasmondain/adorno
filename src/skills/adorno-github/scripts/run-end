@@ -40,7 +40,21 @@ journal="$(jq -r '.journal // empty' "$f")"
 if journal_on && [ -d "$journal" ]; then
   ( umask 077; python3 "$JOURNAL_PY" enrich "$id" >/dev/null 2>>"$journal/enrich.log" </dev/null & )
 fi
-rm "$f"  # only one concurrent run-end can consume this grant
+# Wait for an authorized writer's receipt. A queued writer rechecks this grant under the same lock.
+memory_lock="$(kit_home)/runs/repo-note.lock"
+if [ -f "$memory_lock" ] || jq -e '.defaults.owner.memory' "$REGISTRY" >/dev/null; then
+  python3 -IS - "$memory_lock" "$f" <<'PY'
+import fcntl
+import os
+import sys
+
+with open(sys.argv[1], "a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    os.unlink(sys.argv[2])
+PY
+else
+  rm "$f"
+fi
 
 dir="$(jq -r '.dir' <<<"$run")"
 ended="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -100,7 +114,8 @@ if [ -n "$journal" ] && [ "$journal/.." -ef "$(kit_home)/runs" ] && [ ! -L "$jou
       select(length == 1) | .[0] as $seen
       | $grant | select(.id == $id and .session == $s and .expires > now and .dry_run == false
           and (.mode | IN("auto","draft","pending","comment")) and (.level | IN("L2","L3"))
-          and .workflow != "workflow:repo:learn" and (.repos | index($seen.repo)) != null
+          and .workflow != "workflow:repo:learn"
+          and (.repos | map(ascii_downcase) | index($seen.repo | ascii_downcase)) != null
           and $seen.run == .id and (.untrusted != true))
       | $seen + {dir:.dir}' "$receipt")"; then
     memory="$(ADORNO_MEMORY_SEEN="$seen" "$ADORNO_GITHUB_DIR/../../adorno-memory/scripts/memory-sync" push)" \

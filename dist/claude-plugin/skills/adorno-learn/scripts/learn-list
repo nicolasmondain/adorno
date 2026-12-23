@@ -23,7 +23,7 @@ done
 f="$HOME/.adorno/learn/candidates.json"
 [ -f "$f" ] || { echo "[]"; exit 0; }
 jq --arg m "$mode" --arg b "$by_file" --arg k "$key" --arg repo "$repo" '[.[]
-  | select(if $repo == "" then .kind != "repo" else .kind == "repo" and .target == $repo end)
+  | select(if $repo == "" then .kind != "repo" else .kind == "repo" and (.target|ascii_downcase) == ($repo|ascii_downcase) end)
   | select($m == "--all" or .status == "pending" or .status == "later")
   | select($m != "--key" or .key == $k)
   | select($m != "--ready" or ((.status == "pending") and (.strength == "explicit" or .seen >= 2)))]

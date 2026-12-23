@@ -24,7 +24,7 @@ git -C "$vault" add repos
 git -C "$vault" commit -qm base
 git clone -q --bare "$vault" remote.git
 git -C "$vault" remote add origin "$tmp/remote.git"
-jq -n --arg root "$vault" '{defaults:{owner:{memory:$root,memory_branch:"memory"}},
+jq -n --arg root "$vault" '{defaults:{max_level:"L3",owner:{memory:$root,memory_branch:"memory"}},
   repos:{"example/app":{base:"main"},"example/other":{base:"main"}}}' >"$HOME/.adorno/registry.json"
 git init -q target
 cd target
@@ -48,6 +48,18 @@ echo "repo-note scopes writes to a trusted active run"
 reject 5 seen proof
 id="$(begin pr:review pending)"
 journal="$(jq -er .journal "$HOME/.adorno/runs/active/$id.json")"
+registry="$HOME/.adorno/registry.json"
+cp "$registry" "$tmp/registry"
+cp "$file" "$tmp/untouched"
+tip="$(git -C "$vault" rev-parse HEAD)"
+for level in L0 L1; do
+  jq --arg level "$level" '.repos["example/app"].max_level=$level' "$tmp/registry" >"$registry"
+  reject 5 seen restricted
+  cmp "$file" "$tmp/untouched"
+  [ "$(git -C "$vault" rev-parse HEAD)" = "$tip" ]
+  [ ! -e "$journal/memory-seen.json" ]
+done
+cp "$tmp/registry" "$registry"
 touch .git/adorno-untrusted
 seen proof | jq -e '.changed == false'
 rm .git/adorno-untrusted
@@ -61,14 +73,20 @@ seen proof | jq -e '.changed == false'
 "$ghs/run-end" "$report" "done" >/dev/null
 other="$(begin pr:watch auto)"
 reject 5 seen proof
-"$ghs/run-end" "$other" "done" >/dev/null
 [ ! -e "$journal/memory-seen.json" ]
 echo staged >"$vault/own"
 git -C "$vault" add own
 echo unstaged >"$vault/own"
 touch "$vault/new"
 git -C "$vault" status --porcelain >"$tmp/status"
-seen proof | jq -e '.changed and .seen == 3'
+"$note" --run "$other" seen EXAMPLE/App "$rule" --evidence https://example.org/proof | jq -e '.changed and .seen == 3'
+[ ! -e "$journal/memory-seen.json" ]
+: >"$tmp/trace"
+GIT_TRACE="$tmp/trace" "$ghs/run-end" "$id" "done" | jq -e 'has("memory") | not'
+if grep -q 'built-in: git push ' "$tmp/trace"; then exit 1; fi
+id="$other"
+journal="$(jq -er .journal "$HOME/.adorno/runs/active/$id.json")"
+jq -e '.repo=="example/app"' "$journal/memory-seen.json"
 seen proof | jq -e '.changed == false'
 [ "$(git -C "$vault" log -1 --format=%s)" = "adorno: seen $rule" ]
 [ "$(git -C "$vault" diff-tree --no-commit-id --name-only -r HEAD)" = repos/app/rules/refund.md ]
@@ -120,11 +138,11 @@ for kind in rule decision feedback radar; do
     --evidence https://example.org/1 | jq -e --arg k "$kind" \
     '.kind == "repo" and .target == "example/app" and .repo_kind==$k and .seen == 1'
 done
-"$note" propose rule example/app --text 'Check "rule" here.' --tags billing,money --evidence https://example.org/1 |
+"$note" propose rule Example/APP --text 'Check "rule" here.' --tags billing,money --evidence https://example.org/1 |
   jq -e '.seen == 1'
 "$note" propose rule example/app --text 'Check "rule" here.' --tags billing,money --evidence https://example.org/2 |
   jq -e '.seen == 2'
-"$learn/learn-list" --repo example/app --ready | jq -e 'map(.repo_kind)==["rule"]'
+"$learn/learn-list" --repo EXAMPLE/app --ready | jq -e 'map(.repo_kind)==["rule"]'
 "$learn/learn-list" --all | jq -e '.==[]'
 git -C "$vault" status --porcelain | cmp "$tmp/status" -
 [ "$(git -C "$vault" rev-parse HEAD)" = "$tip" ]
@@ -165,6 +183,44 @@ grep -q '^severity: major$' "$app/rules/$key.md"
 [ ! -e "$app/rules/$key.md" ]
 git -C "$vault" status --porcelain | cmp "$tmp/status" -
 
+echo "recover a committed apply after the separate candidate decision failed"
+broken="$tmp/broken"
+mkdir -p "$broken/adorno-learn/scripts"
+cp -R "$skills/adorno-memory" "$broken/"
+ln -s "$skills/adorno-github" "$broken/adorno-github"
+ln -s "$learn/learn-list" "$broken/adorno-learn/scripts/learn-list"
+printf '%s\n' '#!/bin/sh' 'exit 1' >"$broken/adorno-learn/scripts/learn-decide"
+chmod +x "$broken/adorno-learn/scripts/learn-decide"
+for kind in rule radar; do
+  key="$("$note" propose "$kind" Example/App --text "Recover $kind." --tags recovery \
+    --evidence https://example.org/recovery | jq -er .key)"
+  tip="$(git -C "$vault" rev-parse HEAD)"
+  rc=0
+  "$broken/adorno-memory/scripts/repo-note" apply "$key" >"$tmp/failure" 2>"$tmp/error" || rc=$?
+  [ "$rc" = 1 ] && [ -s "$tmp/error" ] || exit 1
+  applied="$(git -C "$vault" rev-parse HEAD)"
+  jq -e --arg sha "$applied" '.changed and .commit==$sha and .decision=="pending"' "$tmp/failure"
+  jq -e --arg key "$key" '.[$key].status=="pending"' "$state"
+  reject 4 "$note" apply "$key" --text "Different approval"
+  "$note" apply "$key" | jq -e --arg sha "$applied" '.changed==false and .commit==$sha and .decision=="accepted"'
+  [ "$(git -C "$vault" rev-list --count "$tip..HEAD")" = 1 ]
+  jq -e --arg key "$key" '.[$key].status=="accepted"' "$state"
+done
+echo "existing content alone does not establish a prior apply"
+key="$("$note" propose rule example/app --text 'Foreign rule.' --tags recovery --evidence https://example.org/foreign | jq -er .key)"
+echo 'Other work' >"$app/rules/$key.md"
+git -C "$vault" add repos
+git -C "$vault" commit -qm unrelated --only -- repos
+tip="$(git -C "$vault" rev-parse HEAD)"
+reject 4 "$note" apply "$key"
+key="$("$note" propose radar example/app --text 'Check the rounding mode.' --tags recovery --evidence https://example.org/foreign | jq -er .key)"
+reject 4 "$note" apply "$key"
+"$learn/learn-note" --kind repo --repo-kind radar --target EXAMPLE/APP --key bad-proof \
+  --observation "observation" --proposal "One approved check" --evidence $'https://example.org/1\n- second check' >/dev/null
+reject 4 "$note" apply bad-proof
+jq -e '.["bad-proof"].status=="pending"' "$state"
+[ "$(git -C "$vault" rev-parse HEAD)" = "$tip" ]
+
 echo "repo-note purges only known singletons past the cutoff"
 ago() { jq -nr --argjson days "$1" 'now - $days * 86400 | strftime("%Y-%m-%d")'; }
 for days in 89 90 91; do
@@ -173,29 +229,46 @@ done
 sed 's/^seen: 1/seen: 2/' "$app/rules/d91.md" >"$app/rules/double.md"
 sed 's/^rule: .*/rule: Held./' "$app/rules/d91.md" | awk 'NR==3 { print "promoted: adorno" } { print }' >"$app/rules/held.md"
 sed '/^last:/d' "$app/rules/d91.md" >"$app/rules/unknown.md"
+sed 's/^last:/date:/' "$app/rules/d91.md" >"$app/rules/date-only.md"
+sed "s/^rule: .*/first: $(ago 12)/" "$app/rules/d91.md" | awk 'NR==2 {print "rule: Reversed."} {print}' >"$app/rules/reversed.md"
 echo invalid >"$app/rules/bad.md"
 archive="$app/review-radar-archive.md"
 printf '%s\n' '# Archive' "- Old (seen: 1) (last: $(ago 91))" "- Keep (seen: 1) (last: $(ago 90))" \
-  '- No date (seen: 1)' '- Unknown (seen: 1) (last: 2020-13-40)' '- Held (seen: 2) (last: 2020-01-01)' >"$archive"
+  '- No date (seen: 1)' '- Unknown (seen: 1) (last: 2020-13-40)' '- Held (seen: 2) (last: 2020-01-01)' \
+  '- Ambiguous (seen: 2) (seen: 1) (last: 2020-01-01)' '- Two (last: 2099-01-01) (seen: 1) (last: 2020-01-01)' >"$archive"
+sed '2d' "$archive" >"$tmp/retained"
 git -C "$vault" add repos
 git -C "$vault" commit -qm ages --only -- repos
 tip="$(git -C "$vault" rev-parse HEAD)"
 reject 2 "$note" purge example/app --days -5
 "$note" purge example/app --since "$(ago 30)" | jq -e '.purged == []'
 [ "$(git -C "$vault" rev-parse HEAD)" = "$tip" ]
+"$note" list example/app | jq -e '.purge == ["app/rules#d91","app/review-radar-archive#2"]'
 "$note" purge example/app --days 90 | jq -e '.purged == ["app/rules#d91","app/review-radar-archive#2"]'
 [ "$(git -C "$vault" rev-list --count "$tip..HEAD")" = 1 ]
 [ ! -e "$app/rules/d91.md" ]
-for name in d89 d90 double held unknown bad; do [ -f "$app/rules/$name.md" ]; done
-[ "$(wc -l <"$archive" | tr -d ' ')" = 5 ]
-if grep -q '^. Old' "$archive"; then exit 1; fi
+for name in d89 d90 double held unknown bad date-only reversed; do
+  git -C "$vault" show "$tip:repos/app/rules/$name.md" | cmp "$app/rules/$name.md" -
+done
+cmp "$archive" "$tmp/retained"
 git -C "$vault" status --porcelain | cmp "$tmp/status" -
-"$ghs/run-end" "$id" "done" | jq -e 'has("memory") | not'
+GIT_TRACE="$tmp/batch" "$skills/adorno-memory/scripts/memory-sync" push | jq -e '.pushed'
+GIT_TRACE="$tmp/batch" "$ghs/run-end" "$id" "done" | jq -e 'has("memory") | not'
+[ "$(grep -c 'built-in: git push ' "$tmp/batch")" = 1 ]
+[ "$(git -C "$tmp/remote.git" rev-parse memory)" = "$(git -C "$vault" rev-parse HEAD)" ]
 
 echo "unattended learning inspects only the two read-only lists"
+awk '/learn-list --repo owner\/repo --ready/ {listing=NR}
+     /--unattended.*stops after listing/ {stop=NR}
+     /Apply only the owner/ {approval=NR}
+     /apply KEY/ {apply=NR}
+     /memory-sync push/ {sync=NR; n++}
+     END {exit !(listing && listing<stop && stop<approval && approval<apply && apply<sync && n==1)}' \
+  "$root/dist/claude-plugin/commands/adorno-repo-learn.md"
 git -C "$vault" restore --staged -- own
 mv "$vault/own" "$tmp/own"
 mv "$vault/new" "$tmp/new"
+git -C "$vault" commit -qm unrelated --allow-empty
 cp "$state" "$tmp/candidates"
 tip="$(git -C "$vault" rev-parse HEAD)"
 remote="$(git -C "$tmp/remote.git" rev-parse memory)"
@@ -207,3 +280,86 @@ cmp "$state" "$tmp/candidates"
 [ "$(git -C "$tmp/remote.git" rev-parse memory)" = "$remote" ]
 [ "$(git -C "$vault" rev-list --count "$remote..HEAD")" -gt 0 ]
 echo "ok repo-note status, candidate decisions, purge and unattended command sequence"
+
+echo "run-end and repo-note coordinate both orders without a timing assumption"
+python3 -BS - "$skills" "$tmp" <<'PY'
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from unittest.mock import patch
+
+skills, tmp = map(Path, sys.argv[1:])
+sys.path.insert(0, str(skills / "adorno-memory/scripts"))
+import repo_note
+
+github = skills / "adorno-github/scripts"
+trace = tmp / "race"
+repo = "example/app"
+flock = fcntl.flock
+commit = repo_note.commit
+
+
+def begin():
+    grant = json.loads(subprocess.check_output([github / "run-begin", "--workflow", "workflow:pr:review",
+                                               "--mode", "pending", "--level", "L3", "--repo", repo]))
+    sys.argv = ["repo-note", "--run", grant["id"], "seen", repo, "app/rules#refund", "--evidence",
+                "https://example.org/" + grant["id"]]
+    return grant
+
+
+def close():
+    return subprocess.Popen(["/bin/bash", "-x", github / "run-end", grant["id"], "done"],
+                            env=dict(os.environ, GIT_TRACE=str(trace)), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+
+
+def ended(process):
+    out, err = process.communicate(timeout=20)
+    assert process.returncode == 0, err
+    result = json.loads(out)
+    assert result["usage"] and result["ended"] == grant["id"]
+    assert not (Path.home() / ".adorno/runs/active" / (grant["id"] + ".json")).exists()
+    return result
+
+
+def delayed_entry(lock, flags):
+    # The writer reached its lock but run-end gets there first.
+    assert "memory" not in ended(close())
+    return flock(lock, flags)
+
+
+grant = begin()
+tip = repo_note.git(tmp / "vault", "rev-parse", "HEAD")
+with patch.object(fcntl, "flock", delayed_entry):
+    try:
+        repo_note.main()
+    except SystemExit as error:
+        assert error.code == 5
+    else:
+        raise AssertionError("late write after grant withdrawal")
+assert repo_note.git(tmp / "vault", "rev-parse", "HEAD") == tip
+assert not (Path(grant["journal"]) / "memory-seen.json").exists()
+
+
+def closing_during_commit(*args):
+    global process
+    process = close()
+    # Synchronize on the actual grant-withdrawal subprocess, before the writer publishes the receipt.
+    for line in process.stderr:
+        if "python3 -IS -" in line and grant["id"] + ".json" in line:
+            break
+    else:
+        raise AssertionError("run-end did not reach the writer lock")
+    return commit(*args)
+
+
+grant = begin()
+with patch.object(repo_note, "commit", closing_during_commit):
+    written = repo_note.main()
+assert ended(process)["memory"]["pushed"]
+assert trace.read_text().count("built-in: git push ") == 1
+assert repo_note.git(tmp / "remote.git", "rev-parse", "memory") == written["commit"]
+PY
