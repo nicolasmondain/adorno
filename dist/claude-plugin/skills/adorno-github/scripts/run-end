@@ -25,33 +25,46 @@ while [ $# -gt 0 ]; do
   esac
 done
 f="$(runs_dir)/$id.json"
-[ -f "$f" ] || die "no active run $id (already ended or expired)" "$E_USAGE"
+inactive="no active run $id (already ended or expired)"
+[ -f "$f" ] || die "$inactive" "$E_USAGE"
 case "${outcome:=ended}" in
   done|draft|stopped|failed|ended) ;;
   *) log "OUTCOME '$outcome' is not done, draft, stopped, failed or ended: recorded as ended, the run closed all the same"
      outcome=ended rc="$E_USAGE" ;;
 esac
-run="$(cat "$f")"
+run="$(cat "$f")" || die "$inactive" "$E_USAGE"
 trap - EXIT  # run.end is this script's event: on exit, its grant is gone and the call would land in another run
-journal_event run.end "$(jq --arg o "$outcome" '{workflow, outcome: $o}' "$f")" --run "$id"
+journal_event run.end "$(jq --arg o "$outcome" '{workflow, outcome: $o}' <<<"$run")" --run "$id"
 # what the hooks do not carry (models, tokens) is read from the session's transcripts, without making run-end wait;
 # what goes wrong is said in the journal's enrich.log, and `journal.py enrich ID` runs it again
-journal="$(jq -r '.journal // empty' "$f")"
+journal="$(jq -r '.journal // empty' <<<"$run")"
 if journal_on && [ -d "$journal" ]; then
   ( umask 077; python3 "$JOURNAL_PY" enrich "$id" >/dev/null 2>>"$journal/enrich.log" </dev/null & )
 fi
 # Wait for an authorized writer's receipt. A queued writer rechecks this grant under the same lock.
+memory=null
 memory_lock="$(kit_home)/runs/repo-note.lock"
 if [ -f "$memory_lock" ] || jq -e '.defaults.owner.memory' "$REGISTRY" >/dev/null; then
-  python3 -IS - "$memory_lock" "$f" <<'PY'
+  if ! python3 -IS - "$memory_lock" "$f" <<'PY'
 import fcntl
 import os
 import sys
 
-with open(sys.argv[1], "a") as lock:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    os.unlink(sys.argv[2])
+try:
+    with open(sys.argv[1], "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        os.unlink(sys.argv[2])
+except OSError:
+    sys.exit(1)
 PY
+  then
+    # Only the closer that removes the grant may record usage or publish.
+    [ -f "$f" ] || die "$inactive" "$E_USAGE"
+    rm "$f"
+    reason="repo-note lock unavailable, memory push skipped"
+    log "$reason"
+    memory="$(jq -cn --arg reason "$reason" '{pushed:false,reason:$reason}')"
+  fi
 else
   rm "$f"
 fi
@@ -106,9 +119,8 @@ line="Cost: $(jq -r '.summary' <<<"$usage")"
 [ -z "$status" ] || printf '\n%s\n' "${notice:+$notice$'\n'}$line" >>"$status"
 
 # The private receipt belongs to this grant, never to the workspace or to the most recent run.
-memory=null
 receipt="$journal/memory-seen.json"
-if [ -n "$journal" ] && [ "$journal/.." -ef "$(kit_home)/runs" ] && [ ! -L "$journal" ] \
+if [ "$memory" = null ] && [ -n "$journal" ] && [ "$journal/.." -ef "$(kit_home)/runs" ] && [ ! -L "$journal" ] \
     && [ -f "$receipt" ] && [ ! -L "$receipt" ]; then
   if seen="$(jq -ecs --arg id "$id" --arg s "$(session_id)" --argjson grant "$run" '
       select(length == 1) | .[0] as $seen
@@ -123,10 +135,10 @@ if [ -n "$journal" ] && [ "$journal/.." -ef "$(kit_home)/runs" ] && [ ! -L "$jou
   else
     memory='{"pushed":false,"reason":"receipt does not match a trusted write in this session"}'
   fi
-  if [ -n "$status" ]; then
-    jq -r 'select(.pushed == false) | "Memory: " + (if .ahead != null then "\(.ahead) pending, " else "" end) + .reason' \
-      <<<"$memory" >>"$status"
-  fi
+fi
+if [ "$memory" != null ] && [ -n "$status" ]; then
+  jq -r 'select(.pushed == false) | "Memory: " + (if .ahead != null then "\(.ahead) pending, " else "" end) + .reason' \
+    <<<"$memory" >>"$status"
 fi
 jq --arg line "$line" --arg notice "$notice" --arg status "$status" --arg usage_file "$usage_file" --argjson memory "$memory" \
   '{ended: .id, workflow, dir, usage_file: $usage_file, usage: $line, status: (if $status == "" then null else $status end)}

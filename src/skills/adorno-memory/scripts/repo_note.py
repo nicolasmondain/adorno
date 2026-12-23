@@ -26,9 +26,10 @@ def refuse(reason, code=4):
     sys.exit(code)
 
 
-def git(directory, *args, check=True):
-    return subprocess.run(["git", "-C", directory, "-c", "core.hooksPath=/dev/null", "--literal-pathspecs", *args],
-                          check=check, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True).stdout.rstrip("\n")
+def git(directory, *args, check=True, raw=False):
+    output = subprocess.run(["git", "-C", directory, "-c", "core.hooksPath=/dev/null", "--literal-pathspecs", *args],
+                            check=check, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=not raw).stdout
+    return output if raw else output.rstrip("\n")
 
 
 def untrusted(workspace):
@@ -94,12 +95,16 @@ def branch_check(vault, branch):
         refuse("check out owner.memory_branch in the configured vault first", 3)
 
 
-def commit(vault, branch, changes, message):
-    """Only clean target paths. Leave the owner's index and worktree outside this pathspec alone."""
-    names = [str(p.relative_to(vault)) for p in changes]
+def clean_targets(vault, names):
     if (git(vault, "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *names)
             or any(not row.startswith("H ") for row in git(vault, "ls-files", "-v", "--", *names).splitlines())):
         refuse("a target path has local changes")
+
+
+def commit(vault, branch, changes, message):
+    """Only clean target paths. Leave the owner's index and worktree outside this pathspec alone."""
+    names = [str(p.relative_to(vault)) for p in changes]
+    clean_targets(vault, names)
     branch_check(vault, branch)
     originals = {p: p.read_bytes() if p.exists() else None for p in changes}
     try:
@@ -201,7 +206,9 @@ def candidate_text(point, text, previous, day):
     kind = point["repo_kind"]
     if kind == "radar":
         line = f"\n- {text} (seen: {point['seen']})"
-        return radar_text(previous, line, point["evidence"], day)
+        # Match the original read_text rendering for both worktree and parent bytes.
+        prior = previous.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        return radar_text(prior, line, point["evidence"], day)
     fields = dict(tags=point["tags"], paths=point["paths"], seen=point["seen"], first=point["first"][:10],
                   last=point["last"][:10], links=point["evidence"])
     if kind == "rule":
@@ -234,27 +241,30 @@ def apply(args, root):
     path = root / folder / (args.key + ".md") if folder else root / "review-radar.md"
     if path.parent.is_symlink() or path.is_symlink() or path.exists() and (not regular(path) or path.stat().st_nlink != 1):
         refuse("unsafe candidate file")
-    previous = "# Review radar\n"
+    previous = b"# Review radar\n"
+    # A previous commit may have succeeded before learn-decide failed, even if later reverted.
+    vault = root.parent.parent
+    name = str(path.relative_to(vault))
+    subject = f"adorno: apply {args.key}"
+    head = git(vault, "rev-parse", "--verify", "HEAD", check=False)
+    record = head and git(vault, "log", "-1", "--format=%H%n%ct%n%P%n%s", f"--grep=^{subject}$", head, "--", name)
+    if record:
+        clean_targets(vault, [name])
+        sha, stamp, parents, message = record.split("\n", 3)
+        day = datetime.fromtimestamp(int(stamp), timezone.utc).date().isoformat()
+        if kind == "radar" and parents and git(vault, "ls-tree", f"{sha}^", "--", name):
+            previous = git(vault, "cat-file", "blob", f"{sha}^:{name}", raw=True)
+        expected = candidate_text(point, text, previous, day).encode("utf-8")
+        if (message != subject or not path.exists() or path.read_bytes() != expected
+                or git(vault, "cat-file", "blob", f"{sha}:{name}", raw=True) != expected
+                or git(vault, "cat-file", "blob", f"HEAD:{name}", raw=True) != expected):
+            refuse("prior apply differs from this approval or the current note")
+        return {}, {"id": args.key, "commit": sha}
     if path.exists():
-        # A previous commit may have succeeded before learn-decide failed. Verify the whole edit on retry.
-        vault = root.parent.parent
-        name = str(path.relative_to(vault))
-        subject = f"adorno: apply {args.key}"
-        record = git(vault, "log", "-1", "--format=%H%n%ct%n%s", f"--grep=^{subject}$", "--", name)
-        if record:
-            sha, stamp, message = record.split("\n", 2)
-            day = datetime.fromtimestamp(int(stamp), timezone.utc).date().isoformat()
-            if kind == "radar":
-                previous = git(vault, "show", f"{sha}^:{name}", check=False) or previous
-            expected = candidate_text(point, text, previous, day)
-            if (message != subject or git(vault, "show", f"{sha}:{name}") != expected.rstrip("\n")
-                    or path.read_text() != expected):
-                refuse("prior apply differs from this approval or the current note")
-            return {}, {"id": args.key, "commit": sha}
         if kind != "radar" or any(c["text"] == text and "/review-radar#" in c["id"]
                                   for c in checks(root, args.repo.split("/")[1])):
             refuse("note or radar line already exists")
-        previous = path.read_text()
+        previous = path.read_bytes()
     return {path: candidate_text(point, text, previous, TODAY)}, {"id": args.key}
 
 

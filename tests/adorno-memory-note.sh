@@ -191,8 +191,24 @@ ln -s "$skills/adorno-github" "$broken/adorno-github"
 ln -s "$learn/learn-list" "$broken/adorno-learn/scripts/learn-list"
 printf '%s\n' '#!/bin/sh' 'exit 1' >"$broken/adorno-learn/scripts/learn-decide"
 chmod +x "$broken/adorno-learn/scripts/learn-decide"
-for kind in rule radar; do
-  key="$("$note" propose "$kind" Example/App --text "Recover $kind." --tags recovery \
+radar="$app/review-radar.md"
+for fixture in radar absent empty heading blank-lines crlf rule; do
+  echo "  retry $fixture"
+  kind=radar
+  case "$fixture" in
+    rule) kind=rule ;;
+    radar) ;;
+    absent) mv "$radar" "$tmp/original-radar" ;;
+    empty) : >"$radar" ;;
+    heading) printf '# Radar\n\n## Occurrences\n' >"$radar" ;;
+    blank-lines) printf '# Radar\n\n## Occurrences\n### prior\n\n' >"$radar" ;;
+    crlf) printf '# Radar\r\n- Check the rounding mode.\r\n\r\n## Occurrences\r\n### prior\r\n\r\n' >"$radar" ;;
+  esac
+  if [ "$fixture" != rule ] && [ "$fixture" != radar ]; then
+    git -C "$vault" add -A -- repos/app/review-radar.md
+    git -C "$vault" commit -qm "$fixture" --only -- repos/app/review-radar.md
+  fi
+  key="$("$note" propose "$kind" Example/App --text "Recover $fixture." --tags recovery \
     --evidence https://example.org/recovery | jq -er .key)"
   tip="$(git -C "$vault" rev-parse HEAD)"
   rc=0
@@ -202,10 +218,44 @@ for kind in rule radar; do
   jq -e --arg sha "$applied" '.changed and .commit==$sha and .decision=="pending"' "$tmp/failure"
   jq -e --arg key "$key" '.[$key].status=="pending"' "$state"
   reject 4 "$note" apply "$key" --text "Different approval"
+  target="$radar"
+  if [ "$kind" = rule ]; then target="$app/rules/$key.md"; fi
+  cp "$target" "$tmp/applied"
+  if [ "$kind" = rule ]; then
+    echo staged >"$target"
+    git -C "$vault" add -- "repos/app/rules/$key.md"
+    cp "$tmp/applied" "$target"
+    reject 4 "$note" apply "$key"
+    [ "$(git -C "$vault" show ":repos/app/rules/$key.md")" = staged ]
+    jq -e --arg key "$key" '.[$key].status=="pending"' "$state"
+    git -C "$vault" restore --staged -- "repos/app/rules/$key.md"
+    echo other >"$vault/other"
+    git -C "$vault" add other
+    git -C "$vault" commit -qm other --only -- other
+  fi
+  current="$(git -C "$vault" rev-parse HEAD)"
   "$note" apply "$key" | jq -e --arg sha "$applied" '.changed==false and .commit==$sha and .decision=="accepted"'
-  [ "$(git -C "$vault" rev-list --count "$tip..HEAD")" = 1 ]
+  [ "$(git -C "$vault" rev-parse HEAD)" = "$current" ]
+  [ "$(git -C "$vault" rev-list --count "$tip..HEAD" -- repos)" = 1 ]
+  cmp "$tmp/applied" "$target"
   jq -e --arg key "$key" '.[$key].status=="accepted"' "$state"
 done
+echo "a reverted apply cannot be accepted from a local copy"
+key="$("$note" propose rule example/app --text 'Reverted rule.' --tags recovery --evidence https://example.org/revert | jq -er .key)"
+rc=0
+"$broken/adorno-memory/scripts/repo-note" apply "$key" >"$tmp/failure" 2>"$tmp/error" || rc=$?
+[ "$rc" = 1 ]
+target="$app/rules/$key.md"
+mv "$target" "$tmp/reverted"
+git -C "$vault" commit -qm revert --only -- "repos/app/rules/$key.md"
+tip="$(git -C "$vault" rev-parse HEAD)"
+cp "$tmp/reverted" "$target"
+reject 4 "$note" apply "$key"
+cmp "$tmp/reverted" "$target"
+mv "$target" "$tmp/local"
+reject 4 "$note" apply "$key"
+jq -e --arg key "$key" '.[$key].status=="pending"' "$state"
+[ "$(git -C "$vault" rev-parse HEAD)" = "$tip" ]
 echo "existing content alone does not establish a prior apply"
 key="$("$note" propose rule example/app --text 'Foreign rule.' --tags recovery --evidence https://example.org/foreign | jq -er .key)"
 echo 'Other work' >"$app/rules/$key.md"
@@ -345,21 +395,28 @@ assert not (Path(grant["journal"]) / "memory-seen.json").exists()
 
 
 def closing_during_commit(*args):
-    global process
-    process = close()
-    # Synchronize on the actual grant-withdrawal subprocess, before the writer publishes the receipt.
-    for line in process.stderr:
-        if "python3 -IS -" in line and grant["id"] + ".json" in line:
-            break
-    else:
-        raise AssertionError("run-end did not reach the writer lock")
+    # Both closers reach grant withdrawal before the writer publishes the receipt.
+    for process in (close(), close()):
+        closers.append(process)
+        for line in process.stderr:
+            if "python3 -IS -" in line and grant["id"] + ".json" in line:
+                break
+        else:
+            raise AssertionError("run-end did not reach the writer lock")
     return commit(*args)
 
 
 grant = begin()
+closers = []
 with patch.object(repo_note, "commit", closing_during_commit):
     written = repo_note.main()
-assert ended(process)["memory"]["pushed"]
+results = [process.communicate(timeout=20)[0] for process in closers]
+assert sorted(process.returncode for process in closers) == [0, 2]
+result, = [json.loads(out) for out in results if out]
+assert result["usage"] and result["memory"]["pushed"]
+runs = Path.home() / ".adorno/runs"
+assert not (runs / "active" / (grant["id"] + ".json")).exists()
+assert sum(json.loads(line)["id"] == grant["id"] for line in (runs / "usage.jsonl").read_text().splitlines()) == 1
 assert trace.read_text().count("built-in: git push ") == 1
 assert repo_note.git(tmp / "remote.git", "rev-parse", "memory") == written["commit"]
 PY

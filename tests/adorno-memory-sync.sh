@@ -215,6 +215,23 @@ grep -q 'Memory: 2' "$work/status.md"
 grep -q '^Cost: ' "$work/status.md"
 [ ! -e "$active/$id.json" ]
 begin_seen
+memory_lock="$HOME/.adorno/runs/repo-note.lock"
+mv "$memory_lock" "$tmp/writer-lock"
+mkdir "$memory_lock"
+: >"$work/status.md"
+end_without_push "failed writer lock still retires the grant" 2>"$tmp/err"
+jq -e '.memory.pushed == false and (.memory.reason | contains("lock"))' "$tmp/end" >/dev/null
+grep -q 'lock' "$tmp/err"
+grep -q '^Memory: .*lock' "$work/status.md"
+rc=0
+"$github/run-end" "$id" "done" >"$tmp/duplicate" 2>"$tmp/err" || rc=$?
+[ "$rc" = 2 ] && [ ! -s "$tmp/duplicate" ] || exit 1
+[ "$(grep -c '^Cost: ' "$work/status.md")" = 1 ]
+jq -se --arg id "$id" '[.[] | select(.id==$id)] | length==1' "$HOME/.adorno/runs/usage.jsonl" >/dev/null
+[ "$(git -C "$remote" rev-parse HEAD)" = "$upstream" ]
+rmdir "$memory_lock"
+mv "$tmp/writer-lock" "$memory_lock"
+begin_seen
 mv "$journal/memory-seen.json" "$work/memory-seen.json"
 end_without_push "a receipt in the public run folder is ignored"
 for field in run repo vault branch commit; do
