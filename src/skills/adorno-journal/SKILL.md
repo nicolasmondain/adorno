@@ -39,9 +39,9 @@ goes to stderr, the exit code is 0, and the run goes on.
 | `script.call` | one adorno script | `script`, `exit`, `args`, `level`, `action`, `dry_run` |
 | `guard` | the guard refused or asked | `decision` (`deny`, `ask`), `reason`, `command` |
 | `permission` | Claude Code asked the owner for a tool call (`ask`), or its auto mode refused one (`deny`) | `decision`, `tool`, `input`, `reason` |
-| `message` | a prompt, a reply, a text a model wrote, the merged verdict of a review | `from`, `to`, `kind` (`prompt`, `reply`, `text`, `verdict`), text, `transcript` or `ref` |
+| `message` | a prompt, reply, model text, merged verdict or repository memory handoff | `from`, `to`, `kind` (`prompt`, `reply`, `text`, `verdict`), text, `transcript` or `ref`. For `kind: memory`, `rules` holds just the IDs passed by the session to a native agent |
 | `checkpoint` | the owner decides | `question`, `answer`, `by` |
-| `finding` | a review finding | `severity`, `title`, `stage` (`produced`, `merged`, `decided`), `reviewer`, `file`, `line`, `rules` (the ids of the profile rules it names, `<file stem>#<slug>` of `adorno-learn/scripts/learn-rules`) |
+| `finding` | a review finding | `severity`, `title`, `stage` (`produced`, `merged`, `decided`), `reviewer`, `file`, `line`, `rules` (profile IDs from `learn-rules` or repository IDs `<repo>/rules#<slug>`) |
 | `loop` | a fix and review round starts | `round`, `cap`, `reason` |
 | `self-review` | an agent that committed returned its `Self-review` | `name` (the agent's logical id, e.g. `agent:feat:back`), `fixed` (the count of its `Fixed (N):`) |
 | `github` | a write to GitHub | `action`, `target`, `url` |
@@ -57,7 +57,7 @@ goes to stderr, the exit code is 0, and the run goes on.
 | `review-merge` | `finding`, as produced by each reviewer then as merged, with its known `rules` (no key without one); a `message` of kind `verdict`, from `scripts` to `session` |
 | `review-analysis build` | `finding`, as decided by `agent:adorno` (each decision not dropped, its severity), with its known `rules`: the decision's, else its finding's |
 | the guard (`guard_bash.py`) | `guard`, for a refusal or a question; what it lets through is not an event |
-| `adorno-github/scripts/run-mark`, called by the session that runs a plan | `step.begin`, `step.end`, `loop`, `self-review` |
+| `adorno-github/scripts/run-mark`, called by the session that runs a plan | `step.begin`, `step.end`, `loop`, `self-review`, `message` of kind `memory` |
 | the Claude Code hooks `bin/kit install` adds (`journal.py hook`) | `session`, `message` (the owner's prompt, the session's reply), `tool.call`, `checkpoint` (a question to the owner), `permission`, `agent.spawn`, `agent.return` |
 
 `ADORNO_JOURNAL=0` in a script's environment records nothing for it.

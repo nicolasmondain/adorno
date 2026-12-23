@@ -359,10 +359,18 @@ def run_case(args, tool, case_id, entry, always, state, dest):
                     dest.mkdir(parents=True, exist_ok=True)
                     shutil.copy(run_dir / "analysis.md", dest / "analysis.md")
             else:
+                memory = ""
                 if case.get("kind") == "adorno":  # the specialists' reviews come with the case: agent:adorno alone runs
                     for path in sorted((case_dir / "reviews").glob("*.json")):
                         shutil.copy(path, run_dir / "reviews" / path.name)
-                    merged = json.loads(out([SCRIPTS / "review-merge", run_dir / "reviews"]))
+                    options = []
+                    fixture = case_dir / "memory-adorno.json"
+                    if fixture.is_file() and not fixture.is_symlink():
+                        shutil.copy(fixture, run_dir / fixture.name)
+                        options = ["--memory", run_dir / fixture.name]
+                        memory = (f"Read the synthetic recall in `{RUN_DIR}/{fixture.name}`. "
+                                  f"Write `{RUN_DIR}/review-decisions.json` with local citations.\n")
+                    merged = json.loads(out([SCRIPTS / "review-merge", *options, run_dir / "reviews"]))
                 else:
                     merged = reviewers()
                 write_json(run_dir / "review.json", merged)
@@ -370,7 +378,7 @@ def run_case(args, tool, case_id, entry, always, state, dest):
 
                 if not args.only and not exhausted():
                     sentence = PROFILE_SENTENCE[args.plugin != PLUGIN]
-                    attempt = play(ADORNO, fill(templates["adorno"], dict(common, profile=sentence)), left())
+                    attempt = play(ADORNO, fill(templates["adorno"], dict(common, profile=sentence, memory=memory)), left())
                     if attempt["cost_usd"] is not None:
                         state["spent"] += attempt["cost_usd"]
                     refuse_links(workspace)
@@ -382,7 +390,7 @@ def run_case(args, tool, case_id, entry, always, state, dest):
                 for path in sorted((run_dir / "reviews").iterdir()):  # regular files only
                     if path.is_file():
                         shutil.copy(path, dest / "reviews" / path.name)
-                for name in ("review.json", "review-final.json", "review-notes.md"):
+                for name in ("review.json", "review-final.json", "review-notes.md", "review-decisions.json"):
                     if (run_dir / name).is_file():
                         shutil.copy(run_dir / name, dest / name)
                 summary.update({"missing": missing, "invalid": merged["invalid"], "verdict": merged["verdict"]})

@@ -7,4 +7,4 @@ Situation 2: a teammate's pull request, at the review stage of `workflow:pr:revi
 - The specialists' merged review: `{{run_dir}}/review.json`.
 - {{profile}} Nothing is published, and nothing is recorded with `adorno-learn`.
 
-Write `{{run_dir}}/review-final.json` and `{{run_dir}}/review-notes.md`.
+{{memory}}Write `{{run_dir}}/review-final.json` and `{{run_dir}}/review-notes.md`.

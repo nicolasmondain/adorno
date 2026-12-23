@@ -55,6 +55,11 @@ bad "a finding of an unknown stage" '"type":"finding","severity":"minor","title"
 printf '%s\n' "$base,"'"type":"finding","severity":"minor","title":"t","stage":"merged","rules":["process#proof-before-merge"]}' \
   "$base,"'"type":"finding","severity":"minor","title":"t","stage":"decided","reviewer":"agent:adorno","rules":["process#proof-before-merge"]}' >"$TMP/rules.jsonl"
 expect_exit 0 "a finding that names profile rules is valid" -- valid "$TMP/rules.jsonl"
+printf '%s\n' "$base,"'"type":"message","from":"session","to":"agent:review:code","kind":"memory","rules":["App.js/rules#amount"]}' \
+  "$base,"'"type":"finding","severity":"major","title":"t","stage":"produced","rules":["process#proof","App.js/rules#amount"]}' >"$TMP/rules.jsonl"
+expect_exit 0 "a memory handoff and a mixed finding carry repository IDs" -- valid "$TMP/rules.jsonl"
+bad "a memory ID with a directory" '"type":"finding","severity":"major","title":"t","stage":"produced","rules":["app/rules#tmp/item"]'
+bad "a memory ID with a parent segment" '"type":"finding","severity":"major","title":"t","stage":"produced","rules":["../rules#item"]'
 printf '%s\n' "${base/session\",\"parent/bot\",\"parent},\"type\":\"loop\",\"round\":1,\"cap\":2}" >"$TMP/bad.jsonl"
 expect_exit 1 "refused: an unknown actor" -- valid "$TMP/bad.jsonl"
 printf '{"type": "object", "maxProperties": 3}' >"$TMP/schema.json"

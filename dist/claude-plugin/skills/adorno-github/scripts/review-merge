@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: review-merge [--expect PANEL_JSON] REVIEWS_DIR
+# Usage: review-merge [--expect PANEL_JSON] [--memory FILE] REVIEWS_DIR
 # Merges the specialists' reviews (REVIEWS_DIR/*.json, format of the instructions: {agent, verdict, findings}, and an
 # optional `model`) the same way every time, so the session that orchestrates never has to read them all: one finding
 # per file, line and title (case and spacing ignored), the highest severity kept, the agents that raised it listed
@@ -15,8 +15,8 @@
 # --expect did not list, or lists for another agent, gets `expected: false` (counted in the verdict, never for a run);
 # `complete` is false as soon as an expected agent has no matching valid review (without --expect: an agent of a file
 # present has no valid review).
-# A finding's optional `rules` (ids of the owner's profile rules) become, on the merged finding, the sorted union of the
-# ids `learn-rules` lists; any other entry is dropped from the findings and listed once in a top-level `unknown_rules`
+# A finding's optional `rules` become the sorted union of profile IDs and rule IDs recalled via --memory.
+# Any other entry is dropped from the findings and listed once in a top-level `unknown_rules`
 # (the review stays valid). Both keys appear only when non-empty. learn-rules failing for another reason than no
 # profile: exit 1, its error on stderr, nothing printed.
 set -euo pipefail
@@ -43,11 +43,16 @@ journal_exit() {
   exit "$rc"
 }
 trap 'journal_exit $?' EXIT
-usage="usage: review-merge [--expect PANEL_JSON] REVIEWS_DIR"
-dir="" expect_file=""
+usage="usage: review-merge [--expect PANEL_JSON] [--memory FILE] REVIEWS_DIR"
+dir="" expect_file="" recalled=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --expect) [ $# -ge 2 ] || die "$usage" 2; expect_file="$2"; shift 2 ;;
+    --memory)
+      [ $# -ge 2 ] && [ -z "$recalled" ] && [ -f "$2" ] && [ ! -L "$2" ] || die "$usage" 2
+      recalled="$(jq -L "$(dirname "$0")" -ces 'include "_memory"; recalled("")' <"$2" 2>/dev/null)" \
+        || die "--memory: expected the review scope's repo-recall JSON" 2
+      shift 2 ;;
     -*) die "$usage" 2 ;;
     *) [ -z "$dir" ] || die "$usage" 2; dir="$1"; shift ;;
   esac
@@ -77,16 +82,16 @@ files="$(for f in "$dir"/*.json; do
 done | jq -cs .)"
 
 # The ids of the profile's rules (adorno-learn's learn-rules), read only when a finding names some: without a profile
-# (its exit 3), or without the skill, none is known and every named id is reported as unknown. Any other failure of
+# (its exit 3), or without the skill, only recalled IDs are known. Any other failure of
 # learn-rules fails the merge, naming it: a profile it cannot read is not an absent one.
-known="[]"
+known="${recalled:-[]}"
 LEARN_RULES="$(dirname "$0")/../../adorno-learn/scripts/learn-rules"
 if [ -f "$LEARN_RULES" ] && jq -e 'any(.[] | select(.kind == "ok") | .review.findings[]; has("rules"))' >/dev/null <<<"$files"; then
   err="$(mktemp)" rc=0
   listed="$("$LEARN_RULES" 2>"$err")" || rc=$?
   why="$(tail -n 1 "$err")"; rm -f "$err"  # the last line: a Python traceback's own error, a one-line message itself
   case "$rc" in
-    0) known="$(jq -c 'map(.id)' <<<"$listed")" ;;
+    0) known="$(jq -c --argjson recalled "$known" 'map(.id) + $recalled' <<<"$listed")" ;;
     3) ;;
     *) die "learn-rules failed (exit $rc): $why" ;;
   esac

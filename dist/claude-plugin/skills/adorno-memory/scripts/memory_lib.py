@@ -130,6 +130,8 @@ def note(path, repo, kind):
             raise ValueError("incomplete decision")
     entry = dict(id=f"{repo}/{kind}#{path.stem}", file=str(path), text=body, status=status,
                  seen=seen, last=fields.get("last", fields.get("date")), links=fields.get("links", []))
+    if kind == "rules" and fields.get("severity") in ("blocker", "major", "minor", "question"):
+        entry["severity"] = fields["severity"]
     return fields, entry
 
 

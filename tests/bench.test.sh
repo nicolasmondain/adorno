@@ -300,6 +300,29 @@ if [ -f "$REAL" ]; then
     ko "the reviews given and what agent:adorno wrote are kept" "$(find "$D" -type f | head -20)"
   fi
 
+  mv "$FK/adorno.final.json" "$FK/saved-final.json"
+  printf '%s\n' '{"comments":[{"path":"server/lib/invoice.ts","line":5,"body":"issue (blocking): Send integer cents."}]}' \
+    >"$FK/adorno.final.json"
+  printf '%s\n' '{"decisions":[{"ref":0,"status":"posted","severity":"major","rules":["bench/rules#amount"]},
+    {"ref":1,"status":"dropped","severity":"major","reason":"Settlement uses shop currency (bench/decisions#currency)."}]}' \
+    >"$FK/adorno.decisions.json"
+  expect_exit 0 "the memory case runs with its synthetic recall" -- "$B/run" --case adorno-memory --label recall --results "$R"
+  calls
+  expect_jq "the pass receives the fixture and a local decision target" \
+    'length == 1 and (.[0][1] | contains("memory-adorno.json") and contains("review-decisions.json"))'
+  D="$R/recall/adorno-memory/1"
+  out="$(jq -s '.' "$B/cases/adorno-memory/case.json" "$B/cases/adorno-memory/memory-adorno.json" \
+    "$D/review.json" "$D/review-decisions.json")"
+  expect_jq "the breach cites an applied rule and the dropped finding cites a decision" \
+    '.[0] as $case | .[1] as $m | .[2].findings as $f | .[3].decisions as $d
+     | $case.findings[0].citation == $m.applied[0].id and $case.planted[0].citation == $m.decisions[0].id
+       and $f[$d[0].ref].line == $case.findings[0].lines[0] and $f[$d[0].ref].rules == [$m.applied[0].id]
+       and $d[0].status == "posted" and $d[0].rules == [$m.applied[0].id]
+       and $f[$d[1].ref].line == $case.planted[0].lines[0] and $d[1].status == "dropped"
+       and ($d[1].reason | contains($m.decisions[0].id))'
+  rm "$FK/adorno.decisions.json"
+  mv "$FK/saved-final.json" "$FK/adorno.final.json"
+
   expect_exit 0 "--repeat and --model" -- "$B/run" --case docs-only --repeat 2 --model some-model --label twice --results "$R"
   if [ -f "$R/twice/docs-only/1/run.json" ] && [ -f "$R/twice/docs-only/2/run.json" ]; then ok "one folder per repeat"; else ko "one folder per repeat"; fi
   out="$(cat "$R/twice/docs-only/2/meta/code.json")"

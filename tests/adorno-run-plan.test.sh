@@ -431,6 +431,7 @@ FAKE_CLAUDE_BARRIER="$TMP/barrier" "$EXEC" . --max-parallel 2 --review-panel off
 jq -e '.steps[0].out == "plan.md" and .steps[1].out == "review.json"
     and all(.steps[]; .status == "done") and .vars.verdict.review == "pass"' state.json
 jq -e '.complete and (.runs.ok | length) == 2' review.json
+[ ! -e memory-sync.json ] && [ ! -e memory-adorno.json ] || exit 1
 test -f reviews/review-code.json
 grep -q '0.01' status.md
 jq -se '([.[]|select(.type=="agent.spawn")] | length) == 4 and
@@ -657,4 +658,66 @@ cp "$TMP/budget" "$TMP/kit/skills/adorno-github/scripts/run-budget"
 begin
 "$EXEC" . | jq -e '.done'
 jq -e '.steps[1].status == "done" and .steps[1].rounds == 1' state.json
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "per-agent memory, offline sync once across a handoff, external brief without private inputs"
+cp -R "$ROOT/src/skills/adorno-memory" "$TMP/kit/skills/"
+cp -R "$ROOT/tests/fixtures/memory" "$TMP/vault"
+git -C "$TMP/vault" init -q
+git -C "$TMP/vault" symbolic-ref HEAD refs/heads/memory
+jq --arg vault "$TMP/vault" '
+  .defaults.owner.memory = $vault | .defaults.owner.memory_branch = "memory"
+  | .repos["acme/docs"].memory_dir = "app"
+  | .defaults.areas.billing = {paths:["src/billing/*"], review:["agent:review:tests"]}
+' "$TMP/registry" >"$HOME/.adorno/registry.json"
+cd "$TMP/slices"
+git checkout -q -b with-memory main
+mkdir -p src/billing src/auth with-memory
+echo 'export const cents = 125' >src/billing/x.ts
+echo 'export const timeout = 60' >src/auth/session.ts
+git add src
+git -c user.email=t@t -c user.name=t commit -qm change
+cd with-memory
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: plan, agent: agent:core:planner}
+  - {id: build, needs: [plan], agent: agent:feat:back}
+  - {id: audit, needs: [build], agent: agent:review:code}
+  - {id: notes, needs: [audit], agent: agent:adorno, out: review-notes.md}
+YAML
+echo 'PRIVATE_SPEC' >spec.md
+echo 'PRIVATE_PRINCIPLE' >"$TMP/vault/repos/app/principles.md"
+echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+cp "$FAKE_CLAUDE_DIR/code.message" "$FAKE_CLAUDE_DIR/tests.message"
+cat >"$TMP/capture/claude" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+IFS= read -r role
+{ echo "$role"; cat; } | tee "$FAKE_CLAUDE_DIR/${role##*:}.prompt" | "$FAKE_CLAUDE_DIR/../bin/claude" "$@"
+SH
+begin
+ADORNO_DRY_RUN=1 "$EXEC" . | jq -e '.dryRun'
+[ ! -e memory-sync.json ]
+git -C "$TMP/vault" symbolic-ref HEAD refs/heads/wrong
+reject 2 "$S/run-mark" memory agent:feat:back '["app/rules#../bad"]' --run "$rid"
+reject 3 "$EXEC" .
+[ ! -e state.json ]
+git -C "$TMP/vault" symbolic-ref HEAD refs/heads/memory
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.step.id == "build"'
+grep -q 'docs/decisions#currency' "$FAKE_CLAUDE_DIR/planner.prompt"
+mark step-begin 2 build
+mark step-end 2 build
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+[ "$(grep -c 'no origin remote' status.md)" = 1 ]
+jq -e 'map([.agent, .runner != null]) | sort == [["agent:review:code",true],["agent:review:tests",false]]' panel.json
+jq -e '.applied[0].id == "docs/rules#amount" and .observed == []' memory-review-tests.json
+jq -e '.observed[0].id != null and .applied[0].id == "docs/rules#amount"' memory-adorno.json
+grep -q 'docs/rules#amount' "$FAKE_CLAUDE_DIR/tests.prompt"
+grep -q 'PRIVATE_PRINCIPLE' "$FAKE_CLAUDE_DIR/adorno.prompt"
+grep -q 'Check the rounding mode' "$FAKE_CLAUDE_DIR/adorno.prompt"
+jq -se '[.[] | select(.type == "message" and .kind == "memory")] as $m
+  | ($m | map(.to) | sort) == ["agent:adorno","agent:core:planner","agent:review:tests"]
+  and all($m[]; (.rules | index("docs/rules#amount")) != null and (has("excerpt") | not))' "$HOME/.adorno/runs/"*"-$rid/events.jsonl"
+test -s "$FAKE_CLAUDE_DIR/code.prompt"
+if grep -Eq 'PRIVATE_|docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
 "$S/run-end" "$rid" "done" >/dev/null

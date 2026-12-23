@@ -2570,6 +2570,33 @@ expect_jq "... the union of the runs' known ids, beside raised_by and severities
      severities: {"agent:review:code@opus": "major", "agent:review:code@sonnet": "minor"}}]
    and .unknown_rules == ["process#nope"] and .complete == true'
 
+echo "review-merge: only the recalled repository rules"
+recall="$TMP/memory-adorno.json"
+jq -n '{memory:"/private/vault",applied:[{id:"docs/rules#amount",text:"PRIVATE_NOTE"}],
+  confirmed:[{id:"docs/rules#currency"}],observed:[{id:"docs/rules#tax"},{id:"process#fake"},{id:"docs/rules#.."}],
+  decisions:[{id:"docs/decisions#invoice"}]}' >"$recall"
+mkdir -p "$TMP/reviews-memory"
+jq -n '{agent:"agent:review:tests", verdict:"fix", findings:[{title:"Totals",file:"amount.ts",line:4,severity:"major",
+  rules:["docs/rules#amount","docs/rules#amount","docs/rules#currency","docs/rules#tax","docs/rules#..",
+    "docs/rules#invented","docs/decisions#invoice","process#fake","process#proof-before-merge"]}]}' >"$TMP/reviews-memory/tests.json"
+expect_exit 0 "merge with recall" -- "$SK/adorno-github/scripts/review-merge" --memory "$recall" "$TMP/reviews-memory"
+expect_jq "recalled IDs and profile IDs only, once each" \
+  '.findings[0].rules == ["docs/rules#amount","docs/rules#currency","docs/rules#tax","process#proof-before-merge"]
+   and .unknown_rules == ["docs/decisions#invoice","docs/rules#..","docs/rules#invented","process#fake"]
+   and (tostring | test("PRIVATE_NOTE|/private/vault") | not)'
+out="$(jq -cs '[.[] | select(.type == "finding" and .file == "amount.ts")]' "$JS")"
+expect_jq "the same IDs at both stages" \
+  'map(.stage) == ["produced","merged"] and all(.[]; .rules == ["docs/rules#amount","docs/rules#currency","docs/rules#tax","process#proof-before-merge"])'
+expect_exit 0 "recall without a profile" -- "$S/review-merge" "$TMP/reviews-memory" --memory "$recall"
+expect_jq "profile id stays unknown" '.findings[0].rules == ["docs/rules#amount","docs/rules#currency","docs/rules#tax"]
+  and (.unknown_rules | index("process#proof-before-merge"))'
+expect_exit 0 "no recall" -- "$SK/adorno-github/scripts/review-merge" "$TMP/reviews-memory"
+expect_jq "a valid-looking repository id alone is unknown" '.findings[0].rules == ["process#proof-before-merge"]
+  and (.unknown_rules | index("docs/rules#amount"))'
+ln -s "$recall" "$TMP/linked-recall.json"
+expect_exit 2 "reject a linked recall" -- "$S/review-merge" "$TMP/reviews-memory" --memory "$TMP/linked-recall.json"
+expect_exit 2 "reject another JSON file" -- "$S/review-merge" "$TMP/reviews-memory" --memory "$TMP/merged.json"
+
 echo "review-analysis"
 RAFIX="$ROOT/tests/fixtures/review-analysis/run/pr-22223" PRD="$TMP/ra/pr-22223" AF="$KH/state/review-analyzed.json"
 fresh() { rm -rf "$PRD"; mkdir -p "$TMP/ra"; cp -R "$RAFIX" "$PRD"; }  # a clean copy of the PR's folder
@@ -2834,7 +2861,7 @@ echo "review-analysis: agent:adorno's decisions in the journal"
 # decided NAME CMD…: a build in a report run; $out = the finding events it added to the suite's journal
 decided() {
   local n; n="$(wc -l <"$JS")"
-  expect_exit 0 "$1" -- env ADORNO_DRY_RUN=1 "$2/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+  expect_exit 0 "$1" -- env ADORNO_DRY_RUN=1 "$2/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" "${@:3}"
   out="$(tail -n +"$((n + 1))" "$JS" | jq -cs '[.[] | select(.type == "finding")]')"
 }
 fresh; rm -f "$AF"
@@ -2867,6 +2894,17 @@ grep -q "learn-rules failed (exit 1): .*decode" "$TMP/err" && ! grep -q "not ids
 rm "$SK/adorno-profile/references/broken.md"
 decided "decisions that name rules, no profile installed" "$S"
 expect_jq "... no decided finding carries rules" 'length == 7 and all(.[]; has("rules") | not)'
+jq '.findings[1].rules = ["docs/rules#tax","docs/rules#invented"]' "$RAFIX/review.json" >"$PRD/review.json"
+jq '.decisions[0].rules += ["docs/rules#amount","docs/rules#amount","docs/rules#invented"]' \
+  "$ROOT/tests/fixtures/review-analysis/rules/review-decisions.json" >"$PRD/review-decisions.json"
+decided "decisions with a recall" "$SK/adorno-github/scripts" --memory "$recall"
+expect_jq "recalled rules on a decision and on its source, without duplicates or invented IDs" \
+  '.[0].rules == ["docs/rules#amount","engineering-scale#tenant-key-first"] and .[1].rules == ["docs/rules#tax"]'
+grep -qF "docs/rules#invented" "$TMP/err" && ! grep -qF "docs/rules#amount" "$TMP/err" \
+  && ok "only unknown rules reported" || ko "wrong list of unknown rules" "$(cat "$TMP/err")"
+cmp -s "$PRD/analysis.json" "$TMP/ra-norules.json" && ! grep -Eq 'PRIVATE_NOTE|/private/vault' "$JS" \
+  && ok "unchanged analysis and no private notes in journal" || ko "private memory escaped"
+expect_exit 2 "analysis rejects a missing recall" -- dry_build --memory "$TMP/gone-recall.json"
 rm -f "$AF"
 
 echo "review-analysis models (after run-end)"

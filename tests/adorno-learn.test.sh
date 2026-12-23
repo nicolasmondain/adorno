@@ -296,6 +296,23 @@ expect_exit 0 "a panel run" -- "$S/learn-usage" --runs "$R4" --dir "$FIX" --memo
 expect_jq "a panel reviewer is its logical id: loaded once, cited once" \
   '(.rules[] | select(.id == "process#challenge-the-input")) == {id: "process#challenge-the-input",
    loaded: {count: 1}, cited: {count: 1, by: [{run: "one", agent: "agent:review:code"}]}}'
+echo "usage of repository rules"
+R5="$TMP/runs-recall"; mkdir -p "$R5"
+cp -R "$ROOT/tests/fixtures/journal/memory-20260301T090000-4002-1" "$R5/one"
+expect_exit 0 "repository rules without an installed profile" -- "$S/learn-usage" --runs "$R5" --dir "$TMP/none" --memory "$TMP/none"
+expect_jq "one per logical agent including a decision without a handoff, an uncited rule counted once" \
+  '.profile == false and .unknown == [] and .never_cited == ["app/rules#tax"] and .files == [] and .rules == [
+    {id:"app/rules#amount",loaded:{count:2},cited:{count:2,by:[{run:"one",agent:"agent:adorno"},{run:"one",agent:"agent:review:tests"}]}},
+    {id:"app/rules#tax",loaded:{count:1},cited:{count:0,by:[]}}]'
+mkdir "$R5/two"
+{ ev 0 '{type:"message",from:"session",to:"agent:review:tests",kind:"memory",rules:["app/rules#amount","app/rules#..","app/decisions#invoice",null]}'
+  ev 1 '{type:"message",from:"you",to:"agent:adorno",kind:"memory",rules:["app/rules#fake"]}'
+  ev 2 '{type:"finding",stage:"produced",reviewer:"agent:review:tests",rules:["app/rules#amount","/private/rules#note","app/rules#../bad","app/rules#.","app/rules#","app/decisions#invoice","process#retired-rule"]}'
+} >"$R5/two/events.jsonl"
+expect_exit 0 "both kinds of rules over two runs" -- usage "$R5"
+expect_jq "profile order preserved, a new run counts again, malformed IDs and decisions never surfaced" \
+  '(.rules | length) == 12 and .rules[-2].id == "app/rules#amount" and .rules[-2].loaded.count == 3
+   and .rules[-2].cited.count == 3 and .unknown == ["process#retired-rule"]'
 echo "learn-diff"
 mkdir -p "$TMP/bin" "$TMP/pr/replies"; ln -s "$ROOT/tests/fake-gh" "$TMP/bin/gh"
 cp "$ROOT/tests/fixtures/repos.json" "$HOME/.adorno/registry.json"

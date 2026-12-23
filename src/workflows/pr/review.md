@@ -3,7 +3,7 @@ description: Reviews a colleague's PR in a dedicated workspace — specialized r
 args: "<owner/repo#N> [--mode report|pending|auto] [--post blocking|all] [--review-panel <t1,t2,…|off>]"
 roles: [review]
 uses:
-  skills: [adorno-github, adorno-profile, adorno-voice]
+  skills: [adorno-github, adorno-profile, adorno-voice, adorno-memory]
   agents: [agent:review:code, agent:review:ponytail, agent:review:front, agent:review:back, agent:review:mongodb, agent:review:sql, agent:review:api, agent:review:security, agent:review:tests, agent:adorno]
 model: balanced
 ---
@@ -34,6 +34,8 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
 3. **Context** — `pr-diff owner/repo#N` (description, files, diff); linked issue if the description cites one.
 4. **Areas and reviewers** — `pr-areas owner/repo <diff file>` → touched areas and `review` (`always` + those of
    each area, from `areas` in `repos.yaml`, overridable in `local/adorno.yaml`). Files in `other` go to `review:code`. Each reviewer gets the `skills` of its areas.
+   Follow Memory by area with `adorno-memory/scripts/repo-recall owner/repo --for review --diff <diffBase>` from the workspace.
+   When present, keep the full recall for Adorno together with `adorno-memory/scripts/repo-check owner/repo --diff <diffBase>`.
 5. **Local checks** according to `commands.review_checks`: `none` by default (a point that needs execution is
    a ❓, CI decides); `lint`: lint and typecheck only; `full`: + install and tests. Outputs in `checks.log`.
    A PR from a fork (`untrusted: true`): never executed, whatever the setting.
@@ -48,13 +50,13 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    A run with a `runner` key is not an Agent call: start it in the same turn, in the background, through
    `adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <run folder>/brief-<agent slug>@<model>.md
    --repo owner/repo --dir <workspace> --base <diffBase> [--untrusted]` (the brief, written in the run folder so the
-   guard lets the call through, is what a native reviewer gets; `--untrusted` from `pr-workspace`; a codex runner has
+   guard lets the call through, excludes private memory and memory-bearing inputs; `--untrusted` from `pr-workspace`; a codex runner has
    no tool-less mode: it comes back as an `untrusted` marker), one literal program per call. The diff and the agent's instructions leave for the runner's provider: say it once in the report, with
    the `review-panel` stderr line when it dropped runners (`models.external: false`).
    `untrusted: true`: the panel changes models only, the code is still read, never run.
 7. **Merge** — a run that failed (Agent error, no file) or that `invalid` lists (malformed review) is rerun once on
    the same model (a runner run: never, `review-run` retried already; no file → you write the marker); still failing → you write `{"agent", "model", "failed": "<reason>"}` at its `file` with your file
-   tool. Then `adorno-github/scripts/review-merge --expect panel.json reviews/`, its output saved as `review.json`:
+   tool. Then `adorno-github/scripts/review-merge --expect panel.json [--memory memory-adorno.json] reviews/`, its output saved as `review.json`:
    always the same merge (duplicates, highest severity, most severe verdict, `raised_by`); do not read each review
    yourself, only `review.json`. `complete: false` (an expected reviewer has no valid review): no effect on GitHub
    (no PR of ours to draft), the report names the reviewer and the reason; `review-analysis` is built as usual.
@@ -71,7 +73,7 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    and say so. Its output goes to the PR's folder: `pr-review-submit … > review-posted.json`.
    With `--post blocking`: no comment in `review-final.json` → no `pr-review-submit` call, and the report says
    "nothing posted (no blocker)"; otherwise `pr-review-submit owner/repo#N review-final.json --post blocking`.
-10. **Analysis** — `review-analysis build owner/repo#N <PR folder> --workspace <workspace> [--post <post>]`
+10. **Analysis** — `review-analysis build owner/repo#N <PR folder> --workspace <workspace> [--post <post>] [--memory memory-adorno.json]`
     (`--producer "adorno workflow:review:requested"` when called by it), in every mode: `analysis.json`, and the head
     recorded as analyzed (`analyzedHead`). Exit 1 → call Adorno back once with the stderr, to fix
     `review-decisions.json` only, then `build` again; still failing → said in the report, the PR not recorded: it

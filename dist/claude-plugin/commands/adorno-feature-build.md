@@ -37,7 +37,8 @@ and follow the remaining steps only. On a fresh plan, start marking at its first
    parallel (fix loop, two rounds, each 🔴 or 🟠 to the `fix` or `perf` of its file's area): `review-panel` with
    `--workflow workflow:feature:build` and the flag's value, the runs, retry, `failed` marker and `review-merge
    --expect` as in `workflow:pr:ship` step 4 (no `review` key and no flag: one run per reviewer, as before). Each agent
-   gets the `skills` of its areas from `pr-areas`.
+   gets the `skills` of its areas from `pr-areas`. Follow Memory by area for session handoffs.
+   Recall with `--for build --paths` before each slice and `--for review --diff` on its actual base afterwards.
 5. **Ship** — `workflow:pr:ship owner/repo <branch> <worktree> <run folder> [--review-panel <value>]`, without asking: the repo's
    `commit_skill` commits what is left; the area reviewers and `agent:adorno` check the whole branch against the
    repo's rules and `spec.md`, and every 🔴 or 🟠 is fixed in the flow (two rounds); then its `pr_skill` (default
