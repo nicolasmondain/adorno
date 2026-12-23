@@ -1262,9 +1262,10 @@ def main(argv):
         state = lambda r: "cited" if r["cited"]["count"] else "loaded" if r["loaded"]["count"] else "unloaded"
         groups = health.locator(".rule-file").evaluate_all(
             "(gs) => gs.map((g) => [g.dataset.file, [...g.querySelectorAll('.sq')].map((s) => [s.dataset.rule, s.classList[1]])])")
-        files_of = list(dict.fromkeys(r["file"] for r in memory["rules"]))
-        check("one square per rule, grouped by profile file in the profile's order, each in its state",
-              groups == [[f, [[r["id"], state(r)] for r in memory["rules"] if r["file"] == f]] for f in files_of], str(groups))
+        group = lambda r: r.get("file", r["id"].partition("#")[0])
+        files_of = list(dict.fromkeys(group(r) for r in memory["rules"]))
+        check("one square per rule, grouped by profile file or repository, each in its state",
+              groups == [[f, [[r["id"], state(r)] for r in memory["rules"] if group(r) == f]] for f in files_of], str(groups))
         squares = page.evaluate("""async () => {
             const { renderMemory } = await import('/memory.js');
             const rule = (id, cited, loaded) => ({ id: `p#${id}`, file: 'p.md', line: 1, lead: id, cited: { count: cited, by: [] },
@@ -1310,6 +1311,20 @@ def main(argv):
         panel = page.locator("#rule-panel")
         check("no rule panel on arrival, and no graph drawn: nothing in SVG in the memory view",
               panel.is_hidden() and view.locator("svg").count() == 0 and view.locator("[aria-expanded=true]").count() == 0)
+        view.locator('button.pick[data-rule="app/rules#amount"]').focus()
+        page.keyboard.press("Enter")
+        check("repository rules show only the ID, counts and runs, without profile triage or a private path",
+              panel.locator("h2").text_content() == "app/rules#amount" and "cited 2, loaded 2" in panel.text_content()
+              and panel.locator(".rule-runs a").count() == 1 and panel.locator(".rule-at, .triage").count() == 0
+              and "undefined" not in view.text_content())
+        page.keyboard.press("Escape")
+        without_profile = page.evaluate("""async (memory) => {
+            const { renderMemory } = await import('/memory.js');
+            const box = document.createElement('div');
+            renderMemory(box, { ...memory, profile: false, rules: memory.rules.filter(r => r.kind === 'repository') });
+            return [...box.querySelectorAll('tr[data-rule]')].map(r => r.dataset.rule);
+        }""", memory)
+        check("without a profile the repository rules still have rows", without_profile == ["app/rules#amount", "app/rules#tax"])
         chosen = "engineering-scale#tenant-key-first"   # a candidate landed on it, the first memory run cited it
         chosen_rule = next(r for r in memory["rules"] if r["id"] == chosen)
         labels = {n["id"]: n["label"] for n in memory["graph"]["nodes"]}
@@ -1449,9 +1464,10 @@ def main(argv):
         rtri = panel.locator("fieldset.triage")
         rnote, rsaid, rof = rtri.locator(".note-field"), rtri.locator(".problem"), rtri.locator(".of-rule")
         target = next(r["id"] for r in memory["rules"] if r["id"] != chosen and r["id"].startswith("process#"))
-        check("a rule's panel offers duplicate-of, contradicts, obsolete, the other rule among every rule but itself, a note, a clear",
+        check("a profile rule still offers duplicate-of, contradicts and obsolete with only the other profile rules",
               tags() == [["duplicate-of", False], ["contradicts", False], ["obsolete", False]]
-              and rof.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == ["", *[r["id"] for r in memory["rules"] if r["id"] != chosen]]
+              and rof.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == [
+                  "", *[r["id"] for r in memory["rules"] if r["id"] != chosen and r.get("kind") != "repository"]]
               and rof.is_disabled() and rnote.is_disabled() and rtri.locator(".clear").is_disabled()
               and rof.evaluate("(s) => s.labels[0].textContent.startsWith('other rule')") and rtri.locator("legend").text_content() == f"your tag for {chosen}",
               str(tags()))

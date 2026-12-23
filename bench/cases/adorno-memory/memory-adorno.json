@@ -1,0 +1,16 @@
+{
+  "memory": "/synthetic/repos/bench",
+  "always": [],
+  "applied": [
+    {"id": "bench/rules#amount", "file": "/synthetic/repos/bench/rules/amount.md",
+     "text": "Invoice amounts are always sent to the processor as integer cents.",
+     "status": "applied", "seen": 2, "last": "2026-03-10", "links": []}
+  ],
+  "confirmed": [], "observed": [],
+  "decisions": [
+    {"id": "bench/decisions#currency", "file": "/synthetic/repos/bench/decisions/currency.md",
+     "text": "Invoice in the shop currency. The settled amount is already converted. The order currency is for display.",
+     "status": "accepted", "seen": 1, "last": "2026-03-11", "links": []}
+  ],
+  "revisit_due": [], "truncated": false, "bad_notes": 0
+}

@@ -1,4 +1,4 @@
-// The owner's memory, as `GET /api/memory` returns it (bin/kit_serve.py › memory_of): the profile's rules by use, the
+// The owner's memory, as `GET /api/memory` returns it (bin/kit_serve.py › memory_of): profile and repository rules by use, the
 // rules never cited over the window, the points waiting for /adorno-profile-learn, the memory files, and one rule's
 // side panel (its runs, the candidates that landed on it, where it is). It only reads: no control here changes a rule
 // or decides a point, that is done in the command. The triage only fills a draft kept in this browser (triage.js).
@@ -128,8 +128,8 @@ function inbox(queue, decide) {
 const STATES = [["cited", "cited"], ["loaded", "loaded, not cited"], ["unloaded", "not loaded"]];
 const stateOf = (r) => (r.cited.count ? STATES[0] : r.loaded.count ? STATES[1] : STATES[2]);
 
-// How the profile's rules are used: the tally, the "measure still filling" box while some counted runs recorded no
-// citation, one square per rule grouped by profile file, and the legend. Never-cited rules are told, never judged:
+// How the rules are used: the tally, the "measure still filling" box while some counted runs recorded no
+// citation, one square per rule grouped by profile file or repository, and the legend. Never-cited rules are told, never judged:
 // no control, sort or filter of their own here: a square, like any, only opens its rule's panel.
 function health(rules, w, opener) {
   const square = (r) => {
@@ -144,7 +144,7 @@ function health(rules, w, opener) {
       + "\u201cNever cited\u201d means \u201cnot measured yet\u201d for most rules." }) : null,
     el("ul", { class: "legend", "aria-label": "Legend" }, ...STATES.map(([state, said]) =>
       el("li", {}, el("span", { class: `sq ${state}`, "aria-hidden": "true" }), said))),
-    ...[...Map.groupBy(rules, (r) => r.file)].map(([file, of]) => el("div", { class: "rule-file", "data-file": file },
+    ...[...Map.groupBy(rules, (r) => r.file ?? r.id.split("#")[0])].map(([file, of]) => el("div", { class: "rule-file", "data-file": file },
       el("h4", {}, el("code", { text: file }), " ", el("small", { text: plural(of.length, "rule") })),
       el("ul", { class: "squares" }, ...of.map(square)))));
 }
@@ -157,15 +157,15 @@ function rulePanel(memory, r, onClose, tag) {
   return [
     el("header", {}, el("h2", { text: r.lead, tabindex: "-1" }),
       el("button", { class: "close", text: "close", "aria-label": "Close the rule", on: { click: onClose } })),
-    el("p", { class: "label" }, el("code", { text: r.id }), ` · cited ${r.cited.count}, loaded ${r.loaded.count}`),
+    el("p", { class: "label" }, tag ? el("code", { text: r.id }) : "Repository rule", ` · cited ${r.cited.count}, loaded ${r.loaded.count}`),
     el("h3", { text: "Cited in runs" }),
     list("rule-runs", near.runs.map((n) => el("li", {}, el("a", { href: `#${new URLSearchParams({ run: n.id.slice("run:".length) })}`, text: n.label }))),
       `No run cited it over the ${plural(memory.window.runs, "run")} counted.`),
     near.more ? el("p", { class: "note more", text: `+${near.more} more` }) : null,
-    el("h3", { text: "Candidates that landed on it" }),
-    list("rule-candidates", near.candidates.map((n) => el("li", {}, el("code", { text: n.label }))), "None recorded."),
-    el("h3", { text: "Where it is" }),
-    el("p", {}, el("code", { class: "rule-at", text: `${r.file}:${r.line}` })),
+    tag && el("h3", { text: "Candidates that landed on it" }),
+    tag && list("rule-candidates", near.candidates.map((n) => el("li", {}, el("code", { text: n.label }))), "None recorded."),
+    tag && el("h3", { text: "Where it is" }),
+    tag && el("p", {}, el("code", { class: "rule-at", text: `${r.file}:${r.line}` })),
     tag,
   ].filter(Boolean);
 }
@@ -200,6 +200,7 @@ export function renderMemory(root, memory, rule) {
   const w = memory.window;
   const never = new Set(memory.never_cited);
   const rules = byUsage(memory.rules);
+  const profile = { ...memory, rules: memory.rules.filter((r) => r.kind !== "repository") };
   const counted = w.runs
     ? `Counted over ${plural(w.runs, "run")} from ${day(w.first)} to ${day(w.last)}, ${w.runs_with_rules} with citations; a count is one per run and agent.`
     : "No run journal yet: nothing is counted.";
@@ -222,7 +223,7 @@ export function renderMemory(root, memory, rule) {
     box.querySelector("h3").focus();   // its button is gone with its line
   };
   const showDraft = () => {
-    const all = entries(draft, memory);
+    const all = entries(draft, profile);
     box.replaceChildren(...[
       el("h3", { id: "memory-draft", tabindex: "-1", text: `Your draft: ${plural(all.length, "choice")}` }),
       el("p", { class: "note", text: "Kept in this browser only, never sent: /adorno-profile-learn decides. With two tabs open, the last change wins." }),
@@ -237,7 +238,7 @@ export function renderMemory(root, memory, rule) {
           stale ? el("button", { type: "button", class: "clear", text: "clear", "aria-label": `Clear the stale ${kind} ${id}`,
             on: { click: () => forget(kind, id) } }) : null);
       })) : null,
-      ...copier(decisions(draft, memory)),
+      ...copier(decisions(draft, profile)),
     ].filter(Boolean));
   };
   showDraft();
@@ -252,8 +253,9 @@ export function renderMemory(root, memory, rule) {
   const open = (r, from) => {
     back = from;
     panel.dataset.rule = r.id;
-    panel.replaceChildren(...rulePanel(memory, r, close,
-      triage("rule", r.id, draft.rules[r.id], memory.rules.filter((o) => o.id !== r.id), save("rule", r.id))));
+    const tag = r.kind !== "repository" && triage("rule", r.id, draft.rules[r.id],
+      profile.rules.filter((o) => o.id !== r.id), save("rule", r.id));
+    panel.replaceChildren(...rulePanel(memory, r, close, tag));
     panel.hidden = false;
     for (const b of openers) b.setAttribute("aria-expanded", String(b.dataset.rule === r.id));
     history.replaceState(null, "", `#memory&${new URLSearchParams({ rule: r.id })}`);
@@ -271,7 +273,7 @@ export function renderMemory(root, memory, rule) {
   const rows = rules.map((r) => {
     const pick = opener(el("button", { class: "pick", text: r.lead, "data-rule": r.id }));
     return el("tr", { "data-rule": r.id },
-      el("td", {}, pick, el("br"), el("code", { text: r.id }), " ", el("small", { text: `${r.file}:${r.line}` })),
+      el("td", {}, pick, ...(r.file ? [el("br"), el("code", { text: r.id }), " ", el("small", { text: `${r.file}:${r.line}` })] : [])),
       el("td", {}, String(r.cited.count),
         never.has(r.id) ? el("span", { class: "badge open flag", text: `never cited in ${plural(w.runs, "run")}` }) : null),
       el("td", { text: String(r.loaded.count) }),
@@ -287,9 +289,9 @@ export function renderMemory(root, memory, rule) {
     rules.length ? health(memory.rules, w, opener) : null,
     el("section", { "aria-labelledby": "memory-rules" },
       el("h3", { id: "memory-rules", text: "Most cited" }),
-      !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." })
-        : rules.length === 0 ? el("p", { class: "empty", text: "The profile holds no rule." })
-          : table(["rule", "cited", "loaded", "ratio"], rows),
+      !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." }) : null,
+      rules.length ? table(["rule", "cited", "loaded", "ratio"], rows)
+        : memory.profile && el("p", { class: "empty", text: "The profile holds no rule." }),
       memory.unknown.length ? el("p", { class: "note" }, "Cited, but no longer in the profile (a reworded lead changes its id): ",
         ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
     el("section", { "aria-labelledby": "memory-files" },

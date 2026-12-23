@@ -64,6 +64,9 @@ if [[ "$agent" = agent:* ]]; then
   fi
   [ -f "$dir/$name.message" ] || { echo "missing $name.message" >&2; exit 2; }
 elif [ "$name" = adorno ]; then
+  if [ -f "$dir/adorno.decisions.json" ] && [ -f "$run/memory-adorno.json" ]; then
+    cp "$dir/adorno.decisions.json" "$run/review-decisions.json"
+  fi
   [ ! -f "$dir/adorno.final.json" ] || cp "$dir/adorno.final.json" "$run/review-final.json"
   if [ -f "$dir/adorno.notes.md" ]; then cp "$dir/adorno.notes.md" "$run/review-notes.md"; else echo "Clean." >"$run/review-notes.md"; fi
 elif [ "$name" = analyst ]; then

@@ -65,7 +65,7 @@ output cites, then what `scripts/learn-list --ready` holds, if anything. Never i
 | `learn-decide KEY accepted\|rejected\|later [NOTE] [--landed FILE#RULE\|FILE]` | the owner's decision; a rejected key stays rejected; `--landed` (accepted only) stores where the point was written: a rule id from `learn-rules`, or the stem of a file without rule ids (`voice`, `20-owner`) |
 | `learn-purge` | deletes the weak signals (pending, inferred, seen once) not seen for 90 days; lists the stale `later` points, never deleted |
 | `learn-rules [--dir DIR]` | the profile's rules with their stable ids, `[{id, file, line, lead, fallback}]`; read-only; exit 3 and `[]` without a profile |
-| `learn-usage [--runs DIR] [--dir DIR] [--memory DIR]` | what the run journals say of the memory (below); read-only; always exit 0: no journal, nothing counted; no profile, `profile: false` and no rule |
+| `learn-usage [--runs DIR] [--dir DIR] [--memory DIR]` | read-only usage report from journals. No journals means no counts. With no profile, `profile: false` and repository rules still count. |
 
 ## Comparing drafts
 
@@ -121,6 +121,9 @@ file: that file's `by`).
   (`auto-memory`, named `<project>/<file>`; `--memory`, default `~/.claude/projects`). `files` lists those on disk;
   a link under the memory folder is not followed. `--memory` only changes the files listed: a read counts as
   auto-memory only under a `.claude/projects/<project>/memory/` path.
+- **Repository rules** follow the profile rules in ID order. A session's `run-mark memory` message counts
+  each `<repo>/rules#…` ID as loaded by the receiving agent, even without a citation. A citation also counts
+  as a load for its author. The report reads IDs from the journal alone and never opens a repository note.
 - **Cited**, per rule: a `produced` or `decided` finding whose `rules` names its id (a `merged` one names its
   reviewers joined, no agent). Both count once per run and agent, whatever the number of reads or stages; the agent
   is its logical id (`agent:adorno`, `agent:review:code`), else the actor (`session`).

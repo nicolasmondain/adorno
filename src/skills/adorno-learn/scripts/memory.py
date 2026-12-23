@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""memory — the owner's memory as data: the profile's rules with stable ids, and how the runs use them (Python 3
+"""memory — the owner's memory as data: profile and repository rules, and how the runs use them (Python 3
 standard library).
 
 Usage: memory.py rules [--dir DIR]
@@ -18,7 +18,8 @@ id twice in one file: `-2`, `-3` in document order (a suffix already taken is sk
 
 Loaded: a `Read` whose path ends with `adorno-profile/references/<file>.md` (that file and each of its rules),
 `adorno-voice/references/voice.md`, or lies in `.claude/projects/<project>/memory/` (whatever `--memory` lists: it
-sets the files listed, not the reads counted). Cited: a `produced` or `decided` finding whose `rules` names the id (a
+sets the files listed, not the reads counted). Repository rules count when the session sends their IDs to an agent
+in a memory message. Cited: a `produced` or `decided` finding whose `rules` names the id (a
 `merged` one names its reviewers joined, no agent). Each counts once per run and agent, whatever the number of reads or
 stages; the agent is its logical id (a panel run's `<agent>@<model>` reviewer included). No journal: `never_cited` is
 empty, nothing was counted. A line that does not parse is skipped and counted (`bad_lines`).
@@ -47,6 +48,9 @@ READS = (("profile", re.compile(r"adorno-profile/references/([^/]+\.md)$")),
          ("voice", re.compile(r"adorno-voice/references/(voice\.md)$")),
          ("auto-memory", re.compile(r"\.claude/projects/([^/]+)/memory/([^/]+)$")))
 SPAWNED = re.compile(r"^adorno-agent-([a-z]+)-(.+)$")
+AGENT = re.compile(r"agent:(?:adorno|[a-z]+:[a-z0-9-]+)")
+PROFILE_ID = re.compile(r"[a-z0-9-]+#[a-z0-9-]+")
+REPO_ID = re.compile(r"(?![.]{1,2}/)[A-Za-z0-9_.-]+/rules#(?![.]{1,2}$)[A-Za-z0-9_.-]+")
 KINDS = ("profile", "voice", "auto-memory")
 
 
@@ -158,11 +162,17 @@ def scan_run(folder):
                     found = memory_read(e["input"])
                     if found and isinstance(e.get("actor"), str):
                         reads.setdefault(found, set()).add(e["actor"])
-                elif (e["type"] == "finding" and e.get("stage") != "merged"  # merged: the reviewers joined, no agent
+                elif (e["type"] == "message" and e.get("kind") == "memory" and e.get("from") == "session"
+                      and isinstance(e.get("rules"), list) and isinstance(e.get("to"), str) and AGENT.fullmatch(e["to"])):
+                    for rule in e["rules"]:
+                        if isinstance(rule, str) and REPO_ID.fullmatch(rule):
+                            reads.setdefault(("repository", rule), set()).add(e["to"])
+                elif (e["type"] == "finding" and e.get("stage") in ("produced", "decided")
                       and isinstance(e.get("rules"), list) and isinstance(e.get("reviewer"), str)):
                     citer = e["reviewer"].partition("@")[0]  # a panel run's `<agent>@<model>`: its logical id
                     for rule in e["rules"]:
-                        if isinstance(rule, str):
+                        if isinstance(rule, str) and (PROFILE_ID.fullmatch(rule) or
+                                                      REPO_ID.fullmatch(rule) and AGENT.fullmatch(citer)):
                             cited.setdefault(rule, set()).add(citer)
     loaded = {}
     for (kind, name), actors in reads.items():  # actors named once the whole journal is read: a spawn may come late
@@ -212,7 +222,11 @@ def usage(scans, profile_rules, files):
                 loaded.setdefault((kind, name), set()).update((s["run"], a) for a in agents)
         for rule, agents in s["cited"].items():
             cited.setdefault(rule, set()).update((s["run"], a) for a in agents)
-    known = [r["id"] for r in profile_rules or []]
+    # Keep the profile in document order. A repository rule may have only a handoff or only a citation.
+    repository = {rule for kind, rule in loaded if kind == "repository"} | {r for r in cited if REPO_ID.fullmatch(r)}
+    sources = [(r["id"], ("profile", r["file"])) for r in profile_rules or []]
+    sources.extend((rule, ("repository", rule)) for rule in sorted(repository))
+    known = [rule for rule, _ in sources]
     firsts = [s["first"] for s in scans if s["first"]]
     lasts = [s["last"] for s in scans if s["last"]]
     return {
@@ -222,8 +236,8 @@ def usage(scans, profile_rules, files):
         "bad_lines": sum(s["bad_lines"] for s in scans),
         # a rule's loads are its file's united with its citers (who cites it had it in context, from the always-on
         # summary if not its file), so it is never more cited than loaded; who loaded the file is on files[] only
-        "rules": [{"id": r["id"], "loaded": {"count": len(loaded.get(("profile", r["file"]), set()) | cited.get(r["id"], set()))},
-                   "cited": counted(cited.get(r["id"], ()))} for r in profile_rules or []],
+        "rules": [{"id": rule, "loaded": {"count": len(loaded.get(source, set()) | cited.get(rule, set()))},
+                   "cited": counted(cited.get(rule, ()))} for rule, source in sources],
         "files": [{"kind": f["kind"], "name": f["name"], "loaded": counted(loaded.get((f["kind"], f["name"]), ()))}
                   for f in sorted(files, key=lambda f: (KINDS.index(f["kind"]), f["name"]))],
         "unknown": sorted(set(cited) - set(known)),

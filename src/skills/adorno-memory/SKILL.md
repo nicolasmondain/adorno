@@ -19,11 +19,12 @@ scripts/repo-check example/app --diff main
 
 ## Recall
 
-`repo-recall owner/repo [--paths FILE… | --diff BASE] [--tags t1,t2] [--for build|review|plan] [--limit N]`
+`repo-recall owner/repo [--paths FILE… | --paths-json | --diff BASE] [--tags t1,t2] [--for build|review|plan] [--limit N]`
 matches a rule or decision if a path glob matches a repo-relative file, or if a tag equals a requested tag
 or a complete path segment. Matching is case-sensitive. `--diff` uses paths from the repo root in
 `BASE...HEAD`, including both paths of a move. A single `*` stays in one segment, and a `**` segment
-matches any number of segments.
+matches any number of segments. Use `--paths-json` for machine input, including names beginning with
+a dash. It reads a JSON array of repo-relative paths from stdin.
 
 The JSON result contains the `memory` directory and the paths of existing `principles.md` and `architecture.md`
 in `always`, even without a match. Read those first. Each match has `id`, `file` (absolute), `text`, `status`,
@@ -58,6 +59,8 @@ promoted: adorno (2026-06-06)
 ```
 
 - `rules/*.md` requires `rule`. The text includes that field and any explanation before `## Occurrences`.
+  An optional `severity` of `blocker`, `major`, `minor` or `question` accompanies the match. Missing or
+  unsupported values leave the review default of `major` for a proven breach of an applied rule.
 - `decisions/*.md` requires `date`, `status` and a body explaining the decision. Add `revisit` to flag it for
   reconsideration when it matches. The body supplies the text and `date` supplies the default `last`.
 - For both, omit unused match fields. The defaults are 1 for `seen`, null for a missing rule date and an
@@ -74,6 +77,27 @@ digest of the text so moving a line or updating its count preserves the ID. Repe
 
 Missing repo memory yields `{"memory":null}` for recall and `[]` for checks, both exit 0. Bad arguments or an
 invalid diff exit 2, an undeclared repo exits 3 and a read failure exits 1.
+
+## Session handoff
+
+Skip this section when `repo-conf` returns `memory: null`. The session owns sync and recall, including
+on handoffs from `adorno-run-plan/scripts/run-exec`. Save the pull result with the file tool as `<run>/memory-sync.json` before
+delegating. Reuse it across steps, retries and child workflows in this run.
+
+- Use `--for plan` with paths or tags from the request and sources before code exists. Refine the scope
+  when the planner identifies files. Use `--for build` on the planned files and `--for review` on the
+  actual diff. Use `--diff BASE` for the whole diff or `--paths` with the union of a specialist's files
+  from `pr-areas.areas`. Skip unmatched specialists. Include the whole diff for always-on reviewers,
+  `agent:review:code` and Adorno.
+- Save each non-null result as `memory-<agent slug>.json` in the run folder (per PR in a batch).
+  Refresh on scope changes. Pass native agents only a local reference to their file. Preserve `memory-adorno.json` for
+  citation checks. For external routes omit the file and any private spec or diagnosis, then apply
+  the checks locally. Keep IDs, note content, links and vault paths out of public answers.
+  Keep the sync and handoff files for the run, including per-PR folders. They preserve provider
+  isolation on resume even if the vault becomes unavailable.
+- With a run open, record each native handoff that includes rules via
+  `run-mark memory agent:feat:back '["app/rules#amount"]' --run <id>`, using the actual agent and
+  the IDs it receives. Never log the body or a private path.
 
 ## Explicit sync
 

@@ -17,6 +17,8 @@ GitHub is in English.
 
 1. Re-read `spec.md` and the relevant code; spot the contracts to set first (API, schema — skill
    `api-and-interface-design`).
+   Cite or challenge matching decisions in the session's plan recall. Flag a contradiction as B1 and
+   each `revisit_due` as an Assumption with its link (or the note ID when no link exists).
    If `spec.md` has a § Provided plan (written by the user or their team, in a Notion page, a Slack thread, a
    file): **follow it**. Keep its order, its technical choices and its names; your job is to split it into testable
    slices and attach agents and tests to it. A necessary deviation (an impossible step, a risk) is flagged in `plan.md`

@@ -44,10 +44,10 @@ for d in "$F1" "$F2" "$F3" "$F4"; do
   cp -R "$FIX/$d" "$RUNS/$d"
   for f in "$RUNS/$d"/*.jsonl; do sed -e "s|__RUNS__|$RUNS|g" -e "s|__ROOT__|$TMP|g" "$f" >"$f.tmp" && mv "$f.tmp" "$f"; done
 done
-# the memory view's data: two journals citing profile rules, the candidates next to the runs folder (as in ~/.adorno),
+# the memory view's data: journals citing profile and repository rules, the candidates next to the runs folder (as in ~/.adorno),
 # the fixture profile (its voice next to it) and auto-memory, read in place: the server writes nothing
 MEMFIX="$ROOT/tests/fixtures/memory"
-cp -R "$FIX"/memory-20260201T100000-4000-1 "$FIX"/memory-20260202T090000-4001-1 "$RUNS/"
+cp -R "$FIX"/memory-* "$RUNS/"
 mkdir -p "$TMP/learn" && cp "$MEMFIX/learn/candidates.json" "$TMP/learn/"
 python3 "$FIX/gen-large.py" 10000 >"$RUNS/$LARGE/events.jsonl"
 # three runs dated from now (open and live, open and silent, stopped): what the home tells from the clock

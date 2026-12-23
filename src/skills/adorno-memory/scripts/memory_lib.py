@@ -130,6 +130,8 @@ def note(path, repo, kind):
             raise ValueError("incomplete decision")
     entry = dict(id=f"{repo}/{kind}#{path.stem}", file=str(path), text=body, status=status,
                  seen=seen, last=fields.get("last", fields.get("date")), links=fields.get("links", []))
+    if kind == "rules" and fields.get("severity") in ("blocker", "major", "minor", "question"):
+        entry["severity"] = fields["severity"]
     return fields, entry
 
 
@@ -212,6 +214,7 @@ def main():
     else:
         source = parser.add_mutually_exclusive_group()
         source.add_argument("--paths", nargs="+")
+        source.add_argument("--paths-json", action="store_true")
         source.add_argument("--diff")
         parser.add_argument("--tags", default="")
         parser.add_argument("--for", dest="purpose", choices=("build", "review", "plan"), default="build")
@@ -228,7 +231,14 @@ def main():
         return [] if check else {"memory": None}
     repo = args.repo.split("/")[1]
     paths = []
-    if args.diff:
+    if not check and args.paths_json:
+        try:
+            paths = json.load(sys.stdin)
+        except ValueError:
+            parser.error("--paths-json expects a JSON array on stdin")
+        if not isinstance(paths, list) or not all(isinstance(p, str) and p for p in paths):
+            parser.error("--paths-json expects repo-relative paths")
+    elif args.diff:
         diff = subprocess.run(["git", "diff", "--no-ext-diff", "--no-textconv", "--no-relative", "--no-renames",
                                "--name-only", "-z", args.diff + "...HEAD", "--"],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)

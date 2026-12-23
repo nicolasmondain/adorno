@@ -75,7 +75,7 @@
     "title": {"type": "string"},
     "file": {"type": "string"},
     "line": {"type": "integer", "minimum": 0},
-    "rules": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9-]+#[a-z0-9-]+$"}},
+    "rules": {"type": "array", "items": {"type": "string", "pattern": "^(?:[a-z0-9-]+#[a-z0-9-]+|(?![.]{1,2}/)[A-Za-z0-9_.-]+/rules#(?![.]{1,2}$)[A-Za-z0-9_.-]+)$"}},
 
     "target": {"type": "string"},
     "url": {"type": "string"},

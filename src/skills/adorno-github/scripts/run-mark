@@ -3,7 +3,7 @@
 . "$(dirname "$0")/_lib.sh"
 trap - EXIT  # the mark is the event: no script.call on top of it
 
-usage="usage: run-mark (step-begin INDEX NAME | step-end INDEX NAME [--out PATH] [--status failed | --next NAME] | round N CAP [REASON] [--step INDEX] | self-review AGENT N | set KEY VALUE) [--model MODEL] [--run ID]"
+usage="usage: run-mark (step-begin INDEX NAME | step-end INDEX NAME [--out PATH] [--status failed | --next NAME] | round N CAP [REASON] [--step INDEX] | self-review AGENT N | memory AGENT RULE_IDS --run ID | set KEY VALUE) [--model MODEL] [--run ID]"
 mark="${1:-}" model="" status="" next="" out="" id="" consumed=3
 case "${1:-}" in
   step-begin|step-end)
@@ -19,6 +19,13 @@ case "${1:-}" in
   set)
     [ "$#" -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] || die "$usage" "$E_USAGE"
     fields="$(jq -n --arg key "$2" --arg value "$3" '{key: $key, value: $value}')" ;;
+  memory)
+    [[ "${2:-}" =~ ^agent:(adorno|[a-z]+:[a-z0-9-]+)$ ]] && [ -n "${3:-}" ] || die "$usage" "$E_USAGE"
+    event=message
+    fields="$(jq -L "$ADORNO_GITHUB_DIR" -cen --arg a "$2" --argjson ids "$3" '
+      include "_memory";
+      $ids | arrays | select(length > 0 and all(.[]; memory_id))
+      | {from:"session", to:$a, kind:"memory", rules:unique}')" || die "$usage" "$E_USAGE" ;;
   self-review)
     [ -n "${2:-}" ] && [[ "${3:-}" =~ ^(0|[1-9][0-9]*)$ ]] || die "$usage" "$E_USAGE"
     event=self-review
@@ -30,7 +37,7 @@ while [ "$#" -gt 0 ]; do
   [ -n "${2:-}" ] || die "$usage" "$E_USAGE"
   case "$1" in
     --run) [[ "$2" =~ ^[0-9T]+-[0-9]+-[0-9]+$ ]] || die "$usage" "$E_USAGE"; id="$2" ;;
-    --model) [ "$mark" != self-review ] && [ "$mark" != set ] || die "$usage" "$E_USAGE"; model="$2" ;;
+    --model) [ "$mark" != self-review ] && [ "$mark" != set ] && [ "$mark" != memory ] || die "$usage" "$E_USAGE"; model="$2" ;;
     --step) [ "$mark" = round ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "$usage" "$E_USAGE"
       fields="$(jq --argjson i "$2" '. + {index: $i}' <<<"$fields")" ;;
     --status) [ "$mark" = step-end ] && [ "$2" = failed ] && [ -z "$next" ] || die "$usage" "$E_USAGE"; status="$2" ;;
@@ -42,6 +49,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 # Passing --run to the journal selects that run regardless of session. Check the grant first.
+[ "$mark" != memory ] || [ -n "$id" ] || die "$usage" "$E_USAGE"
 runs="$(active_runs | jq -c --arg session "$(session_id)" --arg id "$id" \
   'map(select((.session // "") == $session and ($id == "" or .id == $id)))')"
 case "$(jq length <<<"$runs")" in
@@ -50,7 +58,7 @@ case "$(jq length <<<"$runs")" in
     id="$(jq -r '.[0].id' <<<"$runs")"
     dir="$(jq -r '.[0].dir' <<<"$runs")"
     { [ "$mark" != set ] && [ -z "$out" ]; } || [ -f "$dir/run-plan.yaml" ] || die "$mark requires a plan" "$E_USAGE"
-    if [ "$mark" != self-review ] && { [ -f "$dir/run-plan.yaml" ] || [ -f "$dir/state.json" ]; }; then
+    if [ "$mark" != self-review ] && [ "$mark" != memory ] && { [ -f "$dir/run-plan.yaml" ] || [ -f "$dir/state.json" ]; }; then
       python3 "$ADORNO_GITHUB_DIR/run_state.py" mark "$dir" "$id" "$(jq -r '.[0].workflow' <<<"$runs")" \
         "$mark" "$fields" "$model" "$status" "$next" "$out"
     fi

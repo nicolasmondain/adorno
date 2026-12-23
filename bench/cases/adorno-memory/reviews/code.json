@@ -1,0 +1,5 @@
+{"agent": "agent:review:code", "verdict": "fix", "findings": [
+  {"severity": "major", "file": "server/lib/invoice.ts", "line": 6,
+   "title": "The invoice ignores the order currency",
+   "detail": "The currency on the order may differ from the shop currency.",
+   "fix": "Use order.currency."}]}

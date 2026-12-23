@@ -2570,6 +2570,33 @@ expect_jq "... the union of the runs' known ids, beside raised_by and severities
      severities: {"agent:review:code@opus": "major", "agent:review:code@sonnet": "minor"}}]
    and .unknown_rules == ["process#nope"] and .complete == true'
 
+echo "review-merge: only the recalled repository rules"
+recall="$TMP/memory-adorno.json"
+jq -n '{memory:"/private/vault",applied:[{id:"docs/rules#amount",text:"PRIVATE_NOTE"}],
+  confirmed:[{id:"docs/rules#currency"}],observed:[{id:"docs/rules#tax"},{id:"process#fake"},{id:"docs/rules#.."}],
+  decisions:[{id:"docs/decisions#invoice"}]}' >"$recall"
+mkdir -p "$TMP/reviews-memory"
+jq -n '{agent:"agent:review:tests", verdict:"fix", findings:[{title:"Totals",file:"amount.ts",line:4,severity:"major",
+  rules:["docs/rules#amount","docs/rules#amount","docs/rules#currency","docs/rules#tax","docs/rules#..",
+    "docs/rules#invented","docs/decisions#invoice","process#fake","process#proof-before-merge"]}]}' >"$TMP/reviews-memory/tests.json"
+expect_exit 0 "merge with recall" -- "$SK/adorno-github/scripts/review-merge" --memory "$recall" "$TMP/reviews-memory"
+expect_jq "recalled IDs and profile IDs only, once each" \
+  '.findings[0].rules == ["docs/rules#amount","docs/rules#currency","docs/rules#tax","process#proof-before-merge"]
+   and .unknown_rules == ["docs/decisions#invoice","docs/rules#..","docs/rules#invented","process#fake"]
+   and (tostring | test("PRIVATE_NOTE|/private/vault") | not)'
+out="$(jq -cs '[.[] | select(.type == "finding" and .file == "amount.ts")]' "$JS")"
+expect_jq "the same IDs at both stages" \
+  'map(.stage) == ["produced","merged"] and all(.[]; .rules == ["docs/rules#amount","docs/rules#currency","docs/rules#tax","process#proof-before-merge"])'
+expect_exit 0 "recall without a profile" -- "$S/review-merge" "$TMP/reviews-memory" --memory "$recall"
+expect_jq "profile id stays unknown" '.findings[0].rules == ["docs/rules#amount","docs/rules#currency","docs/rules#tax"]
+  and (.unknown_rules | index("process#proof-before-merge"))'
+expect_exit 0 "no recall" -- "$SK/adorno-github/scripts/review-merge" "$TMP/reviews-memory"
+expect_jq "a valid-looking repository id alone is unknown" '.findings[0].rules == ["process#proof-before-merge"]
+  and (.unknown_rules | index("docs/rules#amount"))'
+ln -s "$recall" "$TMP/linked-recall.json"
+expect_exit 2 "reject a linked recall" -- "$S/review-merge" "$TMP/reviews-memory" --memory "$TMP/linked-recall.json"
+expect_exit 2 "reject another JSON file" -- "$S/review-merge" "$TMP/reviews-memory" --memory "$TMP/merged.json"
+
 echo "review-analysis"
 RAFIX="$ROOT/tests/fixtures/review-analysis/run/pr-22223" PRD="$TMP/ra/pr-22223" AF="$KH/state/review-analyzed.json"
 fresh() { rm -rf "$PRD"; mkdir -p "$TMP/ra"; cp -R "$RAFIX" "$PRD"; }  # a clean copy of the PR's folder
@@ -2834,7 +2861,7 @@ echo "review-analysis: agent:adorno's decisions in the journal"
 # decided NAME CMD…: a build in a report run; $out = the finding events it added to the suite's journal
 decided() {
   local n; n="$(wc -l <"$JS")"
-  expect_exit 0 "$1" -- env ADORNO_DRY_RUN=1 "$2/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS"
+  expect_exit 0 "$1" -- env ADORNO_DRY_RUN=1 "$2/review-analysis" build acme/docs#22223 "$PRD" --workspace "$WS" "${@:3}"
   out="$(tail -n +"$((n + 1))" "$JS" | jq -cs '[.[] | select(.type == "finding")]')"
 }
 fresh; rm -f "$AF"
@@ -2867,6 +2894,110 @@ grep -q "learn-rules failed (exit 1): .*decode" "$TMP/err" && ! grep -q "not ids
 rm "$SK/adorno-profile/references/broken.md"
 decided "decisions that name rules, no profile installed" "$S"
 expect_jq "... no decided finding carries rules" 'length == 7 and all(.[]; has("rules") | not)'
+jq '.findings[1].rules = ["docs/rules#tax","docs/rules#invented"]' "$RAFIX/review.json" >"$PRD/review.json"
+jq '.decisions[0].rules += ["docs/rules#amount","docs/rules#amount","docs/rules#invented"]' \
+  "$ROOT/tests/fixtures/review-analysis/rules/review-decisions.json" >"$PRD/review-decisions.json"
+decided "decisions with a recall" "$SK/adorno-github/scripts" --memory "$recall"
+expect_jq "recalled rules on a decision and on its source, without duplicates or invented IDs" \
+  '.[0].rules == ["docs/rules#amount","engineering-scale#tenant-key-first"] and .[1].rules == ["docs/rules#tax"]'
+grep -qF "docs/rules#invented" "$TMP/err" && ! grep -qF "docs/rules#amount" "$TMP/err" \
+  && ok "only unknown rules reported" || ko "wrong list of unknown rules" "$(cat "$TMP/err")"
+cmp -s "$PRD/analysis.json" "$TMP/ra-norules.json" && ! grep -Eq 'PRIVATE_NOTE|/private/vault' "$JS" \
+  && ok "unchanged analysis and no private notes in journal" || ko "private memory escaped"
+expect_exit 2 "analysis rejects a missing recall" -- dry_build --memory "$TMP/gone-recall.json"
+rm -f "$AF"
+
+echo "review citations belong to one handoff and one run"
+scope="$TMP/scopes"; mkdir -p "$scope/reviews"
+target="$(jq -r 'select(.workflow == "workflow:test:suite") | .id' "$KH"/runs/active/*.json)"
+other="$("$S/run-begin" --workflow workflow:test:other --mode report --level L1 --repo acme/docs)"
+unrelated="$(jq -r .journal <<<"$other")/events.jsonl"
+# The global top ten displace the tests rule. A stale handoff is still on disk.
+jq '.applied=[] | .observed=[] | .truncated=true | .confirmed=[range(10) | {id:"docs/rules#api-\(.)"}]
+  | .decisions[0].links=["https://private.invalid/invoice"]' "$recall" >"$scope/memory-adorno.json"
+jq '.applied=[] | .observed=[] | .confirmed=[{id:"docs/rules#local"},{id:"docs/rules#unused"}]' "$recall" >"$scope/memory-review-tests.json"
+jq '.confirmed=[{id:"docs/rules#stale"}]' "$recall" >"$scope/memory-review-code.json"
+jq -n '[{file:"reviews/tests.json",agent:"agent:review:tests",model:"opus"},
+  {file:"reviews/runner.json",agent:"agent:review:tests",model:"external",runner:{cli:"claude"}},
+  {file:"reviews/code.json",agent:"agent:review:code"}]' >"$scope/panel.json"
+jq -n '{agent:"agent:review:tests",verdict:"pass",findings:[{severity:"minor",title:"Missing assertion",file:"scope.ts",
+  rules:["docs/rules#local","docs/rules#api-0","docs/rules#stale","docs/rules#invented","process#proof-before-merge"]}]}' \
+  >"$scope/reviews/tests.json"
+for review in runner unexpected; do
+  jq --arg title "$review" '.findings[0].title=$title' "$scope/reviews/tests.json" >"$scope/reviews/$review.json"
+done
+jq '.agent="agent:review:code" | .findings[0].title="Code"' "$scope/reviews/tests.json" >"$scope/reviews/code.json"
+scope_args=(--memory "$scope/memory-adorno.json" --memory-slice agent:review:tests "$scope/memory-review-tests.json")
+panel_merge() { "$SK/adorno-github/scripts/review-merge" "$scope/reviews" --expect "$scope/panel.json" "$@"; }
+bad_recall=(--memory "$scope/missing-before-parse.json" --memory-slice agent:review:tests "$scope/private-later-slice.json")
+expect_exit 2 "merge fails before parsing every recall" -- panel_merge "${bad_recall[@]}"
+expect_exit 2 "analysis fails before parsing every recall" -- dry_build "${bad_recall[@]}"
+expect_exit 2 "even a bad PR reference fails before parsing the recall" -- "$S/review-analysis" build invalid "$PRD" "${bad_recall[@]}"
+expect_exit 2 "a malformed recall flag is private too" -- panel_merge "--memory=$scope/private-later-slice.json"
+for journal in "$JS" "$unrelated"; do
+  out="$(tail -n 4 "$journal" | jq -sc .)"
+  expect_jq "the failure reaches the journal without any handoff arguments" \
+    'map(.script)==["review-merge","review-analysis","review-analysis","review-merge"]
+     and all(.[]; .type=="script.call" and .exit==2 and .args==[] and (.dur | type=="number"))
+     and (tostring | test("missing-before-parse|private-later-slice") | not)'
+done
+expect_exit 2 "a memory panel cannot broadcast findings to concurrent runs" -- panel_merge "${scope_args[@]}"
+expect_exit 2 "nor can an analysis" -- dry_build "${scope_args[@]}"
+ADORNO_JOURNAL=0 expect_exit 2 "a panel still needs its selector with the journal off" -- panel_merge "${scope_args[@]}"
+ADORNO_JOURNAL=0 expect_exit 2 "a standalone merge still validates its recall" -- "$S/review-merge" --memory "$TMP/merged.json" "$scope/reviews"
+ADORNO_JOURNAL=0 expect_exit 2 "a standalone merge still validates a supplied run" -- "$S/review-merge" \
+  --memory "$recall" --run 20260301T090000-123-123 "$scope/reviews"
+expect_exit 2 "no linked handoff" -- panel_merge --run "$target" --memory "$recall" --memory-slice agent:review:tests "$TMP/linked-recall.json"
+expect_exit 0 "the panel uses only the explicit native handoff" -- panel_merge "${scope_args[@]}" --run "$target"
+expect_jq "the local rule survives the global cap, runner and stale files get only profile rules" \
+  '.complete and .unknown_rules == ["docs/rules#api-0","docs/rules#invented","docs/rules#local","docs/rules#stale"]
+   and (.findings | length == 4 and all(.[]; .rules == (if .title=="Missing assertion" then ["docs/rules#local","process#proof-before-merge"]
+       else ["process#proof-before-merge"] end)))'
+printf '%s\n' "$out" >"$PRD/review.json"
+jq '{summary:{language:"en",context:"Tests",goal:"Coverage"},decisions:[.findings | to_entries[]
+    | {ref:.key,severity:"minor",status:"kept"} + (if .value.title=="Code"
+       then {status:"dropped",reason:"The amount is converted before use.",decision_ids:["docs/decisions#invoice"]}
+       elif .value.title=="runner" then {rules:["docs/rules#local","docs/rules#api-0"]}
+       elif .value.title=="unexpected" then {rules:["docs/rules#unused"]} else {} end)]}' "$PRD/review.json" >"$PRD/review-decisions.json"
+printf '{"body":"","comments":[]}' >"$PRD/review-final.json"
+decided "analysis uses only source citations and Adorno's own recall" "$SK/adorno-github/scripts" --run "$target" "${scope_args[@]}"
+expect_jq "only the right reference may carry a specialist-only ID into the decision" \
+  'length==3 and any(.[]; .title=="Missing assertion" and .rules==["docs/rules#local","process#proof-before-merge"])
+    and any(.[]; .title=="runner" and .rules==["docs/rules#api-0"])
+    and any(.[]; .title=="unexpected" and .rules==["process#proof-before-merge"])'
+jq -e 'any(.decisions[]; .status=="dropped" and .decision_ids==["docs/decisions#invoice"])' "$PRD/review-decisions.json" >/dev/null \
+  && jq -e 'any(.findings[]; .status=="dropped" and .reason=="The amount is converted before use.")' "$PRD/analysis.json" >/dev/null \
+  && ! grep -Eq 'decision_ids|docs/(rules|decisions)#|private.invalid|/private/vault' "$PRD/analysis.json" "$PRD/review-final.json" \
+  && ok "dropped decision evidence stays local and its reason can be shared" || ko "private evidence or missing public reason"
+out="$(jq -cs '[.[] | select(.type=="finding" and .file=="scope.ts")]' "$JS")"
+expect_jq "only the native finding carries a repository citation at each stage" \
+  'map(select(.rules | index("docs/rules#local")) | .stage) == ["produced","merged","decided"]
+   and any(.[]; .stage=="produced" and .reviewer=="agent:review:tests@external" and .rules==["process#proof-before-merge"])'
+jq -se 'all(.[]; .type!="finding" and .kind!="verdict")' "$unrelated" >/dev/null \
+  && ! grep -Eq 'memory-adorno\.json|memory-review-tests\.json|docs/rules#|/private/vault' "$unrelated" \
+  && ok "no findings, verdict or private handoff in the other grant" || ko "review data crossed grants"
+expect_exit 0 "count scoped citations" -- "$SK/adorno-learn/scripts/learn-usage" --runs "$KH/runs" --memory "$TMP/none"
+expect_jq "one load and citation per logical agent in this run" \
+  'any(.rules[]; .id=="docs/rules#local" and .loaded.count==2 and .cited.count==2 and
+    [.cited.by[].agent]==["agent:adorno","agent:review:tests"])'
+ADORNO_JOURNAL=0 expect_exit 0 "the panel has no native handoff" -- panel_merge --memory "$scope/memory-adorno.json" --run "$target"
+expect_jq "the full recall does not grant panel citations" 'all(.findings[]; .rules==["process#proof-before-merge"])'
+ADORNO_JOURNAL=0 expect_exit 0 "two native roles get different handoffs" -- panel_merge "${scope_args[@]}" --run "$target" \
+  --memory-slice agent:review:code "$scope/memory-adorno.json"
+expect_jq "the code reviewer gets the broader scope only when explicitly passed" \
+  'any(.findings[]; .title=="Code" and .rules==["docs/rules#api-0","process#proof-before-merge"])
+    and any(.findings[]; .title=="Missing assertion" and .rules==["docs/rules#local","process#proof-before-merge"])'
+jq '.memory="/private/different"' "$recall" >"$scope/different.json"
+expect_exit 2 "slices must name the same memory directory" -- panel_merge "${scope_args[@]}" --run "$target" \
+  --memory-slice agent:review:code "$scope/different.json"
+for edit in '.session="other"' '.expires=1' '.repos=["acme/app"]'; do
+  fake="20260301T090000-4002-1"
+  jq --arg id "$fake" ".id=\$id | $edit" "$KH/runs/active/$target.json" >"$KH/runs/active/$fake.json"
+  expect_exit 2 "merge rejects a grant with $edit" -- panel_merge "${scope_args[@]}" --run "$fake"
+  expect_exit 2 "analysis rejects a grant with $edit" -- dry_build "${scope_args[@]}" --run "$fake"
+  rm -f "$KH/runs/active/$fake.json"
+done
+"$S/run-end" "$(jq -r .id <<<"$other")" "done" >/dev/null
 rm -f "$AF"
 
 echo "review-analysis models (after run-end)"
@@ -3404,6 +3535,9 @@ guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:feature:bu
 guard_at allow "$C" "" "$S/review-merge --expect .agent-run/x/panel.json .agent-run/x/reviews"
 # review-run takes no destination argument (the runner comes from local/ only): allowed, its file arguments safe
 guard_at allow "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123"
+guard_at allow "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123 --run 20260101T100000-1-2 --untrusted"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code /tmp/other/x.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123 --run 20260101T100000-1-2"
+guard_at pass "$C" "" "$S/review-run astra agent:review:code .agent-run/x/reviews/review-code@astra.json .agent-run/x/brief.md --repo acme/docs --dir . --base abc123 --run"
 guard_at allow "$C" "" "$S/qa-check .agent-run/x --workflow workflow:issue:fix --head abc1234"
 guard_at pass "$C" "" "$TMP/fake/adorno-github/scripts/repo-conf"
 mkdir -p "$TMP/plugin"; cp -R "$ROOT/dist/claude-plugin/skills" "$TMP/plugin/skills"

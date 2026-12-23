@@ -21,6 +21,11 @@ description: How the main session executes a run-plan.yaml written by agent:core
    This includes builders, workflows and configured routes. Without Claude's CLI or its rendered agent files
    (including Codex and Gemini installs), delegate in the session with the same checks. Give each agent its inputs,
    area skills and ponytail.
+   Follow Memory by area on handoffs. The executor shares the session's `memory-sync.json`, uses
+   `memory-core-planner.json` or, failing that, `memory-core-intake.json` before a diff exists. A changed
+   branch refreshes planning and review from the diff. With memory enabled only the diff and fixed
+   instructions reach external reviewers, tool-free. This isolation persists after a sync or handoff even if
+   the vault disappears. A CLI unable to isolate the review returns a failed marker.
    On `partial: true`, inspect the interrupted panel and complete the missing reviews before deciding
    on fixes. Adorno notes use completed prerequisite reviews from the checkpoint. On `reason: review-inputs`,
    inspect missing or inconsistent results before preparing notes in the session.
