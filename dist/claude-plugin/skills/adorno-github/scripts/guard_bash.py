@@ -225,7 +225,7 @@ def in_memory_vault(cwd):
     if not isinstance(vault, str) or not os.path.isabs(vault):
         return False
     if not known_git_dir(cwd):
-        raise ValueError("the directory for git pull is uncertain")
+        raise ValueError("the directory for Git is uncertain")
     root = os.path.realpath(vault)
     return os.path.realpath(cwd) == root or toplevel(cwd) == root
 
@@ -495,7 +495,7 @@ def check(command, depth=0, cwd=None):
     tokens = words(command)
     if cwd is None:
         cwd = os.getcwd()
-    whole_mentions_adorno = "adorno" in command
+    whole_mentions_adorno = "adorno" in command or "memory-sync" in command
     loops = {}  # for VAR in WORDS: what $VAR can be, globs expanded
     in_adorno = False
     subshells, dirs = [], ()
@@ -767,9 +767,13 @@ def adorno_script(word, cwd):
 
 
 def memory_sync(ws, cwd):
-    """Only the sibling script shipped alongside this guard, invoked with exactly 'pull'."""
-    if not ws[0].endswith("/memory-sync") or ws[1:] != ["pull"]:
+    """Only the installed sibling script. It pins Git to owner.memory and accepts no path or ref."""
+    if not ws[0].endswith("/memory-sync") or ws[1:] not in (["pull"], ["push"]):
         return False
+    if ws[1] == "push":
+        vault = registry_value("defaults", "owner", "memory")
+        if not isinstance(vault, str) or not os.path.isabs(vault):
+            return False
     path = os.path.realpath(os.path.join(cwd, os.path.expanduser(ws[0])))
     return path == os.path.join(SKILLS_ROOT, "adorno-memory", "scripts", "memory-sync") and os.path.isfile(path)
 
@@ -953,7 +957,7 @@ def allowable(command, cwd):
                 checks.append(("run", where)); wanted = True
             elif sub == "push":
                 fine, branch = push_branch(rest)
-                if not fine:
+                if not fine or in_memory_vault(where):
                     return None
                 checks.append(("push", where, branch)); wanted = True
             else:

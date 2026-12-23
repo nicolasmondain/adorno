@@ -3466,6 +3466,22 @@ guard_at() {  # guard_at WANT DIR SESSION COMMAND [FORMAT] — the decision for 
   if [ "$got" = "$1" ]; then ok "guard in a run: $1 · $4"; else ko "guard in a run: $1 · $4" "got $got"; fi
 }
 guard_at allow "$C" "" "git push origin fix/lem-8-x"
+# Even this L3 run cannot publish a vault via the normal working-branch exception.
+cp "$KH/registry.json" "$TMP/before-vault.json"
+jq --arg root "$C" '.defaults.owner += {memory:$root, memory_branch:"fix/lem-8-x"}' \
+  "$KH/registry.json" >"$TMP/vault.json"
+reg "$TMP/vault.json"
+sync="$ROOT/src/skills/adorno-memory/scripts/memory-sync"
+guard_at deny "$C" "" "git push"
+guard_at deny "$C" "" "git push --force"
+guard_at deny "$C" "" "git push origin HEAD"
+guard_at deny "$TMP" "" "git -C clone push origin fix/lem-8-x"
+guard_at deny "$C" "" "$sync push && git push origin HEAD"
+guard_at allow "$C" "" "$sync push"
+guard_at deny "$C" "" "$sync push other"
+cp "$sync" "$TMP/memory-sync"
+guard_at deny "$C" "" "$TMP/memory-sync push"
+reg "$TMP/before-vault.json"
 guard_at deny "$C" "" "git push"
 guard_at deny "$C" "" "git push origin"
 guard_at allow "$C" "" "git push -u origin HEAD"

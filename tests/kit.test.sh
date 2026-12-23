@@ -79,7 +79,7 @@ layer="$TMP/memory-layer"; vault="$TMP/test vault"; mh="$TMP/memory-home"
 mkdir -p "$TMP/project-memory" "$mh" "$layer/src/instructions" "$vault/profile" "$vault/private" "$vault/repos/app" "$vault/repos/team"
 vault="$(cd "$vault" && pwd -P)"
 memkit=(env HOME="$mh" ADORNO_LOCAL="$layer" ADORNO_HOME="$mh/.adorno" "${KIT[@]}")
-printf 'owner: {memory: "../test vault"}\nrepos:\n  acme/app: {}\n  acme/docs: {memory_dir: team}\n' >"$layer/adorno.yaml"
+printf 'owner: {memory: "../test vault", memory_push: false}\nrepos:\n  acme/app: {}\n  acme/docs: {memory_dir: team}\n' >"$layer/adorno.yaml"
 printf 'OWNER_FIXTURE\n' >"$vault/profile/owner.md"
 printf 'EXTRA_INSTRUCTION\n' >"$layer/src/instructions/30-extra.md"
 for name in engineering-types engineering-scale personality process people voice; do
@@ -120,6 +120,8 @@ check "neither private notes nor other files are installed" '! grep -rFq NEVER_I
 check "the fallback registry has no private paths" '! grep -Fq "$vault" "$skills/adorno-github/repos.json"'
 expect_exit 0 "conf of a repo with memory" -- "${memkit[@]}" conf acme/app
 expect_jq "default branch and repo directory" ".owner.memory_branch == \"memory\" and .memory == \"$vault/repos/app\""
+expect_jq "the push opt-out survives resolution" '.owner.memory_push == false'
+check "installed registry keeps the opt-out" 'jq -e ".defaults.owner.memory_push == false" "$mh/.adorno/registry.json" >/dev/null'
 expect_exit 0 "conf with an override" -- "${memkit[@]}" conf acme/docs
 expect_jq "memory_dir selects the folder" ".memory == \"$vault/repos/team\""
 for path in /absolute ../x nested/x . .. '""' null; do
@@ -161,7 +163,11 @@ for branch in HEAD '@{-1}' 'a..b' '-option' ''; do
   printf 'owner: {memory_branch: "%s"}\n' "$branch" >"$layer/adorno.yaml"
   reject_memory "invalid memory branch: $branch" "owner.memory_branch"
 done
-printf 'owner: {memory_branch: notes/team}\n' >"$layer/adorno.yaml"
+for value in '"false"' null 0; do
+  printf 'owner: {memory_push: %s}\n' "$value" >"$layer/adorno.yaml"
+  reject_memory "non-boolean memory_push: $value" "owner.memory_push"
+done
+printf 'owner: {memory_branch: notes/team, memory_push: true}\n' >"$layer/adorno.yaml"
 expect_exit 0 "valid memory branch" -- "${memkit[@]}" check
 
 echo "validation"

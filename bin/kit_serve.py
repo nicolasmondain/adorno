@@ -615,6 +615,7 @@ def memory_of(runs, profile, memory, scans):
             raise ValueError("candidates.json: not an object of objects")
         if any("seen" in c and type(c["seen"]) is not int for c in candidates.values()):  # bool is not a count
             raise ValueError("candidates.json: a seen that is not a count")
+    candidates = {key: value for key, value in candidates.items() if value.get("kind") != "repo"}
     landed = {}
     for c in sorted(candidates.values(), key=lambda c: c.get("decided") or ""):
         if c.get("status") == "accepted" and isinstance(c.get("landed"), str):

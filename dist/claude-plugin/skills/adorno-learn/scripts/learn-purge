@@ -16,9 +16,9 @@ if [ ! -f "$f" ]; then  # nothing to age: create neither the file nor its folder
 fi
 learn_lock "$f"
 res="$(jq --argjson c "$c" '
-  def weak: .status == "pending" and .strength == "inferred" and .seen == 1 and (.last | fromdateiso8601) < $c;
+  def weak: .kind != "repo" and .status == "pending" and .strength == "inferred" and .seen == 1 and (.last | fromdateiso8601) < $c;
   {cutoff: ($c | todate), purged: [.[] | select(weak)],
-   stale_later: [.[] | select(.status == "later" and (.decided | fromdateiso8601) < $c)],
+   stale_later: [.[] | select(.kind != "repo" and .status == "later" and (.decided | fromdateiso8601) < $c)],
    state: with_entries(select(.value | weak | not))}' "$f")"
 if jq -e '.purged != []' >/dev/null <<<"$res"; then
   jq '.state' <<<"$res" >"$f.$$.tmp" && mv "$f.$$.tmp" "$f"

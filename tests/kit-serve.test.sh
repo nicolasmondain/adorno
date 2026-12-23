@@ -424,6 +424,8 @@ echo "the owner's memory"
 MH="$TMP/memory-home/.adorno"; MEMFIX="$ROOT/tests/fixtures/memory"; MP="$MEMFIX/skills/adorno-profile/references"
 MM="$TMP/memory-projects"; L="$ROOT/src/skills/adorno-learn/scripts"; mkdir -p "$MH/runs" "$MH/learn"
 cp -R "$FIX/$M1" "$FIX/$M2" "$MH/runs/"; cp "$MEMFIX/learn/candidates.json" "$MH/learn/"
+HOME="$TMP/memory-home" "$L/learn-note" --kind repo --target example/app --key repo-sample \
+  --observation observed --proposal "Keep repo proposals out of the profile." --evidence https://example.org/1 >/dev/null
 cp -R "$MEMFIX/projects" "$MM"; ln -s "$MM/-synthetic-app/memory/feedback.md" "$MM/-synthetic-lib/memory/linked.md"
 touch "$TMP/stamp-memory"; sleep 1
 "${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
