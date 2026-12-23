@@ -9,7 +9,8 @@
 # when it exists). A usage that cannot be read is written as {source: "error"} and said on stderr, the run still ends.
 # `overlap: true` when another run of the same session counts the same messages: one still active, or one in
 # runs/usage.jsonl that ended after this one started. Both say it; the cost is not split. No session: false.
-# Prints {ended, workflow, dir, usage_file, usage (the cost line), session_notice?, status (status.md or null)}.
+# Prints {ended, workflow, dir, usage_file, usage (the cost line), session_notice?, status (status.md or null),
+# memory? (the vault push result when this run recorded occurrences)}.
 . "$(dirname "$0")/_lib.sh"
 
 id="${1:-}" outcome="" status="" rc=0
@@ -39,7 +40,7 @@ journal="$(jq -r '.journal // empty' "$f")"
 if journal_on && [ -d "$journal" ]; then
   ( umask 077; python3 "$JOURNAL_PY" enrich "$id" >/dev/null 2>>"$journal/enrich.log" </dev/null & )
 fi
-rm -f "$f"
+rm "$f"  # only one concurrent run-end can consume this grant
 
 dir="$(jq -r '.dir' <<<"$run")"
 ended="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -89,7 +90,31 @@ jq -c --argjson run "$run" --arg usage_file "$usage_file" \
 line="Cost: $(jq -r '.summary' <<<"$usage")"
 [ -n "$status" ] || { [ -f "$dir/status.md" ] && status="$dir/status.md"; }
 [ -z "$status" ] || printf '\n%s\n' "${notice:+$notice$'\n'}$line" >>"$status"
-jq --arg line "$line" --arg notice "$notice" --arg status "$status" --arg usage_file "$usage_file" \
+
+# The private receipt belongs to this grant, never to the workspace or to the most recent run.
+memory=null
+receipt="$journal/memory-seen.json"
+if [ -n "$journal" ] && [ "$journal/.." -ef "$(kit_home)/runs" ] && [ ! -L "$journal" ] \
+    && [ -f "$receipt" ] && [ ! -L "$receipt" ]; then
+  if seen="$(jq -ecs --arg id "$id" --arg s "$(session_id)" --argjson grant "$run" '
+      select(length == 1) | .[0] as $seen
+      | $grant | select(.id == $id and .session == $s and .expires > now and .dry_run == false
+          and (.mode | IN("auto","draft","pending","comment")) and (.level | IN("L2","L3"))
+          and .workflow != "workflow:repo:learn" and (.repos | index($seen.repo)) != null
+          and $seen.run == .id and (.untrusted != true))
+      | $seen + {dir:.dir}' "$receipt")"; then
+    memory="$(ADORNO_MEMORY_SEEN="$seen" "$ADORNO_GITHUB_DIR/../../adorno-memory/scripts/memory-sync" push)" \
+      || memory='{"pushed":false,"reason":"memory-sync failed, check the vault branch"}'
+  else
+    memory='{"pushed":false,"reason":"receipt does not match a trusted write in this session"}'
+  fi
+  if [ -n "$status" ]; then
+    jq -r 'select(.pushed == false) | "Memory: " + (if .ahead != null then "\(.ahead) pending, " else "" end) + .reason' \
+      <<<"$memory" >>"$status"
+  fi
+fi
+jq --arg line "$line" --arg notice "$notice" --arg status "$status" --arg usage_file "$usage_file" --argjson memory "$memory" \
   '{ended: .id, workflow, dir, usage_file: $usage_file, usage: $line, status: (if $status == "" then null else $status end)}
+   + (if $memory then {memory:$memory} else {} end)
    + (if $notice != "" then {session_notice: $notice} else {} end)' <<<"$run"
 exit "$rc"

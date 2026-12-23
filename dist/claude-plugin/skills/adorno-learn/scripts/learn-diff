@@ -59,6 +59,28 @@ known="$("$here/learn-list" --all)"
 notes="$(jq -cs -f "$here/learn-diff.jq" <<<"$known
 $changes")"
 if [ "$(jq -r .dryRun <<<"$data")" != true ]; then
+  # Feedback comes from the previous review:received snapshot. The comparison fetch only contains our own posts.
+  registry="$HOME/.adorno/registry.json"
+  if [ -f "$registry" ] && jq -e '.defaults.owner.memory' "$registry" >/dev/null; then
+    jq -j --arg mode "$mode" --arg ref "$ref" --slurpfile feedback "${feedback:-/dev/null}" '
+      if $mode == "review" then .added[] | .kind="radar"
+      else $feedback[0] as $f
+        | select($f.pr.mine == true and $f.pr.crossRepository != true and $f.viewer and
+                 ($f.repo+"#"+($f.pr.number|tostring)) == $ref)
+        | (($f.threads[]? | .path as $path | .comments[] | .path=$path), $f.conversation[]?, $f.reviews[]?)
+        | select(.author and .author != $f.viewer and .bot != true) | .kind="feedback"
+      end
+      | select(.url and (.body | type) == "string")
+      | .body |= (gsub("\\s+";" ") | sub("^ "; "") | sub(" $"; ""))
+      | select(.body != "")
+      | [.kind,.body,.url,(.author//""),(.path//"")]
+      | select(all(.[]; type=="string" and (index("\u0000")==null))) | .[] + "\u0000"' <<<"$changes" |
+      while IFS= read -r -d '' kind && IFS= read -r -d '' body && IFS= read -r -d '' url &&
+        IFS= read -r -d '' author && IFS= read -r -d '' path; do
+        "$here/../../adorno-memory/scripts/repo-note" propose "$kind" "${ref%#*}" --text="$body" \
+          --tags "$kind" --evidence="$url" --from="$author" --path="$path" --learn-diff "${ref##*#}" >/dev/null
+      done
+  fi
   jq -r '.[] | [.key,.kind,.target,.observation,.proposal,.evidence[0],.occurrence] | @tsv' <<<"$notes" |
     while IFS=$'\t' read -r key kind target observation proposal evidence id; do
       "$here/learn-note" --key "$key" --kind "$kind" --target "$target" --observation "$observation" \

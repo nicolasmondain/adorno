@@ -641,6 +641,8 @@ PROFILE_FILES = ("owner.md", "voice.md", "engineering-types.md", "engineering-sc
 
 
 def validate_memory(owner: dict) -> None:
+    if "memory_push" in owner and not isinstance(owner["memory_push"], bool):
+        die("owner.memory_push must be a boolean")
     if "memory_branch" in owner:
         branch = owner["memory_branch"]
         if (not isinstance(branch, str) or branch == "HEAD" or "@{" in branch or "\0" in branch

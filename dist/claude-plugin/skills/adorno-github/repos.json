@@ -559,6 +559,7 @@
     "workflow:pr:watch": "balanced",
     "workflow:profile:learn": "deep",
     "workflow:repo:audit": "balanced",
+    "workflow:repo:learn": "deep",
     "workflow:repo:onboard": "balanced",
     "workflow:review:received": "balanced",
     "workflow:review:requested": "balanced",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: learn-list [--ready|--all|--key KEY] [--by-file]
+# Usage: learn-list [--ready|--all|--key KEY] [--by-file] [--repo owner/repo]
 # Candidate adjustments of the owner's profile, most supported first. Default: pending ones.
 #   --ready    only those worth proposing now: said explicitly by the owner, or seen at least twice
 #   --all      every candidate, decided ones included
@@ -8,20 +8,22 @@
 #              point, points in the order above
 set -euo pipefail
 command -v jq >/dev/null 2>&1 || { echo "learn-list: missing dependency: jq" >&2; exit 1; }
-usage() { echo "learn-list: usage: learn-list [--ready|--all|--key KEY] [--by-file]" >&2; exit 2; }
-mode="" by_file="" key=""
+usage() { echo "learn-list: usage: learn-list [--ready|--all|--key KEY] [--by-file] [--repo owner/repo]" >&2; exit 2; }
+mode="" by_file="" key="" repo=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --ready|--all) [ -z "$mode" ] || usage; mode="$1" ;;
     --key) [ -z "$mode" ] && [ -n "${2:-}" ] && [ "${2#-}" = "$2" ] || usage; mode="$1" key="$2"; shift ;;
     --by-file) by_file=1 ;;
+    --repo) [[ "${2:-}" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || usage; repo="$2"; shift ;;
     *) usage ;;
   esac
   shift
 done
 f="$HOME/.adorno/learn/candidates.json"
 [ -f "$f" ] || { echo "[]"; exit 0; }
-jq --arg m "$mode" --arg b "$by_file" --arg k "$key" '[.[]
+jq --arg m "$mode" --arg b "$by_file" --arg k "$key" --arg repo "$repo" '[.[]
+  | select(if $repo == "" then .kind != "repo" else .kind == "repo" and .target == $repo end)
   | select($m == "--all" or .status == "pending" or .status == "later")
   | select($m != "--key" or .key == $k)
   | select($m != "--ready" or ((.status == "pending") and (.strength == "explicit" or .seen >= 2)))]
