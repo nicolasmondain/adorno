@@ -1,14 +1,20 @@
 // Story mode: the run told phase by phase, from what GET /api/runs/<id> gives (its steps, each event's `step`, the
 // files an agent wrote, its `story`). A minimap of the phases with the guard's refusals, then one section per phase
-// with its time range, its events as timestamped lines, a review round and a guard refusal as cards; beside them, the
-// run's outcome, where its time went and the rules it cited, each left out when the journal does not hold it (spec
-// A15). Lines are added by chunks, as the text log's are: a long run never freezes the page.
+// with its time range and its key moments as timestamped lines, a review round and a guard refusal as cards, at most
+// MAX_LINES of them, the rest told by one "+ N more" line that opens Lanes on the phase (spec criteria 12, 13);
+// beside them, the run's outcome, where its time went and the rules it cited, each left out when the journal does
+// not hold it (spec A15). A section draws MAX_LINES + 1 lines at most: a long run never draws one line per event.
 
 import { el } from "./dom.js";
 import { factsLabel, formatClock, formatTokens, uOf } from "./model.js";
 import { field } from "./ui.js";
 
-const CHUNK = 200; // lines added per tick
+const MAX_LINES = 10; // lines a section shows before its "+ N more"
+
+// A key moment: a delegation, an agent's return, a guard refusal, a PR opening, the run's end. A checkpoint, a tool
+// call, a model turn… are counted in "+ N more", and stay in Lanes and the Raw log.
+const key = (e) => ["agent.spawn", "agent.return", "run.end"].includes(e.type)
+  || (e.type === "guard" && e.d.decision === "deny") || (e.type === "github" && e.d.action === "open_pr");
 
 const range = (start, end) => el("small", { class: "range", text: `${formatClock(start)}–${formatClock(end)}` });
 
@@ -65,8 +71,8 @@ const reviewCard = (r) => el("li", { class: "review-card" },
     el("span", { class: "found", text: factsLabel({ findings: r.findings }) || "no finding" })));
 
 // onFile(path, line): a file an agent wrote, to show as text in its line; onMoment(i): event i, shown in Lanes;
-// onSelect([i]): event i, shown in the inspector beside Story.
-export function renderStory(root, run, onFile, onMoment, onSelect) {
+// onSelect([i]): event i, shown in the inspector beside Story; onPhase({start, end}): Lanes zoomed on that span.
+export function renderStory(root, run, onFile, onMoment, onSelect, onPhase) {
   const lanes = Object.fromEntries(run.lanes.map((l) => [l.id, l]));
   const name = (id) => lanes[id]?.label || id;
   const at = (t) => `${(100 * uOf(run, t)) / Math.max(1, run.time.width)}%`;
@@ -130,14 +136,16 @@ export function renderStory(root, run, onFile, onMoment, onSelect) {
     return row;
   };
 
-  const queue = lists.flatMap(({ section, list }) => section.events.map((e) => [list, e]));
-  root.dataset.lines = String(queue.length);
-  let next = 0;
-  const more = () => {
-    if (next >= queue.length || !queue[next][0].isConnected) return; // all in, or drawn again meanwhile
-    for (const [list, e] of queue.slice(next, next + CHUNK)) list.append(...(cards.get(e.i) || []), line(e));
-    next += CHUNK;
-    if (next < queue.length) setTimeout(more, 0);
-  };
-  more();
+  // a section's key moments and its review cards in time order, MAX_LINES of them, then what else it holds
+  for (const { section, list } of lists) {
+    const told = section.events.flatMap((e) => [...(cards.get(e.i) || []), ...(key(e) ? [e] : [])]);
+    const shown = told.slice(0, MAX_LINES);
+    const more = told.length - shown.length + section.events.filter((e) => !key(e)).length;
+    const calls = section.events.filter((e) => e.type === "tool.call").length;
+    const span = section.step || { start: section.events[0].t, end: section.events[section.events.length - 1].t };
+    list.append(...shown.map((item) => (item instanceof Node ? item : line(item))),
+      more ? el("li", { class: "more" }, el("button", {
+        text: `+ ${more} more${calls ? ` (${calls} tool call${calls === 1 ? "" : "s"})` : ""}`, title: "Show this phase in Lanes",
+        on: { click: () => onPhase(span) } })) : null);
+  }
 }

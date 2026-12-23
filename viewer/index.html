@@ -23,7 +23,13 @@
         aria-label="Find a run, a PR, an agent, a repo" aria-keyshortcuts="Control+K Meta+K">
       <kbd aria-hidden="true">⌘K</kbd>
     </div>
+    <nav id="crumbs" aria-label="Breadcrumb" hidden><a href="#" id="crumb-runs">Runs</a> / <span id="crumb-run"></span></nav>
     <p id="status" role="status"></p>
+    <div id="run-tools" role="toolbar" aria-label="Run" hidden>
+      <button id="choose" aria-expanded="false" aria-controls="picker">Compare…</button>
+      <button id="uncompare" hidden>stop comparing</button>
+      <button id="help-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+    </div>
     <p id="running" hidden></p>
     <button id="theme" type="button" aria-pressed="false">Light theme</button>
   </header>
@@ -48,9 +54,6 @@
           <button id="zoom-fit" title="Fit the whole run (0)">fit</button>
           <button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
           <button id="reload" title="Read the run again (R)">reload</button>
-          <button id="choose" aria-expanded="false" aria-controls="picker">Compare…</button>
-          <button id="uncompare" hidden>stop comparing</button>
-          <button id="help-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
         </div>
       </div>
       <p id="note" class="note"></p>

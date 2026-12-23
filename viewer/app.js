@@ -3,7 +3,7 @@
 
 import { el } from "./dom.js";
 import { Diagram } from "./diagram.js";
-import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, tOf, tokenPrefix, uOf, visible } from "./model.js";
+import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, shortName, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
 import { renderStory } from "./story.js";
@@ -68,7 +68,7 @@ function go(ids) {
   const params = new URLSearchParams();
   if (ids[0]) params.set("run", ids[0]);
   if (ids[1]) params.set("b", ids[1]);
-  if (ids[0] && state.open.length) params.set("view", state.tab);
+  if (ids[0] && state.open.length) params.set("view", ids[1] ? "lanes" : state.tab);   // comparing: Lanes, which draws both
   const hash = params.toString();
   if (hash === location.hash.slice(1)) route();
   else location.hash = hash;
@@ -79,6 +79,17 @@ function nav(current) {
     if (link.id === current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+}
+
+// The header: the views and the search, or on a run its breadcrumb, "Runs / <workflow> · <repos>", and its tools
+// (spec criterion 9).
+function header(run) {
+  for (const part of document.querySelectorAll(".top nav[aria-label=Views], .top .search")) part.hidden = Boolean(run);
+  $("crumbs").hidden = $("run-tools").hidden = !run;
+  if (!run) return;
+  $("crumb-run").replaceChildren(el("strong", { text: shortName(run.workflow) || run.id }),
+    run.repos.length ? ` · ${run.repos.join(", ")}` : "");
+  $("uncompare").hidden = state.open.length < 2;
 }
 
 // The list a run is compared with.
@@ -106,6 +117,7 @@ async function loadRuns() {
 async function route() {
   pause();
   state.detail = false;
+  header(null);
   const params = new URLSearchParams(location.hash.slice(1));
   const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
   $("memory").hidden = !onMemory;
@@ -165,6 +177,7 @@ function stage() {
   $("diagrams").replaceChildren();
   $("diagrams").classList.toggle("compare", Boolean(b));
   state.diagrams = state.open.map((run, i) => new Diagram($("diagrams"), run, (indices) => select(indices, i)));
+  header(a);
   renderSummary($("summary"), a);
   renderDelta($("delta"), a, b);
   const notes = [];
@@ -195,20 +208,13 @@ function tab(name) {
   $("log").hidden = name !== "log";
   // the replay and the zoom drive the lanes and the raw log: Story has neither
   for (const id of ["playback", "zoom-out", "zoom-fit", "zoom-in"]) $(id).hidden = name === "story";
-  // comparing draws two runs' lanes: offered in Lanes only
-  $("choose").hidden = name !== "lanes";
-  $("uncompare").hidden = name !== "lanes" || state.open.length < 2;
-  if (name !== "lanes") {
-    $("picker").hidden = true;
-    $("choose").setAttribute("aria-expanded", "false");
-  }
   inspect();
   if (name === "log") {
     state.logRows = renderLog($("log"), state.open[0], state.view, select);
     state.logMarked = null;
     setTimeout(() => markLog(true), 0);
   } else if (name === "story") {
-    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line), openMoment, select);
+    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line), openMoment, select, openPhase);
   } else {
     for (const d of state.diagrams) d.fit();
     seek(state.p, { index: state.index });
@@ -435,6 +441,13 @@ function openMoment(i) {
   state.focusBack = state.diagrams[0].scroll;
 }
 
+// "+ N more" in Story: Lanes zoomed on that phase (spec criterion 13), the focus on the lanes.
+function openPhase(span) {
+  tab("lanes");
+  state.diagrams[0].zoomTo(span);
+  state.diagrams[0].scroll.focus();
+}
+
 // ── controls ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function setSpeed(speed) {
@@ -507,7 +520,7 @@ function keyboard(event) {
 function start() {
   $("speed").replaceChildren(...SPEEDS.map((s) => el("option", { value: String(s), text: `${s}×`, selected: s === 1 || null })));
   $("keys").replaceChildren(...KEYS.flatMap(([key, does]) => [el("dt", { text: key }), el("dd", { text: does })]));
-  for (const home of [$("home"), $("to-runs")]) home.addEventListener("click", (event) => { event.preventDefault(); go([]); });
+  for (const home of [$("home"), $("to-runs"), $("crumb-runs")]) home.addEventListener("click", (event) => { event.preventDefault(); go([]); });
   $("play").addEventListener("click", () => (state.playing ? pause() : play()));
   $("back").addEventListener("click", () => step(-1));
   $("forward").addEventListener("click", () => step(1));
