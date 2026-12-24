@@ -153,6 +153,20 @@ def main(argv):
             [...document.fonts].filter((f) => f.family.replace(/["']/g, '') === 'Inter Variable').map((f) => f.status)])""")
         check("the text is set in Inter, loaded from this server (viewer/fonts), the one font face of the page",
               inter == [True, ["loaded"]] and any(m == f"GET {base}/fonts/inter-latin-wght-normal.woff2" for m in methods), str(inter))
+        icons = page.evaluate("""async (base) => { const { icon, ICONS } = await import(base + '/icons.js');
+            const one = (n, s) => { const i = icon(n, s); return [i.namespaceURI, ...['width', 'viewBox', 'fill', 'stroke', 'stroke-width',
+                'stroke-linecap', 'stroke-linejoin', 'aria-hidden'].map((a) => i.getAttribute(a))]; };
+            let unknown = null; try { icon('nope'); } catch (e) { unknown = e.message; }
+            return { sizes: [18, 16, 12].map((s) => one('search', s)), unknown,
+                     all: ICONS.map((n) => [...icon(n).children].map((c) => c.namespaceURI === 'http://www.w3.org/2000/svg')) }; }""", base)
+        svg_ns = "http://www.w3.org/2000/svg"
+        check("icons.js draws an icon as SVG elements, never markup: 24 x 24, stroked in the text colour, hidden from assistive "
+              "technology, its stroke 2 at 18 px, 2.25 at 16, 3 at 12",
+              icons["sizes"] == [[svg_ns, str(s), "0 0 24 24", "none", "currentColor", w, "round", "round", "true"]
+                                 for s, w in ((18, "2"), (16, "2.25"), (12, "3"))], str(icons["sizes"]))
+        check("... from a set of 25 to 30 Lucide icons, each of SVG shapes; an unknown name is an error, never a blank",
+              25 <= len(icons["all"]) <= 30 and all(shapes and all(shapes) for shapes in icons["all"])
+              and icons["unknown"] == "no icon named nope", f'{len(icons["all"])} {icons["unknown"]}')
         page.mouse.move(0, 0)
         page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home.png"), full_page=True)
         toggles = page.locator(".day-toggle")

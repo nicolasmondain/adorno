@@ -20,7 +20,7 @@ ko() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; [ -z "${2:-}" ] || printf 
 
 echo "the viewer's files"
 V="$ROOT/viewer"
-for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js theme.js story.js triage.js fonts/inter-latin-wght-normal.woff2 fonts/OFL.txt; do
+for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js theme.js story.js triage.js icons.js THIRD_PARTY_NOTICES.md fonts/inter-latin-wght-normal.woff2 fonts/OFL.txt; do
   [ -s "$V/$f" ] && ok "viewer/$f" || ko "viewer/$f is missing"
 done
 [ -s "$V/memory.js" ] && ok "viewer/memory.js, the memory view" || ko "viewer/memory.js is missing"
@@ -28,6 +28,14 @@ found="$(grep -n -E '#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|okl(ch|ab)\(|\bl(ab|ch)
 [ -z "$found" ] && ok "colours are written in tokens.css only" || ko "a colour outside tokens.css" "$found"
 found="$(grep -rn -E '(^|[^a-z-])--(bg|ink-soft|accent|accent-tint|signal|surface-2|line|line-strong|on-accent)\b|JetBrains' "$V" || true)"
 [ -z "$found" ] && ok "the previous token names and JetBrains Mono are gone" || ko "a previous token name or JetBrains is left" "$found"
+# the sources are named in the notices and in the one-line headers of tokens.css and icons.js, nowhere else
+found="$(grep -rn -I -i -E 'n8n|werk' "$V" | grep -v -E "^$V/THIRD_PARTY_NOTICES.md:|^$V/(tokens.css|icons.js):1:" || true)"
+[ -z "$found" ] && head -n 1 "$V/tokens.css" | grep -q 'n8n-io/werk at commit 210d832 (Apache-2.0)' \
+  && head -n 1 "$V/icons.js" | grep -q 'Lucide icons (ISC' \
+  && grep -q 'commit `210d832`' "$V/THIRD_PARTY_NOTICES.md" && grep -q '^ISC License' "$V/THIRD_PARTY_NOTICES.md" \
+  && grep -q 'Copyright 2016 The Inter Project Authors' "$V/THIRD_PARTY_NOTICES.md" \
+  && ok "the copied sources are named in viewer/THIRD_PARTY_NOTICES.md and the two headers only" \
+  || ko "a source named outside the notices, or a notice missing" "$found"
 # the token comparison (tests/journal-viewer.tokens.py), on a synthetic checkout: CI has no copy of the source
 SRC="$TMP/source/apps/desktop/src/renderer/src/styles"; mkdir -p "$SRC/themes"
 printf ':root {\n  --space-1: 4px;\n}\n' >"$SRC/tokens.css"
