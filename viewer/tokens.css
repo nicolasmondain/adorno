@@ -149,11 +149,22 @@
   --shadow-card-edge: 0 0 0 0.5px rgb(0 0 0 / 12%), 0 1px 2px rgb(0 0 0 / 6%);
 }
 
-/* viewer only: what the source has no token for. A colour here is a system colour, or an alias of a source token
-   picked where the source's own one fails contrast for that use (no source value is ever changed). */
+/* viewer only: what the source has no token for. A colour here is a system colour, a colour the source's components
+   derive from its tokens (a hover at 85 % of ink, a 10 % danger fill), or an alias of a source token picked where the
+   source's own one fails contrast for that use (no source value is ever changed). */
 :root {
   --focus: var(--color-focus-ring);   /* the focus ring: 8:1 on the dark canvas */
   --edge: var(--color-muted-soft);    /* a control's edge (WCAG 1.4.11): --color-input-border gives 1.9:1 */
+  --ink-hover: color-mix(in srgb, var(--color-ink) 85%, transparent);   /* the default button, hovered */
+  --input-fill: color-mix(in srgb, var(--color-input-border) 30%, transparent);   /* an input, an outline button */
+  --outline-fill: var(--input-fill);
+  --outline-edge: var(--color-input-border);
+  --secondary-hover: color-mix(in oklch, var(--color-surface-card), var(--color-body) 5%);
+  --danger-fill: color-mix(in srgb, var(--color-danger) 20%, transparent);
+  --danger-fill-hover: color-mix(in srgb, var(--color-danger) 30%, transparent);
+  /* the status dot's good and bad tones: Tailwind CSS v4's emerald-500 and red-500 (MIT), not compared upstream */
+  --dot-good: oklch(69.6% 0.17 162.48);
+  --dot-bad: oklch(63.7% 0.237 25.331);
   --forced-mark: Highlight; /* a system colour: forced-colors mode keeps it where it replaces the others */
   --forced-bg: Canvas;     /* system colours for what forced-colors mode does not force (SVG fills) */
   --forced-ink: CanvasText;
@@ -164,4 +175,9 @@
 }
 :root[data-color-mode="light"] {
   --focus: var(--color-muted);   /* the light --color-focus-ring (black at 40 %) gives 2.8:1 on the canvas */
+  --input-fill: transparent;
+  --outline-fill: var(--color-canvas);
+  --outline-edge: var(--color-hairline);
+  --danger-fill: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  --danger-fill-hover: color-mix(in srgb, var(--color-danger) 20%, transparent);
 }

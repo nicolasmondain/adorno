@@ -2206,6 +2206,127 @@ def main(argv):
               cells.nth(5).inner_text().endswith((" agent", " agents")) and cells.nth(6).inner_text().endswith(" out"),
               f"{cells.nth(5).inner_text()!r} {cells.nth(6).inner_text()!r}")
 
+        print("the components")
+        parts = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}))
+        # a token as the browser computes it for a property, through a probe, for comparing with an element's own value
+        TOKEN = """(name, prop = 'color') => { const probe = document.createElement('i'); document.body.append(probe);
+            probe.style[prop] = `var(${name})`; const out = getComputedStyle(probe)[prop]; probe.remove(); return out; }"""
+        # every button of the page whose fill is the brand pink: none, pink marks attention only
+        PINK = f"""() => {{ const pink = ({TOKEN})('--color-primary', 'backgroundColor');
+            return [...document.querySelectorAll('button')].filter((b) => getComputedStyle(b).backgroundColor === pink).map((b) => b.id || b.className); }}"""
+        pink = {}
+        parts.goto(base + "/")
+        parts.wait_for_selector(f'#runs tr[data-run="{live_id}"]')
+        pink["home"] = parts.evaluate(PINK)
+        sizes = parts.evaluate("""() => { const out = {};
+            for (const cls of ['btn', 'btn btn-xs', 'btn btn-sm', 'btn btn-lg', 'btn btn-icon', 'btn btn-icon-xs', 'btn btn-icon-sm', 'btn btn-icon-lg']) {
+              const b = document.createElement('button'); b.className = cls; b.textContent = 'x'; document.body.append(b);
+              const s = getComputedStyle(b), r = b.getBoundingClientRect();
+              out[cls] = [r.height, cls.includes('icon') ? r.width : null, s.borderTopLeftRadius, s.fontWeight]; b.remove(); }
+            return out; }""")
+        check("a button is 32 px high by default, 24 xs, 28 sm, 36 lg, an icon button as wide as it is high; 8 px corners, weight 500",
+              sizes == {"btn": [32, None, "8px", "500"], "btn btn-xs": [24, None, "8px", "500"], "btn btn-sm": [28, None, "8px", "500"],
+                        "btn btn-lg": [36, None, "8px", "500"], "btn btn-icon": [32, 32, "8px", "500"], "btn btn-icon-xs": [24, 24, "8px", "500"],
+                        "btn btn-icon-sm": [28, 28, "8px", "500"], "btn btn-icon-lg": [36, 36, "8px", "500"]}, str(sizes))
+        variants = parts.evaluate(f"""() => {{ const token = {TOKEN}; const out = {{}};
+            for (const v of ['', 'btn-outline', 'btn-secondary', 'btn-ghost', 'btn-destructive', 'btn-link']) {{
+              const b = document.createElement('button'); b.className = `btn ${{v}}`; b.textContent = 'x'; document.body.append(b);
+              const s = getComputedStyle(b); out[v || 'default'] = [s.backgroundColor, s.color, s.borderTopColor]; b.remove(); }}
+            return [out, {{ ink: token('--color-ink', 'backgroundColor'), surface: token('--color-surface'), body: token('--color-body'),
+              outline: token('--outline-fill', 'backgroundColor'), edge: token('--outline-edge', 'borderTopColor'),
+              card: token('--color-surface-card', 'backgroundColor'), danger: token('--color-danger'),
+              fill: token('--danger-fill', 'backgroundColor'), link: token('--color-attention-ink'), none: 'rgba(0, 0, 0, 0)' }}]; }}""")
+        got, t = variants
+        check("its variants: default ink-filled with surface text, outline on its edge, secondary on the card fill, ghost bare, "
+              "destructive the danger on its 20 % fill (dark), link in the attention ink",
+              got["default"][:2] == [t["ink"], t["surface"]] and got["btn-outline"] == [t["outline"], t["body"], t["edge"]]
+              and got["btn-secondary"][0] == t["card"] and got["btn-ghost"][:2] == [t["none"], t["body"]]
+              and got["btn-destructive"][:2] == [t["fill"], t["danger"]] and got["btn-link"][:2] == [t["none"], t["link"]], f"{got} {t}")
+        inert = parts.evaluate("""() => { const b = document.createElement('button'); b.className = 'btn'; b.disabled = true; b.textContent = 'x';
+            let clicked = false; b.addEventListener('click', () => { clicked = true; }); document.body.append(b);
+            const r = b.getBoundingClientRect(), s = getComputedStyle(b);
+            document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.click();
+            const out = [s.opacity, s.pointerEvents, clicked]; b.remove(); return out; }""")
+        check("... and disabled, at half opacity and inert: a click on it reaches nothing", inert == ["0.5", "none", False], str(inert))
+        row = parts.locator(f'tr[data-run="{live_id}"]')
+        marks = row.evaluate(f"""(r) => {{ const token = {TOKEN}; const b = r.querySelector('.badge-status'), d = r.querySelector('.status-dot');
+            const s = getComputedStyle(b), after = getComputedStyle(d, '::after'), before = getComputedStyle(d, '::before');
+            const guard = r.querySelector('.guard'), g = getComputedStyle(guard);
+            return {{ badge: [b.getBoundingClientRect().height, s.borderTopLeftRadius, s.fontSize, s.textTransform, s.letterSpacing,
+                             s.fontFamily.startsWith('ui-monospace'), s.color === token('--color-success-ink'), b.textContent],
+                     guard: [guard.getBoundingClientRect().height, g.fontSize, g.fontWeight, g.color === token('--color-error-ink')],
+                     dot: [d.getBoundingClientRect().width, d.getBoundingClientRect().height, after.width, after.height, before.opacity,
+                           after.opacity, d.getAttribute('aria-hidden'), d.classList.contains('dot-good'), getComputedStyle(d).animationName] }}; }}""")
+        check("a run's state is a status badge, 20 px, 8 px corners, mono capitals 11 px tracked 0.02em, live in the success ink",
+              marks["badge"] == [20, "8px", "11px", "uppercase", "0.22px", True, True, "live"], str(marks["badge"]))
+        check("... a count beside it a 20 px badge of 12 px weight 500, refusals in the error ink",
+              marks["guard"] == [20, "12px", "500", True], str(marks["guard"]))
+        check("... and before it a status dot: a 12 px ring at 20 % around a 6 px dot at 70 %, the good tone and a pulse for a live run, "
+              "hidden from assistive technology (the badge says the state)",
+              marks["dot"] == [12, 12, "6px", "6px", "0.2", "0.7", "true", True, "pulse"], str(marks["dot"]))
+        need = parts.locator("#runs .need").first.evaluate(f"""(c) => {{ const s = getComputedStyle(c);
+            return [s.borderTopLeftRadius, s.boxShadow === ({TOKEN})('--shadow-card-edge', 'boxShadow'), s.backgroundColor === ({TOKEN})('--color-surface', 'backgroundColor')]; }}""")
+        check("a card is the surface on its edge shadow, 12 px corners", need == ["12px", True, True], str(need))
+        field = parts.locator("#search").evaluate(f"""(f) => {{ const s = getComputedStyle(f);
+            return [f.getBoundingClientRect().height, s.borderTopLeftRadius, s.borderTopColor === ({TOKEN})('--edge', 'borderTopColor')]; }}""")
+        check("the search is an input: 32 px, 8 px corners, edged to pass 3:1", field == [32, "8px", True], str(field))
+        boxes = parts.evaluate("""() => { const host = document.createElement('div'); document.body.append(host);
+            const make = (cls) => { const e = document.createElement('div'); e.className = cls; host.append(e); return e; };
+            const row = make('panel-header-row'), empty = make('empty-state'), action = document.createElement('button');
+            action.className = 'panel-action'; host.append(action);
+            const out = [row.getBoundingClientRect().height, getComputedStyle(empty).padding, action.getBoundingClientRect().width,
+                         action.getBoundingClientRect().height]; host.remove(); return out; }""")
+        check("a panel header's row is 40 px, its icon action 28 x 28; an empty state is padded 16 px", boxes == [40, "16px", 28, 28], str(boxes))
+        calm_parts = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, reduced_motion="reduce"))
+        calm_parts.goto(base + "/")
+        calm_parts.wait_for_selector(f'#runs tr[data-run="{live_id}"] .status-dot')
+        check("under reduced motion the live dot does not pulse",
+              calm_parts.locator(f'tr[data-run="{live_id}"] .status-dot').evaluate("(d) => getComputedStyle(d).animationName") == "none")
+        calm_parts.close()
+        parts.goto(f"{base}/#run={run_id}")
+        parts.wait_for_selector("#story .story-lines > li")
+        pink["story"] = parts.evaluate(PINK)
+        tabs = parts.locator("#stage [role=tab]").evaluate_all(f"""(ts) => ts.map((t) => {{ const a = getComputedStyle(t, '::after');
+            return [t.getAttribute('aria-selected'), a.height, a.opacity, a.backgroundColor === ({TOKEN})('--color-ink', 'backgroundColor'),
+                    getComputedStyle(t).backgroundColor]; }})""")
+        check("the tabs are labels, the selected one over a 2 px ink underline, none filled",
+              tabs == [["true", "2px", "1", True, "rgba(0, 0, 0, 0)"], ["false", "2px", "0", True, "rgba(0, 0, 0, 0)"],
+                       ["false", "2px", "0", True, "rgba(0, 0, 0, 0)"]], str(tabs))
+        parts.keyboard.press("Shift")   # a key last, so the focus below is a keyboard one (:focus-visible)
+        parts.locator("#choose").focus()
+        ring = parts.locator("#choose").evaluate(f"""(b) => {{ const s = getComputedStyle(b);
+            return [b.matches(':focus-visible'), s.outlineStyle, s.outlineColor === ({TOKEN})('--focus', 'outlineColor')]; }}""")
+        check("a button focused from the keyboard shows the focus ring", ring == [True, "solid", True], str(ring))
+        parts.goto(f"{base}/#run={run_id}&view=lanes")
+        parts.wait_for_selector(".diagram .delegation", state="attached")
+        pink["lanes"] = parts.evaluate(PINK)
+        parts.locator("#play").hover()
+        hovered = parts.locator("#play").evaluate(f"""async (b) => {{
+            await Promise.all(b.getAnimations().map((a) => a.finished.catch(() => null)));   // its colour transition
+            return getComputedStyle(b).backgroundColor === ({TOKEN})('--ink-hover', 'backgroundColor'); }}""")
+        tip = parts.locator("#tooltip")
+        shown = tip.evaluate(f"""(t) => {{ const s = getComputedStyle(t), token = {TOKEN};
+            return [t.checkVisibility(), t.getAttribute('role'), t.textContent, document.getElementById('play').getAttribute('aria-describedby'),
+                    s.backgroundColor === token('--color-ink', 'backgroundColor'), s.color === token('--color-surface'), s.fontSize,
+                    s.borderTopLeftRadius, t.getBoundingClientRect().bottom <= document.getElementById('play').getBoundingClientRect().top]; }}""")
+        check("hovered, the default button lightens to 85 % ink, and its tooltip shows above it: ink, surface text, 12 px, 8 px corners, "
+              "describing it", hovered and shown == [True, "tooltip", "Play or pause (Space)", "tooltip", True, True, "12px", "8px", True], str(shown))
+        parts.keyboard.press("Escape")
+        check("... Escape dismisses it", tip.is_hidden() and parts.locator("#play").get_attribute("aria-describedby") is None)
+        parts.mouse.move(0, 0)
+        parts.keyboard.press("Shift")
+        parts.locator("#zoom-fit").focus()
+        focused = [tip.is_visible(), tip.text_content()]
+        parts.locator("#zoom-fit").blur()
+        check("a tooltip shows on keyboard focus too, and goes with the focus",
+              focused == [True, "Fit the whole run (0)"] and tip.is_hidden(), str(focused))
+        parts.goto(base + "/#memory")
+        parts.wait_for_selector("#memory li.point")
+        pink["memory"] = parts.evaluate(PINK)
+        check("no button is filled with the brand pink, on the home, Story, the lanes and the memory",
+              pink == {"home": [], "story": [], "lanes": [], "memory": []}, str(pink))
+        parts.close()
+
         print("the theme, the icon")
         themed = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, color_scheme="light"))
         # the mode the page holds when its <body> is parsed, before anything of it is painted: a flash would show there
@@ -2221,7 +2342,8 @@ def main(argv):
             control: the search field's edge, the chosen chip, the focus ring. Each one painted on a 1 px canvas over
             what it sits on, as [r, g, b] (oklch() and an alpha are what the tokens hold): a text or a mark over the
             page ("bg") and over a card ("card"); and "canvas", the --color-canvas token itself."""
-            return themed.evaluate("""() => {
+            return themed.evaluate("""async () => {   // once the colours a mode change transitions have landed
+                await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => null)));
                 const css = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
                 const probe = document.createElement('i'); document.body.append(probe);
                 probe.style.color = 'var(--color-canvas)'; const canvas = getComputedStyle(probe).color; probe.remove();

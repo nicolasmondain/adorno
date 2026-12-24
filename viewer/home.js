@@ -3,7 +3,7 @@
 // are in the page, so a list of thousands of runs stays light.
 
 import { el } from "./dom.js";
-import { SILENT_DAYS, byDay, dayLabel, dayOf, formatCount, formatDuration, holds, liveness, needsYou, shortName, tally, todayKpis } from "./model.js";
+import { SILENT_DAYS, byDay, dayLabel, dayOf, formatCount, formatDuration, holds, liveness, needsYou, shortName, stateMark, tally, todayKpis } from "./model.js";
 
 const FOUND_ROWS = 200; // rows a query draws across days, so one that every run holds keeps the page light
 
@@ -16,15 +16,17 @@ function measure(value, max, text, dashed = false) {
 
 function row(run, now, max) {
   const state = liveness(run, now) || run.outcome;
+  const [badge, dot] = stateMark(state);
   const out = run.tokens.out || 0;
   return el("tr", { "data-run": run.id },
     el("td", {}, el("a", { href: `#run=${encodeURIComponent(run.id)}`, title: run.id, text: shortName(run.workflow) || run.id })),
     el("td", { text: run.repos.join(", ") }),
     el("td", {}, el("time", { datetime: run.start, text: run.start ? new Date(run.start).toTimeString().slice(0, 5) : "" })),
     el("td", { class: "measure" }, ...measure(run.duration_ms, max.duration, formatDuration(run.duration_ms), state === "silent")),
-    el("td", {}, el("span", { class: `badge ${run.outcome === "open" ? "open" : ""}`, text: state }),
-      run.guard_denied ? el("span", { class: "badge signal guard", title: "guard refusals", text: `${run.guard_denied} refused` }) : null,
-      run.bad_lines ? el("span", { class: "badge signal", text: `${run.bad_lines} unreadable` }) : null),
+    el("td", {}, el("span", { class: `status-dot ${dot}${state === "live" ? " pulse" : ""}`, "aria-hidden": "true" }),
+      el("span", { class: `badge badge-status ${badge}`, text: state }),
+      run.guard_denied ? el("span", { class: "badge badge-error guard", title: "guard refusals", text: `${run.guard_denied} refused` }) : null,
+      run.bad_lines ? el("span", { class: "badge badge-error", text: `${run.bad_lines} unreadable` }) : null),
     el("td", {}, String(run.agents), el("span", { class: "unit", text: run.agents === 1 ? " agent" : " agents" })),
     el("td", { class: "measure" }, ...measure(out, max.out, formatCount(out)), el("span", { class: "unit", text: " out" })));
 }
@@ -63,7 +65,7 @@ function card(need, view, press, widen) {
       el("span", { class: "need-label", text: label }), el("span", { class: "need-title", text: title }),
       el("span", { class: "need-text", text })),
     need.older?.length
-      ? el("button", { class: "older", "aria-pressed": String(pressed && Boolean(view.older)), on: { click: widen },
+      ? el("button", { class: "older btn btn-outline btn-xs", "aria-pressed": String(pressed && Boolean(view.older)), on: { click: widen },
         text: `+ ${need.older.length} older` })
       : null);
 }

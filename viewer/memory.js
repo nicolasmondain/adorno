@@ -137,7 +137,7 @@ function inbox(queue, decide) {
   const counts = new Map();
   for (const c of items) counts.set(c.kind, (counts.get(c.kind) || 0) + 1);
   const list = el("ul", { class: "points", id: "memory-points" });
-  const more = el("button", { type: "button", class: "show-more", "aria-controls": "memory-points" });
+  const more = el("button", { type: "button", class: "show-more btn btn-outline btn-sm", "aria-controls": "memory-points" });
   let kind = "";
   const draw = (all) => {
     const of = ordered.filter((c) => !kind || c.kind === kind);
@@ -172,7 +172,7 @@ function inbox(queue, decide) {
     items.length ? list : null,
     items.length ? more : null,
     el("p", { class: "command" }, "Decide them in the command ", el("code", { text: queue.command }), " ",
-      el("button", { class: "copy", text: "copy",
+      el("button", { class: "copy btn btn-ghost btn-xs", text: "copy",
         on: { click: (e) => copyText(queue.command, e.target, (b) => { b.textContent = "copy refused: select the command"; }) } })));
 }
 
@@ -237,7 +237,7 @@ function bar({ text, count, stale, problems, kept }, block) {
     block.focus();
     block.select();
   };
-  const copy = el("button", { type: "button", class: "copy", text: "Copy decisions", disabled: !count, "aria-describedby": said.id,
+  const copy = el("button", { type: "button", class: "copy btn btn-sm", text: "Copy decisions", disabled: !count, "aria-describedby": said.id,
     on: { click: (e) => copyText(text, e.target, refused).then((ok) => ok && told(e.target, "copied")) } });
   const n = (verb) => kept.filter((e) => e.entry.verb === verb).length;
   const tags = kept.filter((e) => e.kind === "rule").length;
@@ -305,7 +305,7 @@ export function renderMemory(root, memory, rule) {
         const why = problem(entry, id);
         return el("li", { "data-kind": kind, "data-id": id, class: stale ? "stale" : null },
           el("code", { text: line(kind, id, entry) }),
-          stale ? el("span", { class: "badge signal", text: "stale" }) : null,
+          stale ? el("span", { class: "badge badge-error", text: "stale" }) : null,
           stale ? ` ${stale} `
             : why ? el("span", { class: "problem", text: ` ${why}` }) : null,
           stale ? el("button", { type: "button", class: "clear", text: "clear", "aria-label": `Clear the stale ${kind} ${id}`,
@@ -347,7 +347,7 @@ export function renderMemory(root, memory, rule) {
     return el("tr", { "data-rule": r.id },
       el("td", {}, pick, ...(r.file ? [el("br"), el("code", { text: r.id }), " ", el("small", { text: `${r.file}:${r.line}` })] : [])),
       el("td", {}, String(r.cited.count),
-        never.has(r.id) ? el("span", { class: "badge open flag", text: `never cited in ${plural(w.runs, "run")}` }) : null),
+        never.has(r.id) ? el("span", { class: "badge badge-attention flag", text: `never cited in ${plural(w.runs, "run")}` }) : null),
       el("td", { text: String(r.loaded.count) }),
       el("td", { text: r.loaded.count ? `${Math.round((100 * r.cited.count) / r.loaded.count)}%` : "\u2013" }),
       tags.get(r.id));

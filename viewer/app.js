@@ -7,7 +7,7 @@ import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, sho
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
 import { renderStory } from "./story.js";
-import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile } from "./ui.js";
+import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -108,7 +108,7 @@ async function loadRuns() {
     state.now = Date.parse(list.now);
     const live = state.runs.filter((run) => liveness(run, state.now) === "live").length;
     $("running").hidden = !live;   // none live: left out, never "0 runs live"
-    $("running").textContent = `${live} run${live === 1 ? "" : "s"} live`;
+    $("running").replaceChildren(el("span", { class: "status-dot dot-good pulse", "aria-hidden": "true" }), `${live} run${live === 1 ? "" : "s"} live`);
     say("");
   } catch (error) {
     say(`The runs could not be read (${error.message}).`);
@@ -563,6 +563,7 @@ function start() {
   });
   $("help-close").addEventListener("click", () => $("help").close());
   document.addEventListener("keydown", keyboard);
+  tooltips();
   window.addEventListener("hashchange", route);
   window.addEventListener("resize", () => state.diagrams.forEach((d) => d.schedule()));
   wide.addEventListener("change", inspect);

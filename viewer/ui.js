@@ -2,7 +2,7 @@
 // the comparison table. Each function fills an element from data and calls back; none keeps state.
 
 import { el } from "./dom.js";
-import { compareRows, dayOf, factsLabel, formatClock, formatCount, formatDuration, formatTokens, runTitle, visible } from "./model.js";
+import { compareRows, dayOf, factsLabel, formatClock, formatCount, formatDuration, formatTokens, runTitle, stateMark, visible } from "./model.js";
 
 const LOG_CHUNK = 200; // rows of the text log added per tick, so a long run never freezes the page
 
@@ -39,8 +39,8 @@ export function renderPicker(root, runs, compareWith, handlers) {
         el("td", { text: run.repos.join(", ") }),
         el("td", { text: (run.start || "").replace("T", " ").slice(0, 16) }),
         el("td", { text: formatDuration(run.duration_ms) }),
-        el("td", {}, el("span", { class: `badge ${run.outcome === "open" ? "open" : ""}`, text: run.outcome }),
-          run.bad_lines ? el("span", { class: "badge open", text: `${run.bad_lines} unreadable` }) : null),
+        el("td", {}, el("span", { class: `badge badge-status ${stateMark(run.outcome)[0]}`, text: run.outcome }),
+          run.bad_lines ? el("span", { class: "badge badge-error", text: `${run.bad_lines} unreadable` }) : null),
         el("td", { text: String(run.agents) }),
         el("td", { text: formatTokens(run.tokens) }),
         el("td", {}, compareWith && compareWith !== run.id
@@ -88,7 +88,7 @@ export function copyText(text, button, refused) {
 function copyable(name, value) {
   if (!value) return null;
   return [el("dt", { text: name }), el("dd", {}, el("code", { text: value }), " ",
-    el("button", { class: "copy", text: "copy",
+    el("button", { class: "copy btn btn-ghost btn-xs", text: "copy",
       on: { click: (e) => copyText(value, e.target, (b) => { b.textContent = `copy refused: select the ${name}`; }) } }))];
 }
 
@@ -208,3 +208,36 @@ export const KEYS = [
   ["[ ]", "previous or next step or round"], ["Enter", "detail of the current event"], ["Esc", "close the detail"],
   ["L", "lanes or raw log"], ["R", "reload the run"], ["⌘K Ctrl+K", "find a run, on the home"], ["?", "this help"],
 ];
+
+// The Tooltip of every control with a data-tip (viewer.css › .tooltip): one element, shown above the control (below
+// when there is no room) on hover and on keyboard focus, described by it while shown; leaving, blurring or Escape
+// hides it. Escape still reaches the page's own keys.
+export function tooltips() {
+  const tip = el("div", { class: "tooltip", id: "tooltip", role: "tooltip", hidden: true });
+  document.body.append(tip);
+  let owner = null;
+  const hide = () => {
+    if (!owner) return;
+    owner.removeAttribute("aria-describedby");
+    owner = null;
+    tip.hidden = true;
+  };
+  const show = (target) => {
+    if (owner === target) return;
+    hide();
+    owner = target;
+    tip.textContent = target.dataset.tip;
+    tip.hidden = false;
+    target.setAttribute("aria-describedby", tip.id);
+    const at = target.getBoundingClientRect(), size = tip.getBoundingClientRect(), gap = 6, edge = 8;
+    const above = at.top - gap - size.height;
+    tip.style.top = `${above >= edge ? above : at.bottom + gap}px`;
+    tip.style.left = `${Math.min(Math.max(edge, at.left + (at.width - size.width) / 2), innerWidth - size.width - edge)}px`;
+  };
+  const tipped = (event) => event.target.closest?.("[data-tip]");
+  document.addEventListener("pointerover", (event) => { const t = tipped(event); if (t) show(t); });
+  document.addEventListener("pointerout", (event) => { if (owner && tipped(event) === owner && !owner.contains(event.relatedTarget)) hide(); });
+  document.addEventListener("focusin", (event) => { const t = tipped(event); if (t && t.matches(":focus-visible")) show(t); });
+  document.addEventListener("focusout", (event) => { if (tipped(event) === owner) hide(); });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") hide(); });
+}

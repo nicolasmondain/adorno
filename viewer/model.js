@@ -170,6 +170,12 @@ export function liveness(run, now) {
   return sumTokens(run.tokens) === 0 ? "silent" : null;
 }
 
+// A run's state (liveness, else its outcome) as its Badge and StatusDot classes (viewer.css); any other is neutral
+const STATE_MARK = { live: ["badge-success", "dot-good"], silent: ["badge-warning", "dot-warn"],
+  stopped: ["badge-error", "dot-bad"], failed: ["badge-error", "dot-bad"] };
+const NEUTRAL = ["", "dot-idle"];
+export const stateMark = (state) => STATE_MARK[state] || NEUTRAL;
+
 export const SILENT_DAYS = 7; // the silent card counts the runs whose last event is at most this old; the rest are "older"
 
 // What needs the owner at now (ms), in the strip's order, a kind with no run left out: the runs stopped or failed that

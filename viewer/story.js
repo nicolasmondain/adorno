@@ -63,11 +63,13 @@ function side(story) {
   return parts.length ? el("aside", { class: "story-side", "aria-label": "The run at a glance" }, ...parts) : null;
 }
 
+const VERDICT = { pass: "badge-success", fix: "badge-warning", block: "badge-error" };   // a verdict's Badge (viewer.css)
+
 // A review round: when, its fix round, its verdict when one was recorded, its findings by severity.
 const reviewCard = (r) => el("li", { class: "review-card" },
   el("time", { text: formatClock(r.t) }),
   el("span", { class: "who", text: r.round ? `Review, round ${r.round}` : "Review" }),
-  el("span", { class: "what" }, r.verdict ? el("span", { class: "badge verdict", text: r.verdict }) : null,
+  el("span", { class: "what" }, r.verdict ? el("span", { class: `badge verdict ${VERDICT[r.verdict] || ""}`, text: r.verdict }) : null,
     el("span", { class: "found", text: factsLabel({ findings: r.findings }) || "no finding" })));
 
 // onFile(path, line): a file an agent wrote, to show as text in its line; onMoment(i): event i, shown in Lanes;
