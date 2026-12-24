@@ -2097,7 +2097,7 @@ def main(argv):
         contrast.goto(f"{base}/#memory")
         contrast.wait_for_selector("#memory button.sq.loaded")
         for scheme in ("dark", "light"):
-            contrast.evaluate(f"document.documentElement.dataset.theme = {scheme!r}")
+            contrast.evaluate(f"document.documentElement.dataset.colorMode = {scheme!r}")
             edges = contrast.locator("#memory .sq.loaded, #memory .sq.unloaded").evaluate_all(
                 "(ss) => ss.map((s) => [s.classList[1], getComputedStyle(s).borderTopColor])")
             check(f"in forced colours ({scheme}), a loaded and an unloaded square are edged in CanvasText, never a theme colour",
@@ -2194,6 +2194,10 @@ def main(argv):
 
         print("the theme, the icon")
         themed = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, color_scheme="light"))
+        # the mode the page holds when its <body> is parsed, before anything of it is painted: a flash would show there
+        themed.add_init_script("""new MutationObserver((_, seen) => { if (document.body) {
+            window.modeAtBody = document.documentElement.dataset.colorMode ?? null; seen.disconnect(); } })
+            .observe(document, { childList: true, subtree: true })""")
         themed.goto(base + "/")
         themed.wait_for_selector("#runs .need")
         toggle = themed.locator("#theme")
@@ -2242,10 +2246,22 @@ def main(argv):
             lum = ratio(c["bg"], [0, 0, 0])
             return c["css"]["bg"] == c["css"]["canvas"] and c["bg"] == c["canvas"] and (lum < 3 if mode == "dark" else lum > 15)
 
+        def mode():   # the resolved mode, the one before the first paint, and whether the previous data-theme is set
+            return themed.evaluate("""() => [document.documentElement.dataset.colorMode, window.modeAtBody,
+                document.documentElement.hasAttribute('data-theme')]""")
+
+        def reload():
+            themed.reload()
+            themed.wait_for_selector("#runs .need")
+
         dark = colours()
-        check("with nothing stored the page is dark, even when the system asks for light",
-              themed.evaluate("document.documentElement.dataset.theme") is None and page_is(dark, "dark")
-              and toggle.get_attribute("aria-pressed") == "false", str(dark["css"]))
+        check("with nothing stored the page is dark from its first paint, even when the system asks for light",
+              mode() == ["dark", "dark", False] and page_is(dark, "dark")
+              and toggle.get_attribute("aria-pressed") == "false", f'{mode()} {dark["css"]}')
+        themed.emulate_media(color_scheme="dark")
+        reload()
+        check("... and when it asks for dark", mode() == ["dark", "dark", False] and page_is(colours(), "dark"), str(mode()))
+        themed.emulate_media(color_scheme="light")
         check("dark: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(dark))
         check("dark: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(dark))
         check("the signal is not the accent", dark["signal"]["bg"] != dark["accent"]["bg"])
@@ -2260,25 +2276,44 @@ def main(argv):
         themed.keyboard.press("Enter")
         light = colours()
         check("the theme button turns the page light by keyboard, and says it is pressed",
-              themed.evaluate("document.documentElement.dataset.theme") == "light" and page_is(light, "light")
+              mode()[0] == "light" and not mode()[2] and page_is(light, "light")
               and toggle.get_attribute("aria-pressed") == "true", str(light["css"]))
         check("light: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(light))
         check("light: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(light))
         themed.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home-light.png"), full_page=True)
-        themed.reload()
-        themed.wait_for_selector("#runs .need")
-        check("the choice survives a reload", page_is(colours(), "light") and toggle.get_attribute("aria-pressed") == "true")
+        reload()
+        check("the choice survives a reload, light from the first paint",
+              mode() == ["light", "light", False] and page_is(colours(), "light") and toggle.get_attribute("aria-pressed") == "true", str(mode()))
         toggle.focus()
         themed.keyboard.press("Space")
-        themed.reload()
-        themed.wait_for_selector("#runs .need")
-        check("... and so does going back to dark", page_is(colours(), "dark") and toggle.get_attribute("aria-pressed") == "false")
+        reload()
+        check("... and so does going back to dark, under a light system",
+              themed.evaluate("localStorage.getItem('adorno-viewer-theme')") == "dark" and mode() == ["dark", "dark", False]
+              and page_is(colours(), "dark") and toggle.get_attribute("aria-pressed") == "false", str(mode()))
+        themed.evaluate("localStorage.setItem('adorno-viewer-theme', 'light')")   # what the previous viewer stored
+        themed.emulate_media(color_scheme="dark")
+        reload()
+        check("a 'light' stored by the previous viewer is honoured, under a dark system",
+              mode() == ["light", "light", False] and page_is(colours(), "light"), str(mode()))
+        themed.evaluate("localStorage.setItem('adorno-viewer-theme', 'system')")
+        reload()
+        followed = [mode()[:2]]
+        themed.emulate_media(color_scheme="light")
+        followed.append(retried(lambda: expect(themed.locator("html")).to_have_attribute("data-color-mode", "light"))[0])
+        followed.append(page_is(colours(), "light"))
+        themed.emulate_media(color_scheme="dark")
+        followed.append(retried(lambda: expect(themed.locator("html")).to_have_attribute("data-color-mode", "dark"))[0])
+        followed.append(page_is(colours(), "dark") and not mode()[2])
+        check("'system' follows the OS: dark under dark, then light and dark again live, without a reload",
+              followed == [["dark", "dark"], True, True, True, True], str(followed))
+        themed.emulate_media(color_scheme="light")
+        reload()
+        check("... and from the first paint under light", mode() == ["light", "light", False], str(mode()))
         themed.evaluate("localStorage.setItem('adorno-viewer-theme', 'banana')")
-        themed.reload()
-        themed.wait_for_selector("#runs .need")
-        check("a stored value that is not 'light' gives the dark theme, the button not pressed",
-              themed.evaluate("document.documentElement.dataset.theme") is None and page_is(colours(), "dark")
-              and toggle.get_attribute("aria-pressed") == "false", str(colours()["css"]))
+        reload()
+        check("any other stored value gives the dark mode, the button not pressed",
+              mode() == ["dark", "dark", False] and page_is(colours(), "dark")
+              and toggle.get_attribute("aria-pressed") == "false", f'{mode()} {colours()["css"]}')
 
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))
