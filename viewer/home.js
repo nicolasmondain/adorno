@@ -1,9 +1,9 @@
 // The home: what needs the owner, today's figures, then the runs by local day (today open, earlier days collapsed
-// with their count), narrowed by the search and the workflow chips. Only the rows of an open day are in the page, so
-// a list of thousands of runs stays light.
+// with their count), narrowed by the search, a "Needs you" card and the workflow chips. Only the rows of an open day
+// are in the page, so a list of thousands of runs stays light.
 
 import { el } from "./dom.js";
-import { byDay, dayLabel, dayOf, formatCount, formatDuration, holds, liveness, needsYou, shortName, todayKpis } from "./model.js";
+import { SILENT_DAYS, byDay, dayLabel, dayOf, formatCount, formatDuration, holds, liveness, needsYou, shortName, tally, todayKpis } from "./model.js";
 
 const FOUND_ROWS = 200; // rows a query draws across days, so one that every run holds keeps the page light
 
@@ -29,56 +29,101 @@ function row(run, now, max) {
     el("td", { class: "measure" }, ...measure(out, max.out, formatCount(out)), el("span", { class: "unit", text: " out" })));
 }
 
-// A card of the strip: its count and what it stands for, a hint, then a link to each run (nothing in it acts on a
-// run: the server is read only, spec A3).
+const hhmm = (iso) => new Date(iso).toTimeString().slice(0, 5);
+const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+// A card of the strip: [mono label, title, one sentence] from counts and workflow names, never a list of its runs, so
+// the strip's height does not follow their number (spec criterion 4). Nothing in it acts on a run: the server is read
+// only (spec A3).
 const NEEDS = {
-  stopped: { title: (runs) => [runs.length, `${runs.length === 1 ? "run" : "runs"} stopped or failed`],
-    detail: (run) => `${run.outcome} · ${run.last ? run.last.label : "no event"}` },
-  silent: { title: (runs) => [runs.length, `open ${runs.length === 1 ? "run" : "runs"} silent for over an hour, no token spent`],
-    hint: "End it with run-end <id> stopped, or resume its workflow.",
-    detail: (run) => `last event ${new Date(run.last.t).toTimeString().slice(0, 5)}` },
-  guard: { title: (runs) => {
-    const n = runs.reduce((sum, r) => sum + r.guard_denied, 0);
-    return [n, `guard ${n === 1 ? "refusal" : "refusals"} today`];
+  stopped: (runs) => {
+    if (runs.length > 1) return [`${runs.length} stopped or failed · since yesterday`, `${runs.length} runs stopped or failed`, `${tally(runs)}.`];
+    const [run] = runs;
+    return [`${run.outcome} · ${hhmm(run.start)}`, [shortName(run.workflow) || run.id, run.repos.join(", ")].filter(Boolean).join(" — "),
+      `${run.outcome[0].toUpperCase()}${run.outcome.slice(1)} after ${formatDuration(run.duration_ms)}, ${plural(run.agents, "agent")}.`];
   },
-    detail: (run) => `${run.guard_denied} refused` },
+  silent: (runs) => [`${runs.length} open, silent for 1 h +`, "Probably abandoned sessions",
+    runs.length ? `${tally(runs)}, no token spent.` : `None silent in the last ${SILENT_DAYS} days.`],
+  guard: (runs) => {
+    const n = plural(runs.reduce((sum, r) => sum + r.guard_denied, 0), "refusal");
+    if (runs.length > 1) return ["guard · today", `${n} in ${runs.length} runs`, `${tally(runs)}. Open the moments in each run.`];
+    const [run] = runs;
+    return ["guard · today", `${n} in ${[shortName(run.workflow) || run.id, ...run.repos.map((r) => `(${r})`)].join(" ")}`,
+      "Open the moments in the run."];
+  },
 };
 
-function card({ kind, runs }) {
-  const { title, hint, detail } = NEEDS[kind];
-  const [count, text] = title(runs);
-  return el("li", { class: "need", "data-need": kind },
-    el("h3", {}, el("span", { class: "need-count", text: String(count) }), " ", text),
-    hint ? el("p", { class: "hint", text: hint }) : null,
-    el("ul", {}, ...runs.map((run) => el("li", {},
-      el("a", { href: `#run=${encodeURIComponent(run.id)}`, title: run.id, text: shortName(run.workflow) || run.id }),
-      " ", el("small", { text: detail(run) })))));
+// A card is a toggle (aria-pressed) narrowing the runs below to its own (spec criterion 5); the silent one also
+// carries "+ N older", which widens that list to the silent runs past SILENT_DAYS (criterion 6).
+function card(need, view, press, widen) {
+  const [label, title, text] = NEEDS[need.kind](need.runs);
+  const pressed = view.need === need.kind;
+  return el("li", { class: "card need", "data-need": need.kind },
+    el("button", { class: "need-press", "aria-pressed": String(pressed), on: { click: () => press(need.kind) } },
+      el("span", { class: "need-label", text: label }), el("span", { class: "need-title", text: title }),
+      el("span", { class: "need-text", text })),
+    need.older?.length
+      ? el("button", { class: "older", "aria-pressed": String(pressed && Boolean(view.older)), on: { click: widen },
+        text: `+ ${need.older.length} older` })
+      : null);
 }
 
-function strip(runs, now) {
-  const needs = needsYou(runs, now);
+function strip(needs, view, press, widen) {
   return el("section", { class: "needs", "aria-labelledby": "needs-title" },
     el("h2", { id: "needs-title", text: "Needs you" }),
     needs.length
-      ? el("ul", { class: "need-cards" }, ...needs.map(card))
+      ? el("ul", { class: "need-cards" }, ...needs.map((need) => card(need, view, press, widen)))
       : el("p", { class: "empty", text: "Nothing needs you: no run stopped today or yesterday, none silent, no guard refusal today." }));
 }
 
-function band(runs, now) {
-  const k = todayKpis(runs, now);
-  const figure = (label, value) => el("div", {}, el("dt", { text: label }), el("dd", { text: value }));
-  return el("dl", { class: "kpis", "aria-label": "Today" },
-    figure("runs today", String(k.runs)),
-    figure("done / stopped / open", `${k.done} / ${k.stopped} / ${k.open}`),
-    figure("median duration", k.median_ms === null ? "none ended" : formatDuration(k.median_ms)),
-    figure("tokens out", formatCount(k.out)));
+function figure(label, value, ...more) {
+  return el("div", { class: "card", "data-kpi": label }, el("dt", { text: label }), el("dd", {}, ...value), ...more);
 }
 
-// One day: its toggle, and its rows only while it is open (view.days[day] keeps what the reader chose). While a
-// query is set, every day shown holds a match and opens with its first `limit` rows (none: it stays collapsed), a
-// button drawing the rest, without touching view.days: clearing the query gives the days back as the reader left
-// them. The bars compare the runs of that day.
-function day({ day: key, runs }, now, view, limit = runs.length) {
+// The report's warning (overlapping sessions, unmatched models) folded under its card, a keyboard press away, so the
+// row of five stays one card tall.
+function costCard(report) {
+  return figure("spent today", [report.usd < 0.005 ? "< $0.01" : `$${report.usd.toFixed(2)}`],   // a cost is never read "$0.00"
+    el("dd", { class: "note" }, "ended runs",
+      report.warning ? el("details", {}, el("summary", { text: "a warning" }), report.warning) : null));
+}
+
+// The cost of today's ended runs as GET /api/usage reports it (run-end's usage.json; no price table here), asked once
+// per list of runs (view.cost, keyed by `now`) and put in the band when it answers: the first paint never waits for
+// it (the report reads every journal). No card when the request fails or the report has no cost (no run of the day
+// recorded one: usd 0; an unpriced model: usd null): never "$0" (spec criterion 7).
+function spent(root, now, view) {
+  if (view.cost?.now === now) return view.cost.report;
+  const midnight = new Date(now);
+  midnight.setHours(0, 0, 0, 0);
+  const asked = { now, report: null };
+  view.cost = asked;
+  fetch(`/api/usage?since=${midnight.toISOString()}`)
+    .then((response) => (response.ok ? response.json() : null))
+    .then((report) => {
+      if (view.cost !== asked || !(report?.usd > 0)) return;
+      asked.report = report;
+      root.querySelector(".kpis")?.append(costCard(report));
+    })
+    .catch(() => {});   // the agreed fallback: the card is left out, the four others stand (spec criterion 7)
+  return null;
+}
+
+function band(runs, now, cost) {
+  const k = todayKpis(runs, now);
+  return el("dl", { class: "kpis", "aria-label": "Today" },
+    figure("runs today", [String(k.runs)]),
+    figure("done / stopped / open", [String(k.done), el("span", { class: "sub", text: ` / ${k.stopped} / ${k.open}` })]),
+    figure("median duration", [k.median_ms === null ? "none ended" : formatDuration(k.median_ms)]),
+    figure("tokens out", [formatCount(k.out)]),
+    cost ? costCard(cost) : null);
+}
+
+// One day: its toggle, and its rows only while it is open (view.days[day] keeps what the reader chose). While the list
+// is narrowed (a query, a card), every day shown holds a match and opens with its first `limit` rows (none: it stays
+// collapsed), a button drawing the rest, without touching view.days: clearing it gives the days back as the reader
+// left them. head: what sits on the day's heading line (today's workflow chips). The bars compare the runs of that day.
+function day({ day: key, runs }, now, view, narrowed, limit, head) {
   const id = `day-${key || "none"}`;
   const body = el("tbody");
   const table = el("table", { class: "home-runs", id },
@@ -88,7 +133,7 @@ function day({ day: key, runs }, now, view, limit = runs.length) {
   const toggle = el("button", { class: "day-toggle", "data-day": key, "aria-controls": id },
     dayLabel(key, now), " ", el("span", { class: "count", text: `${runs.length} run${runs.length === 1 ? "" : "s"}` }));
   const show = (open, rows = runs.length) => {
-    if (!view.query) view.days[key] = open;
+    if (!narrowed) view.days[key] = open;
     toggle.setAttribute("aria-expanded", String(open));
     table.hidden = !open;
     if (!open) return body.replaceChildren();
@@ -99,46 +144,76 @@ function day({ day: key, runs }, now, view, limit = runs.length) {
       ...(rows < runs.length ? [el("tr", {}, el("td", { colspan: 7 }, more))] : []));
   };
   toggle.addEventListener("click", () => show(toggle.getAttribute("aria-expanded") !== "true"));
-  if (view.query) show(limit > 0, limit);
+  if (narrowed) show(limit > 0, limit);
   else show(view.days[key] ?? key === dayOf(now));
-  return el("section", { class: "day" }, el("h2", {}, toggle), table);
+  return el("section", { class: `day${key === dayOf(now) ? " today" : ""}` }, el("div", { class: "day-head" }, el("h2", {}, toggle), head), table);
 }
 
-// runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, query, days}, kept by the caller across renders.
-// Typing redraws the days only, so the field keeps its focus and caret.
+// runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, query, days, need, older, cost}, kept by the
+// caller across renders. The search field is the header's (app.js): it sets view.query and draws the home again.
 export function renderHome(root, runs, now, view) {
-  const counts = new Map();
-  for (const run of runs) counts.set(run.workflow, (counts.get(run.workflow) || 0) + 1);
+  const needs = needsYou(runs, now);
+  const need = needs.find((n) => n.kind === view.need);
+  if (!need) view.need = "";   // none pressed, or its kind has no run any more
+  const only = need && new Set([...need.runs, ...(view.older ? need.older || [] : [])]);
+  // back: where the focus goes when `focus` is not in the page (a pressed card that leaves no row)
+  const draw = (focus, back) => {
+    renderHome(root, runs, now, view);
+    (root.querySelector(focus) || (back && root.querySelector(back)))?.focus();
+  };
+  const press = (kind) => {
+    view.need = view.need === kind ? "" : kind;
+    view.older = false;
+    const pressed = `.need[data-need="${kind}"] .need-press`;
+    draw(view.need ? "tr[data-run] a" : pressed, pressed);
+  };
+  const widen = () => {
+    view.older = !(view.need === "silent" && view.older);
+    view.need = "silent";
+    const older = '.need[data-need="silent"] .older';
+    draw(view.older ? "tr[data-run] a" : older, older);
+  };
+  // the chips count today's runs (spec criterion 8) and narrow every day shown; a chosen workflow with no run today
+  // keeps its chip, at 0, so it can be let go
+  const today = runs.filter((run) => run.start && dayOf(run.start) === dayOf(now));
+  const counts = new Map(view.workflow ? [[view.workflow, 0]] : []);
+  for (const run of today) counts.set(run.workflow, (counts.get(run.workflow) || 0) + 1);
   const chip = (workflow, label, count) => el("button", {
     class: "chip", "data-workflow": workflow, "aria-pressed": String(view.workflow === workflow),
-    on: { click: () => { view.workflow = workflow; renderHome(root, runs, now, view); root.querySelector(`.chip[data-workflow="${CSS.escape(workflow)}"]`).focus(); } },
+    on: { click: () => { view.workflow = workflow; draw(`.chip[data-workflow="${CSS.escape(workflow)}"]`); } },
   }, label, " ", el("span", { class: "count", text: String(count) }));
-  const days = el("div");
-  const found = el("output", { class: "count", for: "search" });
-  const list = () => {
-    const shown = runs.filter((run) => (!view.workflow || run.workflow === view.workflow) && (!view.query || holds(run, view.query)));
-    found.textContent = view.query ? `${shown.length} of ${runs.length} runs` : "";
-    let left = FOUND_ROWS;
-    days.replaceChildren(...(view.query && !shown.length
-      ? [el("p", { class: "empty", text: "No run's id, workflow, repo, agent or PR holds that text." })]
-      : byDay(shown).map((d) => {
-        const limit = Math.min(left, d.runs.length);
-        left -= limit;
-        return day(d, now, view, limit);
-      })));
+  const found = el("span", { class: "count found" });
+  // The count is said by one live region that stays in the page while the rest of the home is redrawn under it: a
+  // region put in the page with its text already set is not announced (WCAG 4.1.3).
+  const live = root.querySelector(":scope > output.sr") || el("output", { class: "sr", for: "search" });
+  if (live.parentNode !== root) root.replaceChildren(live);
+  const put = (...nodes) => {
+    while (live.nextSibling) live.nextSibling.remove();
+    live.after(...nodes);
+    live.textContent = found.textContent;
   };
-  list();
-  root.replaceChildren(
-    ...(runs.length ? [strip(runs, now), band(runs, now)] : []),
-    el("div", { class: "search", role: "search" },
-      el("input", { type: "search", id: "search", value: view.query || null, autocomplete: "off",
-        placeholder: "Find a run, a PR, an agent, a repo…", "aria-label": "Find a run, a PR, an agent, a repo",
-        "aria-keyshortcuts": "Control+K Meta+K", on: { input: (e) => { view.query = e.target.value.trim(); list(); } } }),
-      el("kbd", { "aria-hidden": "true", text: "⌘K" }), found),
-    el("div", { class: "chips", role: "group", "aria-label": "Workflow" },
-      chip("", "all", runs.length),
-      ...[...counts].filter(([w]) => w).sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, shortName(w), n))),
-    runs.length === 0
-      ? el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." })
-      : days);
+  const chips = el("div", { class: "chips", role: "group", "aria-label": "Workflow" },
+    chip("", "all", today.length),
+    ...[...counts].filter(([w]) => w).sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, shortName(w), n)), found);
+  if (!runs.length) {
+    put(chips, el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." }));
+    return;
+  }
+  const narrowed = Boolean(view.query || only);
+  const shown = runs.filter((run) => (!view.workflow || run.workflow === view.workflow) && (!only || only.has(run))
+    && (!view.query || holds(run, view.query)));
+  found.textContent = narrowed ? `${shown.length} of ${runs.length} runs` : "";
+  let left = FOUND_ROWS;
+  const days = byDay(shown).map((d) => {
+    const limit = Math.min(left, d.runs.length);
+    left -= limit;
+    return day(d, now, view, narrowed, limit, d.day === dayOf(now) ? chips : null);
+  });
+  put(strip(needs, view, press, widen), band(runs, now, spent(root, now, view)),
+    ...(days.some((d) => d.contains(chips)) ? [] : [chips]),
+    ...(narrowed && !shown.length ? [el("p", { class: "empty", text: view.query
+      ? "No run's id, workflow, repo, agent or PR holds that text."
+      : view.workflow ? "None of this card's runs is of that workflow."
+      // the one card that can hold no run: the silent one with older runs only (needsYou)
+      : `None silent in the last ${SILENT_DAYS} days: + ${need.older.length} older shows the rest.` })] : days));
 }

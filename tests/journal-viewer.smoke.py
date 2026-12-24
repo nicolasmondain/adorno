@@ -6,6 +6,7 @@
 
 Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN STOPPED_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
+       uv run --script tests/journal-viewer.smoke.py --volume URL BIG_RUN   (the big volume at 1440x1000: volume())
 LIVE_RUN and SILENT_RUN are open runs dated from now, STOPPED_RUN a run stopped today (tests/fixtures/journal/gen-recent.py).
 Six more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
 viewer-home-light.png, the text log with a focused row as viewer-log-focus.png, the lanes at 320 px as viewer-lanes-320.png,
@@ -42,10 +43,61 @@ def api(base, path):
         return json.load(response)
 
 
+def figure(n):   # model.js formatCount
+    return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{round(n / 1e3)}k" if n >= 1e4 else f"{n / 1e3:.1f}k" if n >= 1e3 else str(n)
+
+
+def clock(ms):   # model.js formatClock
+    s = ms // 1000
+    rest = f"{(s % 3600) // 60:02d}:{s % 60:02d}"
+    return f"{s // 3600}:{rest}" if s >= 3600 else rest
+
+
+def key_moment(e):   # story.js › key: what a phase of Story tells
+    return (e["type"] in ("agent.spawn", "agent.return", "run.end") or (e["type"] == "guard" and e["d"].get("decision") == "deny")
+            or (e["type"] == "github" and e["d"].get("action") == "open_pr"))
+
+
+def story_lines(r):
+    """Story as spec criteria 12-13 tell it: per section (a phase, or a stretch outside them, by start), its name, its
+    lines (["e", event index] or ["r", a review card's time]) in time order, at most 10, then its "+ N more" text."""
+    phases = {s["index"]: [s["start"], s["name"], []] for s in r["steps"]}
+    sections, outside = list(phases.values()), None
+    for e in r["events"]:
+        if e.get("step") in phases:
+            phases[e["step"]][2].append(e)
+            outside = None
+        else:
+            if outside is None:
+                outside = [e["t"], "Outside the phases" if r["steps"] else "The run", []]
+                sections.append(outside)
+            outside[2].append(e)
+    reviews, cards, k = (r["story"] or {}).get("reviews", []), {}, 0
+    for e in r["events"]:   # a review card goes before the first event at or after its time
+        while k < len(reviews) and reviews[k]["t"] <= e["t"]:
+            cards.setdefault(e["i"], []).append(["r", clock(reviews[k]["t"])])
+            k += 1
+    told = []
+    for _, name, events in sorted(sections, key=lambda s: s[0]):
+        items = [x for e in events for x in cards.get(e["i"], []) + ([["e", e["i"]]] if key_moment(e) else [])]
+        more = len(items) - len(items[:10]) + sum(1 for e in events if not key_moment(e))
+        calls = sum(1 for e in events if e["type"] == "tool.call")
+        told.append([name, items[:10], (f"+ {more} more" + (f" ({calls} tool call{'' if calls == 1 else 's'})" if calls else "")) if more else None])
+    return told
+
+
+# Story as drawn: per section, its name, its lines (["e", i] or ["r", a review card's time]) and its "+ N more" text.
+DRAWN_STORY = """(ss) => ss.map((s) => [s.querySelector('h3 span').textContent,
+    [...s.querySelectorAll('.story-lines > li:not(.more)')].map((l) => l.dataset.i !== undefined ? ['e', +l.dataset.i] : ['r', l.querySelector('time').textContent]),
+    s.querySelector('.story-lines > .more')?.textContent ?? null])"""
+
+
 def main(argv):
     if argv == ["--install"]:
         extra = ["--with-deps"] if os.environ.get("GITHUB_ACTIONS") and sys.platform.startswith("linux") else []
         return subprocess.run([sys.executable, "-m", "playwright", "install", *extra, "chromium"]).returncode
+    if argv[:1] == ["--volume"]:
+        return volume(argv[1:])
     if len(argv) != 8:
         print(__doc__, file=sys.stderr)
         return 2
@@ -103,6 +155,20 @@ def main(argv):
         days = toggles.evaluate_all("(ts) => ts.map((t) => [t.textContent, t.getAttribute('aria-expanded'), t.querySelector('.count').textContent])")
         check("the header's nav says the runs are the page shown",
               page.locator("#to-runs").get_attribute("aria-current") == "page" and page.locator("#to-memory").get_attribute("aria-current") is None)
+        check("the header holds the name, the Runs and Memory chips, the search with its ⌘K and the runs live; the page body no search",
+              page.locator("header.top h1").inner_text() == "adorno journal"
+              and page.locator("header.top nav a.chip").all_inner_texts() == ["Runs", "Memory"]
+              and page.locator("header.top #search").count() == 1 and page.locator("header.top .search kbd").inner_text() == "⌘K"
+              and page.locator("main #search, main [role=search]").count() == 0
+              and page.locator("#running").inner_text() == "1 run live",
+              page.locator("#running").inner_text())
+        page.route(f"{base}/api/runs", lambda route: route.fulfill(json={**route.fetch().json(), "now": "2099-01-01T00:00:00Z"}))
+        page.reload()
+        page.wait_for_selector("#runs .day")
+        check("... and with no run live, the header leaves the count out, never '0 runs live'", page.locator("#running").is_hidden())
+        page.unroute(f"{base}/api/runs")
+        page.reload()
+        page.wait_for_selector("#runs .day")
         check("today's group comes first and open, every earlier day collapsed with its count",
               days[0][0].startswith("Today") and days[0][1] == "true" and len(days) >= 3
               and all(d[1] == "false" and (d[2].endswith(" runs") or d[2] == "1 run") for d in days[1:]), str(days))
@@ -162,16 +228,20 @@ def main(argv):
               page.locator(f'tr[data-run="{live_id}"] .guard').text_content() == f"{denied[live_id]} refused"
               and page.locator(f'tr[data-run="{other_id}"] .guard').count() == 0 and denied[live_id] == 1)
         check("duration and tokens out are a bar and a text", page.locator(f'tr[data-run="{run_id}"] .measure .meter').count() == 2)
-        chosen = next(r["workflow"] for r in listed if r["id"] == other_id)
+        chosen = next(r["workflow"] for r in listed if r["id"] == live_id)   # a workflow of today and of earlier days
         counted_runs = sum(1 for r in listed if r["workflow"] == chosen)
+        counted_today = sum(1 for r in listed if r["workflow"] == chosen and r["start"]
+                            and datetime.fromisoformat(r["start"].replace("Z", "+00:00")).astimezone(here).date() == now.astimezone(here).date())
+        check("the workflow chips sit on the Today heading's line",
+              page.locator(".day.today .day-head > h2 + .chips .chip").count() == page.locator(".chip[data-workflow]").count() > 1)
         page.focus(f'.chip[data-workflow="{chosen}"]')
         page.keyboard.press("Enter")
         chip = page.locator(f'.chip[data-workflow="{chosen}"]')
-        check("a workflow chip shows its count, and Enter on it narrows the rows to that workflow",
-              chip.get_attribute("aria-pressed") == "true" and chip.locator(".count").text_content() == str(counted_runs)
-              and page.locator("tr[data-run]").count() == counted_runs
+        check("a workflow chip counts today's runs of it, and Enter on it narrows the rows of every day to that workflow",
+              chip.get_attribute("aria-pressed") == "true" and chip.locator(".count").text_content() == str(counted_today)
+              and 0 < counted_today < counted_runs and page.locator("tr[data-run]").count() == counted_runs
               and page.evaluate("document.activeElement.matches('.chip[aria-pressed=true]')"),
-              str(page.locator("tr[data-run]").count()))
+              f"{chip.locator('.count').text_content()} {page.locator('tr[data-run]').count()}")
         page.focus('.chip[data-workflow=""]')
         page.keyboard.press("Enter")
         check("... and the chip 'all' gives every run back", page.locator("tr[data-run]").count() == len(listed))
@@ -195,9 +265,17 @@ def main(argv):
             want = sum(1 for r in listed if holds(r, query))
             check(f"typing a {kind} narrows the rows to the runs that hold it, their days open ({query})",
                   0 < want < len(listed) and page.locator("tr[data-run]").count() == want
-                  and page.locator("#runs .search .count").text_content() == f"{want} of {len(listed)} runs",
+                  and page.locator("#runs .found").text_content() == f"{want} of {len(listed)} runs",
                   str(page.locator("tr[data-run]").count()))
         page.fill("#search", "")
+        page.evaluate("void (window.__live = document.querySelector('#runs > output.sr'))")
+        page.keyboard.type(other_id)
+        region = page.evaluate("[document.querySelector('#runs > output.sr') === window.__live, window.__live.isConnected,"
+                             " window.__live.textContent, document.querySelectorAll('#runs output').length]")
+        check("the count is said by one live region: the same node after a keystroke, still in the page, its text changed",
+              region == [True, True, f"1 of {len(listed)} runs", 1], str(region))
+        page.fill("#search", "")
+        check("... and emptied with the search", page.evaluate("window.__live.isConnected && window.__live.textContent") == "")
         check("clearing the search gives the days back as they were: today open, the earlier ones closed",
               toggles.evaluate_all("(ts) => ts.map((t) => t.getAttribute('aria-expanded'))") == [d[1] for d in days]
               and page.locator("tr[data-run]").count() == int(days[0][2].split()[0]))
@@ -230,8 +308,19 @@ def main(argv):
                            "feature-build-1 pr-review-2", ""], str(searched))
         page.fill("#search", "   ")
         check("a query of spaces is no query: no count, the days as they were",
-              page.locator("#runs .search .count").text_content() == ""
+              page.locator("#runs .found").text_content() == ""
               and page.locator("tr[data-run]").count() == int(days[0][2].split()[0]), str(page.locator("tr[data-run]").count()))
+        page.fill("#search", "")
+        page.goto(base + "/#memory")
+        page.wait_for_selector("#memory tr[data-rule]")
+        page.focus("#search")
+        page.keyboard.type(other_id)
+        page.wait_for_selector("#runs:not([hidden])")
+        check("typed from the memory, the header's search shows the home with that query, the focus kept in the field",
+              page.locator("#memory").is_hidden() and page.locator("tr[data-run]").count() == 1
+              and page.locator("#runs .found").text_content() == f"1 of {len(listed)} runs"
+              and page.evaluate("document.activeElement.id") == "search" and page.input_value("#search") == other_id,
+              page.locator("#runs .found").text_content())
         page.fill("#search", "")
         for i in range(1, len(days)):   # every day open again, for what follows
             toggles.nth(i).click()
@@ -293,24 +382,43 @@ def main(argv):
                   and sum(r["tokens"].values()) == 0]
         refused = [r for r in today if r["guard_denied"]]
         card = lambda kind: page.locator(f'.need[data-need="{kind}"]')
-        links = lambda kind: card(kind).locator("a").evaluate_all("(as) => as.map((a) => a.getAttribute('href'))")
+        said = lambda kind: [card(kind).locator(f".need-{part}").text_content() for part in ("label", "title", "text")]
         stopped = next(r for r in listed if r["id"] == stopped_id)
-        check("the stopped run of today has a card: its count, its link, the label of what it did last",
-              card("stopped").locator(".need-count").text_content() == "1" and links("stopped") == [f"#run={stopped_id}"]
-              and stopped["last"]["label"] in card("stopped").text_content() and stopped["outcome"] == "stopped",
-              card("stopped").text_content())
-        check("the silent open runs have a card: their count, a link to each, a hint and no control",
-              card("silent").locator(".need-count").text_content() == str(len(silent)) and silent_id in silent
-              and sorted(links("silent")) == sorted(f"#run={i}" for i in silent) and "run-end" in card("silent").text_content(),
-              f"{card('silent').text_content()} {silent}")
-        check("today's guard refusals have a card: their count, a link to each run that had one",
-              card("guard").locator(".need-count").text_content() == str(sum(r["guard_denied"] for r in refused))
-              and links("guard") == [f"#run={r['id']}" for r in refused] and refused[0]["id"] == live_id
-              and "1 guard refusal today" in card("guard").text_content(),
-              card("guard").text_content())
-        check("no card holds a button", page.locator(".needs button").count() == 0 and page.locator(".need").count() == 3)
-        page.focus(f'.need[data-need="stopped"] a')
-        check("a card's link is reachable by keyboard", page.evaluate("document.activeElement.getAttribute('href')") == f"#run={stopped_id}")
+        short = lambda r: r["workflow"].removeprefix("workflow:")
+        check("the stopped run of today has a card: a label with its start, its workflow and repo, one sentence",
+              said("stopped")[0] == f"stopped · {local(stopped['start']).strftime('%H:%M')}"
+              and said("stopped")[1] == short(stopped) + (f" — {', '.join(stopped['repos'])}" if stopped["repos"] else "")
+              and re.fullmatch(r"Stopped after .+, \d+ agents?\.", said("stopped")[2]) is not None, str(said("stopped")))
+        week = [i for i in silent if (now - local(next(r for r in listed if r["id"] == i)["last"]["t"])).days < 7]
+        check("the silent open runs of the week have a card: their count in the label, a title, their workflows in one sentence",
+              said("silent") == [f"{len(week)} open, silent for 1 h +", "Probably abandoned sessions",
+                                 f"{short(next(r for r in listed if r['id'] == silent_id))}, no token spent."]
+              and week == [silent_id], f"{said('silent')} {silent}")
+        check("... and the older ones a '+ N older' control apart",
+              card("silent").locator(".older").text_content() == f"+ {len(silent) - len(week)} older" and len(silent) > len(week),
+              card("silent").text_content())
+        check("today's guard refusals have a card: their count, the run's workflow and repo in its title",
+              said("guard") == ["guard · today", f"1 refusal in {short(refused[0])} " + " ".join(f"({r})" for r in refused[0]["repos"]),
+                                "Open the moments in the run."]
+              and [r["id"] for r in refused] == [live_id] and refused[0]["guard_denied"] == 1, str(said("guard")))
+        check("three cards, each one toggle button and no list of runs nor link",
+              page.locator(".need").count() == 3 and page.locator(".need > .need-press[aria-pressed=false]").count() == 3
+              and page.locator(".needs a, .needs li li").count() == 0)
+        before = page.locator("tr[data-run]").count()
+        page.focus('.need[data-need="stopped"] .need-press')
+        page.keyboard.press("Enter")
+        check("Enter on a card presses it, narrows the runs to its own, opens their day and moves the focus to the list",
+              card("stopped").locator(".need-press").get_attribute("aria-pressed") == "true"
+              and page.locator("tr[data-run]").evaluate_all("(rs) => rs.map((r) => r.dataset.run)") == [stopped_id]
+              and page.locator("#runs .found").text_content() == f"1 of {len(listed)} runs"
+              and page.evaluate("document.activeElement.getAttribute('href')") == f"#run={stopped_id}",
+              page.locator("#runs .found").text_content())
+        page.focus('.need[data-need="stopped"] .need-press')
+        page.keyboard.press("Enter")
+        check("... and pressed again, it clears: every run back, the focus kept on the card",
+              card("stopped").locator(".need-press").get_attribute("aria-pressed") == "false"
+              and page.locator("tr[data-run]").count() == before and page.locator("#runs .found").text_content() == ""
+              and page.evaluate("document.activeElement.matches('.need[data-need=stopped] .need-press')"))
         quiet = page.evaluate("""async () => {
             const { renderHome } = await import('/home.js');
             const now = Date.now();
@@ -345,22 +453,69 @@ def main(argv):
             const kinds = needsYou([run('a', 'stopped', at(0)), run('b', 'failed', at(1, 23)), run('c', 'stopped', at(2, 23)),
               run('d', 'done', at(0), 2), run('e', 'done', at(1), 3)], now).map((n) => [n.kind, n.runs.map((r) => r.id)]);
             const box = document.createElement('div');
-            renderHome(box, Array.from({ length: 7 }, (_, i) => run(`s${i}`, 'stopped', at(0))), now, { workflow: '', days: {} });
+            renderHome(box, Array.from({ length: 7 }, (_, i) => run(`s${i}`, i < 5 ? 'stopped' : 'failed', at(0))).map((r, i) => ({ ...r, workflow: i < 4 ? 'workflow:a' : `workflow:b${i}` })),
+              now, { workflow: '', days: {} });
             const card = box.querySelector('.need');
-            return [kinds, card.querySelector('.need-count').textContent, card.querySelectorAll('a').length];
+            return [kinds, [...card.querySelectorAll('.need-label, .need-title, .need-text')].map((s) => s.textContent), card.querySelectorAll('a, li').length];
         }""")
-        check("stopped or failed today or yesterday, not before; refusals of today only; a card links every one of its runs",
-              needs == [[["stopped", ["a", "b"]], ["guard", ["d"]]], "7", 7], str(needs))
+        check("stopped or failed today or yesterday, not before; refusals of today only; seven runs make one card of counts and names, no list",
+              needs == [[["stopped", ["a", "b"]], ["guard", ["d"]]],
+                        ["7 stopped or failed · since yesterday", "7 runs stopped or failed", "a ×4, b4, b5 and 1 more."], 0], str(needs))
+        silent_window = page.evaluate("""async () => {
+            const { needsYou, SILENT_DAYS } = await import('/model.js');
+            const now = new Date(2026, 11, 16, 12).getTime();
+            const run = (id, days) => ({ id, workflow: 'workflow:w', outcome: 'open', start: new Date(now - days * 86400000 - 60000).toISOString(),
+              tokens: { in: 0, out: 0, cache_read: 0, cache_write: 0 }, guard_denied: 0, last: { t: new Date(now - days * 86400000).toISOString(), label: '' } });
+            const only = (runs) => needsYou(runs, now).map((n) => [n.kind, n.runs.map((r) => r.id), (n.older || []).map((r) => r.id)]);
+            return [SILENT_DAYS, only([run('new', 0.5), run('edge', 7), run('old', 7.01), run('older', 30)]), only([run('old', 9)])];
+        }""")
+        check("the silent card counts the runs silent for at most 7 days, the older ones apart; only older ones still make a card",
+              silent_window == [7, [["silent", ["new", "edge"], ["old", "older"]]], [["silent", [], ["old"]]]], str(silent_window))
+        corner = page.evaluate("""async () => {
+            const { renderHome } = await import('/home.js');
+            const now = new Date(2026, 11, 16, 12).getTime();
+            const run = (id, workflow, outcome, days) => ({ id, workflow, repos: [], start: new Date(now - days * 86400000 - 60000).toISOString(),
+              duration_ms: 60000, outcome, agents: 0, tokens: { in: 0, out: 0, cache_read: 0, cache_write: 0 }, bad_lines: 0, guard_denied: 0,
+              last: { t: new Date(now - days * 86400000).toISOString(), label: '' }, pr: null });
+            const box = document.createElement('div');
+            renderHome(box, [run('old', 'workflow:w', 'open', 9), run('ended', 'workflow:v', 'done', 3)], now,
+              { workflow: 'workflow:v', query: '', days: {}, need: 'silent', older: true });
+            const silent = box.querySelector('.need[data-need=silent]');
+            // pressed with no workflow chosen: its own sentence, and the focus kept on the card (no row to take it)
+            const pressed = document.body.appendChild(document.createElement('div'));
+            renderHome(pressed, [run('old', 'workflow:w', 'open', 9)], now, { workflow: '', query: '', days: {}, need: '', older: false });
+            pressed.querySelector('.need[data-need=silent] .need-press').click();
+            const kept = [pressed.querySelector('.empty')?.textContent, document.activeElement === pressed.querySelector('.need[data-need=silent] .need-press')];
+            // '+ N older' with a workflow chosen that no silent run is of: no row either, the focus stays on the control
+            const view = { workflow: 'workflow:v', query: '', days: {}, need: '', older: false };
+            renderHome(pressed, [run('old', 'workflow:w', 'open', 9), run('ended', 'workflow:v', 'done', 3)], now, view);
+            pressed.querySelector('.need[data-need=silent] .older').click();
+            const widened = [view.older, pressed.querySelectorAll('tr[data-run]').length,
+              document.activeElement === pressed.querySelector('.need[data-need=silent] .older')];
+            pressed.remove();
+            return [silent.querySelector('.need-text').textContent, silent.querySelector('.older').textContent, silent.querySelector('.older').getAttribute('aria-pressed'),
+                    [...box.querySelectorAll('.chip')].map((c) => [c.textContent, c.getAttribute('aria-pressed')]), box.querySelector('.empty')?.textContent, kept, widened];
+        }""")
+        check("only older silent runs: the card says none this week; a chosen workflow with no run today keeps its chip at 0; a card and a chip that share no run say so;"
+              " the card pressed alone points to '+ N older', the focus kept on it; '+ N older' that leaves no row keeps the focus too",
+              corner == ["None silent in the last 7 days.", "+ 1 older", "true", [["all 0", "false"], ["v 0", "true"]],
+                         "None of this card's runs is of that workflow.", ["None silent in the last 7 days: + 1 older shows the rest.", True], [True, 0, True]], str(corner))
         band = page.locator(".kpis")
-        figures = dict(zip(band.locator("dt").all_text_contents(), band.locator("dd").all_text_contents()))
+        figures = dict(band.locator(":scope > div").evaluate_all("(ds) => ds.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent])"))
         outcome = lambda *o: sum(1 for r in today if r["outcome"] in o)
-        check("the band shows today's runs, done / stopped / open, median duration and tokens out",
+        check("the band shows today's runs, done / stopped / open, median duration and tokens out, each a card",
               list(figures) == ["runs today", "done / stopped / open", "median duration", "tokens out"]
+              and band.locator(":scope > div.card").count() == 4
               and figures["runs today"] == str(len(today))
               and figures["done / stopped / open"] == f"{len(today) - outcome('stopped', 'failed', 'open')} / {outcome('stopped', 'failed')} / {outcome('open')}"
               and figures["tokens out"] == str(sum(r["tokens"]["out"] for r in today)) and figures["median duration"] == "5 min 00 s",
               str(figures))
-        check("... and no price", not any(w in band.text_content().lower() for w in ("$", "usd", "€", "cost", "price")), band.text_content())
+        day_start = now.astimezone(here).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        since = "/api/usage?since=" + day_start.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        check("the cost is asked for the local day; none of today's runs recorded one, so no card and no price, never '$0'",
+              f"GET {base}{since}" in methods and api(base, since)["runs"] == 0
+              and not any(w in band.text_content().lower() for w in ("$", "usd", "€", "cost", "spent", "price")),
+              f"{[m for m in methods if '/api/usage' in m][:2]} {band.text_content()}")
         kpis = page.evaluate("""async () => {
             const { todayKpis } = await import('/model.js');
             const now = new Date(2026, 11, 16, 12).getTime();
@@ -390,18 +545,6 @@ def main(argv):
         page.keyboard.press("Enter")
         page.wait_for_selector("#story .story-phase")
 
-        def figure(n):   # model.js formatCount
-            return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{round(n / 1e3)}k" if n >= 1e4 else f"{n / 1e3:.1f}k" if n >= 1e3 else str(n)
-
-        def lasted(ms):   # model.js formatDuration
-            s = round(ms / 1000)
-            return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s" if s < 3600 else f"{s // 3600} h {(s % 3600) // 60:02d} min"
-
-        def clock(ms):   # model.js formatClock
-            s = ms // 1000
-            rest = f"{(s % 3600) // 60:02d}:{s % 60:02d}"
-            return f"{s // 3600}:{rest}" if s >= 3600 else rest
-
         print("the story")
         story = page.locator("#story")
         check("a run opens on Story, chosen in the switch and in the hash",
@@ -412,25 +555,28 @@ def main(argv):
                     for h in story.locator(".story-phase h3").all() if h.locator("span").text_content() != "Outside the phases"]
         check("one section per phase, in order, each with its time range",
               sections == [[s["name"], f'{clock(s["start"])}–{clock(s["end"])}'] for s in phases] and len(sections) == 3, str(sections))
-        lines = {}
-        for head, held in story.locator(".story-phase").evaluate_all(
-                "(ss) => ss.map((s) => [s.querySelector('h3 span').textContent, [...s.querySelectorAll('.story-lines > li[data-i]')].map((l) => +l.dataset.i)])"):
-            lines.setdefault(head, []).extend(held)
-        check("... holding the events of its step, in time order; the others under 'Outside the phases'",
-              all(lines[s["name"]] == [e["i"] for e in run["events"] if e.get("step") == s["index"]] for s in phases)
-              and sorted(lines.get("Outside the phases", [])) == [e["i"] for e in run["events"] if e.get("step") is None] != [],
-              str({k: len(v) for k, v in lines.items()}))
+        drawn = story.locator(".story-phase").evaluate_all(DRAWN_STORY)
+        folded = [e["i"] for e in run["events"] if e["type"] in ("checkpoint", "answer", "tool.call", "model.turn")]
+        check("... each telling its key moments only (delegations, returns, refusals, a PR opening, the end) and its review rounds, "
+              "in time order, at most 10, the rest in one '+ N more (M tool calls)' line; a checkpoint folded",
+              drawn == story_lines(run) and max(len(s[1]) for s in drawn) == 10 and folded
+              and story.locator(", ".join(f'li[data-i="{i}"]' for i in folded)).count() == 0, str(drawn))
         lanes = {lane["id"]: lane for lane in run["lanes"]}
-        turn = next(e for e in run["events"] if e["type"] == "model.turn" and e["from"].startswith("agent:") and e["tokens"])
-        row = story.locator(f'.story-lines > li[data-i="{turn["i"]}"]')
-        tokens = turn["tokens"]
-        check("a line gives its time, its agent, what it did, its model and its tokens",
-              [row.locator(c).text_content() for c in ("time", ".who", ".what", ".line-model", ".line-tokens")]
-              == [clock(turn["t"]), lanes[turn["from"]]["label"], turn["label"], turn["d"]["model"],
-                  f'{figure(tokens["in"])} in · {figure(tokens["out"])} out · {figure(tokens["cache_read"] + tokens["cache_write"])} cache'],
+        moment = next(e for e in run["events"] if e["type"] == "agent.spawn")
+        row = story.locator(f'.story-lines > li[data-i="{moment["i"]}"]')
+        check("a line gives its time, who handed to whom, what it did and the agent's model",
+              [row.locator(c).text_content() for c in ("time", ".who", ".what", ".line-model")]
+              == [clock(moment["t"]), f'{lanes[moment["from"]]["label"]} → {lanes[moment["to"]]["label"]}', moment["label"], lanes[moment["to"]]["model"]],
               row.text_content())
-        check("... and a line of yours, with no model nor tokens, prints neither, never null",
-              story.locator(f'.story-lines > li[data-i="{next(e["i"] for e in run["events"] if e["from"] == "you")}"] .meta').count() == 0 and "null" not in story.text_content())
+        metas = story.locator(".story-lines > li[data-i]").evaluate_all("(ls) => ls.map((l) => [+l.dataset.i, l.querySelector('.meta')?.textContent ?? ''])")
+
+        def meta(e):   # story.js › line: the event's model, else its agent's or its actor's lane's, then its tokens
+            lane = lanes.get(f'agent:{e["d"]["agent"]["id"]}' if e["d"].get("agent") else e["from"]) or {}
+            t = e["tokens"]
+            return (e["d"].get("model") or lane.get("model") or "") + (
+                f'{figure(t["in"])} in · {figure(t["out"])} out · {figure(t["cache_read"] + t["cache_write"])} cache' if t else "")
+        check("... and its model and tokens only when known, never null",
+              metas == [[i, meta(run["events"][i])] for i, _ in metas] and "null" not in story.text_content(), str(metas))
         back = next(e for e in run["events"] if e["type"] == "agent.return" and any(w["file"] for w in lanes[e["from"]]["wrote"]))
         link = story.locator(f'.story-lines > li[data-i="{back["i"]}"] .wrote button')
         check("an agent's return links the files of the run it wrote",
@@ -457,26 +603,33 @@ def main(argv):
               page.evaluate("document.activeElement.matches('.story-phase h3')")
               and page.evaluate("document.activeElement.querySelector('span').textContent") == run["steps"][1]["name"])
         panel = page.locator("#panel")
-        check("on a wide window the inspector is beside Story, on the run, not over it",
-              panel.is_visible() and panel.get_attribute("data-shows") == "run"
-              and page.evaluate("document.querySelector('#story').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
+        check("in Story, no inspector before a line is selected (spec criterion 17)", panel.is_hidden())
         row.locator("button.line").focus()
         page.keyboard.press("Enter")
         check("Enter on a line of Story shows its event in the inspector beside it, still in Story",
-              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "event"), expect(panel.locator(".label")).to_have_text(turn["label"]),
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "event"), expect(panel.locator(".label")).to_have_text(moment["label"]),
                                 expect(story).to_be_visible(), expect(page.locator("#tab-story")).to_have_attribute("aria-selected", "true"))))
+        check("... a card beside Story, not over it",
+              panel.evaluate("(p) => p.classList.contains('card') && getComputedStyle(p).position") == "sticky"
+              and page.evaluate("document.querySelector('#story').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
         check("... the hash still on Story", "view=story" in page.url, page.url)
+        page.keyboard.press("Escape")
+        check("... Esc closes it, the focus back on the line",
+              *retried(lambda: (expect(panel).to_be_hidden(), expect(row.locator("button.line")).to_be_focused())))
+        row.locator("button.line").focus()
+        page.keyboard.press("Enter")
         panel.get_by_role("button", name="Text log at this moment").click()
         check("... and 'Text log at this moment' lands on its row of the raw log, focused",
               *retried(lambda: (expect(page.locator("#log")).to_be_visible(),
-                                expect(page.locator(f'#log li[data-i="{turn["i"]}"] > button')).to_be_focused())))
+                                expect(page.locator(f'#log li[data-i="{moment["i"]}"] > button')).to_be_focused())))
         page.keyboard.press("Escape")
         page.locator("#tab-story").click()
         page.wait_for_selector("#story .story-phase")
         cards = story.locator(".review-card").evaluate_all(
             "(cs) => cs.map((c) => [c.querySelector('time').textContent, c.querySelector('.who').textContent, c.querySelector('.verdict')?.textContent ?? null, c.querySelector('.found').textContent])")
-        check("each review round is a card: when, its round, its findings by severity, no verdict where none was recorded",
-              cards == [[clock(877100), "Review", None, "1 major · 1 minor · 1 question"], [clock(926100), "Review, round 1", None, "1 minor"]]
+        check("each review round is a card: when, its round, its findings by severity, no verdict where none was recorded; "
+              "the second, past its phase's 10 lines, is in its '+ N more'",
+              cards == [[clock(877100), "Review", None, "1 major · 1 minor · 1 question"]]
               and [r["t"] for r in run["story"]["reviews"]] == [877100, 926100], str(cards))
         card = story.locator(f'.story-lines > li.refusal-card[data-i="{refusals[0]["i"]}"]')
         check("a guard refusal is a highlighted card with its command and its reason",
@@ -528,11 +681,26 @@ def main(argv):
                               + [f"{found[s]} {s}" for s in ("blocker", "major", "minor", "question") if s in found]
                               + ([f'self-review fixed {facts["self_review_fixed"]}'] if "self_review_fixed" in facts else []))
         want = {lane["id"]: told(lane["facts"]) for lane in run["lanes"] if lane["kind"] == "agent" and told(lane["facts"])}
-        bars = dict(page.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => [t.dataset.lane, t.textContent])"))
+        agents = [lane for lane in run["lanes"] if lane["kind"] == "agent"]
+        zoom = (float(page.locator(".diagram .canvas").get_attribute("width")) - 24) / run["time"]["width"]
+        of_lane = lambda e: f'agent:{e["d"]["agent"]["id"]}' if e["d"].get("agent") else None
+        span = {lane["id"]: [12 + next(e["u"] for e in run["events"] if e["type"] == "agent.spawn" and of_lane(e) == lane["id"]) * zoom,
+                             12 + next((e["u"] for e in run["events"] if e["type"] == "agent.return" and of_lane(e) == lane["id"]),
+                                       run["time"]["width"]) * zoom] for lane in agents if not lane.get("orphan")}
+        bars = page.locator(".diagram .delegation").evaluate_all("""(gs) => gs.map((g) => { const r = g.querySelector('.agent-bar');
+            return [g.dataset.lane, g.querySelector('title').textContent, +r.getAttribute('x'), +r.getAttribute('x') + +r.getAttribute('width')]; })""")
+        check("one bar per delegation, on its agent's lane, from its spawn to its return (spec criterion 15)",
+              [b[0] for b in bars] == [lane["id"] for g, _ in groups for lane in agents if lane["group"] == g] != []
+              and all(abs(x0 - span[i][0]) <= 1 and abs(x1 - span[i][1]) <= 1 for i, _, x0, x1 in bars), f"{bars} {span}")
+        labels = dict(page.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => [t.dataset.lane, t.textContent])"))
+        titles = {i: title for i, title, _, _ in bars}
         spoken = dict(page.locator(".diagram .head .sr").evaluate_all("(ss) => ss.map((s) => [s.closest('.head').dataset.lane, s.textContent])"))
-        check("an agent's bar is labelled with its recorded facts only (round, findings, self-review), read in its head too",
-              bars == want == spoken and len(want) < sum(1 for lane in run["lanes"] if lane["kind"] == "agent")
-              and any("round" in t for t in want.values()) and any("self-review" in t for t in want.values()), f"{bars} {spoken}")
+        check("... named by its agent, then its recorded facts only (round, findings, self-review), whole in its title, read in its head too",
+              titles == {lane["id"]: " · ".join(filter(None, [lane["label"], want.get(lane["id"])])) for lane in agents}
+              and want == spoken and len(want) < len(agents)
+              and any("round" in t for t in want.values()) and any("self-review" in t for t in want.values()), f"{titles} {spoken}")
+        check("... inside the bar, cut with an ellipsis when the facts do not fit",
+              labels and all(t == titles[i] or (t.endswith("…") and titles[i].startswith(t[:-1])) for i, t in labels.items()), str(labels))
         labelled = page.evaluate("""async () => {
             const { factsLabel } = await import('/model.js');
             return [factsLabel({ round: 1, self_review_fixed: 0, findings: { minor: 1, major: 2 } }), factsLabel({}), factsLabel(undefined),
@@ -642,9 +810,10 @@ def main(argv):
         page.keyboard.press("Escape")
         tools = sum(1 for e in run["events"] if e["type"] == "tool.call")
         x_before = page.locator(".t-agent-spawn .shaft").first.get_attribute("x1")
+        ticked = page.locator(".mark.t-tool-call").count()
         page.keyboard.press("2")
-        check("the agents-only view hides the tool calls and moves nothing",
-              page.locator(".mark.t-tool-call").count() == 0 and page.locator(".t-agent-spawn .shaft").first.get_attribute("x1") == x_before)
+        check("the agents-only view hides the tool calls 'everything' draws, and moves nothing",
+              ticked > 0 and page.locator(".mark.t-tool-call").count() == 0 and page.locator(".t-agent-spawn .shaft").first.get_attribute("x1") == x_before)
         page.keyboard.press("l")
         check("L shows the same events as text, minus what the view hides", *counted(page.locator("#log li"), len(run["events"]) - tools))
         page.keyboard.press("1")
@@ -654,7 +823,7 @@ def main(argv):
         page.keyboard.press("Space")
         check("Space on a focused tab does not play", stage.get_attribute("data-state") != "playing" and page.locator("#log").is_visible(),
               stage.get_attribute("data-state"))
-        page.focus("#help-open")
+        page.focus("#reload")   # the last control before the content (Compare… and ? are in the header)
         page.keyboard.press("Tab")   # onto the first row: a row clips what it paints outside itself (content-visibility)
         ring = page.locator("#log li").first.locator("button").evaluate(
             "(b) => { const s = getComputedStyle(b); return [b === document.activeElement && b.matches(':focus-visible'),"
@@ -679,8 +848,15 @@ def main(argv):
         tall = dict(heights)
         check("the tokens view sizes a lane by what it spent, never below a lane of the other views (a head's two lines)",
               tall["session"] > tall["agent:a-fix-1"] >= lane_h > 0 and tall["you"] == lane_h, f"{heights}, other views {lane_h}")
+        drawn_in = lambda: [page.locator(".diagram .mark.t-tool-call").count(), page.locator(".diagram .delegation").count(),
+                            page.locator(".diagram .mark.arrow").count(), page.locator(".diagram .t-guard").count()]
+        tokens_view = drawn_in()
         page.keyboard.press("4")
         check("the workflow view shows the steps of the plan", page.locator("rect.step").count() == len(run["steps"]) == 3)
+        workflow_view = drawn_in()
+        check("tool calls are drawn in 'everything' only: the tokens and workflow views keep the bars, the arrows and the "
+              "singular marks without them (spec criterion 16)",
+              tokens_view == workflow_view and tokens_view[0] == 0 and all(tokens_view[1:]), f"{tokens_view} {workflow_view}")
         for _ in range(4):   # labels of neighbouring steps and gaps now closer than their text
             page.keyboard.press("-")
         spans = sorted(page.evaluate("[...document.querySelectorAll('.step-label, .gap-label')]"
@@ -712,14 +888,19 @@ def main(argv):
         check("Enter on the home link goes back to the list", page.locator("#runs").is_visible() and page.locator("#stage").is_hidden())
 
         print("two runs")
-        page.goto(f"{base}/#run={run_id}&view=lanes")
-        page.wait_for_selector(".diagram .mark", state="attached")
+        page.goto(f"{base}/#run={run_id}&view=story")
+        page.wait_for_selector("#story .story-phase")
+        check("Compare… and ? sit in the header in Story too", page.locator("header.top #choose").is_visible() and page.locator("header.top #help-open").is_visible())
         page.click("#choose")
         check("the runs to compare with have no select nor field left: the search and chips replace them",
               page.locator("#picker select, #picker input, [data-filter]").count() == 0 and page.locator("#picker tr[data-run]").count() == len(listed))
         page.click(f'#picker tr[data-run="{other_id}"] .compare')
         expect(page.locator(".diagram")).to_have_count(2)
-        check("Compare… then compare on a row draws the two runs", page.locator(".delta tbody tr").count() == 8)
+        check("Compare… then compare on a row, from Story, opens Lanes on the two runs",
+              page.locator(".delta tbody tr").count() == 8 and "view=lanes" in page.url and page.get_attribute("#tab-lanes", "aria-selected") == "true"
+              and page.locator("#diagrams").is_visible() and page.locator("#uncompare").is_visible(), page.url)
+        check("... the comparison table still gives the cache read the run's figures leave out",
+              page.locator(".delta tbody th").all_text_contents()[6] == "cache read", str(page.locator(".delta tbody th").all_text_contents()))
         page.keyboard.press("Control+k")
         page.wait_for_selector("#runs:not([hidden])")
         check("Ctrl+K from a run goes back to the home, the focus in its search",
@@ -737,7 +918,7 @@ def main(argv):
               str(page.locator(".diagram h2").all_inner_texts()))
         page.goto(f"{base}/#run={other_id}&view=lanes")
         expect(page.locator(".diagram")).to_have_count(1)
-        page.wait_for_selector("#summary .badge.open")
+        page.wait_for_selector("#summary h1:has-text('still open')")
         check("an open run says so, and its rail that its phases are derived",
               "still open" in page.locator("#note").text_content() and "derived" in page.locator(".diagram .rail-note").text_content())
         check("an agent seen without its spawn is marked", page.locator(".head.orphan").count() == 1)
@@ -746,6 +927,23 @@ def main(argv):
               and page.evaluate("[...document.querySelectorAll('.diagram .heads h3')].find((h) => h.textContent === 'Other')"
                                 ".nextElementSibling.matches('.head.orphan')"),
               str(page.locator(".diagram .heads h3").all_text_contents()))
+        opened = api(base, f"/api/runs/{other_id}")
+        r2 = next(lane for lane in opened["lanes"] if lane["id"] == "agent:r2")
+        delegation = lambda: dict(page.locator("#panel dl").first.evaluate(
+            "(dl) => [...dl.querySelectorAll('dt')].map((t) => [t.textContent, t.nextElementSibling.textContent])"))
+        unreturned = page.locator('.diagram .delegation[data-lane="agent:r2"]')
+        unreturned.click(position=bare(unreturned))
+        page.wait_for_selector('#panel[data-shows="delegation"]')
+        check("a bar of an agent that never returned runs to the end of the recording, and its delegation says so",
+              delegation().get("delegation") == f'{clock(r2["start"])} → end of the recording, no return', str(delegation()))
+        page.keyboard.press("Escape")
+        orphan = page.locator('.diagram .delegation[data-lane="agent:zz"]')
+        orphan.click(position=bare(orphan))
+        first_of = next(e["i"] for e in opened["events"] if e["from"] == "agent:zz")
+        check("... and one seen without its spawn shows its delegation from the first event it names, said so",
+              *retried(lambda: (expect(page.locator("#panel .label")).to_have_text("agent, seen without its spawn"),
+                                expect(stage).to_have_attribute("data-index", str(first_of)))))
+        page.keyboard.press("Escape")
 
         print("the inspector")
         page.goto(f"{base}/#run={run_id}&view=lanes")
@@ -757,13 +955,43 @@ def main(argv):
               and panel.locator(".files button").count() == len(run["files"]) > 0, panel.text_content()[:200])
         check("... beside them, not over them",
               page.evaluate("document.querySelector('#diagrams').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
-        check("... and the header's controls stay uncovered",
-              page.evaluate("document.querySelector('#theme').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
+        card = page.evaluate("""() => { const p = document.querySelector('#panel'), r = p.getBoundingClientRect();
+            return [p.classList.contains('card'), getComputedStyle(p).position, r.top >= document.querySelector('header.top').getBoundingClientRect().bottom,
+                    Math.round(r.height), document.querySelector('#diagrams').offsetHeight]; }""")
+        check("... a card under the header, as tall as what it holds, never a full-height column (spec criterion 17)",
+              card[:3] == [True, "sticky", True] and 0 < card[3] < card[4], str(card))
         panel.locator(".files button", has_text="plan.md").click()
         page.wait_for_selector("#panel .file-view:not([hidden])")
         check("a file of the run opens as text from the summary", "paginate the teams list" in panel.locator(".file-view").text_content())
         page.keyboard.press("Escape")
         check("Esc with nothing selected leaves the summary", panel.get_attribute("data-shows") == "run" and panel.is_visible())
+        planner_spawn = next(e for e in run["events"] if e["type"] == "agent.spawn")
+        planner_lane = lanes[planner_spawn["to"]]
+        planner_back = next(e for e in run["events"] if e["type"] == "agent.return" and e["from"] == planner_lane["id"])
+        bar = page.locator(f'.diagram .delegation[data-lane="{planner_lane["id"]}"]')
+        page.focus(".diagram .scroll")
+        bar.click(position=bare(bar))
+        told_bar = lambda: dict(panel.locator("dl").first.evaluate("(dl) => [...dl.querySelectorAll('dt')].map((t) => [t.textContent, t.nextElementSibling.textContent])"))
+        check("a click on a delegation's bar shows that delegation in the inspector: its agent, from its spawn to its return, "
+              "its model, its facts and what it wrote; the playhead on its spawn",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "delegation"), expect(panel.locator("h2")).to_have_text(planner_lane["label"]),
+                                expect(panel.locator("h2")).to_be_focused(), expect(stage).to_have_attribute("data-index", str(planner_spawn["i"])),
+                                expect(panel.locator(".wrote li")).to_have_text([w["path"] for w in planner_lane["wrote"]]))))
+        got_bar = told_bar()
+        check("... its facts as the journal recorded them, never null",
+              got_bar.get("delegation") == f'{clock(planner_spawn["t"])} → {clock(planner_back["t"])}' and got_bar.get("model") == planner_lane["model"]
+              and got_bar.get("facts", "") == told(planner_lane["facts"]) and "null" not in panel.text_content(), str(got_bar))
+        page.keyboard.press("Escape")
+        check("... Esc gives the run back to the inspector and the focus to the lanes",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "run"), expect(page.locator(".diagram .scroll")).to_be_focused())))
+        head = page.locator(f'.diagram button.head[data-lane="{planner_lane["id"]}"]')
+        head.focus()
+        page.keyboard.press("Enter")
+        check("from the keyboard, Enter on an agent's lane head shows its delegation in the inspector, the focus on its name",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "delegation"), expect(panel.locator("h2")).to_have_text(planner_lane["label"]),
+                                expect(panel.locator("h2")).to_be_focused())))
+        page.keyboard.press("Escape")
+        check("... Esc gives the focus back to that head", *retried(lambda: expect(head).to_be_focused()))
         refusal = next(e for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny")
         page.focus(".diagram .scroll")
         page.keyboard.press("Home")
@@ -786,8 +1014,8 @@ def main(argv):
         check("'Text log at this moment' switches to the raw log, on that row, focused",
               *retried(lambda: (expect(page.locator("#log")).to_be_visible(), expect(page.locator("#tab-log")).to_have_attribute("aria-selected", "true"),
                                 expect(row).to_have_attribute("aria-current", "true"), expect(row.locator("button")).to_be_focused())))
-        check("... where the detail stays open, the hash on the raw log, and Compare… is not offered",
-              panel.get_attribute("data-shows") == "event" and "view=log" in page.url and page.locator("#choose").is_hidden(), page.url)
+        check("... where the detail stays open, the hash on the raw log, and Compare… still offered in the header",
+              panel.get_attribute("data-shows") == "event" and "view=log" in page.url and page.locator("header.top #choose").is_visible(), page.url)
         page.keyboard.press("Escape")
         check("Esc in the raw log closes the detail, the focus back on the row",
               panel.is_hidden() and page.evaluate(f"document.activeElement.closest('li')?.dataset.i") == str(refusal["i"]))
@@ -823,17 +1051,31 @@ def main(argv):
         page.wait_for_selector("#story .story-phase")
         began = datetime.fromisoformat(run["t0"].replace("Z", "+00:00")).astimezone(here)
         ended = began + timedelta(milliseconds=run["duration_ms"])
-        check("above the content, the summary gives the run's time range and its id",
-              f"{began:%Y-%m-%d %H:%M}–{ended:%H:%M}" in summary.text_content() and summary.locator("code").text_content() == run_id,
-              summary.text_content())
-        check("... 'Done in' with the outcome",
-              f'Done in {lasted(run["duration_ms"])}' in summary.text_content() and summary.locator(".badge").text_content() == run["outcome"],
-              summary.text_content())
+        crumbs = page.locator("header.top #crumbs")
+        check("on a run the header reads 'Runs / <workflow> · <repos>', in place of the views and the search",
+              crumbs.is_visible() and crumbs.inner_text() == f'Runs / {run["workflow"].removeprefix("workflow:")} · {", ".join(run["repos"])}'
+              and page.locator("header.top nav[aria-label=Views]").is_hidden() and page.locator("header.top .search").is_hidden()
+              and page.locator("#theme").is_visible(), crumbs.inner_text())
+        check("above the content, the run's time range and its id",
+              summary.locator(".when").text_content() == f"{began:%Y-%m-%d %H:%M} → {ended:%H:%M} · {run_id}", summary.locator(".when").text_content())
+        check("... then a title sentence: the workflow, how it ended, how often it was reviewed (no PR named here)",
+              summary.locator("h1").text_content() == "feature:build ended, reviewed twice" and run["outcome"] == "ended" and run["pr"] is None,
+              summary.locator("h1").text_content())
         got = facts()
-        check("... the agents, tokens out, cache read and guard refusals the API gives, and no PR link on a run that names none",
-              got == {"agents": str(sum(1 for lane in run["lanes"] if lane["kind"] == "agent")), "tokens out": figure(run["totals"]["tokens"]["out"]),
-                      "cache read": figure(run["totals"]["tokens"]["cache_read"]), "guard refusals": str(run["guard_denied"])}
-              and run["pr"] is None and summary.locator("a").count() == 0, str(got))
+        check("... beside it five figures but the PR the run does not name: duration, agents, tokens out, guard refusals; no cache read",
+              got == {"duration": clock(run["duration_ms"]), "agents": str(sum(1 for lane in run["lanes"] if lane["kind"] == "agent")),
+                      "tokens out": figure(run["totals"]["tokens"]["out"]), "guard refusals": str(run["guard_denied"])}
+              and summary.locator("a").count() == 0, str(got))
+        signal = page.evaluate("""() => [getComputedStyle(document.querySelector('#summary .signal dd')).color,
+            getComputedStyle(document.querySelector('#story .refusal-mark')).borderLeftColor]""")
+        check("... its refusals above 0 in the signal colour of the refusal marks", run["guard_denied"] > 0 and signal[0] == signal[1], str(signal))
+        crumbs.get_by_role("link", name="Runs").focus()
+        page.keyboard.press("Enter")
+        check("... and Enter on 'Runs' goes to the home, the views and the search back in the header",
+              *retried(lambda: (expect(page.locator("#runs")).to_be_visible(), expect(crumbs).to_be_hidden(),
+                                expect(page.locator("header.top .search")).to_be_visible(), expect(page.locator("#run-tools")).to_be_hidden())))
+        page.goto(f"{base}/#run={run_id}")
+        page.wait_for_selector("#story .story-phase")
         switch = page.locator("#stage [role=tablist] [role=tab]")
         check("the switch is a tablist, Story, Lanes then Raw log, Story chosen, only the chosen tab in the Tab order",
               switch.all_text_contents() == ["Story", "Lanes", "Raw log"]
@@ -952,21 +1194,41 @@ def main(argv):
         page.goto(f"{base}/#run={live_id}")
         page.wait_for_selector(f'.diagram[data-run="{live_id}"]', state="attached")
         link = summary.locator("a")
-        check("a run that names a PR links it in the summary; an open run says it is open, not done; its refusal is counted",
+        check("a run that names a PR links it in its figures; an open run's title says 'still open' and the PR its open_pr event names",
               live["pr"] is not None and link.get_attribute("href") == live["pr"]["url"]
-              and link.text_content() == f'{live["pr"]["repo"]}#{live["pr"]["number"]}'
-              and "Done in" not in summary.text_content() and summary.locator(".badge").text_content() == "open"
+              and link.text_content() == f'{live["pr"]["repo"]}#{live["pr"]["number"]}' and list(facts())[-1] == "PR"
+              and summary.locator("h1").text_content() == f'feature:build still open, PR #{live["pr"]["number"]} opened'
               and facts()["guard refusals"] == "1", summary.text_content())
         when = page.evaluate("""async () => {
             const { renderSummary } = await import('/ui.js');
             const box = document.createElement('div');
             const run = (t0, duration_ms) => ({ id: 'r', t0, duration_ms, open: false, outcome: 'done', lanes: [], guard_denied: 0,
-              pr: null, totals: { tokens: { in: 0, out: 0, cache_read: 0, cache_write: 0 } } });
+              pr: null, events: [], story: {}, totals: { tokens: { in: 0, out: 0, cache_read: 0, cache_write: 0 } } });
             const told = (r) => { renderSummary(box, r); return box.querySelector('.when').textContent; };
-            return [told(run(null, 0)), told(run(new Date(2026, 0, 1, 23, 50).toISOString(), 20 * 60000))];
+            return [told(run(null, 0)), told(run(new Date(2026, 0, 1, 23, 50).toISOString(), 20 * 60000)), box.querySelectorAll('.signal').length];
         }""")
-        check("a run with no recorded start shows its id alone; one that ends on another day dates its end too",
-              when == ["r", "2026-01-01 23:50–2026-01-02 00:10 · r"], str(when))
+        check("a run with no recorded start shows its id alone; one that ends on another day dates its end too; no refusal, no signal",
+              when == ["r", "2026-01-01 23:50 → 2026-01-02 00:10 · r", 0], str(when))
+        titles = page.evaluate("""async () => {
+            const { runTitle } = await import('/model.js');
+            const run = (outcome, rounds, events = [], pr = null) => ({ workflow: 'workflow:feature:build', outcome, pr, events,
+              story: rounds ? { reviews: Array.from({ length: rounds }, (_, t) => ({ t })) } : {} });
+            const github = (action, d) => ({ type: 'github', d: { action, ...d } });
+            const opened = github('open_pr', { target: 'acme/app@feat/x', url: 'https://github.com/acme/app/pull/12' });
+            const pushed = github('push', { target: 'acme/app@feat/x', url: 'https://github.com/acme/app/tree/feat/x' });
+            const pr = { repo: 'acme/app', number: 12, url: 'https://github.com/acme/app/pull/12' };
+            const same = run('done', 2, [opened], pr);
+            return [runTitle(run('done', 0)), runTitle(run('stopped', 1)), runTitle(run('open', 2)), runTitle(run('draft', 3)),
+              runTitle(run('failed', 0, [], pr)), runTitle(run('done', 2, [pushed, opened], pr)),
+              runTitle(run('ended', 0, [github('open_pr', { target: 'acme/app#5' })], { ...pr, number: 5 })), runTitle(run('ended', 0, [github('open_pr', { target: 'acme/app@b' })])),
+              runTitle({ ...run('done', 0), workflow: null }), runTitle(same) === runTitle(same)];
+        }""")
+        check("the title is a pure function of the run: done / stopped / still open, reviewed once / twice / N times, "
+              "the PR the run names (run.pr, the server's reading), 'opened' when it holds an open_pr event; an unknown part left out",
+              titles == ["feature:build done", "feature:build stopped, reviewed once", "feature:build still open, reviewed twice",
+                         "feature:build ended as a draft, reviewed 3 times", "feature:build failed, PR #12",
+                         "feature:build done, reviewed twice, PR #12 opened", "feature:build ended, PR #5 opened", "feature:build ended",
+                         "done", True], str(titles))
 
         print("a large run")
         page.goto(f"{base}/#run={large_id}&view=lanes")
@@ -1049,24 +1311,13 @@ def main(argv):
               stage.get_attribute("data-state") == "paused" and retried(lambda: expect(marked).to_be_in_viewport())[0],
               f'{stage.get_attribute("data-state")} at {stage.get_attribute("data-index")}')
 
-        chunks = page.evaluate("""async (id) => {
-            const { renderStory } = await import('/story.js');
-            const run = await (await fetch('/api/runs/' + id)).json();
-            const box = document.createElement('div');
-            document.body.append(box);
-            renderStory(box, run, () => {});
-            const lines = () => box.querySelectorAll('.story-lines > li[data-i]').length;
-            const first = lines();
-            await new Promise((done) => setTimeout(done, 0));
-            const got = [first, lines(), +box.dataset.lines, run.events.length];
-            box.remove();
-            return got;
-        }""", large_id)
-        check("Story adds a large run's lines by chunks, as the text log does: never all of them at once",
-              chunks[0] == 200 and chunks[1] == 400 and chunks[2] == chunks[3] > 9000, str(chunks))
+        page.evaluate("document.querySelector('#story').replaceChildren()")   # what another run drew there is gone
         page.goto(f"{base}/#run={large_id}&view=story")
-        page.wait_for_selector("#story .story-lines > li[data-i]", state="attached", timeout=30000)
-        check("... and in the page, every line is in once the chunks are added", *counted(page.locator("#story .story-lines > li[data-i]"), len(big["events"])))
+        page.wait_for_selector("#story .story-phase", timeout=30000)
+        drawn = page.locator("#story .story-phase").evaluate_all(DRAWN_STORY)
+        check("Story tells a large run in a few lines, never one per event: at most 10 a section, the rest counted in its '+ N more'",
+              drawn == story_lines(big) and max(len(s[1]) for s in drawn) <= 10
+              and page.locator("#story .story-lines > li").count() <= 11 * len(drawn) < len(big["events"]) / 100, str(drawn)[:300])
         check("... the minimap marking each refusal of the large run",
               page.locator("#story .minimap .refusal-mark").count()
               == sum(1 for e in big["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny") > 0)
@@ -1108,9 +1359,11 @@ def main(argv):
               and "null" not in page.locator("#story").text_content())
         broken_id = next(r["id"] for r in listed if r["id"].startswith("broken-"))
         page.goto(f"{base}/#run={broken_id}")
-        page.wait_for_selector("#story .story-phase")
+        # the previous run's Story is still in the page until this one is read: wait for this run's, not for any
+        told = retried(lambda: (expect(page.locator("#summary .when code")).to_have_text(broken_id),
+                                expect(page.locator("#story .story-phase h3 span")).to_have_text(["The run"])))
         check("a run with no phase is told in one section, 'The run', with no minimap",
-              page.locator("#story .story-phase h3 span").all_text_contents() == ["The run"] and page.locator("#story .minimap").count() == 0)
+              told[0] and page.locator("#story .minimap").count() == 0, told[1])
 
         print("the memory, keyboard only")
         memory = api(base, "/api/memory")
@@ -1126,11 +1379,13 @@ def main(argv):
               and page.locator("#to-memory").get_attribute("aria-current") == "page"
               and page.evaluate("document.activeElement.matches('#memory h2')"))
         rows = view.locator("tr[data-rule]")
+        repo_rules = [r["id"] for r in memory["rules"] if r.get("kind") == "repository"]
         by_usage = [r["id"] for r in sorted(memory["rules"], key=lambda r: (-r["cited"]["count"], -r["loaded"]["count"]))]
         shown = rows.evaluate_all("(rows) => rows.map((r) => r.dataset.rule)")
         check("the rules, most cited first, then most loaded, equals in the profile's order", shown == by_usage, str(shown))
-        check("the most-cited table: rule, cited, loaded, ratio",
-              view.locator("section[aria-labelledby=memory-rules] thead th").all_text_contents() == ["rule", "cited", "loaded", "ratio"],
+        check("the most-cited table: rule, cited, loaded, ratio, tag for --review",
+              view.locator("section[aria-labelledby=memory-rules] thead th").all_text_contents()
+              == ["rule", "cited", "loaded", "ratio", "tag for --review"],
               str(view.locator("section[aria-labelledby=memory-rules] thead th").all_text_contents()))
         usage = {r["id"]: (r["cited"]["count"], r["loaded"]["count"]) for r in memory["rules"]}
         ratios = rows.evaluate_all("(rows) => rows.map((r) => [r.cells[1].firstChild.textContent, r.cells[2].textContent, r.cells[3].textContent])")
@@ -1146,12 +1401,29 @@ def main(argv):
         controls = view.locator("button, a, input, select, textarea, form").evaluate_all(
             "(nodes) => nodes.map((n) => n.matches('button.pick') ? 'pick' : n.matches('button.sq') ? 'square'"
             " : n.matches('button.chip') ? 'chip' : n.matches('button.copy') ? 'copy' : n.matches('textarea.decisions[readonly]') ? 'block'"
-            " : n.closest('li.point > fieldset.triage') ? 'triage' : n.tagName)")
-        check("... and nothing in the view acts: a rule's square or row only opens its panel, the inbox is only narrowed, its command"
-              " copied, or a card's choice put in the draft; the decisions block is read-only",
-              set(controls) == {"pick", "square", "chip", "copy", "triage", "block"} and controls.count("pick") == controls.count("square") == len(memory["rules"])
-              and view.locator("li.point > fieldset.triage").count() == len(memory["candidates"]["items"]),
+            " : n.matches('button.show-more') ? 'more' : n.closest('li.point .triage') ? 'triage' : n.closest('td.tag .triage') ? 'tag' : n.tagName)")
+        check("... and nothing in the view acts: a rule's square or row only opens its panel, the inbox is only narrowed or drawn"
+              " further, its command copied, a card's choice or a rule's tag put in the draft; the decisions block is read-only",
+              set(controls) == {"pick", "square", "chip", "copy", "triage", "tag", "block", "more"}
+              and controls.count("pick") == controls.count("square") == len(memory["rules"])
+              and view.locator("td.tag select.tag").count() == len(memory["rules"]) - len(repo_rules)
+              and view.locator("li.point .triage").count() == len(memory["candidates"]["items"]),
               str(sorted(set(controls))))
+        bar = view.locator(".decide-bar")
+        check("a bar above the two columns, before the inbox: '0 decisions drafted', the tally by verb and rule tags, that nothing is"
+              " written here, and Copy decisions",
+              bar.evaluate("(b) => b.nextElementSibling.matches('.memory-cols') && b.compareDocumentPosition(document.getElementById('memory-inbox')) === 4")
+              and bar.get_attribute("role") == "region" and bar.locator(".drafted").text_content() == "0 decisions drafted"
+              and bar.locator(".by-verb").text_content() == "0 accept · 0 reject · 0 later · 0 rephrase · 0 rule tags"
+              and bar.locator(".said").text_content() == "Nothing is written here: the command shows each diff, then applies."
+              and bar.locator("button.copy").text_content() == "Copy decisions", bar.text_content())
+        cols = page.evaluate("""() => ['.inbox', '.memory-side'].map((s) => {
+            const r = document.querySelector('#memory ' + s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })""")
+        check("from 1100 px, two columns: the inbox on the left, the rules beside it, from the same top",
+              cols[0][0] < cols[1][0] and cols[0][1] == cols[1][1], str(cols))
+        right = view.locator(".memory-side > section").evaluate_all("(ss) => ss.map((s) => s.getAttribute('aria-labelledby'))")
+        check("... the rules' column in order: health, the rules, the preview, the draft, the memory files",
+              right == ["memory-health", "memory-rules", "memory-preview", "memory-draft", "memory-files"], str(right))
 
         print("the learn inbox")
         waiting = memory["candidates"]["items"]
@@ -1161,9 +1433,10 @@ def main(argv):
               view.locator("section").first.get_attribute("aria-labelledby") == "memory-inbox"
               and inbox.locator("#memory-inbox").text_content() == f"{len(waiting)} points waiting" and len(waiting) == 6,
               inbox.locator("#memory-inbox").text_content())
-        check("... one card per point, ready or not, in the server's order",
-              cards.evaluate_all("(cs) => cs.map((c) => c.dataset.key)") == [c["key"] for c in waiting]
-              and {c["key"] for c in waiting} >= {"no-any", "rare-idea", "later-thing"})
+        ordered = [c for c in waiting if c["ready"]] + [c for c in waiting if not c["ready"]]
+        check("... one card per point, the ready ones first, each part in the server's order",
+              cards.evaluate_all("(cs) => cs.map((c) => c.dataset.key)") == [c["key"] for c in ordered] != [c["key"] for c in waiting]
+              and {c["key"] for c in waiting} >= {"no-any", "rare-idea", "later-thing"} and inbox.locator(".show-more").is_hidden())
         kinds = {}
         for c in waiting:
             kinds[c["kind"]] = kinds.get(c["kind"], 0) + 1
@@ -1175,46 +1448,50 @@ def main(argv):
               and inbox.locator("[role=group] > .chip").count() == len(listed_chips), str(listed_chips))
         card = lambda key: inbox.locator(f'li.point[data-key="{key}"]')
         seen = lambda key: card(key).evaluate("(c) => [c.querySelector('h4').textContent, c.querySelector('.route').textContent,"
-                                              " [...c.querySelectorAll('.facts > *')].map((x) => x.textContent).join(' '),"
-                                              " c.querySelector('.proposal').textContent, c.querySelector('.observation').textContent,"
-                                              " c.querySelector('.readiness').textContent]")
-        check("a ready card: its key, kind → target, seen N×, strength, first → last date, proposal, observation, 'ready to propose'",
-              seen("no-any") == ["no-any", "code → engineering-types.md", "seen 1× explicit 2026-01-26 → 2026-01-26",
-                                 "No any, ever.", "Said: never any.", "ready to propose"], str(seen("no-any")))
+                                              " c.querySelector('.facts').textContent, c.querySelector('.proposal').textContent,"
+                                              " c.querySelector('details > .observation').textContent, c.querySelector('.readiness').textContent]")
+        check("a ready card: kind → target and seen N×, strength, first → last date, ready, on one line; a title from its key, the key"
+              " beside it; the proposal; the observation",
+              seen("no-any") == ["No any no-any", "code → engineering-types.md", "seen 1× · explicit · 2026-01-26 → 2026-01-26 · ready to propose",
+                                 "No any, ever.", "Said: never any.", "ready to propose"]
+              and card("no-any").evaluate("(c) => c.querySelector('.route').parentElement === c.querySelector('.facts').parentElement"),
+              str(seen("no-any")))
+        check("... the observation folded, its summary named",
+              card("no-any").locator("details").get_attribute("open") is None and card("no-any").locator(".observation").is_hidden()
+              and card("no-any").locator("summary").text_content() == "observation")
         check("a point seen once: 'one more sighting'",
-              seen("rare-idea")[1:3] == ["product → product.md", "seen 1× inferred 2026-01-27 → 2026-01-27"]
+              seen("rare-idea")[1:3] == ["product → product.md", "seen 1× · inferred · 2026-01-27 → 2026-01-27 · one more sighting"]
               and seen("rare-idea")[5] == "one more sighting", str(seen("rare-idea")))
         check("a postponed point is not ready either, and says it was postponed",
-              seen("later-thing")[5] == "one more sighting" and card("later-thing").locator(".facts").text_content().endswith("postponed"),
-              str(seen("later-thing")))
+              seen("later-thing")[5] == "one more sighting" and " · postponed · " in seen("later-thing")[2], str(seen("later-thing")))
         check("... each card's readiness is the server's `ready`",
               cards.evaluate_all("(cs) => cs.map((c) => c.querySelector('.readiness').textContent)")
-              == ["ready to propose" if c["ready"] else "one more sighting" for c in waiting])
+              == ["ready to propose" if c["ready"] else "one more sighting" for c in ordered])
         origins = cards.evaluate_all("(cs) => cs.map((c) => c.querySelector('.origin').textContent)")
         check("... and where each proposal came from: a learned one, exactly once, not the agent default",
-              origins == [c.get("origin") or "agent" for c in waiting] and origins.count("learn-diff") == 1)
+              origins == [f"proposed by {c.get('origin') or 'agent'}" for c in ordered] and origins.count("proposed by learn-diff") == 1)
         view.locator("h2").focus()
         page.keyboard.press("Tab")
         check("Tab from the title reaches the first chip", page.evaluate("document.activeElement.matches('#memory .chip[data-kind=\"\"]')"))
         page.focus('#memory .chip[data-kind="code"]')
         page.keyboard.press("Enter")
-        shown_keys = lambda: cards.evaluate_all("(cs) => cs.filter((c) => !c.hidden).map((c) => c.dataset.key)")
+        shown_keys = lambda: cards.evaluate_all("(cs) => cs.map((c) => c.dataset.key)")   # only the cards drawn are in the page
         check("Enter on a kind chip narrows the cards to that kind, it alone pressed, the focus kept",
-              shown_keys() == [c["key"] for c in waiting if c["kind"] == "code"]
+              shown_keys() == [c["key"] for c in ordered if c["kind"] == "code"]
               and inbox.locator('.chip[aria-pressed="true"]').evaluate_all("(cs) => cs.map((c) => c.dataset.kind)") == ["code"]
               and page.evaluate("document.activeElement.matches('#memory .chip[data-kind=\"code\"]')"), str(shown_keys()))
         page.focus('#memory .chip[data-kind=""]')
         page.keyboard.press("Space")
-        check("... and 'all' gives every card back", shown_keys() == [c["key"] for c in waiting]
+        check("... and 'all' gives every card back", shown_keys() == [c["key"] for c in ordered]
               and inbox.locator('.chip[aria-pressed="true"]').evaluate_all("(cs) => cs.map((c) => c.dataset.kind)") == [""])
         for _ in range(chips.count()):
             page.keyboard.press("Tab")
-        check("Tab past the chips reaches the first card's choice, nothing chosen yet",
-              page.evaluate("document.activeElement.matches('#memory li.point:first-child input[type=radio][value=accept]')")
-              and view.locator("input[type=radio]:checked").count() == 0)
-        for _ in range(len(waiting)):   # one stop per card while nothing is chosen: its note and clear are disabled
+        check("Tab past the chips reaches the first card's choice, nothing pressed yet",
+              page.evaluate("document.activeElement.matches('#memory li.point:first-child button.verb[value=accept]')")
+              and view.locator('button.verb[aria-pressed="true"]').count() == 0)
+        for _ in range(5 * len(waiting)):   # five stops per card while nothing is chosen: its four verbs and its folded observation
             page.keyboard.press("Tab")
-        check("... and one stop per card later, the command's copy button",
+        check("... and five stops per card later, the command's copy button",
               page.evaluate("document.activeElement.matches('#memory .copy')")
               and inbox.locator(".command code").text_content() == memory["candidates"]["command"] == "/adorno-profile-learn")
         page.keyboard.press("Enter")
@@ -1288,11 +1565,15 @@ def main(argv):
                                                                                     ["unloaded", "not loaded"]], str(squares[1]))
         check("every run recorded citations: no 'measure still filling' box", squares[2:4] == ["3 rules · 1 cited", 0], str(squares[2:4]))
         check("... one of four did: the box says so", "1 of 4 runs" in squares[4], str(squares[4]))
-        rule_text = " ".join(health.all_text_contents() + view.locator("section[aria-labelledby=memory-rules]").all_text_contents())
-        check("never-cited rules: no 'remove' nor 'obsolete' next to them", not re.search(r"remov|obsolet", rule_text, re.I))
-        never_rows = view.locator("tr[data-rule]:has(.flag)")
-        check("... no control of their own: one per rule, the same on every row, no sort nor filter in the table or the squares",
-              never_rows.evaluate_all("(rs) => rs.map((r) => r.querySelectorAll('button, a, input, select').length)") == [1] * never_rows.count()
+        rule_text = " ".join(health.all_text_contents() + [view.locator("section[aria-labelledby=memory-rules]").evaluate(
+            "(s) => { const c = s.cloneNode(true); c.querySelectorAll('td.tag').forEach((t) => t.remove()); return c.textContent; }")])
+        check("never-cited rules: no 'remove' nor 'obsolete' next to them, outside the tag every rule is offered alike",
+              not re.search(r"remov|obsolet", rule_text, re.I))
+        per_row = rows.evaluate_all("(rs) => rs.map((r) => [r.matches(':has(.flag)'), r.dataset.rule, r.querySelectorAll('button, a, input, select').length])")
+        check("... no control of their own: the same on every profile row, never-cited or not; a repository rule has no tag control,"
+              " no sort nor filter in the table or the squares",
+              repo_rules != [] and all(n == (1 if i in repo_rules else 3) for _, i, n in per_row)
+              and {f for f, _, _ in per_row} == {True, False}
               and health.locator("button, a, input, select, textarea, [tabindex]").evaluate_all("(ns) => ns.map((n) => n.matches('button.sq'))")
               == [True] * len(memory["rules"])
               and view.locator("section[aria-labelledby=memory-rules] th[aria-sort], section[aria-labelledby=memory-rules] th button").count() == 0)
@@ -1362,13 +1643,15 @@ def main(argv):
         view.locator(f'button.sq[data-rule="{never}"]').focus()
         page.keyboard.press("Enter")
         page.wait_for_selector(f'#rule-panel[data-rule="{never}"]')
-        facts = panel.evaluate("(p) => [...p.children].filter((c) => !c.matches('fieldset.triage')).map((c) => c.textContent).join(' ')")
-        check("a never-cited rule's panel tells facts only: cited in no run, nothing about removing it",
-              "No run cited it" in facts and not re.search(r"remov|obsolet|unused|delete", facts, re.I), facts)
-        tags = lambda: panel.locator("fieldset.triage input[type=radio]").evaluate_all("(rs) => rs.map((r) => [r.value, r.checked])")
-        check("... and its tag is offered as on any rule, none chosen: never a preselected tag (C21)",
-              tags() == [["duplicate-of", False], ["contradicts", False], ["obsolete", False]]
-              and panel.locator("fieldset.triage :checked:not(option)").count() == 0, str(tags()))
+        facts = panel.text_content()
+        check("a never-cited rule's panel tells facts only: cited in no run, nothing about removing it; no tag control there",
+              "No run cited it" in facts and not re.search(r"remov|obsolet|unused|delete", facts, re.I)
+              and panel.locator("input, select, textarea").count() == 0, facts)
+        tags = lambda rule: view.locator(f'tr[data-rule="{rule}"] select.tag').evaluate(
+            "(s) => [s.value, s.getAttribute('aria-label'), [...s.options].map((o) => [o.value, o.textContent])]")
+        check("... its tag, in its row of the table, is offered as on any rule, none chosen: never a preselected tag (C21)",
+              tags(never) == ["", f"Tag {never} for --review", [["", "none"], ["duplicate-of", "duplicate of…"], ["contradicts", "contradicts…"],
+                                                                ["obsolete", "obsolete"]]], str(tags(never)))
         page.keyboard.press("Escape")
         capped = page.evaluate("""async () => {
             const { renderMemory } = await import('/memory.js');
@@ -1408,42 +1691,49 @@ def main(argv):
         print("the triage, keyboard only")
         DRAFT = "adorno-viewer-triage"
         stored = lambda: page.evaluate(f"JSON.parse(localStorage.getItem({DRAFT!r}))")
-        radio = lambda box, verb: box.locator(f'input[type=radio][value="{verb}"]')
+        verb_of = lambda box, verb: box.locator(f'button.verb[value="{verb}"]')
+        pressed = lambda box: box.locator('button.verb[aria-pressed="true"]').evaluate_all("(bs) => bs.map((b) => b.value)")
         focused = lambda sel: page.evaluate(f"document.activeElement.matches({sel!r})")
         page.goto(base + "/#memory")
-        page.wait_for_selector("#memory li.point fieldset.triage", state="attached")
-        tri = card("no-any").locator("fieldset.triage")
-        note, said, clear = tri.locator(".note-field"), tri.locator(".problem"), tri.locator(".clear")
-        check("a card offers accept, reject, later, rephrase, a note and a clear, each labelled, nothing chosen, no draft stored",
-              tri.locator("input[type=radio]").evaluate_all("(rs) => rs.map((r) => [r.value, r.labels[0].textContent.trim(), r.checked])")
-              == [[v, v, False] for v in ("accept", "reject", "later", "rephrase")]
-              and note.evaluate("(n) => n.labels[0].textContent.trim()") == "note" and note.is_disabled() and clear.is_disabled()
-              and clear.get_attribute("aria-label") == "Clear the choice for no-any" and tri.locator("legend").text_content() == "your choice for no-any"
-              and page.evaluate(f"localStorage.getItem({DRAFT!r})") is None)
+        page.wait_for_selector("#memory li.point .triage", state="attached")
+        tri = card("no-any").locator(".triage")
+        note, said = tri.locator(".note-field"), tri.locator(".problem")
+        check("a card offers accept, reject, later, rephrase as toggle buttons in a labelled group, none pressed, no note field"
+              " before a choice, no draft stored",
+              tri.locator("button.verb").evaluate_all("(bs) => bs.map((b) => [b.value, b.textContent, b.getAttribute('aria-pressed')])")
+              == [[v, v, "false"] for v in ("accept", "reject", "later", "rephrase")]
+              and tri.locator("[role=group]").get_attribute("aria-label") == "Your choice for no-any"
+              and note.is_hidden() and tri.locator(".clear").count() == 0 and page.evaluate(f"localStorage.getItem({DRAFT!r})") is None)
         check("... its problem, empty, stays rendered: a live region in the accessibility tree before any text comes",
               said.get_attribute("aria-live") == "polite" and said.evaluate("(p) => getComputedStyle(p).display") != "none")
-        radio(tri, "accept").focus()
+        verb_of(tri, "accept").focus()
         page.keyboard.press("Space")
-        check("Space on accept chooses it, saved in the draft at once; accept takes no note",
-              stored()["points"] == {"no-any": {"verb": "accept"}} and note.is_disabled() and clear.is_enabled(), str(stored()))
-        page.keyboard.press("ArrowRight")
-        check("ArrowRight moves the choice to reject, its note open", stored()["points"] == {"no-any": {"verb": "reject"}}
-              and radio(tri, "reject").is_checked() and note.is_enabled(), str(stored()))
+        check("Space on accept presses it, saved in the draft at once; accept takes no note: none shown, the focus kept",
+              stored()["points"] == {"no-any": {"verb": "accept"}} and pressed(tri) == ["accept"] and note.is_hidden()
+              and focused('li.point[data-key="no-any"] button.verb[value=accept]'), str(stored()))
         page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        check("Tab, Enter on reject: it alone pressed, its note shown, optional",
+              stored()["points"] == {"no-any": {"verb": "reject"}} and pressed(tri) == ["reject"] and note.is_visible()
+              and note.evaluate("(n) => [n.labels[0].textContent.trim(), n.required]") == ["note (optional)", False], str(stored()))
+        for _ in range(3):   # later, rephrase, then the note
+            page.keyboard.press("Tab")
         page.keyboard.type("too strict for generated code")
         check("Tab reaches the note, and what is typed goes with reject", focused(".note-field")
               and stored()["points"]["no-any"] == {"verb": "reject", "note": "too strict for generated code"}, str(stored()))
         page.keyboard.press("Shift+Tab")
-        page.keyboard.press("ArrowRight")
-        check("Shift+Tab back to the choice, ArrowRight: later, the note kept",
-              stored()["points"]["no-any"] == {"verb": "later", "note": "too strict for generated code"}, str(stored()))
-        page.keyboard.press("ArrowRight")
+        page.keyboard.press("Shift+Tab")
+        page.keyboard.press("Enter")
+        check("Shift+Tab back to later, Enter: later, the note kept",
+              stored()["points"]["no-any"] == {"verb": "later", "note": "too strict for generated code"} and pressed(tri) == ["later"], str(stored()))
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
         page.keyboard.press("Tab")
         page.keyboard.press("ControlOrMeta+a")
         page.keyboard.press("Backspace")
-        check("rephrase with its note emptied: kept in the draft, and said: the note marked required and invalid",
+        check("rephrase with its note emptied: kept in the draft, and said: the note, now 'your wording', marked required and invalid",
               stored()["points"]["no-any"] == {"verb": "rephrase"} and said.text_content() == "rephrase needs a note"
-              and note.get_attribute("aria-invalid") == "true" and note.evaluate("(n) => n.required")
+              and note.get_attribute("aria-invalid") == "true" and note.evaluate("(n) => [n.required, n.labels[0].textContent.trim()]") == [True, "your wording"]
               and note.get_attribute("aria-describedby") == said.get_attribute("id")
               and view.locator('.draft-entries li[data-id="no-any"]').text_content() == "point no-any rephrase rephrase needs a note",
               str([stored(), said.text_content(), view.locator(".draft-entries").all_text_contents()]))
@@ -1451,31 +1741,29 @@ def main(argv):
         check("... a note typed: nothing more to say",
               stored()["points"]["no-any"] == {"verb": "rephrase", "note": "Batch the reads of a loop in one query, then a map."}
               and said.text_content() == "" and note.get_attribute("aria-invalid") == "false", str(stored()))
-        page.keyboard.press("Tab")
-        check("Tab reaches its clear", focused('li.point[data-key="no-any"] .clear'))
+        page.keyboard.press("Shift+Tab")
         page.keyboard.press("Enter")
-        check("Enter on clear: nothing chosen, the note emptied, the point out of the draft, the focus back on the choice",
-              tri.locator("input:checked").count() == 0 and note.input_value() == "" and stored()["points"] == {}
-              and focused('li.point[data-key="no-any"] input[value=accept]'), str(stored()))
+        check("Enter on the pressed rephrase clears the choice: none pressed, the note emptied and hidden, the point out of the draft,"
+              " the focus kept",
+              pressed(tri) == [] and note.input_value() == "" and note.is_hidden() and stored()["points"] == {}
+              and focused('li.point[data-key="no-any"] button.verb[value=rephrase]'), str(stored()))
 
-        square.focus()
-        page.keyboard.press("Enter")
-        page.wait_for_selector(f'#rule-panel[data-rule="{chosen}"] fieldset.triage', state="attached")
-        rtri = panel.locator("fieldset.triage")
-        rnote, rsaid, rof = rtri.locator(".note-field"), rtri.locator(".problem"), rtri.locator(".of-rule")
+        rtri = view.locator(f'tr[data-rule="{chosen}"] td.tag .triage')
+        rtag, rnote, rsaid = rtri.locator("select.tag"), rtri.locator(".note-field"), rtri.locator(".problem")
+        rof = rtri.locator(".of-rule")
         target = next(r["id"] for r in memory["rules"] if r["id"] != chosen and r["id"].startswith("process#"))
-        check("a profile rule still offers duplicate-of, contradicts and obsolete with only the other profile rules",
-              tags() == [["duplicate-of", False], ["contradicts", False], ["obsolete", False]]
+        check("a rule's row offers its tag, none chosen, and nothing else until a tag asks for it: no other rule, no note",
+              rtag.input_value() == "" and rof.count() == 0 and rnote.is_hidden() and rtag.get_attribute("aria-describedby") == rsaid.get_attribute("id"))
+        rtag.focus()
+        page.keyboard.type("d")
+        check("typing on the tag: duplicate of…; the other rule is asked for, said and marked invalid",
+              *retried(lambda: expect(rof).to_be_visible()))
+        check("... among every profile rule but itself, labelled, the note still hidden",
+              stored()["rules"] == {chosen: {"verb": "duplicate-of"}} and rsaid.text_content() == "choose the other rule"
+              and rof.get_attribute("aria-invalid") == "true" and rnote.is_hidden()
               and rof.locator("option").evaluate_all("(os) => os.map((o) => o.value)") == [
                   "", *[r["id"] for r in memory["rules"] if r["id"] != chosen and r.get("kind") != "repository"]]
-              and rof.is_disabled() and rnote.is_disabled() and rtri.locator(".clear").is_disabled()
-              and rof.evaluate("(s) => s.labels[0].textContent.startsWith('other rule')") and rtri.locator("legend").text_content() == f"your tag for {chosen}",
-              str(tags()))
-        radio(rtri, "duplicate-of").focus()
-        page.keyboard.press("Space")
-        check("Space on duplicate-of: the other rule is asked for, said and marked invalid",
-              stored()["rules"] == {chosen: {"verb": "duplicate-of"}} and rsaid.text_content() == "choose the other rule"
-              and rof.is_enabled() and rof.get_attribute("aria-invalid") == "true" and rnote.is_disabled(), str(stored()))
+              and rof.evaluate("(s) => s.labels[0].textContent.startsWith('other rule')"), str(stored()))
         page.keyboard.press("Tab")
         page.keyboard.type(target)
         check("Tab to the other rule, its id typed: that rule chosen", *retried(lambda: expect(rof).to_have_value(target)))
@@ -1483,28 +1771,32 @@ def main(argv):
               focused(".of-rule") and stored()["rules"][chosen] == {"verb": "duplicate-of", "of": target} and rsaid.text_content() == "",
               str(stored()))
         page.keyboard.press("Shift+Tab")
-        page.keyboard.press("ArrowRight")
-        check("Shift+Tab, ArrowRight: contradicts, the same other rule", stored()["rules"][chosen] == {"verb": "contradicts", "of": target}, str(stored()))
-        page.keyboard.press("ArrowRight")
-        check("ArrowRight: obsolete, which names no rule and takes a note",
-              stored()["rules"][chosen] == {"verb": "obsolete"} and rof.is_disabled() and rnote.is_enabled() and rsaid.text_content() == "", str(stored()))
+        page.keyboard.type("c")
+        check("Shift+Tab, 'c': contradicts, the same other rule",
+              *retried(lambda: expect(rtag).to_have_value("contradicts")))
+        check("... saved", stored()["rules"][chosen] == {"verb": "contradicts", "of": target}, str(stored()))
+        page.wait_for_timeout(1100)   # a select's type-ahead joins the keys typed within a second: "co" would stay on contradicts
+        page.keyboard.type("o")
+        check("'o': obsolete, which names no rule and takes a note: the other rule hidden, the note shown",
+              *retried(lambda: (expect(rtag).to_have_value("obsolete"), expect(rof).to_be_hidden(), expect(rnote).to_be_visible())))
+        check("... saved without the other rule", stored()["rules"][chosen] == {"verb": "obsolete"} and rsaid.text_content() == "", str(stored()))
         page.keyboard.press("Tab")
         page.keyboard.type("said twice")
         check("Tab reaches the note, and it goes with obsolete", focused(".note-field")
               and stored()["rules"][chosen] == {"verb": "obsolete", "note": "said twice"}, str(stored()))
-        page.keyboard.press("Tab")
-        page.keyboard.press("Enter")
-        check("Enter on clear: no tag, the rule out of the draft, the focus back on the tag",
-              tags() == [["duplicate-of", False], ["contradicts", False], ["obsolete", False]] and stored()["rules"] == {}
-              and focused("#rule-panel input[value=duplicate-of]"), str(stored()))
+        page.keyboard.press("Shift+Tab")
+        page.wait_for_timeout(1100)
+        page.keyboard.type("n")
+        check("Shift+Tab, 'n': none, the rule out of the draft, its note emptied and hidden, the focus kept on the tag",
+              *retried(lambda: (expect(rtag).to_have_value(""), expect(rnote).to_be_hidden(), expect(rtag).to_be_focused())))
+        check("... the draft holds no rule", stored()["rules"] == {} and rnote.input_value() == "", str(stored()))
 
-        radio(rtri, "obsolete").focus()
-        page.keyboard.press("Space")
-        page.keyboard.press("Tab")
+        rtag.select_option("obsolete")
+        rnote.focus()
         page.keyboard.type("said twice")
-        radio(tri, "reject").focus()
-        page.keyboard.press("Space")
-        page.keyboard.press("Tab")
+        verb_of(tri, "reject").focus()
+        page.keyboard.press("Enter")
+        note.focus()
         page.keyboard.type("too strict for generated code")
         page.evaluate(f"""() => {{ const d = JSON.parse(localStorage.getItem({DRAFT!r}));
             d.points['gone-point'] = {{ verb: 'accept' }};
@@ -1512,10 +1804,10 @@ def main(argv):
             d.rules[{target!r}] = {{ verb: 'contradicts', of: 'nowhere#gone' }};
             localStorage.setItem({DRAFT!r}, JSON.stringify(d)); }}""")
         page.reload()
-        page.wait_for_selector(f'#rule-panel[data-rule="{chosen}"] fieldset.triage', state="attached")
+        page.wait_for_selector("#memory .draft", state="attached")
         check("after a reload the draft is back: the card's choice and its note, the rule's tag and its note",
-              radio(tri, "reject").is_checked() and note.input_value() == "too strict for generated code"
-              and radio(rtri, "obsolete").is_checked() and rnote.input_value() == "said twice", str(stored()))
+              pressed(tri) == ["reject"] and note.input_value() == "too strict for generated code"
+              and rtag.input_value() == "obsolete" and rnote.input_value() == "said twice", str(stored()))
         page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-memory-triage.png"), full_page=True)
         drafted = view.locator(".draft-entries li").evaluate_all(
             "(ls) => ls.map((l) => [l.dataset.kind, l.dataset.id, l.classList.contains('stale'), l.textContent])")
@@ -1537,7 +1829,8 @@ def main(argv):
         page.reload()
         page.wait_for_selector("#memory .draft", state="attached")
         check("an unreadable draft: said, the page starts with none chosen, never a silent reset",
-              "could not be read" in view.locator(".draft .problem").text_content() and view.locator("input:checked").count() == 0
+              "could not be read" in view.locator(".draft .problem").text_content() and view.locator('button.verb[aria-pressed="true"]').count() == 0
+              and set(view.locator("select.tag").evaluate_all("(ss) => ss.map((s) => s.value)")) == {""}
               and view.locator("#memory-draft").text_content() == "Your draft: 0 choices" and "null" not in view.locator(".draft").text_content())
         helpers = page.evaluate("""async () => {
             const t = await import('/triage.js');
@@ -1570,41 +1863,41 @@ def main(argv):
         print("the decisions block")
         page.evaluate(f"localStorage.removeItem({DRAFT!r})")
         page.reload()
-        page.wait_for_selector("#memory .draft .copy", state="attached")
-        copy, copy_said = view.locator(".draft .copy"), view.locator("#decisions-said")
+        page.wait_for_selector("#memory .decide-bar .copy", state="attached")
+        copy, copy_said = view.locator(".decide-bar .copy"), view.locator("#decisions-said")
+        block, drafted_n, by_verb = view.locator(".preview textarea.decisions"), view.locator(".decide-bar .drafted"), view.locator(".decide-bar .by-verb")
         check("an empty draft: Copy decisions is disabled, and why is said next to it",
               copy.text_content() == "Copy decisions" and copy.is_disabled() and copy.get_attribute("aria-describedby") == "decisions-said"
               and copy_said.text_content() == "Nothing to copy: no valid choice yet.")
+        check("... and the preview, 'Copied for the command', says what to do instead of an empty block",
+              view.locator("#memory-preview").text_content() == "Copied for the command" and block.is_hidden()
+              and view.locator(".preview .empty").text_content() == "Nothing yet: choose for a point, or tag a rule in the table.")
         check("... the draft says where it is kept, and that with two tabs open the last change wins",
               view.locator(".draft p.note").text_content()
               == "Kept in this browser only, never sent: /adorno-profile-learn decides. With two tabs open, the last change wins.",
               view.locator(".draft p.note").text_content())
-        copy_result = view.locator(".draft .copy-result")
+        copy_result = view.locator(".decide-bar .copy-result")
         check("... and a status region next to the button, there before any copy, empty",
               copy_result.get_attribute("role") == "status" and copy_result.text_content() == "")
         page.evaluate(f"localStorage.setItem({DRAFT!r}, JSON.stringify({{ points: {{ 'gone-point': {{ verb: 'accept' }} }}, rules: {{}} }}))")
         page.reload()
-        page.wait_for_selector("#memory .draft .copy", state="attached")
+        page.wait_for_selector("#memory .decide-bar .copy", state="attached")
         check("... a stale choice alone: still nothing to copy", copy.is_disabled() and copy_said.text_content() == "Nothing to copy: no valid choice yet.")
 
-        def tag(rule, verb, of=None, text=None):
-            view.locator(f'button.pick[data-rule="{rule}"]').focus()
-            page.keyboard.press("Enter")
-            page.wait_for_selector(f'#rule-panel[data-rule="{rule}"] fieldset.triage', state="attached")
-            radio(panel.locator("fieldset.triage"), verb).focus()
-            page.keyboard.press("Space")
-            if of:  # the type-ahead itself is proven once, above
-                panel.locator(".of-rule").select_option(of)
+        def tag(rule, verb, of=None, text=None):   # the keyboard on the tag is proven once, above
+            cell = view.locator(f'tr[data-rule="{rule}"] td.tag')
+            cell.locator("select.tag").select_option(verb)
+            if of:
+                cell.locator(".of-rule").select_option(of)
             if text:
-                page.keyboard.press("Tab")
+                cell.locator(".note-field").focus()
                 page.keyboard.type(text)
-            page.keyboard.press("Escape")
 
         def pick(key, verb, text=None):
-            radio(card(key).locator("fieldset.triage"), verb).focus()
-            page.keyboard.press("Space")
+            verb_of(card(key), verb).focus()
+            page.keyboard.press("Enter")
             if text:
-                page.keyboard.press("Tab")
+                card(key).locator(".note-field").focus()
                 page.keyboard.type(text)
 
         # the choices tests/fixtures/memory/decisions.txt describes, made in another order than its lines, and one with a problem
@@ -1624,12 +1917,15 @@ def main(argv):
             d.rules[{spare[1]!r}] = {{ verb: 'duplicate-of' }};
             localStorage.setItem({DRAFT!r}, JSON.stringify(d)); }}""")
         page.reload()
-        page.wait_for_selector("#memory .draft .copy", state="attached")
+        page.wait_for_selector("#memory .decide-bar .copy", state="attached")
         expected = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "memory", "decisions.txt"), "rb").read()
         check("the seven choices of the block, three stale (a point, a rule, a tag naming a gone rule) and two with a problem (a"
               " rephrase without its note, a duplicate-of naming no rule): said next to the button, with their counts",
               view.locator("#memory-draft").text_content() == "Your draft: 12 choices" and copy.is_enabled()
               and copy_said.text_content() == "Left out of the copy: 2 with a problem, 3 stale.", str([stored(), copy_said.text_content()]))
+        check("... the bar counts the seven, by verb and rule tags, and the preview already shows the block",
+              drafted_n.text_content() == "7 decisions drafted" and by_verb.text_content() == "1 accept · 1 reject · 1 later · 1 rephrase · 3 rule tags"
+              and block.is_visible() and block.input_value().encode() == expected, str([drafted_n.text_content(), by_verb.text_content()]))
         copy.focus()
         page.keyboard.press("Enter")
         check("Enter on Copy decisions copies, said in the status region too",
@@ -1639,6 +1935,7 @@ def main(argv):
         copied = page.evaluate("navigator.clipboard.readText()")
         check("... the block equals tests/fixtures/memory/decisions.txt byte for byte: points as the inbox lists them, then rules in"
               " the profile's order, LF on every line", copied.encode() == expected, repr(copied))
+        check("... the very text the preview shows", copied == block.input_value())
         check("... without the stale choices nor the ones with a problem",
               all(k not in copied for k in ("gone-point", "cursor-tests", "nowhere#gone", *spare))
               and stored()["points"]["cursor-tests"] == {"verb": "rephrase"} and stored()["rules"][spare[1]] == {"verb": "duplicate-of"})
@@ -1653,28 +1950,30 @@ def main(argv):
         }}""")
         check("the same choices in another order give the same text", reordered == copied and list(stored()["points"])[1] == "page-size",
               repr(reordered))
-        page.locator("#memory .draft").screenshot(path=os.path.join(os.path.dirname(shot), "viewer-memory-decisions.png"))
+        page.locator("#memory .preview").screenshot(path=os.path.join(os.path.dirname(shot), "viewer-memory-decisions.png"))
         for case, stub in (("refused", "navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))"),
                            ("missing", "Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })")):
-            page.evaluate(f"{stub}; document.querySelector('#memory .draft .copy').textContent = 'Copy decisions';"
-                          " document.querySelector('#memory .draft .copy-result').textContent = ''")
+            page.evaluate(f"{stub}; document.querySelector('#memory .decide-bar .copy').textContent = 'Copy decisions';"
+                          " document.querySelector('#memory .decide-bar .copy-result').textContent = ''")
             copy.focus()
             page.keyboard.press("Enter")
-            block = view.locator(".draft textarea.decisions")
-            check(f"a clipboard {case}: said on the button and in the status region, the block shown, read-only and focused,"
+            check(f"a clipboard {case}: said on the button and in the status region, the preview's block read-only and focused,"
                   " never a silent no-op",
                   *retried(lambda: (expect(copy).to_have_text("copy refused: select the block"),
                                     expect(copy_result).to_have_text("copy refused: select the block"), expect(block).to_be_visible(),
                                     expect(block).to_be_focused(), expect(block).to_have_value(copied),
                                     expect(block).to_have_attribute("readonly", ""))))
             check(f"... its visible label names it, and the block alone is selected, ready to copy ({case})",
-                  block.evaluate("(t) => t.labels[0].textContent") == "The decisions block"
+                  block.evaluate("(t) => t.labels[0].textContent") == "Copied for the command"
                   and block.evaluate("(t) => t.labels[0].checkVisibility()")
                   and block.evaluate("(t) => t.value.slice(t.selectionStart, t.selectionEnd)").encode() == expected,
                   repr(block.evaluate("(t) => [t.selectionStart, t.selectionEnd]")))
             page.evaluate("delete navigator.clipboard; delete navigator.clipboard.writeText")  # the real clipboard back
-        card("later-thing").locator(".clear").focus()
+        verb_of(card("later-thing"), "accept").focus()
         page.keyboard.press("Enter")
+        check("pressing the pressed accept clears that choice: the bar and the preview follow at once",
+              drafted_n.text_content() == "6 decisions drafted" and by_verb.text_content() == "0 accept · 1 reject · 1 later · 1 rephrase · 3 rule tags"
+              and block.input_value().encode() == expected.replace(b"point later-thing accept\n", b""), block.input_value())
         copy.focus()
         page.keyboard.press("Enter")
         check("one choice cleared, copied again", *retried(lambda: expect(copy).to_have_text("copied")))
@@ -1683,15 +1982,10 @@ def main(argv):
               and copy_said.text_content() == "Left out of the copy: 2 with a problem, 3 stale.", repr(again))
 
         def untag(rule):
-            view.locator(f'button.pick[data-rule="{rule}"]').focus()
-            page.keyboard.press("Enter")
-            page.wait_for_selector(f'#rule-panel[data-rule="{rule}"] fieldset.triage', state="attached")
-            panel.locator("fieldset.triage .clear").focus()
-            page.keyboard.press("Enter")
-            page.keyboard.press("Escape")
+            view.locator(f'tr[data-rule="{rule}"] select.tag').select_option("")
 
         for key in ("no-any", "batch-reads", "page-size", "cursor-tests"):
-            card(key).locator(".clear").focus()
+            card(key).locator('button.verb[aria-pressed="true"]').focus()
             page.keyboard.press("Enter")
         for rule in (*sorted(tagged), spare[1]):
             untag(rule)
@@ -1700,7 +1994,10 @@ def main(argv):
             page.keyboard.press("Enter")
         check("every choice cleared: the draft empty, Copy decisions disabled again, and why is said",
               stored() == {"points": {}, "rules": {}} and view.locator("#memory-draft").text_content() == "Your draft: 0 choices"
-              and copy.is_disabled() and copy_said.text_content() == "Nothing to copy: no valid choice yet.", str(stored()))
+              and copy.is_disabled() and copy_said.text_content() == "Nothing to copy: no valid choice yet." and block.is_hidden()
+              and drafted_n.text_content() == "0 decisions drafted", str(stored()))
+        check("... a stale tag cleared from the draft leaves its rule's row on none",
+              view.locator(f'tr[data-rule="{spare[0]}"] select.tag').input_value() == "")
         page.evaluate(f"localStorage.removeItem({DRAFT!r})")
 
         print("from the memory to a run, and a finding's rules")
@@ -1779,8 +2076,11 @@ def main(argv):
             const out = [read('Canvas'), read('CanvasText')]; probe.remove(); return out; }""")
         bands = contrast.locator(".diagram .group-band").evaluate_all("(rs) => rs.map((r) => getComputedStyle(r).fill)")
         labels = contrast.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => getComputedStyle(t).fill)")
-        check("in forced colours, the group bands are the forced Canvas, never a theme bar over the arrows, and the bar labels CanvasText",
-              bands and labels and set(bands) == {system[0]} and set(labels) == {system[1]}, f"{system} {bands} {labels}")
+        edged = contrast.locator(".diagram .agent-bar").evaluate_all("(rs) => rs.map((r) => [getComputedStyle(r).fill, getComputedStyle(r).stroke])")
+        check("in forced colours, the group bands and the delegations' bars are the forced Canvas, never a theme fill over the arrows, "
+              "a bar edged and labelled in CanvasText",
+              bands and labels and edged and set(bands) == {system[0]} and set(labels) == {system[1]} and {tuple(e) for e in edged} == {tuple(system)},
+              f"{system} {bands} {labels} {edged[:2]}")
         contrast.evaluate("document.activeElement && document.activeElement.blur()")
         selected = contrast.locator('[role=tab][aria-selected="true"]')
         check("in forced colours, the selected view tab keeps a mark",
@@ -1807,13 +2107,20 @@ def main(argv):
         check("... a focused square's ring is Highlight, the accent replaced", ring == [True, mark], f"{mark} {ring}")
         square.hover()
         check("... and a hovered one keeps its CanvasText edge", square.evaluate("(s) => getComputedStyle(s).borderTopColor") == system[1])
-        choice = contrast.locator("#memory li.point").first.locator("input[type=radio]").first
+        choice = contrast.locator("#memory li.point").first.locator("button.verb[value=reject]")
         contrast.keyboard.press("Shift")
         choice.focus()
         ring = choice.evaluate("(r) => [r.matches(':focus-visible'), getComputedStyle(r).outlineStyle, getComputedStyle(r).outlineColor]")
-        edge = contrast.locator("#memory li.point .note-field").first.evaluate("(n) => [getComputedStyle(n).borderTopStyle, getComputedStyle(n).borderTopColor]")
-        check("in forced colours, a card's choice shows its focus ring in Highlight, and its note field keeps an edge",
-              ring == [True, "solid", mark] and edge[0] == "solid" and edge[1] != "rgba(0, 0, 0, 0)", f"{ring} {edge} {mark}")
+        contrast.keyboard.press("Enter")
+        shown_note = contrast.locator("#memory li.point").first.locator(".note-field")
+        edge = shown_note.evaluate("(n) => [n.checkVisibility(), getComputedStyle(n).borderTopStyle, getComputedStyle(n).borderTopColor]")
+        weights = contrast.locator("#memory li.point").first.locator("button.verb").evaluate_all(
+            "(bs) => bs.map((b) => [b.getAttribute('aria-pressed'), getComputedStyle(b).fontWeight])")
+        check("in forced colours, a card's choice shows its focus ring in Highlight, its note field keeps an edge, and the pressed"
+              " one is told by its weight, not by a colour",
+              ring == [True, "solid", mark] and edge[:2] == [True, "solid"] and edge[2] != "rgba(0, 0, 0, 0)"
+              and {p: w for p, w in weights} == {"true": "600", "false": "400"}, f"{ring} {edge} {mark} {weights}")
+        contrast.evaluate("localStorage.removeItem('adorno-viewer-triage')")
         small = watch(browser.new_page(timezone_id=zone, viewport={"width": 480, "height": 800}))
         small.goto(f"{base}/#run={run_id}")
         small.wait_for_selector("#story .story-lines > li")
@@ -1826,6 +2133,14 @@ def main(argv):
         small.goto(f"{base}/#run={run_id}&view=lanes")
         check("... unless the hash asks for the lanes", *retried(lambda: (expect(small.locator("#diagrams")).to_be_visible(),
                                                                          expect(small.locator("#log")).to_be_hidden())))
+        small.wait_for_selector(".diagram .delegation", state="attached")
+        hidden_at_rest = small.locator("#panel").is_hidden()
+        small.locator(".diagram .delegation").first.click(position=bare(small.locator(".diagram .delegation").first))
+        check("under 1100 px the lanes have no inspector at rest; a bar opens it over the bottom of the window, not as a card",
+              hidden_at_rest and small.locator("#panel").get_attribute("data-shows") == "delegation"
+              and small.locator("#panel").evaluate("(p) => [p.classList.contains('card'), getComputedStyle(p).position]") == [False, "fixed"])
+        small.keyboard.press("Escape")
+        check("... and Esc closes it", small.locator("#panel").is_hidden())
         small.set_viewport_size({"width": 320, "height": 800})
         small.goto(f"{base}/#run={run_id}")
         small.wait_for_selector("#story .story-lines > li")
@@ -1889,7 +2204,7 @@ def main(argv):
                 const ring = c('#search', 'outlineColor');
                 field.blur();
                 return { bg: c('body', 'backgroundColor'), card: c('.need', 'backgroundColor'), ink: c('body', 'color'),
-                         soft: c('.kpis dt', 'color'), accent: c('#to-runs', 'color'), signal: c('.need-count', 'color'),
+                         soft: c('.kpis dt', 'color'), accent: c('.top h1 span', 'color'), signal: c('.need[data-need=stopped] .need-label', 'color'),
                          edge: c('#search', 'borderTopColor'), chip: c('.chip[aria-pressed=true]', 'backgroundColor'), ring };
             }""")
 
@@ -1950,6 +2265,307 @@ def main(argv):
         check("nothing was asked from another origin", not elsewhere, "; ".join(elsewhere[:3]))
         sent = [m for m in methods if not m.startswith("GET ")]
         check("every request of the whole test was a GET: the page never sends anything (C24)", methods and not sent, "; ".join(sent[:3]))
+        browser.close()
+    print(f"\n{passed} passed, {failed} failed")
+    return 1 if failed else 0
+
+
+# --volume URL BIG_RUN: the screens on the big synthetic volume (tests/fixtures/journal/gen-volume.py, served by its
+# own kit serve) at 1440x1000, the mockups' size (spec criterion 25).
+VOLUME_VIEWPORT = {"width": 1440, "height": 1000}
+
+
+def bare(bar):
+    """A point of a delegation's bar no mark covers (the tool calls, the arrows are drawn over it), for click(position=)."""
+    bar.scroll_into_view_if_needed()
+    return bar.evaluate("""(g) => { const rect = g.querySelector('.agent-bar'), r = rect.getBoundingClientRect();
+        for (let x = 4; x < r.width - 2; x += 2) for (const y of [4, r.height - 4])
+          if (document.elementFromPoint(r.left + x, r.top + y) === rect) return { x, y };
+        return null; }""")
+
+
+def in_viewport(locator):
+    """(ok, detail): the element is drawn whole inside the viewport, the page not scrolled."""
+    if locator.count() == 0:
+        return False, "not in the page"
+    box, size = locator.first.bounding_box(), locator.page.viewport_size
+    scrolled = locator.page.evaluate("[scrollX, scrollY]")
+    ok = (box is not None and scrolled == [0, 0] and box["x"] >= 0 and box["y"] >= 0
+          and box["x"] + box["width"] <= size["width"] and box["y"] + box["height"] <= size["height"])
+    return ok, f"box {box}, scrolled {scrolled}, viewport {size}"
+
+
+def volume_home(page, base):
+    from playwright.sync_api import expect
+    got, usage = api(base, "/api/runs"), api(base, "/api/usage")   # the volume's usage.json are all of today's runs
+    now = datetime.fromisoformat(got["now"].replace("Z", "+00:00"))
+    ago = lambda r: now - datetime.fromisoformat(r["last"]["t"].replace("Z", "+00:00"))
+    silent = [r["id"] for r in got["runs"] if r["outcome"] == "open" and ago(r) > timedelta(hours=1) and sum(r["tokens"].values()) == 0]
+    fresh = [r["id"] for r in got["runs"] if r["id"] in silent and ago(r) <= timedelta(days=7)]
+    page.goto(base + "/")
+    page.wait_for_selector("#runs .day")
+    kpis = page.locator("#runs .kpis > div")
+    ok, detail = True, ""
+    try:
+        expect(kpis).to_have_count(5)   # the cost card comes when /api/usage answers
+    except AssertionError as e:
+        ok, detail = False, str(e).strip().splitlines()[0]
+    check("the home opens on the volume, today's day first",
+          page.locator(".day-toggle").first.inner_text().startswith("Today") and page.locator("tr[data-run]").count() > 0)
+    check("the header's search is inside the viewport", *in_viewport(page.locator("#search")))
+    check("the KPI row is inside the viewport", *in_viewport(page.locator("#runs .kpis")))
+    check("the first run row of today is inside the viewport, without scrolling",
+          *in_viewport(page.locator(".day").first.locator("tr[data-run]")))
+    tops = kpis.evaluate_all("(ds) => ds.map((d) => Math.round(d.getBoundingClientRect().top))")
+    cost = kpis.last
+    check("five KPI cards in one row at 1440 px, the last today's ended runs' cost as GET /api/usage sums it",
+          ok and len(tops) == 5 and len(set(tops)) == 1 and usage["runs"] == 10 and cost.locator("dt").text_content() == "spent today"
+          and cost.locator("dd").first.text_content() == f"${usage['usd']:.2f}", f"{detail} {tops} {cost.text_content()} {usage['usd']}")
+    today_runs = page.evaluate("""async () => {
+        const { dayOf } = await import('/model.js');
+        const got = await (await fetch('/api/runs')).json();
+        const counts = {};
+        for (const r of got.runs.filter((r) => r.start && dayOf(r.start) === dayOf(Date.parse(got.now)))) counts[r.workflow] = (counts[r.workflow] || 0) + 1;
+        return counts;
+    }""")
+    chips = page.locator(".day.today .day-head .chip").evaluate_all("(cs) => cs.map((c) => [c.dataset.workflow, Number(c.querySelector('.count').textContent)])")
+    check("the chips of the day sit on Today's line, 'all' first, then today's workflows most frequent first, with today's counts",
+          chips[0] == ["", sum(today_runs.values())] and dict(chips[1:]) == today_runs
+          and [n for _, n in chips[1:]] == sorted(today_runs.values(), reverse=True), f"{chips} {today_runs}")
+
+    print("  needs you, on the volume")
+    need = lambda kind: page.locator(f'.need[data-need="{kind}"]')
+    parts = page.locator(".need").evaluate_all(
+        "(cs) => cs.map((c) => [c.dataset.need, ...['label', 'title', 'text'].map((p) => c.querySelector('.need-' + p).textContent.trim().length > 0), c.querySelectorAll('a, li').length])")
+    check("three summary cards, each a label, a title and one sentence, no list of runs nor link",
+          parts == [[k, True, True, True, 0] for k in ("stopped", "silent", "guard")], str(parts))
+    check("the silent card counts the runs silent for at most 7 days, and offers the older ones apart",
+          need("silent").locator(".need-label").text_content() == f"{len(fresh)} open, silent for 1 h +"
+          and need("silent").locator(".older").text_content() == f"+ {len(silent) - len(fresh)} older" and len(silent) > len(fresh) > 0,
+          need("silent").text_content())
+    heights = page.evaluate("""async () => {
+        const { renderHome } = await import('/home.js');
+        const { liveness } = await import('/model.js');
+        const got = await (await fetch('/api/runs')).json();
+        const now = Date.parse(got.now);
+        const many = got.runs.flatMap((r) => (liveness(r, now) === 'silent' ? Array.from({ length: 10 }, (_, i) => ({ ...r, id: `${r.id}-${i}` })) : [r]));
+        const box = document.createElement('div');
+        document.querySelector('#runs').after(box);
+        renderHome(box, many, now, { workflow: '', query: '', days: {} });
+        const tenfold = box.querySelector('.needs').getBoundingClientRect().height;
+        box.remove();
+        return [document.querySelector('#runs .needs').getBoundingClientRect().height, tenfold, many.length];
+    }""")
+    check("the strip is as tall with 100+ silent runs as with ten times as many", heights[0] == heights[1] and heights[0] < 240, str(heights))
+    shown = lambda: sorted(page.locator("tr[data-run]").evaluate_all("(rs) => rs.map((r) => r.dataset.run)"))
+    before = page.locator("tr[data-run]").count()
+    page.focus('.need[data-need="silent"] .need-press')
+    page.keyboard.press("Enter")
+    check("Enter on the silent card narrows the list to its runs, opens their days and moves the focus to the list",
+          need("silent").locator(".need-press").get_attribute("aria-pressed") == "true" and shown() == sorted(fresh)
+          and page.locator(".day-toggle[aria-expanded=false]").count() == 0
+          and page.evaluate("document.activeElement.matches('#runs tr[data-run] a')"), f"{len(shown())} of {len(fresh)}")
+    page.focus('.need[data-need="silent"] .older')
+    page.keyboard.press("Enter")
+    check("'+ N older' widens the list to every silent run",
+          need("silent").locator(".older").get_attribute("aria-pressed") == "true" and shown() == sorted(silent), f"{len(shown())} of {len(silent)}")
+    page.focus('.need[data-need="silent"] .need-press')
+    page.keyboard.press("Enter")
+    check("... and the card pressed again clears it: today open as before, every other day collapsed",
+          need("silent").locator(".need-press").get_attribute("aria-pressed") == "false"
+          and need("silent").locator(".older").get_attribute("aria-pressed") == "false"
+          and page.locator("tr[data-run]").count() == before, str(page.locator("tr[data-run]").count()))
+
+    print("  the cost card when /api/usage has no cost")
+
+    def cards_with(answer):
+        """The KPI cards drawn when /api/usage answers `answer` (a route handler), and the page's errors."""
+        other = page.context.browser.new_page(viewport=VOLUME_VIEWPORT)
+        errors = []
+        other.on("pageerror", lambda e: errors.append(str(e)))
+        other.route(lambda url: "/api/usage" in url, answer)
+        other.goto(base + "/", wait_until="networkidle")   # /api/usage answered, the band filled or not
+        cards = other.locator("#runs .kpis > div").evaluate_all("(ds) => ds.map((d) => d.innerText)")
+        warning = other.locator("#runs .kpis details summary")
+        if warning.count():   # folded: Enter on its summary unfolds it
+            warning.focus()
+            other.keyboard.press("Enter")
+            cards = other.locator("#runs .kpis > div").evaluate_all("(ds) => ds.map((d) => d.innerText)")
+        other.close()
+        return cards, errors
+
+    failed, errors = cards_with(lambda route: route.abort())
+    check("the request fails: four cards, no price, no error thrown", len(failed) == 4 and "$" not in "".join(failed) and not errors, f"{failed} {errors}")
+    null, errors = cards_with(lambda route: route.fulfill(json={**usage, "usd": None}))
+    check("its usd is null (an unpriced model): four cards", len(null) == 4 and not errors, str(null))
+    no_cost, errors = cards_with(lambda route: route.fulfill(json={**usage, "runs": 0, "usd": 0}))
+    check("no run of the day recorded a usage (usd 0): four cards, never '$0'", len(no_cost) == 4 and "$" not in "".join(no_cost), str(no_cost))
+    cent, errors = cards_with(lambda route: route.fulfill(json={**usage, "usd": 0.003}))
+    check("a cost under half a cent reads '< $0.01', never '$0.00'", len(cent) == 5 and "< $0.01" in cent[4] and "$0.00" not in cent[4], str(cent))
+    warned, errors = cards_with(lambda route: route.fulfill(json={**usage, "warning": "Overlapping runs may include the same messages."}))
+    check("a report's warning is on the card, folded, and Enter unfolds it", len(warned) == 5
+          and "Overlapping runs may include the same messages." in warned[4], str(warned))
+
+
+def volume_run(page, base, big):
+    run = api(base, f"/api/runs/{big}")
+    page.goto(f"{base}/#run={big}")
+    page.wait_for_selector("#story .story-phase .story-lines > li")
+    check("the 600-event run opens on Story, one section per marked phase",
+          page.locator("#story .story-phase").count() >= 4, str(page.locator("#story .story-phase").count()))
+    check("the header's breadcrumb: Runs / feature:build · acme/app",
+          page.locator("#crumbs").inner_text() == "Runs / feature:build · acme/app", page.locator("#crumbs").inner_text())
+    check("the title sentence: done, reviewed twice, the PR its open_pr event names",
+          page.locator("#summary h1").text_content() == "feature:build done, reviewed twice, PR #77 opened", page.locator("#summary h1").text_content())
+    figures = page.locator("#summary .figures > div").evaluate_all(
+        "(ds) => ds.map((d) => [d.querySelector('dt').textContent, d.querySelector('dd').textContent])")
+    check("five figures beside it: duration, agents, tokens out, guard refusals, PR",
+          figures == [["duration", clock(run["duration_ms"])], ["agents", str(sum(1 for lane in run["lanes"] if lane["kind"] == "agent"))],
+                      ["tokens out", figure(run["totals"]["tokens"]["out"])], ["guard refusals", "10"], ["PR", "acme/app#77"]], str(figures))
+    check("... the title, the figures and the Story switch inside the viewport",
+          all(in_viewport(page.locator(s))[0] for s in ("#summary h1", "#summary .figures", "#tab-story")))
+    lines = page.locator("#story .story-lines").evaluate_all(
+        "(lists) => lists.map((ol) => [...ol.children].filter((li) => !/^\\+ ?\\d+ more/.test(li.textContent.trim())).length)")
+    check("no Story phase holds more than 10 lines before its '+ N more' line", bool(lines) and max(lines) <= 10, f"lines per phase: {lines}")
+    check("... its sections as the key moments tell them", page.locator("#story .story-phase").evaluate_all(DRAWN_STORY) == story_lines(run))
+    check("... the minimap still marking every refusal",
+          page.locator("#story .minimap .refusal-mark").count() == sum(1 for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny") == 10)
+    build = page.locator("#story .story-phase").nth(1)
+    more = build.locator(".story-lines > .more button")
+    check("Build, with its 10 refusals, ends on '+ N more (M tool calls)', named as it reads and where it goes",
+          build.locator("h3 span").text_content() == "Build" and re.fullmatch(r"\+ \d+ more \(108 tool calls\)", more.text_content()) is not None
+          and more.get_attribute("aria-label") == f"{more.text_content()}, in Lanes",
+          more.text_content())
+    more.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#diagrams:not([hidden]) .diagram .rail button")
+    seen = page.evaluate("(() => { const s = document.querySelector('.diagram .scroll'); return [s.scrollLeft, s.scrollLeft + s.clientWidth]; })()")
+    phase = page.locator(".diagram .rail button").nth(1).evaluate("(b) => [b.offsetLeft, b.offsetLeft + b.offsetWidth]")
+    check("... Enter on it opens Lanes (&view=lanes) zoomed on that phase, the focus on the lanes",
+          "view=lanes" in page.url and page.get_attribute("#tab-lanes", "aria-selected") == "true"
+          and all(abs(x - y) <= 2 for x, y in zip(seen, phase))
+          and page.evaluate("document.activeElement === document.querySelector('.diagram .scroll')"), f"{page.url} {seen} {phase}")
+    agents = [lane for lane in run["lanes"] if lane["kind"] == "agent"]
+    bars = page.locator(".diagram .delegation").evaluate_all("(gs) => gs.map((g) => [g.dataset.lane, g.querySelector('title').textContent])")
+    check("Lanes: one bar per delegation, named by its agent", len(bars) == len(agents) > 10
+          and all(title.startswith(next(a["label"] for a in agents if a["id"] == lane)) for lane, title in bars), str(bars[:3]))
+    titles = dict(bars)
+    labels = page.locator(".diagram .bar-label").evaluate_all("(ts) => ts.map((t) => [t.dataset.lane, t.textContent])")
+    check("... zoomed on Build, each bar's label its title, or cut with an ellipsis where it does not fit",
+          labels and all(t == titles[i] or (t.endswith("…") and titles[i].startswith(t[:-1])) for i, t in labels), str(labels[:4]))
+    panel = page.locator("#panel")
+    card = page.evaluate("""() => { const p = document.querySelector('#panel');
+        return [p.classList.contains('card'), p.offsetHeight, document.querySelector('#diagrams').offsetHeight,
+                p.getBoundingClientRect().left >= document.querySelector('#diagrams').getBoundingClientRect().right]; }""")
+    facts = dict(panel.locator("dl").evaluate("(dl) => [...dl.querySelectorAll('dt')].map((t) => [t.textContent, t.nextElementSibling.textContent])"))
+    check("... the inspector a card beside them, shorter than the lanes, showing the run: workflow, mode, level, repos",
+          panel.get_attribute("data-shows") == "run" and card[0] and 0 < card[1] < card[2] and card[3]
+          and facts == {"workflow": run["workflow"], "mode": run["mode"], "level": run["level"], "repos": ", ".join(run["repos"])}, f"{card} {facts}")
+    page.click("#tab-story")
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+    check("... Story scrolled down, for the memory to open from", page.evaluate("scrollY") > 0)
+
+
+def volume_memory(page, base):
+    page.goto(base + "/#memory")   # a hash change from the run left scrolled down
+    page.wait_for_selector("#memory-health")
+    check("from a run scrolled down, the memory opens at its top", page.evaluate("scrollY") == 0, str(page.evaluate("scrollY")))
+    check("the memory view opens on the 90 waiting points", page.locator("#memory-inbox").inner_text() == "90 points waiting",
+          page.locator("#memory-inbox").inner_text())
+    check("the 'Rule health' heading is inside the viewport", *in_viewport(page.get_by_role("heading", name="Rule health")))
+    copy = page.get_by_role("button", name="Copy decisions")
+    check("the sticky bar's Copy decisions button is inside the viewport", *in_viewport(copy))
+    cols = page.evaluate("""() => ['.inbox', '.memory-side'].map((s) => {
+        const r = document.querySelector('#memory ' + s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.top)]; })""")
+    check("two columns: the inbox on the left, the rules on the right, side by side",
+          cols[0][1] <= cols[1][0] and cols[0][2] == cols[1][2], str(cols))
+    page.evaluate("window.scrollTo(0, 3000)")
+    held = page.evaluate("""() => { const b = document.querySelector('#memory .decide-bar').getBoundingClientRect();
+        const c = document.querySelector('#memory .decide-bar .copy').getBoundingClientRect();
+        return [Math.round(scrollY), Math.round(b.top), c.top >= 0 && c.bottom <= innerHeight]; }""")
+    check("... scrolled down, the bar is stuck to the top, Copy decisions still in the viewport", held[0] > 0 and held[1] == 0 and held[2], str(held))
+    page.evaluate("window.scrollTo(0, 0)")
+
+    memory = api(base, "/api/memory")
+    items = memory["candidates"]["items"]
+    ordered = [c["key"] for c in items if c["ready"]] + [c["key"] for c in items if not c["ready"]]
+    cards = page.locator("#memory li.point")
+    keys = lambda: cards.evaluate_all("(cs) => cs.map((c) => c.dataset.key)")
+    more = page.locator("#memory .show-more")
+    check("20 cards drawn, the ready ones first, then 'Show N more' for the rest",
+          keys() == ordered[:20] and ordered[:20] != [c["key"] for c in items][:20] and more.is_visible()
+          and more.text_content() == f"Show {len(items) - 20} more", str(keys()[:3]))
+    first = cards.first
+    group = first.locator("[role=group]")
+    check("a compact card: kind → target and its facts on one line, a title, the proposal, four toggles in a labelled group,"
+          " no note field before a choice",
+          group.get_attribute("aria-label") == f"Your choice for {ordered[0]}"
+          and group.locator("button.verb").evaluate_all("(bs) => bs.map((b) => [b.value, b.getAttribute('aria-pressed')])")
+          == [[v, "false"] for v in ("accept", "reject", "later", "rephrase")]
+          and first.locator(".note-field").is_hidden() and first.locator("details:not([open])").count() == 1)
+    first.locator("button.verb[value=later]").click()
+    later = first.locator(".note-field").is_visible()
+    first.locator("button.verb[value=accept]").click()
+    check("... 'later' shows its note, 'accept' hides it again",
+          later and first.locator(".note-field").is_hidden() and first.locator('button.verb[aria-pressed="true"]').text_content() == "accept")
+    rows = page.locator("#memory tr[data-rule]")
+    repo_rules = [r["id"] for r in memory["rules"] if r.get("kind") == "repository"]
+    check("the rules table has a 'tag for --review' column, a labelled select in every profile rule's row and none on a repository rule",
+          page.locator("#memory section[aria-labelledby=memory-rules] thead th").last.text_content() == "tag for --review"
+          and rows.locator("td.tag select.tag[aria-label]").count() == rows.count() - len(repo_rules) == len(memory["rules"]) - len(repo_rules) > 0)
+    tagged = page.locator("#memory tr[data-rule]:has(select.tag)").first
+    rule = tagged.get_attribute("data-rule")
+    tagged.locator("select.tag").select_option("obsolete")
+    block = page.locator("#memory .preview textarea.decisions")
+    check("the bar and the preview follow at once: two decisions, by verb and rule tag",
+          page.locator("#memory .decide-bar .drafted").text_content() == "2 decisions drafted"
+          and page.locator("#memory .decide-bar .by-verb").text_content() == "1 accept · 0 reject · 0 later · 0 rephrase · 1 rule tag"
+          and block.input_value() == f"adorno-decisions v1\npoint {ordered[0]} accept\nrule {rule} obsolete\n", block.input_value())
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    copy.click()
+    page.locator("#memory .decide-bar .copy", has_text="copied").wait_for()   # wait_for_function evaluates a string: the CSP refuses it
+    check("Copy decisions copies the very text of the preview", page.evaluate("navigator.clipboard.readText()") == block.input_value())
+
+    more.focus()
+    page.keyboard.press("Enter")
+    check("Enter on 'Show N more' draws the rest, the focus on the first card it drew",
+          keys() == ordered and more.is_hidden()
+          and page.evaluate(f"document.activeElement.closest('li.point')?.dataset.key") == ordered[20], str(len(keys())))
+    kind = items[-1]["kind"]
+    page.locator(f'#memory .chip[data-kind="{kind}"]').click()
+    of_kind = [k for k in ordered if next(c for c in items if c["key"] == k)["kind"] == kind]
+    check("a kind chip narrows every point of that kind, before the cap: not only the ones drawn first",
+          keys() == of_kind[:20] and len([k for k in ordered[:20] if k in of_kind]) < min(len(of_kind), 20), str(len(keys())))
+    page.evaluate("localStorage.removeItem('adorno-viewer-triage')")
+
+
+def volume(argv):
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    base, big = argv
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        return NO_BROWSER
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Error as e:
+            print(f"no browser: {str(e).splitlines()[0]}", file=sys.stderr)
+            return NO_BROWSER
+        problems = []
+        offset = 12 - datetime.now(timezone.utc).hour   # about noon, as in main(): gen-volume.py's today is that day
+        page = browser.new_page(timezone_id=f"Etc/GMT{-offset:+d}", viewport=VOLUME_VIEWPORT)
+        page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: problems.append(str(e)))
+        print("the home, on the volume")
+        volume_home(page, base)
+        print("a run of 600 events")
+        volume_run(page, base, big)
+        print("the memory, on the volume")
+        volume_memory(page, base)
+        check("no error in the console on the volume", not problems, "; ".join(problems[:3]))
         browser.close()
     print(f"\n{passed} passed, {failed} failed")
     return 1 if failed else 0

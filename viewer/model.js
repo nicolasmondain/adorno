@@ -42,9 +42,10 @@ export function tOf(run, u) {
   return s.t0 + ((Math.min(Math.max(u, s.u0), s.u1) - s.u0) * (s.t1 - s.t0)) / (s.u1 - s.u0);
 }
 
-// What a view shows. The position of an event never depends on the view.
+// What a view shows: the tool calls in "everything" only (spec criterion 16). The position of an event never depends on
+// the view.
 export function visible(event, view) {
-  return !(view === "agents" && event.type === "tool.call");
+  return view === "everything" || event.type !== "tool.call";
 }
 
 export function sumTokens(tokens) {
@@ -169,17 +170,33 @@ export function liveness(run, now) {
   return sumTokens(run.tokens) === 0 ? "silent" : null;
 }
 
+export const SILENT_DAYS = 7; // the silent card counts the runs whose last event is at most this old; the rest are "older"
+
 // What needs the owner at now (ms), in the strip's order, a kind with no run left out: the runs stopped or failed that
-// started today or yesterday, the silent open runs, the runs of today the guard refused something to (spec A5-A7).
+// started today or yesterday, the silent open runs (`runs` within SILENT_DAYS, `older` the others), the runs of today
+// the guard refused something to (spec criteria 4, 6).
 export function needsYou(runs, now) {
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
   const recent = [dayOf(now), dayOf(yesterday)];
+  const silent = runs.filter((r) => liveness(r, now) === "silent");
+  const fresh = (r) => now - Date.parse(r.last.t) <= SILENT_DAYS * 86400000;
   return [
     { kind: "stopped", runs: runs.filter((r) => (r.outcome === "stopped" || r.outcome === "failed") && r.start && recent.includes(dayOf(r.start))) },
-    { kind: "silent", runs: runs.filter((r) => liveness(r, now) === "silent") },
+    { kind: "silent", runs: silent.filter(fresh), older: silent.filter((r) => !fresh(r)) },
     { kind: "guard", runs: runs.filter((r) => r.guard_denied && r.start && dayOf(r.start) === recent[0]) },
-  ].filter((need) => need.runs.length);
+  ].filter((need) => need.runs.length || need.older?.length);
+}
+
+// "feature:build ×2, issue:fix and 3 more": the workflows of some runs, most frequent first, at most `max` named.
+export function tally(runs, max = 3) {
+  const counts = new Map();
+  for (const run of runs) {
+    const name = shortName(run.workflow) || "no workflow";
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  const named = [...counts].sort((a, b) => b[1] - a[1]).map(([w, n]) => (n > 1 ? `${w} ×${n}` : w));
+  return named.length > max ? `${named.slice(0, max).join(", ")} and ${named.length - max} more` : named.join(", ");
 }
 
 // A workflow's name as a row shows it: workflow:feature:build reads feature:build.
@@ -193,7 +210,7 @@ export function holds(run, query) {
   return [run.id, shortName(run.workflow), ...run.repos, ...run.agent_names, ...pr].some((text) => (text || "").toLowerCase().includes(q));
 }
 
-// Today's figures (spec criterion 7, no price: A2). stopped holds the failed runs; done, every other ended run (draft,
+// Today's figures (spec criterion 7; the cost is GET /api/usage's, read by home.js). stopped holds the failed runs; done, every other ended run (draft,
 // ended); the median duration is the ended runs' (an open run's is still growing), null when none has ended.
 export function todayKpis(runs, now) {
   const today = runs.filter((r) => r.start && dayOf(r.start) === dayOf(now));
@@ -249,4 +266,20 @@ export function compareRows(a, b) {
     ["cache read", a.totals.tokens.cache_read, b.totals.tokens.cache_read, formatCount],
     ["cache write", a.totals.tokens.cache_write, b.totals.tokens.cache_write, formatCount],
   ];
+}
+
+const ENDED = { done: "done", draft: "ended as a draft", stopped: "stopped", failed: "failed", ended: "ended", open: "still open" };
+const TIMES = { 1: "once", 2: "twice" };
+
+// The run's title (spec criterion 10), from its fields only: same run, same sentence. "<workflow> <how it ended>", then
+// how often it was reviewed, then its PR as the server read it (run.pr), "opened" when the run holds an open_pr event;
+// a part the journal does not hold is left out.
+export function runTitle(run) {
+  const rounds = run.story?.reviews?.length || 0;
+  const opened = run.events.some((e) => e.type === "github" && e.d.action === "open_pr");
+  return [
+    [shortName(run.workflow), ENDED[run.outcome] || run.outcome].filter(Boolean).join(" "),
+    rounds ? `reviewed ${TIMES[rounds] || `${rounds} times`}` : null,
+    run.pr ? `PR #${run.pr.number}${opened ? " opened" : ""}` : null,
+  ].filter(Boolean).join(", ");
 }

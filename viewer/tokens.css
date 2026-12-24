@@ -26,9 +26,13 @@
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --size: 14px;
   --size-small: 12px;
+  --h1: 26px;             /* a page's title */
+  --h2: 20px;             /* a section's title, the header's name */
+  --kpi: 28px;            /* a figure of the home's band */
 
   --radius: 10px;
   --radius-small: 6px;
+  --radius-round: 50%;    /* a dot */
   --rule: 1px;
   --rule-heavy: 2px;
   --gap: 12px;
@@ -49,4 +53,9 @@
   --on-accent: #faf9f5;   /* 5.8:1 on --accent */
   --signal: #b3123b;      /* 6.5:1 on --bg, 6.9:1 on --surface */
   --shadow: 0 1px 2px rgb(20 20 19 / 0.06), 0 6px 16px rgb(20 20 19 / 0.07);
+}
+
+/* the home */
+:root {
+  --size-card: 17px;      /* a "Needs you" card's title */
 }

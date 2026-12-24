@@ -3,7 +3,7 @@
 
 import { el } from "./dom.js";
 import { Diagram } from "./diagram.js";
-import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, tOf, tokenPrefix, uOf, visible } from "./model.js";
+import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, shortName, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
 import { renderStory } from "./story.js";
@@ -11,7 +11,7 @@ import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary,
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const wide = matchMedia("(min-width: 1100px)");   // room for the inspector beside Story and the lanes
+const wide = matchMedia("(min-width: 1100px)");   // room for the inspector as a card beside Story and the lanes
 const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead at most this often
 const MODES = ["story", "lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
 
@@ -20,6 +20,7 @@ const state = {
   now: 0,          // its `now`, in ms: what live, silent and today are told against
   home: { workflow: "", query: "", days: {} }, // the home's chip, its search and the days the reader opened or closed
   find: false,     // ⌘K away from the home: focus the search once the home is drawn
+  screen: "",      // what the window shows: "home", "memory" or the open runs' ids; another one opens at the top
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
   diagrams: [],
   prefix: null,    // token prefix sums of the first run
@@ -68,7 +69,7 @@ function go(ids) {
   const params = new URLSearchParams();
   if (ids[0]) params.set("run", ids[0]);
   if (ids[1]) params.set("b", ids[1]);
-  if (ids[0] && state.open.length) params.set("view", state.tab);
+  if (ids[0] && state.open.length) params.set("view", ids[1] ? "lanes" : state.tab);   // comparing: Lanes, which draws both
   const hash = params.toString();
   if (hash === location.hash.slice(1)) route();
   else location.hash = hash;
@@ -79,6 +80,17 @@ function nav(current) {
     if (link.id === current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+}
+
+// The header: the views and the search, or on a run its breadcrumb, "Runs / <workflow> · <repos>", and its tools
+// (spec criterion 9).
+function header(run) {
+  for (const part of document.querySelectorAll(".top nav[aria-label=Views], .top .search")) part.hidden = Boolean(run);
+  $("crumbs").hidden = $("run-tools").hidden = !run;
+  if (!run) return;
+  $("crumb-run").replaceChildren(el("strong", { text: shortName(run.workflow) || run.id }),
+    run.repos.length ? ` · ${run.repos.join(", ")}` : "");
+  $("uncompare").hidden = state.open.length < 2;
 }
 
 // The list a run is compared with.
@@ -94,6 +106,9 @@ async function loadRuns() {
     const list = await (await api("/api/runs")).json();
     state.runs = list.runs;
     state.now = Date.parse(list.now);
+    const live = state.runs.filter((run) => liveness(run, state.now) === "live").length;
+    $("running").hidden = !live;   // none live: left out, never "0 runs live"
+    $("running").textContent = `${live} run${live === 1 ? "" : "s"} live`;
     say("");
   } catch (error) {
     say(`The runs could not be read (${error.message}).`);
@@ -103,8 +118,14 @@ async function loadRuns() {
 async function route() {
   pause();
   state.detail = false;
+  header(null);
   const params = new URLSearchParams(location.hash.slice(1));
   const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
+  // a hash change keeps the window's scroll: the scroll a run left would open the memory or the home part way down
+  const ids = hashRuns();
+  const screen = onMemory ? "memory" : ids.join("&") || "home";
+  if (screen !== state.screen) window.scrollTo(0, 0);
+  state.screen = screen;
   $("memory").hidden = !onMemory;
   $("runs").hidden = true;
   if (onMemory) {
@@ -125,7 +146,6 @@ async function route() {
     if ($("rule-panel").hidden) $("memory").querySelector("h2").focus();   // else the rule's panel holds the focus
     return;
   }
-  const ids = hashRuns();
   nav(ids.length ? null : "to-runs");
   if (!ids.length) {
     state.open = [];
@@ -161,7 +181,8 @@ function stage() {
   $("stage").hidden = false;
   $("diagrams").replaceChildren();
   $("diagrams").classList.toggle("compare", Boolean(b));
-  state.diagrams = state.open.map((run, i) => new Diagram($("diagrams"), run, (indices) => select(indices, i)));
+  state.diagrams = state.open.map((run, i) => new Diagram($("diagrams"), run, (indices, lane) => select(indices, i, lane)));
+  header(a);
   renderSummary($("summary"), a);
   renderDelta($("delta"), a, b);
   const notes = [];
@@ -192,20 +213,13 @@ function tab(name) {
   $("log").hidden = name !== "log";
   // the replay and the zoom drive the lanes and the raw log: Story has neither
   for (const id of ["playback", "zoom-out", "zoom-fit", "zoom-in"]) $(id).hidden = name === "story";
-  // comparing draws two runs' lanes: offered in Lanes only
-  $("choose").hidden = name !== "lanes";
-  $("uncompare").hidden = name !== "lanes" || state.open.length < 2;
-  if (name !== "lanes") {
-    $("picker").hidden = true;
-    $("choose").setAttribute("aria-expanded", "false");
-  }
   inspect();
   if (name === "log") {
     state.logRows = renderLog($("log"), state.open[0], state.view, select);
     state.logMarked = null;
     setTimeout(() => markLog(true), 0);
   } else if (name === "story") {
-    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line), openMoment, select);
+    renderStory($("story"), state.open[0], (path, line) => openFile(state.open[0], path, line), openMoment, select, openPhase);
   } else {
     for (const d of state.diagrams) d.fit();
     seek(state.p, { index: state.index });
@@ -350,25 +364,36 @@ async function reload() {
 
 // ── the detail ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-// The inspector: beside Story and the lanes on a wide window it is always there, showing the run until something is
-// selected; elsewhere (the raw log, a narrower window) it opens on a selection and closes with it.
+// The inspector (spec criterion 17). From 1100 px it is a card beside the lanes, showing the run until something is
+// selected, and beside Story only once a line is; in the raw log, or on a narrower window, it opens on a selection
+// over the side of the window and closes with it.
 function inspect() {
-  if (state.detail) return;
-  const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab !== "log" && wide.matches;
-  if (shown) fillPanel([], 0);
-  $("panel").hidden = !shown;
-  document.body.classList.toggle("with-panel", shown);
+  if (!state.detail) {
+    const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab === "lanes" && wide.matches;
+    if (shown) fillPanel([], 0);
+    $("panel").hidden = !shown;
+  }
+  place();
 }
 
-function fillPanel(indices, which) {
+// Where the inspector sits: a card in the flow beside the content, or fixed at the side of the window.
+function place() {
+  const shown = !$("panel").hidden;
+  const card = shown && wide.matches && state.tab !== "log";
+  $("panel").classList.toggle("card", card);
+  $("work").classList.toggle("beside", card);
+  document.body.classList.toggle("with-panel", shown && !card);
+}
+
+function fillPanel(indices, which, lane = null) {
   const run = state.open[which];
   renderPanel($("panel"), run, indices, {
     onClose: closePanel,
     onPick: (picked) => select(picked, which),
     onFile: (path) => openFile(run, path, $("panel")),
     onLog: which === 0 ? atThisMoment : null,   // the raw log shows the first run only
-  });
-  $("panel").dataset.shows = indices.length ? "event" : "run";
+  }, lane);
+  $("panel").dataset.shows = lane ? "delegation" : indices.length ? "event" : "run";
 }
 
 // A file of the run, as text, in `root` (the inspector, or a line of Story, which gets a place for it).
@@ -381,16 +406,17 @@ async function openFile(run, path, root) {
   }
 }
 
-// indices: events of the run `which` (0, or 1 for the run compared with): one event, or those one mark stands for.
-function select(indices, which = 0) {
+// indices: events of the run `which` (0, or 1 for the run compared with): one event, or those one mark stands for;
+// lane: the agent lane of a delegation's bar, indices then holding its first event.
+function select(indices, which = 0, lane = null) {
   const run = state.open[which];
   if (!run || !indices.length) return;
   if (!state.detail) state.focusBack = document.activeElement;
   state.detail = true;
   if (which === 0 && indices.length === 1) seek(run.events[indices[0]].u / Math.max(1, run.time.width), { index: indices[0] });
-  fillPanel(indices, which);
+  fillPanel(indices, which, lane);
   $("panel").hidden = false;
-  document.body.classList.add("with-panel");
+  place();
   $("panel").querySelector("h2").focus();
 }
 
@@ -432,6 +458,13 @@ function openMoment(i) {
   state.focusBack = state.diagrams[0].scroll;
 }
 
+// "+ N more" in Story: Lanes zoomed on that phase (spec criterion 13), the focus on the lanes.
+function openPhase(span) {
+  tab("lanes");
+  state.diagrams[0].zoomTo(span);
+  state.diagrams[0].scroll.focus();
+}
+
 // ── controls ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function setSpeed(speed) {
@@ -440,7 +473,7 @@ function setSpeed(speed) {
 }
 
 function keyboard(event) {
-  // ⌘K / Ctrl+K: the home's search, from any view
+  // ⌘K / Ctrl+K: the header's search, on the home, from any view
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
     event.preventDefault();
     if ($("runs").hidden) {
@@ -504,7 +537,7 @@ function keyboard(event) {
 function start() {
   $("speed").replaceChildren(...SPEEDS.map((s) => el("option", { value: String(s), text: `${s}×`, selected: s === 1 || null })));
   $("keys").replaceChildren(...KEYS.flatMap(([key, does]) => [el("dt", { text: key }), el("dd", { text: does })]));
-  for (const home of [$("home"), $("to-runs")]) home.addEventListener("click", (event) => { event.preventDefault(); go([]); });
+  for (const home of [$("home"), $("to-runs"), $("crumb-runs")]) home.addEventListener("click", (event) => { event.preventDefault(); go([]); });
   $("play").addEventListener("click", () => (state.playing ? pause() : play()));
   $("back").addEventListener("click", () => step(-1));
   $("forward").addEventListener("click", () => step(1));
@@ -522,6 +555,12 @@ function start() {
   });
   $("uncompare").addEventListener("click", () => go([state.open[0].id]));
   $("help-open").addEventListener("click", () => $("help").showModal());
+  // the header's search narrows the home; typed from another view, it shows the home with that query
+  $("search").addEventListener("input", (event) => {
+    state.home.query = event.target.value.trim();
+    if ($("runs").hidden) go([]);
+    else renderHome($("runs"), state.runs, state.now, state.home);   // the field is the header's: it keeps its focus
+  });
   $("help-close").addEventListener("click", () => $("help").close());
   document.addEventListener("keydown", keyboard);
   window.addEventListener("hashchange", route);

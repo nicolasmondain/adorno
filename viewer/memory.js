@@ -1,7 +1,10 @@
-// The owner's memory, as `GET /api/memory` returns it (bin/kit_serve.py › memory_of): profile and repository rules by use, the
-// rules never cited over the window, the points waiting for /adorno-profile-learn, the memory files, and one rule's
-// side panel (its runs, the candidates that landed on it, where it is). It only reads: no control here changes a rule
-// or decides a point, that is done in the command. The triage only fills a draft kept in this browser (triage.js).
+// The owner's memory, as `GET /api/memory` returns it (bin/kit_serve.py › memory_of): a sticky bar with the decisions
+// drafted and "Copy decisions"; then, in two columns from 1100 px, the points waiting for /adorno-profile-learn on the
+// left, and on the right the rules' health, the rules by use (profile and repository rules; each profile rule with its
+// tag for --review), the block as it will be copied, the draft and the memory files; and one rule's side panel (its
+// runs, the candidates that landed on it, where it is). A repository rule has no triage and no private path. It only
+// reads: no control here changes a rule or decides a point, that is done in the command. The triage only fills a draft
+// kept in this browser (triage.js).
 
 import { el } from "./dom.js";
 import { formatCount } from "./model.js";
@@ -36,79 +39,127 @@ function table(heads, rows) {
     el("tbody", {}, ...rows));
 }
 
-// The choice for one point or one rule, in the draft only: its verbs as radios (none chosen until the owner picks one),
-// the rule a duplicate-of or contradicts names, a note where the verb takes one, and a clear. Each change is saved at
-// once; what keeps it out of the decisions block is said under it.
-function triage(kind, id, entry, others, save) {
-  const name = `${kind}:${id}`;
-  const radios = VERBS[kind].map((verb) => el("input", { type: "radio", name, value: verb, checked: entry?.verb === verb }));
-  const said = el("p", { class: "problem", id: `problem-${name}`, "aria-live": "polite" });
+// What the owner chose for one point or one rule, in the draft only: the verb (set by its control, `set`), the other
+// rule when the verb names one, a note when the verb takes one; both shown only then. Each change is saved at once;
+// what keeps it out of the decisions block is said under it.
+function choice(kind, id, entry, others, save) {
+  let verb = entry?.verb || "";
+  const said = el("p", { class: "problem", id: `problem-${kind}:${id}`, "aria-live": "polite" });
   const note = el("input", { type: "text", class: "note-field", value: entry?.note || "", "aria-describedby": said.id });
-  const rule = others && el("select", { class: "of-rule", "aria-describedby": said.id }, el("option", { value: "", text: "choose a rule" }),
-    ...others.map((r) => el("option", { value: r.id, text: r.id, selected: entry?.of === r.id })));
-  const clear = el("button", { type: "button", class: "clear", text: "clear", "aria-label": `Clear the choice for ${id}` });
+  const noteBox = el("label", { class: "note-box" }, el("span"), " ", note);
+  // the other rule's list is made when a verb names one: a profile of a hundred rules would hold ten thousand options
+  let rule = null;
+  const ruleBox = others && el("label", { class: "of-box" }, "other rule ");
   const sync = () => {
-    const verb = radios.find((r) => r.checked)?.value;
-    note.disabled = !verb || NOTE[verb] === "none";
+    const takes = Boolean(verb) && NOTE[verb] !== "none";
+    noteBox.hidden = !takes;
+    noteBox.firstChild.textContent = verb === "rephrase" ? "your wording" : "note (optional)";
     note.required = NOTE[verb] === "required";
-    if (rule) rule.disabled = !NAMES_A_RULE.has(verb);
-    clear.disabled = !verb;
-    const next = verb ? { verb, ...(!note.disabled && note.value ? { note: note.value } : {}), ...(rule && !rule.disabled && rule.value ? { of: rule.value } : {}) } : null;
+    const names = NAMES_A_RULE.has(verb);
+    if (ruleBox) ruleBox.hidden = !names;
+    if (names && !rule) {
+      rule = el("select", { class: "of-rule", "aria-describedby": said.id }, el("option", { value: "", text: "choose a rule" }),
+        ...others.map((r) => el("option", { value: r.id, text: r.id, selected: entry?.of === r.id })));
+      rule.addEventListener("change", change);
+      ruleBox.append(rule);
+    }
+    const next = verb ? { verb, ...(takes && note.value ? { note: note.value } : {}), ...(names && rule.value ? { of: rule.value } : {}) } : null;
     const why = next ? problem(next) : "";
     said.textContent = why;
-    note.setAttribute("aria-invalid", String(Boolean(why) && !note.disabled));
-    rule?.setAttribute("aria-invalid", String(Boolean(why) && !rule.disabled));
+    note.setAttribute("aria-invalid", String(Boolean(why) && takes));
+    rule?.setAttribute("aria-invalid", String(Boolean(why) && names));
     return next;
   };
   const change = () => save(sync());
-  for (const r of radios) r.addEventListener("change", change);
   note.addEventListener("input", change);
-  rule?.addEventListener("change", change);
-  clear.addEventListener("click", () => {
-    for (const r of radios) r.checked = false;
-    note.value = "";
-    if (rule) rule.value = "";
-    change();
-    radios[0].focus();   // the clear button is disabled now: the focus goes back to the choice
-  });
   sync();
-  return el("fieldset", { class: "triage", "data-kind": kind },
-    el("legend", {}, kind === "point" ? "your choice" : "your tag", el("span", { class: "sr", text: ` for ${id}` })),
-    el("div", { class: "verbs" }, ...radios.map((r) => el("label", {}, r, ` ${r.value}`))),
-    rule ? el("label", {}, "other rule ", rule) : null,
-    el("label", {}, "note ", note), clear, said);
+  const set = (v) => {
+    verb = v;
+    if (!v) {   // cleared: its note and its other rule go with it
+      note.value = "";
+      if (rule) rule.value = "";
+    }
+    change();
+  };
+  return { verb: () => verb, set, said, parts: [ruleBox, noteBox, said] };
 }
 
-// A waiting point: where it would land, how often and how strongly it was seen, when, what it proposes, and whether
-// /adorno-profile-learn would propose it now (`ready`, the server's); then the owner's choice for it.
+// A point's choice: its four verbs as toggle buttons in a labelled group; pressing the pressed one clears it.
+function pointChoice(c, entry, save) {
+  const ch = choice("point", c.key, entry, null, save);
+  const press = (verb) => {
+    const next = ch.verb() === verb ? "" : verb;
+    for (const b of verbs) b.setAttribute("aria-pressed", String(b.value === next));
+    ch.set(next);
+  };
+  const verbs = VERBS.point.map((verb) => el("button", { type: "button", class: "verb", value: verb, text: verb,
+    "aria-pressed": String(entry?.verb === verb), on: { click: () => press(verb) } }));
+  return el("div", { class: "triage", "data-kind": "point" },
+    el("div", { class: "verbs", role: "group", "aria-label": `Your choice for ${c.key}` }, ...verbs), ...ch.parts);
+}
+
+// A rule's tag for --review, in its row of the table: none, or one of the rule verbs.
+const TAGS = { "duplicate-of": "duplicate of…", contradicts: "contradicts…", obsolete: "obsolete" };
+function ruleTag(r, entry, others, save) {
+  const ch = choice("rule", r.id, entry, others, save);
+  const tag = el("select", { class: "tag", "aria-label": `Tag ${r.id} for --review`, "aria-describedby": ch.said.id },
+    el("option", { value: "", text: "none" }), ...VERBS.rule.map((v) => el("option", { value: v, text: TAGS[v], selected: entry?.verb === v })));
+  tag.addEventListener("change", () => ch.set(tag.value));
+  return el("div", { class: "triage", "data-kind": "rule" }, tag, ...ch.parts);
+}
+
+// A point's title: its key made readable (the journal holds no title).
+const titled = (key) => { const t = key.replaceAll("-", " "); return t.charAt(0).toUpperCase() + t.slice(1); };
+
+// A waiting point: where it would land and how it was seen (how often, how strongly, when, whether
+// /adorno-profile-learn would propose it now: `ready`, the server's), what it proposes, the owner's choice, and the
+// observation folded.
 function point(c, decide) {
-  return el("li", { class: "point", "data-key": c.key, "data-kind": c.kind },
-    el("h4", {}, el("code", { text: c.key })),
-    el("p", { class: "route", text: `${c.kind} → ${c.target}` }),
-    el("p", { class: "origin", text: c.origin || "agent" }),
+  return el("li", { class: "card point", "data-key": c.key, "data-kind": c.kind },
+    el("p", { class: "line" }, el("span", { class: "route", text: `${c.kind} → ${c.target}` }),
+      el("span", { class: "facts" }, `seen ${c.seen}× · ${c.strength} · `, el("time", { datetime: c.first, text: day(c.first) }), " → ",
+        el("time", { datetime: c.last, text: day(c.last) }), c.status === "later" ? " · postponed" : "", " · ",
+        el("span", { class: `readiness${c.ready ? " ready" : ""}`, text: c.ready ? "ready to propose" : "one more sighting" }))),
+    el("h4", {}, titled(c.key), " ", el("code", { text: c.key })),
     el("p", { class: "proposal", text: c.proposal }),
-    el("p", { class: "observation", text: c.observation }),
-    el("p", { class: "facts" }, el("span", { class: "badge", text: `seen ${c.seen}×` }), el("span", { class: "badge", text: c.strength }),
-      el("span", {}, el("time", { datetime: c.first, text: day(c.first) }), " → ", el("time", { datetime: c.last, text: day(c.last) })),
-      c.status === "later" ? el("span", { class: "badge", text: "postponed" }) : null),
-    el("p", { class: `readiness${c.ready ? " ready" : ""}`, text: c.ready ? "ready to propose" : "one more sighting" }),
-    decide(c));
+    decide(c),
+    el("details", {}, el("summary", { text: "observation" }), el("p", { class: "observation", text: c.observation }),
+      el("p", { class: "origin", text: `proposed by ${c.origin || "agent"}` })));
 }
 
-// The points waiting for /adorno-profile-learn, ready or not, in the server's order; a kind chip narrows the cards.
+const CAP = 20; // points drawn at first, then "Show N more"
+
+// The points waiting for /adorno-profile-learn: the ready ones first (else the server's order), CAP drawn, then
+// "Show N more" for the rest; a kind chip narrows before the cap. Only the drawn cards are in the page.
 function inbox(queue, decide) {
   const items = queue.items;
+  const ordered = [...items.filter((c) => c.ready), ...items.filter((c) => !c.ready)];
   const counts = new Map();
   for (const c of items) counts.set(c.kind, (counts.get(c.kind) || 0) + 1);
-  const cards = items.map((c) => point(c, decide));
-  const chips = [];
-  const narrow = (kind) => {
-    for (const b of chips) b.setAttribute("aria-pressed", String(b.dataset.kind === kind));
-    for (const c of cards) c.hidden = Boolean(kind) && c.dataset.kind !== kind;
+  const list = el("ul", { class: "points", id: "memory-points" });
+  const more = el("button", { type: "button", class: "show-more", "aria-controls": "memory-points" });
+  let kind = "";
+  const draw = (all) => {
+    const of = ordered.filter((c) => !kind || c.kind === kind);
+    const shown = all ? of : of.slice(0, CAP);
+    list.replaceChildren(...shown.map((c) => point(c, decide)));
+    more.hidden = shown.length === of.length;
+    more.textContent = `Show ${of.length - shown.length} more`;
   };
-  const chip = (kind, label, n) => {
-    const b = el("button", { class: "chip", "data-kind": kind, "aria-pressed": String(!kind), "aria-controls": "memory-points",
-      on: { click: () => narrow(kind) } }, label, " ", el("span", { class: "count", text: String(n) }));
+  more.addEventListener("click", () => {
+    draw(true);
+    list.children[CAP].querySelector("button").focus();   // the button is gone: the focus goes to the first card it drew
+  });
+  draw(false);
+  const chips = [];
+  const narrow = (k) => {
+    kind = k;
+    for (const b of chips) b.setAttribute("aria-pressed", String(b.dataset.kind === k));
+    draw(false);
+  };
+  const chip = (k, label, n) => {
+    const b = el("button", { class: "chip", "data-kind": k, "aria-pressed": String(!k), "aria-controls": "memory-points",
+      on: { click: () => narrow(k) } }, label, " ", el("span", { class: "count", text: String(n) }));
     chips.push(b);
     return b;
   };
@@ -118,7 +169,8 @@ function inbox(queue, decide) {
     items.length === 0 ? el("p", { class: "empty", text: "No point waits: adorno-learn has nothing new to propose." }) : null,
     items.length ? el("div", { class: "chips", role: "group", "aria-label": "Kind" }, chip("", "all", items.length),
       ...[...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => chip(k, k, n))) : null,
-    items.length ? el("ul", { class: "points", id: "memory-points" }, ...cards) : null,
+    items.length ? list : null,
+    items.length ? more : null,
     el("p", { class: "command" }, "Decide them in the command ", el("code", { text: queue.command }), " ",
       el("button", { class: "copy", text: "copy",
         on: { click: (e) => copyText(queue.command, e.target, (b) => { b.textContent = "copy refused: select the command"; }) } })));
@@ -140,57 +192,71 @@ function health(rules, w, opener) {
   return el("section", { class: "health", "aria-labelledby": "memory-health" },
     el("h3", { id: "memory-health", text: "Rule health" }),
     el("p", { class: "tally", text: `${plural(rules.length, "rule")} · ${rules.filter((r) => r.cited.count).length} cited` }),
-    w.runs_with_rules < w.runs ? el("p", { class: "filling", text: `Measure still filling: citations recorded in ${w.runs_with_rules} of ${plural(w.runs, "run")}. `
-      + "\u201cNever cited\u201d means \u201cnot measured yet\u201d for most rules." }) : null,
     el("ul", { class: "legend", "aria-label": "Legend" }, ...STATES.map(([state, said]) =>
       el("li", {}, el("span", { class: `sq ${state}`, "aria-hidden": "true" }), said))),
     ...[...Map.groupBy(rules, (r) => r.file ?? r.id.split("#")[0])].map(([file, of]) => el("div", { class: "rule-file", "data-file": file },
       el("h4", {}, el("code", { text: file }), " ", el("small", { text: plural(of.length, "rule") })),
-      el("ul", { class: "squares" }, ...of.map(square)))));
+      el("ul", { class: "squares" }, ...of.map(square)))),
+    w.runs_with_rules < w.runs ? el("p", { class: "filling", text: `Measure still filling: citations recorded in ${w.runs_with_rules} of ${plural(w.runs, "run")}. `
+      + "\u201cNever cited\u201d means \u201cnot measured yet\u201d for most rules." }) : null);
 }
 
 // A rule's side panel: the runs that cited it (each a link to its replay), the candidates that landed on it, and where
-// it is in the profile. Facts only: a rule no run cited is told so, never judged.
-function rulePanel(memory, r, onClose, tag) {
+// it is in the profile. Facts only: a rule no run cited is told so, never judged. Its tag is chosen in the table.
+function rulePanel(memory, r, onClose) {
   const near = around(memory.graph, r.id);
   const list = (cls, items, none) => (items.length ? el("ul", { class: cls }, ...items) : el("p", { class: "note", text: none }));
   return [
     el("header", {}, el("h2", { text: r.lead, tabindex: "-1" }),
       el("button", { class: "close", text: "close", "aria-label": "Close the rule", on: { click: onClose } })),
-    el("p", { class: "label" }, tag ? el("code", { text: r.id }) : "Repository rule", ` · cited ${r.cited.count}, loaded ${r.loaded.count}`),
+    el("p", { class: "label" }, r.kind === "repository" ? "Repository rule" : el("code", { text: r.id }),
+      ` · cited ${r.cited.count}, loaded ${r.loaded.count}`),
     el("h3", { text: "Cited in runs" }),
     list("rule-runs", near.runs.map((n) => el("li", {}, el("a", { href: `#${new URLSearchParams({ run: n.id.slice("run:".length) })}`, text: n.label }))),
       `No run cited it over the ${plural(memory.window.runs, "run")} counted.`),
     near.more ? el("p", { class: "note more", text: `+${near.more} more` }) : null,
-    tag && el("h3", { text: "Candidates that landed on it" }),
-    tag && list("rule-candidates", near.candidates.map((n) => el("li", {}, el("code", { text: n.label }))), "None recorded."),
-    tag && el("h3", { text: "Where it is" }),
-    tag && el("p", {}, el("code", { class: "rule-at", text: `${r.file}:${r.line}` })),
-    tag,
+    r.kind === "repository" ? null : el("h3", { text: "Candidates that landed on it" }),
+    r.kind === "repository" ? null : list("rule-candidates", near.candidates.map((n) => el("li", {}, el("code", { text: n.label }))), "None recorded."),
+    r.kind === "repository" ? null : el("h3", { text: "Where it is" }),
+    r.kind === "repository" ? null : el("p", {}, el("code", { class: "rule-at", text: `${r.file}:${r.line}` })),
   ].filter(Boolean);
 }
 
-// "Copy decisions": the block for /adorno-profile-learn on the clipboard, what was left out said next to it, and the
-// button disabled, with why, when no choice is valid. A refused copy shows the block to select, never a silent no-op.
-function copier({ text, count, stale, problems }) {
+// The sticky bar: the decisions drafted, their tally by verb and rule tags, that nothing is written here, and "Copy
+// decisions": the block for /adorno-profile-learn on the clipboard, what was left out said next to it, the button
+// disabled, with why, when no choice is valid. A refused copy selects the block in the preview, never a silent no-op.
+function bar({ text, count, stale, problems, kept }, block) {
   const left = [problems && `${problems} with a problem`, stale && `${stale} stale`].filter(Boolean);
   const said = el("span", { class: "note", id: "decisions-said",
     text: !count ? "Nothing to copy: no valid choice yet." : left.length ? `Left out of the copy: ${left.join(", ")}.` : "" });
-  // a read-only field, labelled, so the keyboard selects the block alone (select-all in a <pre> takes the whole page)
-  const block = el("textarea", { class: "decisions", id: "decisions-block", readonly: true, rows: String(count + 1), text });
-  const shown = el("div", { class: "decisions-block", hidden: true }, el("label", { for: block.id, text: "The decisions block" }), block);
   // there before any copy, so its change is announced; visually hidden, the button already shows the same words
   const result = el("span", { class: "copy-result sr", role: "status" });
   const told = (b, words) => { b.textContent = words; result.textContent = words; };
   const refused = (b) => {
     told(b, "copy refused: select the block");
-    shown.hidden = false;
     block.focus();
     block.select();
   };
   const copy = el("button", { type: "button", class: "copy", text: "Copy decisions", disabled: !count, "aria-describedby": said.id,
     on: { click: (e) => copyText(text, e.target, refused).then((ok) => ok && told(e.target, "copied")) } });
-  return [el("p", { class: "decisions-copy" }, copy, " ", said, " ", result), shown];
+  const n = (verb) => kept.filter((e) => e.entry.verb === verb).length;
+  const tags = kept.filter((e) => e.kind === "rule").length;
+  return [
+    el("strong", { class: "drafted", text: `${count} ${count === 1 ? "decision" : "decisions"} drafted` }),
+    el("span", { class: "by-verb", text: [...VERBS.point.map((v) => `${n(v)} ${v}`), plural(tags, "rule tag")].join(" · ") }),
+    el("span", { class: "said", text: "Nothing is written here: the command shows each diff, then applies." }),
+    el("span", { class: "decisions-copy" }, copy, " ", said, " ", result),
+  ];
+}
+
+// "Copied for the command": the block "Copy decisions" copies, read-only (a field, so the keyboard selects the block
+// alone: select-all in a <pre> takes the whole page), or what to do while there is none.
+function preview(text, count, block) {
+  block.value = text;
+  block.rows = count + 1;
+  block.hidden = !count;
+  return [el("label", { for: block.id, id: "memory-preview", text: "Copied for the command" }), block,
+    count ? null : el("p", { class: "empty", text: "Nothing yet: choose for a point, or tag a rule in the table." })];
 }
 
 // Fills `root` from the memory, `rule`'s panel open if the profile holds it. A rule's square or row opens its panel and
@@ -213,6 +279,9 @@ export function renderMemory(root, memory, rule) {
   // the owner triages in two tabs at once
   let { draft, error } = read(localStorage);
   const box = el("section", { class: "draft", "aria-labelledby": "memory-draft" });
+  const decided = el("div", { class: "decide-bar", role: "region", "aria-label": "Your decisions" });
+  const shown = el("section", { class: "preview", "aria-labelledby": "memory-preview" });
+  const block = el("textarea", { class: "decisions", id: "decisions-block", readonly: true });
   const save = (kind, id) => (entry) => {
     draft = choose(draft, kind, id, entry);
     error = write(localStorage, draft);
@@ -220,9 +289,13 @@ export function renderMemory(root, memory, rule) {
   };
   const forget = (kind, id) => {
     save(kind, id)(null);
+    if (kind === "rule" && tags.has(id)) tags.get(id).replaceChildren(tagOf(byId.get(id)));   // a tag naming a gone rule
     box.querySelector("h3").focus();   // its button is gone with its line
   };
   const showDraft = () => {
+    const made = decisions(draft, profile);
+    decided.replaceChildren(...bar(made, block));
+    shown.replaceChildren(...preview(made.text, made.count, block).filter(Boolean));
     const all = entries(draft, profile);
     box.replaceChildren(...[
       el("h3", { id: "memory-draft", tabindex: "-1", text: `Your draft: ${plural(all.length, "choice")}` }),
@@ -238,7 +311,6 @@ export function renderMemory(root, memory, rule) {
           stale ? el("button", { type: "button", class: "clear", text: "clear", "aria-label": `Clear the stale ${kind} ${id}`,
             on: { click: () => forget(kind, id) } }) : null);
       })) : null,
-      ...copier(decisions(draft, profile)),
     ].filter(Boolean));
   };
   showDraft();
@@ -253,9 +325,7 @@ export function renderMemory(root, memory, rule) {
   const open = (r, from) => {
     back = from;
     panel.dataset.rule = r.id;
-    const tag = r.kind !== "repository" && triage("rule", r.id, draft.rules[r.id],
-      profile.rules.filter((o) => o.id !== r.id), save("rule", r.id));
-    panel.replaceChildren(...rulePanel(memory, r, close, tag));
+    panel.replaceChildren(...rulePanel(memory, r, close));
     panel.hidden = false;
     for (const b of openers) b.setAttribute("aria-expanded", String(b.dataset.rule === r.id));
     history.replaceState(null, "", `#memory&${new URLSearchParams({ rule: r.id })}`);
@@ -270,6 +340,8 @@ export function renderMemory(root, memory, rule) {
     return b;
   };
 
+  const tagOf = (r) => ruleTag(r, draft.rules[r.id], profile.rules.filter((o) => o.id !== r.id), save("rule", r.id));
+  const tags = new Map(rules.map((r) => [r.id, el("td", { class: "tag" }, r.kind === "repository" ? "\u2013" : tagOf(r))]));
   const rows = rules.map((r) => {
     const pick = opener(el("button", { class: "pick", text: r.lead, "data-rule": r.id }));
     return el("tr", { "data-rule": r.id },
@@ -277,31 +349,36 @@ export function renderMemory(root, memory, rule) {
       el("td", {}, String(r.cited.count),
         never.has(r.id) ? el("span", { class: "badge open flag", text: `never cited in ${plural(w.runs, "run")}` }) : null),
       el("td", { text: String(r.loaded.count) }),
-      el("td", { text: r.loaded.count ? `${Math.round((100 * r.cited.count) / r.loaded.count)}%` : "\u2013" }));
+      el("td", { text: r.loaded.count ? `${Math.round((100 * r.cited.count) / r.loaded.count)}%` : "\u2013" }),
+      tags.get(r.id));
   });
 
   root.replaceChildren(
     el("h2", { text: "Memory", tabindex: "-1" }),
     el("p", { class: "note" }, `Read only. ${counted}`,
       memory.bad_lines ? ` ${memory.bad_lines} unreadable line(s) of the journals were skipped.` : ""),
-    inbox(memory.candidates, (c) => triage("point", c.key, draft.points[c.key], null, save("point", c.key))),
-    box,
-    rules.length ? health(memory.rules, w, opener) : null,
-    el("section", { "aria-labelledby": "memory-rules" },
-      el("h3", { id: "memory-rules", text: "Most cited" }),
-      !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." }) : null,
-      rules.length ? table(["rule", "cited", "loaded", "ratio"], rows)
-        : memory.profile && el("p", { class: "empty", text: "The profile holds no rule." }),
-      memory.unknown.length ? el("p", { class: "note" }, "Cited, but no longer in the profile (a reworded lead changes its id): ",
-        ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
-    el("section", { "aria-labelledby": "memory-files" },
-      el("h3", { id: "memory-files", text: "Memory files" }),
-      memory.files.length === 0 ? el("p", { class: "empty", text: "No profile, voice or auto-memory file found." }) : null,
-      ...[...Map.groupBy(memory.files, (f) => f.kind)].map(([kind, of]) => el("div", { class: "file-kind" },
-        el("h4", {}, kind, " ", el("span", { class: "count", text: String(of.length) })),
-        table(["file", "size", "changed", "loaded"], of.map((f) => el("tr", { "data-kind": f.kind },
-          el("td", {}, el("code", { text: f.name })), el("td", { text: `${formatCount(f.size)} B` }),
-          el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))))),
+    decided,
+    el("div", { class: "memory-cols" },
+      inbox(memory.candidates, (c) => pointChoice(c, draft.points[c.key], save("point", c.key))),
+      el("div", { class: "memory-side" },
+        rules.length ? health(memory.rules, w, opener) : null,
+        el("section", { "aria-labelledby": "memory-rules" },
+          el("h3", { id: "memory-rules", text: "Most cited" }),
+          !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." }) : null,
+          rules.length ? table(["rule", "cited", "loaded", "ratio", "tag for --review"], rows)
+            : memory.profile && el("p", { class: "empty", text: "The profile holds no rule." }),
+          memory.unknown.length ? el("p", { class: "note" }, "Cited, but no longer in the profile (a reworded lead changes its id): ",
+            ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
+        shown,
+        box,
+        el("section", { "aria-labelledby": "memory-files" },
+          el("h3", { id: "memory-files", text: "Memory files" }),
+          memory.files.length === 0 ? el("p", { class: "empty", text: "No profile, voice or auto-memory file found." }) : null,
+          ...[...Map.groupBy(memory.files, (f) => f.kind)].map(([kind, of]) => el("div", { class: "file-kind" },
+            el("h4", {}, kind, " ", el("span", { class: "count", text: String(of.length) })),
+            table(["file", "size", "changed", "loaded"], of.map((f) => el("tr", { "data-kind": f.kind },
+              el("td", {}, el("code", { text: f.name })), el("td", { text: `${formatCount(f.size)} B` }),
+              el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))))))),
     panel);
   if (byId.has(rule)) open(byId.get(rule), rows.find((row) => row.dataset.rule === rule).querySelector(".pick"));
   return close;

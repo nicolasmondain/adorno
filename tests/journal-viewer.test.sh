@@ -7,8 +7,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TMP="$(mktemp -d)"; SERVER=""
-stop_server() { [ -z "$SERVER" ] || { kill "$SERVER" 2>/dev/null; wait "$SERVER" 2>/dev/null; }; }
+TMP="$(mktemp -d)"; SERVER=""; VSERVER=""
+stop_server() { for s in $SERVER $VSERVER; do kill "$s" 2>/dev/null; wait "$s" 2>/dev/null; done; }
 trap 'stop_server; rm -rf "$TMP"' EXIT
 if python3 -c 'import yaml' 2>/dev/null; then KIT=(python3 "$ROOT/bin/kit")
 elif command -v uv >/dev/null 2>&1; then KIT=("$ROOT/bin/kit")
@@ -75,6 +75,36 @@ curl -s "$URL/api/runs/$LARGE" -o "$TMP/large.json"
 took=$(( $(python3 -c 'import time; print(int(time.time() * 1000))') - start ))
 [ "$(jq '.events | length' "$TMP/large.json")" -gt 9000 ] && ok "the large run is normalized (${took} ms)" || ko "large run not read"
 
+echo "the big volume, on its own server (the counts above unchanged)"
+VRUNS="$TMP/volume/runs"; mkdir -p "$VRUNS"
+VOL="$(python3 "$FIX/gen-volume.py" "$VRUNS")"
+BIG="$(jq -r .big <<<"$VOL")"
+python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$VRUNS"/*/events.jsonl >"$TMP/invalid" 2>&1 \
+  && ok "every generated journal is valid against the schema" || ko "a generated journal is not valid" "$(head -3 "$TMP/invalid")"
+[ "$(wc -l <"$VRUNS/$BIG/events.jsonl")" -eq 600 ] && ok "one run of 600 events" || ko "the big run is not 600 events"
+"${KIT[@]}" serve --port 0 --runs "$VRUNS" --profile "$MEMFIX/skills/adorno-profile/references" --memory "$MEMFIX/projects" \
+  >"$TMP/vurl" 2>"$TMP/vserve.err" & VSERVER=$!
+tries=0; until [ -s "$TMP/vurl" ] || [ "$tries" -ge 300 ]; do tries=$((tries + 1)); sleep 0.1; done
+VURL="$(head -n 1 "$TMP/vurl" | sed 's|/$||')"
+curl -s "$VURL/api/runs" >"$TMP/vruns.json"
+# silent as viewer/model.js › liveness tells it: open, no token, its last event an hour old or more
+jq -e --argjson want "$VOL" '(.now | sub("\\.[0-9]+Z$"; "Z") | fromdate) as $now
+  | [.runs[] | select(.outcome == "open" and ([.tokens[]] | add) == 0)
+     | ($now - (.last.t | sub("\\.[0-9]+Z$"; "Z") | fromdate)) | select(. >= 3600)] as $silent
+  | (.runs | length) == $want.runs and $want.runs >= 150
+    and ($silent | length) == $want.silent and $want.silent > 100
+    and ([$silent[] | select(. > 7 * 86400)] | length) == $want.silent_older and $want.silent_older > 0
+    and ([.runs[].guard_denied] | add) == $want.refusals_today and $want.refusals_today == 150' "$TMP/vruns.json" >/dev/null \
+  && ok "the server lists $(jq '.runs | length' "$TMP/vruns.json") runs, over 100 silent (some past 7 days), 150 guard refusals today" \
+  || ko "the volume's runs are not what gen-volume.py wrote" "$VOL"
+jq -e --argjson want "$VOL" '(.candidates.items | length) == $want.points and $want.points >= 90
+  and ([.candidates.items[] | select(.ready)] | length) == $want.ready and $want.ready > 0' <(curl -s "$VURL/api/memory") >/dev/null \
+  && ok "... $(jq .points <<<"$VOL") learn points waiting, $(jq .ready <<<"$VOL") of them ready" || ko "the volume's learn points are not served" "$VOL"
+jq -e --argjson want "$VOL" '.runs == $want.usage_runs and .usd == $want.usd_today' <(curl -s "$VURL/api/usage") >/dev/null \
+  && ok "... and the usage of $(jq .usage_runs <<<"$VOL") ended runs of today" || ko "the volume's usage is not summed" "$VOL"
+[ "$(sed -n 's/^# dependencies = //p' "$ROOT/tests/journal-viewer.smoke.py")" = "$(sed -n 's/^# dependencies = //p' "$ROOT/tests/journal-viewer.capture.py")" ] \
+  && ok "the capture script pins the smoke test's Playwright" || ko "the capture script's Playwright pin differs from the smoke test's"
+
 echo "in a browser"
 SHOT="${ADORNO_SCREENSHOT:-$TMP/viewer.png}"
 if command -v uv >/dev/null 2>&1; then
@@ -99,6 +129,17 @@ case "$rc" in
     fi ;;
   *) ko "the browser smoke test failed" "$(tail -n 12 "$TMP/smoke.err")" ;;
 esac
+if [ "$rc" = 0 ]; then   # a browser is here: the volume at 1440x1000, then its captures
+  uv run --offline --script "$ROOT/tests/journal-viewer.smoke.py" --volume "$VURL" "$BIG" >"$TMP/volume.out" 2>"$TMP/volume.err" \
+    && ok "the volume smoke test passed ($(tail -n 1 "$TMP/volume.out"))" || ko "the volume smoke test failed" "$(grep FAIL "$TMP/volume.out"; tail -n 5 "$TMP/volume.err")"
+  # a mockup for the home only: the home gets its side-by-side twin, the other screens none
+  mkdir -p "$TMP/mocks" && cp "$SHOT" "$TMP/mocks/mock-T-Home.png"
+  uv run --offline --script "$ROOT/tests/journal-viewer.capture.py" "$VURL" "$BIG" "$TMP/mocks" "$TMP/captures" >"$TMP/capture.out" 2>"$TMP/capture.err"
+  (cd "$TMP/captures" 2>/dev/null && LC_ALL=C ls) >"$TMP/captured"
+  [ "$(tr '\n' ' ' <"$TMP/captured")" = "home-dark-vs-mock.png home-dark.png home-light-vs-mock.png home-light.png lanes-dark.png lanes-light.png memory-dark.png memory-light.png story-dark.png story-light.png " ] \
+    && ok "the capture script writes the four screens in dark and light, the home beside its mockup" \
+    || ko "the captures are not the ones expected" "$(tr '\n' ' ' <"$TMP/captured"; tail -n 3 "$TMP/capture.err")"
+fi
 
 echo
 echo "$pass passed, $fail failed$([ "$skip" = 0 ] || echo ", 1 skipped")"

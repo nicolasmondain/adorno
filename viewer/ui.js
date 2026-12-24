@@ -2,29 +2,29 @@
 // the comparison table. Each function fills an element from data and calls back; none keeps state.
 
 import { el } from "./dom.js";
-import { compareRows, dayOf, formatClock, formatCount, formatDuration, formatTokens, visible } from "./model.js";
+import { compareRows, dayOf, factsLabel, formatClock, formatCount, formatDuration, formatTokens, runTitle, visible } from "./model.js";
 
 const LOG_CHUNK = 200; // rows of the text log added per tick, so a long run never freezes the page
 
-// The run in one band, above every mode: when, which, how it ended, what it spent, its refusals and its PR, each as
-// GET /api/runs/<id> gives it (a PR it does not name is not drawn).
+// The run's head, above every mode (spec criteria 10, 11): "start → end · id", its title sentence (model.js › runTitle),
+// then five figures — duration, agents, tokens out, guard refusals (the signal above 0), its PR (left out when it
+// names none), each as GET /api/runs/<id> gives it.
 export function renderSummary(root, run) {
   const clock = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   const at = (d, withDay) => el("time", { datetime: d.toISOString(), text: withDay ? `${dayOf(d)} ${clock(d)}` : clock(d) });
   const start = run.t0 ? new Date(run.t0) : null;
   const end = start && new Date(start.getTime() + run.duration_ms);
-  const figure = (name, value) => el("div", {}, el("dt", { text: name }), el("dd", {}, value));
+  const figure = (name, value, cls) => el("div", { class: cls }, el("dt", { text: name }), el("dd", {}, value));
   root.replaceChildren(
-    el("p", { class: "when" }, ...(start ? [at(start, true), "–", at(end, dayOf(end) !== dayOf(start)), " · "] : []), el("code", { text: run.id })),
-    el("div", { class: "band" },
-      el("p", {}, el("strong", { text: run.open ? `Open, ${formatDuration(run.duration_ms)} recorded` : `Done in ${formatDuration(run.duration_ms)}` }),
-        " ", el("span", { class: `badge ${run.open ? "open" : ""}`, text: run.outcome })),
-      el("dl", {},
-        figure("agents", String(run.lanes.filter((l) => l.kind === "agent").length)),
-        figure("tokens out", formatCount(run.totals.tokens.out)),
-        figure("cache read", formatCount(run.totals.tokens.cache_read)),
-        figure("guard refusals", String(run.guard_denied)),
-        run.pr ? figure("PR", el("a", { href: run.pr.url, text: `${run.pr.repo}#${run.pr.number}` })) : null)));
+    el("div", { class: "title" },
+      el("p", { class: "when" }, ...(start ? [at(start, true), " → ", at(end, dayOf(end) !== dayOf(start)), " · "] : []), el("code", { text: run.id })),
+      el("h1", { text: runTitle(run) })),
+    el("dl", { class: "figures" },
+      figure("duration", formatClock(run.duration_ms)),
+      figure("agents", String(run.lanes.filter((l) => l.kind === "agent").length)),
+      figure("tokens out", formatCount(run.totals.tokens.out)),
+      figure("guard refusals", String(run.guard_denied), run.guard_denied ? "signal" : null),
+      run.pr ? figure("PR", el("a", { href: run.pr.url, text: `${run.pr.repo}#${run.pr.number}` })) : null));
 }
 
 // The runs a run can be compared with (the home is home.js), one row each. onOpen(id), onCompare(id).
@@ -98,24 +98,43 @@ function tokensTable(tokens) {
       .map(([name, n]) => el("tr", {}, el("th", { text: name, scope: "row" }), el("td", { text: formatCount(n || 0) })))));
 }
 
-// The inspector: the run when nothing is selected (indices empty), else what the reader selected: one event, or the
-// events one mark stands for. onClose(), onPick(indices), onFile(path), onLog(index) (absent: no "Text log" link).
-export function renderPanel(root, run, indices, handlers) {
+// The inspector: the run when nothing is selected (indices empty), a delegation when its bar was clicked (laneId, with
+// its first event in indices), else what the reader selected: one event, or the events one mark stands for.
+// onClose(), onPick(indices), onFile(path), onLog(index) (absent: no "Text log" link).
+export function renderPanel(root, run, indices, handlers, laneId = null) {
   const lanes = Object.fromEntries(run.lanes.map((l) => [l.id, l]));
   const files = run.files.length ? el("section", { class: "files" }, el("h3", { text: "Files of the run" }),
     el("ul", {}, ...run.files.map((f) => el("li", {}, el("button", { class: "file", text: f.path, on: { click: () => handlers.onFile(f.path) } })))))
     : null;
+  const close = el("button", { class: "close", text: "close", "aria-label": "Close the detail", on: { click: handlers.onClose } });
+  const lane = lanes[laneId];
+  // what an agent wrote (the server reads it from its own Write and Edit calls): a file of the run as a button
+  const wroteList = (wrote) => (wrote.length ? el("section", { class: "wrote" }, el("h3", { text: "What it wrote" }),
+    el("ul", {}, ...wrote.map((w) => el("li", {}, w.file
+      ? el("button", { class: "file", text: w.path, on: { click: () => handlers.onFile(w.file) } }) : el("code", { text: w.path })))))
+    : null);
+  if (lane) {
+    const first = run.events[indices[0]];
+    const returned = run.events.some((e) => e.type === "agent.return" && `agent:${e.d.agent?.id}` === lane.id);
+    root.replaceChildren(...[el("header", {}, el("h2", { text: lane.label, tabindex: "-1" }), close),
+      el("p", { class: "label", text: lane.orphan ? `${lane.label}, seen without its spawn` : first.label }),
+      handlers.onLog ? el("p", {}, el("button", { text: "Text log at this moment", on: { click: () => handlers.onLog(first.i) } })) : null,
+      el("dl", {}, ...[field("delegation", `${formatClock(lane.start)} → ${returned ? formatClock(lane.end) : "end of the recording, no return"}`),
+        field("lasted", formatDuration(lane.end - lane.start)), field("agent", [lane.agent, lane.instance].filter(Boolean).join(" · ")),
+        field("model", lane.model), field("facts", factsLabel(lane.facts))].filter(Boolean).flat()),
+      wroteList(lane.wrote), files, el("pre", { class: "file-view", hidden: true })].filter(Boolean));
+    return;
+  }
   if (!indices.length) {
     root.replaceChildren(...[el("header", {}, el("h2", { text: "This run", tabindex: "-1" })),
-      el("p", { class: "hint", text: "Select a mark, or press Enter on the current event, to see its detail here." }),
+      el("p", { class: "hint", text: "Select a bar or a mark, or press Enter on the current event, to see its detail here." }),
       el("dl", {}, ...[field("workflow", run.workflow), field("mode", run.mode), field("level", run.level),
         field("repos", run.repos.join(", "))].filter(Boolean).flat()),
       files, el("pre", { class: "file-view", hidden: true })].filter(Boolean));
     return;
   }
   const e = indices.length > 1 ? null : run.events[indices[0]];
-  const head = el("header", {}, el("h2", { text: e ? e.type : `${indices.length} events`, tabindex: "-1" }),
-    el("button", { class: "close", text: "close", "aria-label": "Close the detail", on: { click: handlers.onClose } }));
+  const head = el("header", {}, el("h2", { text: e ? e.type : `${indices.length} events`, tabindex: "-1" }), close);
   if (!e) {
     root.replaceChildren(head, el("ol", { class: "group" }, ...indices.map((i) => el("li", {},
       el("button", { text: `${formatClock(run.events[i].t)} ${run.events[i].label}`, on: { click: () => handlers.onPick([i]) } })))));
@@ -152,10 +171,7 @@ export function renderPanel(root, run, indices, handlers) {
     el("dl", {}, ...rows),
     e.tokens ? tokensTable(e.tokens) : null,
     d.reasoning ? el("details", {}, el("summary", { text: "reasoning" }), el("pre", { text: d.reasoning })) : null,
-    wrote.length ? el("section", { class: "wrote" }, el("h3", { text: "What it wrote" }),
-      el("ul", {}, ...wrote.map((w) => el("li", {}, w.file
-        ? el("button", { class: "file", text: w.path, on: { click: () => handlers.onFile(w.file) } }) : el("code", { text: w.path })))))
-      : null,
+    wroteList(wrote),
     files,
     el("pre", { class: "file-view", hidden: true })].filter(Boolean));
 }
