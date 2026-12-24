@@ -18,6 +18,7 @@ FOLDER = re.compile(r"[a-zA-Z0-9_-]+-([0-9T]+-[0-9]+-[0-9]+)")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 MAX_FILE = 1024 * 1024
 MAX_SUMMARY = 8192
+# shortcut: first ten points per kind, prioritize matching points if omitted evidence hides useful blockers.
 MAX_POINTS = 10
 MAX_TERMS = 32
 SCHEMA = """
@@ -28,7 +29,7 @@ CREATE INDEX IF NOT EXISTS runs_repo ON runs(repo, workflow);
 CREATE TABLE IF NOT EXISTS findings(run TEXT, severity TEXT, title TEXT);
 CREATE TABLE IF NOT EXISTS gates(run TEXT, kind TEXT, text TEXT, PRIMARY KEY(run,kind,text));
 """
-SEARCH = "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(body)"
+SEARCH = "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(body, content='')"
 
 
 def regular(path):
@@ -84,20 +85,31 @@ def records(path, recent=False):
 
 def gate_points(text):
     kind = fence = None
-    for line in text.splitlines():
+    parts = []
+    for line in text.splitlines() + [""]:
         stripped = line.strip()
-        if stripped.startswith(("```", "~~~")):
-            fence = None if fence == stripped[:3] else fence or stripped[:3]
-        elif not fence and stripped.startswith("#"):
+        if fence:
+            if stripped.startswith(fence) and not stripped.strip(fence[0]):
+                fence = None
+            continue
+        opening = re.match(r"`{3,}|~{3,}", stripped)
+        item = re.match(r"(?:[-*+]|\d+[.)])(?:\s+|$)", stripped)
+        footer = stripped.startswith(("Cost:", "Session:", "Memory:"))
+        if parts and (not stripped or item or opening or footer or stripped.startswith("#")):
+            point = " ".join(parts)
+            if point.strip("*_ .").lower() not in ("", "none"):
+                yield kind, point[:journal.EXCERPT]
+            parts.clear()
+        if opening:
+            fence = opening[0]
+        elif stripped.startswith("#"):
             heading = stripped.lstrip("# ").lower()
             kind = {"blocking": "blocking", "assumption": "assumption", "assumptions": "assumption",
                     "deviations": "deviation", "deviations from the provided plan": "deviation"}.get(heading)
-        elif stripped.startswith(("Cost:", "Session:", "Memory:")):
+        elif footer:
             kind = None  # run-end appends these lines even if a gate was the final section
-        elif not fence and kind:
-            point = re.sub(r"^(?:[-*+]|\d+[.)])(?:\s+|$)", "", stripped)
-            if point.strip("*_ .").lower() not in ("", "none"):
-                yield kind, point[:journal.EXCERPT]
+        elif kind and stripped:
+            parts.append(stripped[item.end():] if item else stripped)
 
 
 def attempt_id(folder):
@@ -108,20 +120,33 @@ def attempt_id(folder):
         return match[1]
 
 
+def physical(path):
+    """Only macOS system aliases may redirect any part of a recorded path."""
+    expected = path
+    if sys.platform == "darwin" and path.parts[1:2] in (("tmp",), ("var",)):
+        expected = Path("/private") / path.relative_to("/")
+    return path.resolve() == expected
+
+
+def directory_id(path):
+    # Claims follow the physical directory, including aliases and case-insensitive spellings.
+    info = path.stat()
+    return info.st_dev, info.st_ino
+
+
 def plan_folder(folder, begin, owners):
-    """As in kit serve, only a designated .agent-run child. A resumed default plan lives in its first journal."""
-    path = Path(begin.get("dir", ""))
-    if not path.is_absolute() or ".." in path.parts or path.is_symlink() or path.parent.is_symlink():
-        return folder
-    if path.parent.name == ".agent-run" and path.is_dir() and path.resolve().parent.name == ".agent-run":
-        if path.parent.parent.is_symlink() or owners.get(str(path), begin["repos"]) != begin["repos"]:
-            return folder
+    """Only an unambiguous worktree plan or a journal from this same repository."""
+    path = Path(begin.get("dir", folder))
+    if not path.is_absolute() or ".." in path.parts or not path.is_dir() or not physical(path):
+        return None
+    if owners.get(directory_id(path), begin["repos"]) != begin["repos"]:
+        return None
+    if path == folder or path.parent.name == ".agent-run":
         return path
-    if path != folder and attempt_id(path):
+    if attempt_id(path):
         owner = next(records(path / "events.jsonl"), {})
         if owner.get("type") == "run.begin" and owner.get("repos") == begin["repos"]:
             return path
-    return folder
 
 
 def index_attempt(db, folder, run, usage, untrusted, owners):
@@ -150,7 +175,7 @@ def index_attempt(db, folder, run, usage, untrusted, owners):
             untrusted = True  # legacy workspace events lack the fork flag
         if kind == "run.end":
             end = event
-        if event.get("shared") or usage.get("overlap"):
+        if event.get("shared") or (usage.get("overlap") and event.get("shared") is not False):
             continue
         if kind == "loop" and type(event.get("round")) is int:
             rounds = max(rounds, event["round"])
@@ -173,13 +198,13 @@ def index_attempt(db, folder, run, usage, untrusted, owners):
         return False
 
     plan = plan_folder(folder, begin, owners)
-    untrusted = (untrusted or (plan == folder and begin.get("dir") != str(folder))
+    untrusted = (untrusted or plan is None
                  or workflow.startswith(("workflow:pr:", "workflow:slack:", "workflow:notion:"))
                  or any(os.path.lexists(root / "source.md") for root in (folder, plan)))
-    areas = obj(artifact(plan / "areas.json")).get("by_area")
+    areas = obj(artifact(plan / "areas.json")).get("by_area") if plan else None
     areas = sorted(journal.redacted_head(key, 128) for key in areas) if isinstance(areas, dict) else []
     summary = "\n".join(excerpts)[:MAX_SUMMARY]
-    for name in ("spec.md", "status.md", "plan.md", "diagnosis.md"):
+    for name in ("spec.md", "status.md", "plan.md", "diagnosis.md") if plan else ():
         text = journal.redact_string(artifact(plan / name))
         points.update(dict.fromkeys(gate_points(text)))
         summary += "\n" + text[:MAX_SUMMARY]
@@ -223,11 +248,17 @@ def index(options):
 
         def claim(row):
             path = row.get("dir")
-            if isinstance(path, str):
-                path = str(Path(path))
-                if owners.setdefault(path, row.get("repos")) != row.get("repos"):
-                    owners[path] = None
+            if not isinstance(path, str) or not os.path.isabs(path):
+                return
+            try:
+                key = directory_id(Path(path))
+            except (OSError, ValueError):
+                return  # removed or malformed directory
+            if owners.setdefault(key, row.get("repos")) != row.get("repos"):
+                owners[key] = None
 
+        for grant in (ROOT / "active").glob("*.json"):
+            claim(obj(artifact(grant)))
         for row in records(ROOT / "usage.jsonl", recent=bool(options.journal)):
             if isinstance(row.get("id"), str):
                 claim(row)
@@ -312,7 +343,7 @@ def main():
         parser.error("expected owner/repo and a limit between 1 and 100")
     os.umask(0o077)
     try:
-        if ROOT.parent.is_symlink() or ROOT.is_symlink():
+        if not physical(ROOT) or (ROOT / "active").is_symlink():
             raise ValueError("unsafe root")
         for suffix in ("", "-journal", "-wal", "-shm"):
             path = ROOT / (DB.name + suffix)

@@ -28,7 +28,8 @@ description: How the main session executes a run-plan.yaml written by agent:core
    It ranks by checkpoint areas when available, then recency. On a planner handoff, follow `adorno-recall`
    to refresh `past-runs.json` with known areas and non-sensitive search terms.
    With a vault, a `memory-*.json` marker or a `past-runs.json` marker, only the diff and fixed instructions
-   reach external reviewers, tool-free. Keep markers on resume even if the vault or index disappears.
+   reach external reviewers, tool-free. This includes earlier runs under the worktree's `.agent-run/`.
+   Keep markers on resume even if the vault or index disappears.
    A CLI unable to isolate the review returns a failed marker.
    On `partial: true`, inspect the interrupted panel and complete the missing reviews before deciding
    on fixes. Adorno notes use completed prerequisite reviews from the checkpoint. On `reason: review-inputs`,

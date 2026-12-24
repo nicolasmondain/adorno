@@ -3,6 +3,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(cd "$TMP" && pwd -P)"
 export HOME="$TMP/home" PATH="$TMP/bin:$PATH"
 unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 S="$ROOT/src/skills/adorno-recall/scripts"
@@ -18,9 +19,27 @@ id=20260101T150000-1003-4
 facts="$runs/facts-$id"
 mkdir -p "$facts"
 sed "s|__RUNS__|$runs|g" "$ROOT/tests/fixtures/journal/facts-$id/events.jsonl" >"$facts/events.jsonl"
-printf '## Blocking\n- Missing cursor check\n\n## Assumptions\n- Stable page order\n' >"$facts/spec.md"
+cat >"$facts/spec.md" <<'MD'
+## Provided plan
+````markdown
+```sh
+## Blocking
+- Quoted shell example
+```
+````text
+## Assumptions
+- Quoted plan example
+`````
+
+## Blocking
+1. Missing cursor
+   check
+
+## Assumptions
+- Stable page order
+MD
 printf '## Deviations from the provided plan\n- Use keyset pagination\n' >"$facts/plan.md"
-printf '## Blocking\n- Missing cursor check\n\n## Notes\npassword=SyntheticCanary\n' >"$facts/status.md"
+printf '## Assumptions\n- Stable page order\n\n## Notes\npassword=SyntheticCanary\n' >"$facts/status.md"
 echo '{"by_area":{"back":{},"api":{}}}' >"$facts/areas.json"
 touch "$facts/source.md"
 "$S/run-index" | jq -e '.indexed == 1'
@@ -141,6 +160,50 @@ done
   [[$first,"stopped",1,["Attempt stopped"]],[$last,"done",2,["Attempt done"]]]'
 "$S/run-index" --rebuild >/dev/null
 "$S/run-recall" --repo acme/docs | jq -e 'sort_by(.usd) | map([.outcome,.usd]) == [["stopped",1],["done",2]]'
+
+echo "a live second owner and a redirected ancestor cannot supply another repository's documents"
+export CLAUDE_CODE_SESSION_ID=synthetic
+other="$("$G/run-begin" --workflow workflow:issue:fix --mode report --level L0 --repo acme/strict --dir "$plan" | jq -r .id)"
+printf '## Blocking\n- ForeignPlan\n' >"$plan/status.md"
+alias_plan="$TMP/parent/checkout/.agent-run/plan"
+target="$("${begin[@]}" --dir "$alias_plan" | jq -r .id)"
+mv "$TMP/parent" "$TMP/original"
+mkdir -p "$TMP/foreign/checkout/.agent-run/plan"
+ln -s "$TMP/foreign" "$TMP/parent"
+printf '## Blocking\n- RedirectedPlan\n' >"$alias_plan/status.md"
+
+echo "only targeted findings and loop rounds survive an overlap"
+J="$TMP/kit/adorno-journal/scripts/journal.py"
+python3 "$J" event finding '{"stage":"decided","severity":"major","title":"ScopedFinding"}' --run "$target"
+"$G/run-mark" round 2 3 --run "$target" >/dev/null
+python3 "$J" event message '{"kind":"prompt","from":"you","to":"session","text":"SharedExcerpt"}'
+events="$runs/feature-build-$target/events.jsonl"
+jq -se 'any(.[]; .type == "finding" and .shared == false) and any(.[]; .type == "loop" and .shared == false)
+  and any(.[]; .excerpt == "SharedExcerpt" and .shared == true)' "$events"
+jq -c 'select(.excerpt == "SharedExcerpt") | del(.shared) | .excerpt="LegacyExcerpt"' "$events" >"$TMP/legacy"
+cat "$TMP/legacy" >>"$events"
+FIXTURE_COST=3 "$G/run-end" "$target" "done" >/dev/null
+jq -se --arg id "$target" 'any(.[]; .id == $id and .overlap)' "$runs/usage.jsonl"
+for phase in incremental active closed rebuilt; do
+  case "$phase" in
+    active|rebuilt) "$S/run-index" --rebuild >/dev/null ;;
+    closed) FIXTURE_COST=4 "$G/run-end" "$other" "done" >/dev/null ;;
+  esac
+  "$S/run-recall" --repo acme/docs | jq -e 'length == 3 and (tostring | test("ForeignPlan|RedirectedPlan") | not)'
+  python3 - "$db" "$target" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+target = sys.argv[2]
+assert db.execute("SELECT rounds FROM runs WHERE run=?", (target,)).fetchone() == (2,)
+assert db.execute("SELECT run FROM findings WHERE title='ScopedFinding'").fetchall() == [(target,)]
+hits = "SELECT run FROM runs JOIN search ON runs.rowid=search.rowid WHERE repo='acme/docs' AND search MATCH ?"
+assert db.execute(hits, ("ScopedFinding",)).fetchall() == [(target,)]
+for text in ("ForeignPlan", "RedirectedPlan", "SharedExcerpt", "LegacyExcerpt"):
+    assert not db.execute("SELECT run FROM runs LEFT JOIN gates USING(run) WHERE repo='acme/docs' "
+                          "AND (instr(summary, ?) OR instr(text, ?))", (text, text)).fetchall(), text
+    assert not db.execute(hits, (text,)).fetchall(), text
+PY
+done
 
 echo "a failing hook leaves the closure response intact and suppresses private diagnostics"
 cat >"$TMP/kit/adorno-recall/scripts/run-index" <<'SH'

@@ -119,13 +119,28 @@ for folder in missing linked; do
   tail -n 1 "$FAKE_CLAUDE_LOG" | jq -e 'index(["--tools","Read,Grep,Glob"])'
 done
 unlink "$TMP/vault/repos/docs"
+echo "a linked brief or spec cannot bypass private handoff checks"
+mkdir "$TMP/earlier"
+echo '[{"run":"PRIVATE_HISTORY"}]' >"$TMP/earlier/past-runs.json"
+for input in brief spec; do
+  mv ".agent-run/$input.md" "$TMP/plain"
+  echo PRIVATE_LINK >"$TMP/earlier/$input.md"
+  ln -s "$TMP/earlier/$input.md" ".agent-run/$input.md"
+  : >"$FAKE_CLAUDE_LOG"
+  got=0
+  "$S/review-run" fixture agent:review:code "$TMP/run/linked.json" .agent-run/brief.md \
+    --repo acme/docs --dir "$PWD" --base HEAD^ --spec .agent-run/spec.md 2>"$TMP/err" || got=$?
+  [ "$got" = 2 ] && [ ! -e "$TMP/run/linked.json" ] && [ ! -s "$FAKE_CLAUDE_LOG" ] || exit 1
+  unlink ".agent-run/$input.md"
+  mv "$TMP/plain" ".agent-run/$input.md"
+done
 mkdir "$TMP/vault/repos/docs"
 echo "memory isolation survives missing and linked vaults, per-PR handoffs and retries"
 echo 'PRIVATE_SPEC' >.agent-run/spec.md
 echo 'PRIVATE_BRIEF' >.agent-run/brief.md
 ln -s "$ROOT/tests/fake-codex" "$TMP/runner/codex"
 export FAKE_CODEX_DIR="$TMP" FAKE_CODEX_LOG="$TMP/codex.log"
-for folder in present missing linked history stale standalone standalone_history; do
+for folder in present missing linked history stale standalone standalone_history earlier earlier_pr; do
   case "$folder" in
     missing)
       rmdir "$TMP/vault/repos/docs"
@@ -149,6 +164,13 @@ for folder in present missing linked history stale standalone standalone_history
     standalone_history)
       mv .agent-run/memory-adorno.json "$TMP/past"
       mv "$TMP/stale" .agent-run/past-runs.json ;;
+    earlier)
+      mkdir -p .agent-run/earlier/pr-42
+      mv .agent-run/past-runs.json "$TMP/stale"
+      mv "$TMP/earlier/past-runs.json" .agent-run/earlier/
+      opts+=(--run "$id") ;;
+    earlier_pr)
+      mv .agent-run/earlier/past-runs.json .agent-run/earlier/pr-42/ ;;
   esac
   : >"$FAKE_CLAUDE_LOG"
   echo 0 >"$TMP/calls"

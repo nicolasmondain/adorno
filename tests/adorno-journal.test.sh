@@ -253,6 +253,7 @@ expect_jq "a tool call inside a subagent belongs to that agent" \
 open_run 20260101T100000-8-7 sess-h
 other="$KH/runs/test-20260101T100000-8-7/events.jsonl"
 for command in 'repo-recall example/app --diff main' 'repo-check example/app --diff main' \
+  'run-recall --repo example/app --query PRIVATE_QUERY' \
   'run-mark memory agent:review:code ["app/rules#amount"] --run 20260101T100000-7-7' \
   'review-merge --memory PRIVATE_PATH --expect panel.json reviews' \
   'review-analysis build example/app#1 report --memory-slice agent:review:code PRIVATE_PATH'; do
@@ -263,7 +264,7 @@ for command in 'repo-recall example/app --diff main' 'repo-check example/app --d
        tool_response:{stdout:"PRIVATE_NOTE",stderr:"PRIVATE_PATH"},error:"PRIVATE_FAILURE",reason:"PRIVATE_REASON"}')"
     hl
     expect_jq "$op $kind records only the operation and outcome" \
-      ".tool == \"Bash\" and .input == \"$op\" and (has(\"excerpt\") or has(\"hash\") or has(\"chars\") | not)
+      ".shared == true and .tool == \"Bash\" and .input == \"$op\" and (has(\"excerpt\") or has(\"hash\") or has(\"chars\") | not)
        and (if .type == \"tool.call\" then .dur == 25 and (.error // false) == (\"$kind\" == \"PostToolUseFailure\") else .type == \"permission\" end)"
   done
   python3 "$J" event guard "$(jq -cn --arg cmd "/synthetic/scripts/$command" \
