@@ -68,9 +68,10 @@ fi
 # folders and the caller's handoffs (standalone calls have no grant). Never open the notes.
 memory_handoff() {
   local folder marker
-  for folder in "$run_dir" "$(dirname "$brief")" "$(dirname "${spec:-$brief}")"; do
+  for folder in "$run_dir" "$(dirname "$brief")" "$(dirname "${spec:-$brief}")" "$(dirname "$out")"; do
     [ -n "$folder" ] || continue
-    for marker in "$folder"/memory-*.json "$folder"/pr-[0-9]*/memory-*.json; do
+    for marker in "$folder"/memory-*.json "$folder"/pr-[0-9]*/memory-*.json \
+                  "$folder"/past-runs.json "$folder"/pr-[0-9]*/past-runs.json; do
       if [ -e "$marker" ] || [ -L "$marker" ]; then return 0; fi
     done
   done

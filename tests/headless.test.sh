@@ -5,7 +5,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" PATH="$TMP/bin:$PATH" CLAUDE_CODE_SESSION_ID=synthetic
 mkdir -p "$HOME/.adorno" "$TMP/bin" "$TMP/kit/skills" "$TMP/work" "$TMP/run"
-cp -R "$ROOT/src/skills/adorno-github" "$ROOT/src/skills/adorno-journal" "$ROOT/src/skills/adorno-run-plan" "$TMP/kit/skills/"
+cp -R "$ROOT/src/skills/adorno-github" "$ROOT/src/skills/adorno-journal" "$ROOT/src/skills/adorno-run-plan" \
+  "$ROOT/src/skills/adorno-recall" "$TMP/kit/skills/"
 ln -s "$ROOT/dist/claude-plugin/agents" "$TMP/kit/agents"
 ln -s "$ROOT/tests/fake-gh" "$TMP/bin/gh"
 ln -s "$ROOT/tests/fake-claude" "$TMP/bin/claude"
@@ -124,7 +125,7 @@ echo 'PRIVATE_SPEC' >.agent-run/spec.md
 echo 'PRIVATE_BRIEF' >.agent-run/brief.md
 ln -s "$ROOT/tests/fake-codex" "$TMP/runner/codex"
 export FAKE_CODEX_DIR="$TMP" FAKE_CODEX_LOG="$TMP/codex.log"
-for folder in present missing linked standalone; do
+for folder in present missing linked history stale standalone standalone_history; do
   case "$folder" in
     missing)
       rmdir "$TMP/vault/repos/docs"
@@ -134,10 +135,20 @@ for folder in present missing linked standalone; do
       mkdir "$TMP/run/pr-42"
       echo 'PRIVATE_RECALL' >"$TMP/run/pr-42/memory-adorno.json"
       ln -s "$TMP/run" "$TMP/vault/repos/docs" ;;
+    history)
+      mv "$TMP/run/pr-42/memory-adorno.json" "$TMP/past"
+      echo '[{"run":"PRIVATE_HISTORY"}]' >"$TMP/run/pr-42/past-runs.json" ;;
+    stale)
+      mv "$TMP/run/pr-42/past-runs.json" "$TMP/run/past-runs.json"
+      echo '[]' >"$TMP/run/past-runs.json" ;;
     standalone)
-      mv "$TMP/run/pr-42/memory-adorno.json" .agent-run/
+      mv "$TMP/run/past-runs.json" "$TMP/stale"
+      mv "$TMP/past" .agent-run/memory-adorno.json
       opts=(agent:review:code "$TMP/run/mixed.json" .agent-run/brief.md --repo acme/docs --dir "$PWD" --base HEAD^
         --spec .agent-run/spec.md) ;;
+    standalone_history)
+      mv .agent-run/memory-adorno.json "$TMP/past"
+      mv "$TMP/stale" .agent-run/past-runs.json ;;
   esac
   : >"$FAKE_CLAUDE_LOG"
   echo 0 >"$TMP/calls"

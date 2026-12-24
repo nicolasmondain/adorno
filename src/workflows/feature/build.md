@@ -3,7 +3,7 @@ description: Take a feature end to end — scoping, routing, sliced plan, build 
 args: "<the request, Slack / Notion / GitHub links, a plan (a .md file, pasted, or a Notion link), or the .agent-run folder of a validated spec> [--mode discuss|confirm] [--review-panel <t1,t2,…|off>]"
 roles: [build, qa, review, fix, perf]
 uses:
-  skills: [adorno-run-plan, adorno-inputs, adorno-notion-sync, adorno-memory]
+  skills: [adorno-run-plan, adorno-inputs, adorno-notion-sync, adorno-memory, adorno-recall]
   agents: [agent:core:router, agent:core:planner, agent:review:code, agent:review:security, agent:review:tests, agent:review:ponytail, agent:test:e2e, agent:adorno, agent:chore:deps, agent:docs:write, agent:feat:api, agent:feat:back, agent:feat:front, agent:test:unit, agent:review:api, agent:review:back, agent:review:front, agent:review:mongodb, agent:review:sql, agent:ci:fix, agent:fix:patch, agent:fix:security, agent:refactor:simplify, agent:perf:front, agent:perf:mongodb, agent:perf:nodejs]
   workflows: [workflow:spec:new, workflow:pr:ship, workflow:pr:watch]
 model: balanced
@@ -30,7 +30,12 @@ and follow the remaining steps only. On a fresh plan, start marking at its first
    nothing to do without a Notion page or without that setting).
 2. **Route** — Run `adorno-run-plan/scripts/run-exec <run folder> [--review-panel <value>]` from the worktree.
    On a fresh spec it calls `agent:core:router` for `run-plan.yaml` before advancing the read-only steps.
-3. **Plan** — Inspect `agent:core:planner`'s `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
+   Before native planning it refreshes `past-runs.json` for the grant's repository by checkpoint areas
+   and recency, or by recency alone when no areas are known.
+3. **Plan** — On `needs-session` for the planner, run `adorno-recall/scripts/run-recall --repo owner/repo`
+   with known areas and non-sensitive search terms. Follow the skill's private handoff for
+   `<run folder>/past-runs.json` before delegating.
+   Inspect `agent:core:planner`'s `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
    tests). Its § Deviations from the provided plan follow orchestration › Challenge gate. A blocking one adds its line
    to `status.md`: the deviation, the question, and the resume command once it is answered in `spec.md`.
 4. **Build and verify** — On `needs-session`, perform and mark the returned step, then call

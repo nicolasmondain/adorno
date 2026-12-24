@@ -33,8 +33,12 @@ case "${outcome:=ended}" in
      outcome=ended rc="$E_USAGE" ;;
 esac
 run="$(cat "$f")" || die "$inactive" "$E_USAGE"
+dir="$(jq -r '.dir' <<<"$run")"
 trap - EXIT  # run.end is this script's event: on exit, its grant is gone and the call would land in another run
-journal_event run.end "$(jq --arg o "$outcome" '{workflow, outcome: $o}' <<<"$run")" --run "$id"
+untrusted=false
+if [ -e "$dir/source.md" ] || [ -L "$dir/source.md" ]; then untrusted=true; fi
+journal_event run.end "$(jq --arg o "$outcome" --argjson source "$untrusted" \
+  '{workflow, outcome: $o} + (if $source or .untrusted then {untrusted:true} else {} end)' <<<"$run")" --run "$id"
 # what the hooks do not carry (models, tokens) is read from the session's transcripts, without making run-end wait;
 # what goes wrong is said in the journal's enrich.log, and `journal.py enrich ID` runs it again
 journal="$(jq -r '.journal // empty' <<<"$run")"
@@ -69,7 +73,6 @@ else
   rm "$f"
 fi
 
-dir="$(jq -r '.dir' <<<"$run")"
 ended="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 err="$(mktemp)"; trap 'rm -f "$err"' EXIT
 # ADORNO_JOURNAL=0: the grant is gone, so run-usage's own call would land in another run of the session
@@ -139,6 +142,11 @@ fi
 if [ "$memory" != null ] && [ -n "$status" ]; then
   jq -r 'select(.pushed == false) | "Memory: " + (if .ahead != null then "\(.ahead) pending, " else "" end) + .reason' \
     <<<"$memory" >>"$status"
+fi
+if [ "${ADORNO_JOURNAL:-1}" != 0 ] && [ -n "$journal" ] && [ -f "$journal/events.jsonl" ]; then
+  # Never pass a private path, excerpt or indexer diagnostic into the closure result.
+  "$ADORNO_GITHUB_DIR/../../adorno-recall/scripts/run-index" --journal "$journal" >/dev/null 2>&1 \
+    || log "run-index failed for run $id; retry run-index after checking SQLite FTS5"
 fi
 jq --arg line "$line" --arg notice "$notice" --arg status "$status" --arg usage_file "$usage_file" --argjson memory "$memory" \
   '{ended: .id, workflow, dir, usage_file: $usage_file, usage: $line, status: (if $status == "" then null else $status end)}

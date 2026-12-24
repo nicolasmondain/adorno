@@ -23,9 +23,13 @@ description: How the main session executes a run-plan.yaml written by agent:core
    area skills and ponytail.
    Follow Memory by area on handoffs. The executor shares the session's `memory-sync.json`, uses
    `memory-core-planner.json` or, failing that, `memory-core-intake.json` before a diff exists. A changed
-   branch refreshes planning and review from the diff. With memory enabled only the diff and fixed
-   instructions reach external reviewers, tool-free. This isolation persists after a sync or handoff even if
-   the vault disappears. A CLI unable to isolate the review returns a failed marker.
+   branch refreshes planning and review from the diff.
+   Before native planning the executor also queries past runs for the grant's repository, even without a vault.
+   It ranks by checkpoint areas when available, then recency. On a planner handoff, follow `adorno-recall`
+   to refresh `past-runs.json` with known areas and non-sensitive search terms.
+   With a vault, a `memory-*.json` marker or a `past-runs.json` marker, only the diff and fixed instructions
+   reach external reviewers, tool-free. Keep markers on resume even if the vault or index disappears.
+   A CLI unable to isolate the review returns a failed marker.
    On `partial: true`, inspect the interrupted panel and complete the missing reviews before deciding
    on fixes. Adorno notes use completed prerequisite reviews from the checkpoint. On `reason: review-inputs`,
    inspect missing or inconsistent results before preparing notes in the session.

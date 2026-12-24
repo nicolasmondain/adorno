@@ -260,9 +260,9 @@ def append(folder, event):
 
 def memory_operation(command):
     """CLI handoffs can expose private notes, IDs and paths both in arguments and in diagnostics."""
-    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|run-mark|review-merge|review-analysis)(?![\w.-])", command):
+    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|run-recall|run-mark|review-merge|review-analysis)(?![\w.-])", command):
         op = match[1]
-        if (op in ("repo-recall", "repo-check")
+        if (op in ("repo-recall", "repo-check", "run-recall")
                 or op == "run-mark" and re.search(r"\bmemory\b", command)
                 or op.startswith("review-") and "--memory" in command):
             return op
@@ -326,7 +326,10 @@ def guard_asked(folder, event):
 def record(kind, fields, session, run=None, actor="session"):
     """Writes the event to each open run's journal. Returns how many journals got it."""
     schema, written = None, 0
-    for run_id, folder in open_runs(session, run):
+    targets = open_runs(session, run)
+    if len(targets) > 1 and isinstance(fields, dict):
+        fields = dict(fields, shared=True)  # fanned out, no single repository can claim this text
+    for run_id, folder in targets:
         schema = schema or load_schema()
         event = event_for(kind, fields, run_id, session, actor, schema)
         if guard_asked(folder, event):
