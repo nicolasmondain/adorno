@@ -52,9 +52,19 @@ done
 [[ "$agent" =~ ^agent:[a-z]+:[a-z0-9-]+$ ]] || die "AGENT: an agent id (agent:<type>:<specialty>), got '$agent'" "$E_USAGE"
 [ -d "$(dirname "$out")" ] || die "OUT_JSON: no folder for '$out'" "$E_USAGE"
 [[ ! -L "$out" && ! -d "$out" ]] || die "OUT_JSON: unsafe file '$out'" "$E_USAGE"
-[[ -f "$brief" && ! -L "$brief" ]] || die "BRIEF_FILE: expected a regular file, no symlink" "$E_USAGE"
 [ -d "$dir" ] || die "--dir: no folder '$dir'" "$E_USAGE"
-[[ -z "$spec" || ( -f "$spec" && ! -L "$spec" ) ]] || die "--spec: expected a regular file, no symlink" "$E_USAGE"
+# A hard link can bring a private document into a folder without its isolation marker.
+python3 -IBS - "$brief" ${spec:+"$spec"} <<'PY' || die "BRIEF_FILE and --spec must be regular files with exactly one link" "$E_USAGE"
+import os, stat, sys
+
+for path in sys.argv[1:]:
+    try:
+        info = os.lstat(path)
+    except OSError:
+        sys.exit(1)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        sys.exit(1)
+PY
 [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || die "--timeout: a number of seconds, got '$timeout'" "$E_USAGE"
 split_repo "$repo"
 run_dir=""

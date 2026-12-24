@@ -125,13 +125,20 @@ echo '[{"run":"PRIVATE_HISTORY"}]' >"$TMP/earlier/past-runs.json"
 for input in brief spec; do
   mv ".agent-run/$input.md" "$TMP/plain"
   echo PRIVATE_LINK >"$TMP/earlier/$input.md"
-  ln -s "$TMP/earlier/$input.md" ".agent-run/$input.md"
-  : >"$FAKE_CLAUDE_LOG"
-  got=0
-  "$S/review-run" fixture agent:review:code "$TMP/run/linked.json" .agent-run/brief.md \
-    --repo acme/docs --dir "$PWD" --base HEAD^ --spec .agent-run/spec.md 2>"$TMP/err" || got=$?
-  [ "$got" = 2 ] && [ ! -e "$TMP/run/linked.json" ] && [ ! -s "$FAKE_CLAUDE_LOG" ] || exit 1
-  unlink ".agent-run/$input.md"
+  for kind in symbolic hard; do
+    echo "reject $kind link for $input"
+    if [ "$kind" = symbolic ]; then
+      ln -s "$TMP/earlier/$input.md" ".agent-run/$input.md"
+    else
+      ln "$TMP/earlier/$input.md" ".agent-run/$input.md"
+    fi
+    : >"$FAKE_CLAUDE_LOG"
+    got=0
+    "$S/review-run" fixture agent:review:code "$TMP/run/linked.json" .agent-run/brief.md \
+      --repo acme/docs --dir "$PWD" --base HEAD^ --spec .agent-run/spec.md 2>"$TMP/err" || got=$?
+    [ "$got" = 2 ] && [ ! -e "$TMP/run/linked.json" ] && [ ! -s "$FAKE_CLAUDE_LOG" ] || exit 1
+    unlink ".agent-run/$input.md"
+  done
   mv "$TMP/plain" ".agent-run/$input.md"
 done
 mkdir "$TMP/vault/repos/docs"
