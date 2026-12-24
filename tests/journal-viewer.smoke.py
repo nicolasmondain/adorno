@@ -149,6 +149,10 @@ def main(argv):
         page.wait_for_selector("#runs .day")
         check(f"the page reads the clock at about noon ({zone}), whatever the hour the test runs at",
               page.evaluate("new Date().getHours()") in (12, 13), str(page.evaluate("new Date().toString()")))
+        inter = page.evaluate("""() => document.fonts.ready.then(() => [document.fonts.check('14px "Inter Variable"'),
+            [...document.fonts].filter((f) => f.family.replace(/["']/g, '') === 'Inter Variable').map((f) => f.status)])""")
+        check("the text is set in Inter, loaded from this server (viewer/fonts), the one font face of the page",
+              inter == [True, ["loaded"]] and any(m == f"GET {base}/fonts/inter-latin-wght-normal.woff2" for m in methods), str(inter))
         page.mouse.move(0, 0)
         page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home.png"), full_page=True)
         toggles = page.locator(".day-toggle")
@@ -1325,8 +1329,8 @@ def main(argv):
         print("the story's boxes")
         facts_id = next(r["id"] for r in listed if r["id"].startswith("facts-"))
         facts_story = api(base, f"/api/runs/{facts_id}")["story"]
-        page.goto(f"{base}/#run={facts_id}")
-        page.wait_for_selector("#story .story-side")
+        page.goto(f"{base}/#run={facts_id}")   # a hash change: the previous run's Story stays until this one is drawn
+        page.wait_for_selector("#story .review-card")
         side = page.locator("#story .story-side")
         verdicts = page.locator("#story .review-card").evaluate_all(
             "(cs) => cs.map((c) => [c.querySelector('.who').textContent, c.querySelector('.verdict').textContent, c.querySelector('.found').textContent])")

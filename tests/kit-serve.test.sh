@@ -318,6 +318,8 @@ echo "requests"
 status 403 /api/runs -H "Host: evil.test"
 status 403 /api/runs -H "Host: 127.0.0.1:1"
 status 200 /api/runs -H "Host: localhost:$PORT"
+status 200 /fonts/inter-latin-wght-normal.woff2; [ "$(header content-type)" = "font/woff2" ] && cmp -s "$TMP/body" "$ROOT/viewer/fonts/inter-latin-wght-normal.woff2" \
+  && ok "the viewer's Inter, served from viewer/fonts as font/woff2" || ko "the Inter font's type or body"
 for verb in POST PUT DELETE PATCH OPTIONS; do
   for p in /api/runs "/api/runs/$F1" "/api/runs/$F1/file?path=plan.md" / /icon.svg; do status 405 "$p" -X "$verb"; done
 done

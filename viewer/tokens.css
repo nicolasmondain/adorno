@@ -3,6 +3,16 @@
    <html data-color-mode="light"> (theme.js). Every name below that the source also uses holds its value there for
    that mode, checked by tests/journal-viewer.tokens.py against a checkout; the viewer's own tokens are in the last block.
    Everything else reads these through var(--…). */
+
+/* Inter, latin subset, weight axis (viewer/fonts, OFL-1.1: fonts/OFL.txt): the family --font-sans names first */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
 

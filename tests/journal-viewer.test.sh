@@ -20,7 +20,7 @@ ko() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; [ -z "${2:-}" ] || printf 
 
 echo "the viewer's files"
 V="$ROOT/viewer"
-for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js theme.js story.js triage.js; do
+for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js theme.js story.js triage.js fonts/inter-latin-wght-normal.woff2 fonts/OFL.txt; do
   [ -s "$V/$f" ] && ok "viewer/$f" || ko "viewer/$f is missing"
 done
 [ -s "$V/memory.js" ] && ok "viewer/memory.js, the memory view" || ko "viewer/memory.js is missing"
@@ -45,6 +45,10 @@ python3 "$ROOT/tests/journal-viewer.tokens.py" "$TMP/source" "$TMP/same.css" >/d
   || ko "the token comparison script" "$(cat "$TMP/tokens.out" 2>/dev/null)"
 found="$(grep -n -E "font-family|font:" "$V"/viewer.css | grep -v 'var(--font' | grep -v 'font: inherit' || true)"
 [ -z "$found" ] && ok "fonts are named in tokens.css only" || ko "a font outside tokens.css" "$found"
+[ "$(cat "$V"/*.css | grep -c '@font-face')" = 1 ] && grep -q 'url("fonts/inter-latin-wght-normal.woff2")' "$V/tokens.css" \
+  && [ "$(head -c 4 "$V/fonts/inter-latin-wght-normal.woff2")" = wOF2 ] && grep -q 'SIL Open Font License, Version 1.1' "$V/fonts/OFL.txt" \
+  && ok "one font face, in tokens.css: Inter from viewer/fonts, its OFL-1.1 licence beside it" \
+  || ko "the font face, the Inter file or its licence"
 found="$(grep -n -E 'https?://' "$V"/*.html "$V"/*.css "$V"/*.js | grep -v 'www.w3.org/2000/svg' || true)"
 [ -z "$found" ] && ok "nothing is loaded from elsewhere" || ko "an outside address in the viewer" "$found"
 found="$(grep -n -E 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(' "$V"/*.js || true)"
