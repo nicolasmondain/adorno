@@ -2195,17 +2195,29 @@ def main(argv):
         toggle = themed.locator("#theme")
 
         def colours():
-            """The computed colours the reader reads, as [r, g, b]: page, card, body text, soft text, accent, signal; and
-            what marks a control: the search field's edge, the chosen chip, the focus ring."""
+            """The computed colours the reader reads: page, card, body text, soft text, accent, signal; and what marks a
+            control: the search field's edge, the chosen chip, the focus ring. Each one painted on a 1 px canvas over
+            what it sits on, as [r, g, b] (oklch() and an alpha are what the tokens hold): a text or a mark over the
+            page ("bg") and over a card ("card"); and "canvas", the --color-canvas token itself."""
             return themed.evaluate("""() => {
-                const c = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop].match(/\\d+/g).slice(0, 3).map(Number);
+                const css = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
+                const probe = document.createElement('i'); document.body.append(probe);
+                probe.style.color = 'var(--color-canvas)'; const canvas = getComputedStyle(probe).color; probe.remove();
+                const paint = (...cs) => { const x = document.createElement('canvas').getContext('2d');
+                    x.canvas.width = x.canvas.height = 1;
+                    for (const c of cs) { x.fillStyle = c; x.fillRect(0, 0, 1, 1); }
+                    return [...x.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
                 const field = document.querySelector('#search');
                 field.focus();
-                const ring = c('#search', 'outlineColor');
+                const ring = css('#search', 'outlineColor');
                 field.blur();
-                return { bg: c('body', 'backgroundColor'), card: c('.need', 'backgroundColor'), ink: c('body', 'color'),
-                         soft: c('.kpis dt', 'color'), accent: c('.top h1 span', 'color'), signal: c('.need[data-need=stopped] .need-label', 'color'),
-                         edge: c('#search', 'borderTopColor'), chip: c('.chip[aria-pressed=true]', 'backgroundColor'), ring };
+                const under = { bg: css('body', 'backgroundColor'), card: css('.need', 'backgroundColor') };
+                const over = { ink: css('body', 'color'), soft: css('.kpis dt', 'color'), accent: css('.top h1 span', 'color'),
+                               signal: css('.need[data-need=stopped] .need-label', 'color'), edge: css('#search', 'borderTopColor'),
+                               chip: css('.chip[aria-pressed=true]', 'backgroundColor'), ring };
+                const out = { canvas: paint(canvas), bg: paint(under.bg), card: paint(under.bg, under.card), css: { ...under, canvas } };
+                for (const [k, c] of Object.entries(over)) { out[k] = { bg: paint(under.bg, c), card: paint(under.bg, under.card, c) }; }
+                return out;
             }""")
 
         def ratio(a, b):
@@ -2215,20 +2227,24 @@ def main(argv):
             return (hi + 0.05) / (lo + 0.05)
 
         def readable(c):
-            got = {f"{t} on {g}": round(ratio(c[t], c[g]), 2) for t in ("ink", "soft", "accent", "signal") for g in ("bg", "card")}
+            got = {f"{t} on {g}": round(ratio(c[t][g], c[g]), 2) for t in ("ink", "soft", "accent", "signal") for g in ("bg", "card")}
             return all(v >= 4.5 for v in got.values()), str(got)
 
         def marked(c):   # WCAG 1.4.11: what tells a control apart passes 3:1 against what is next to it
-            got = {f"{t} on {g}": round(ratio(c[t], c[g]), 2) for t in ("edge", "chip", "ring") for g in ("bg", "card")}
+            got = {f"{t} on {g}": round(ratio(c[t][g], c[g]), 2) for t in ("edge", "chip", "ring") for g in ("bg", "card")}
             return all(v >= 3 for v in got.values()), str(got)
+
+        def page_is(c, mode):   # the page is the --color-canvas token, dark (or light) by its luminance
+            lum = ratio(c["bg"], [0, 0, 0])
+            return c["css"]["bg"] == c["css"]["canvas"] and c["bg"] == c["canvas"] and (lum < 3 if mode == "dark" else lum > 15)
 
         dark = colours()
         check("with nothing stored the page is dark, even when the system asks for light",
-              themed.evaluate("document.documentElement.dataset.theme") is None and dark["bg"] == [20, 20, 19]
-              and toggle.get_attribute("aria-pressed") == "false", str(dark["bg"]))
+              themed.evaluate("document.documentElement.dataset.theme") is None and page_is(dark, "dark")
+              and toggle.get_attribute("aria-pressed") == "false", str(dark["css"]))
         check("dark: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(dark))
         check("dark: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(dark))
-        check("the signal is not the accent", dark["signal"] != dark["accent"])
+        check("the signal is not the accent", dark["signal"]["bg"] != dark["accent"]["bg"])
         logo = themed.locator("header.top > img.logo")
         check("the header opens on the adorno icon, with a text alternative, loaded from this server",
               themed.locator("header.top > :first-child").evaluate("(e) => e.matches('img.logo')")
@@ -2240,25 +2256,25 @@ def main(argv):
         themed.keyboard.press("Enter")
         light = colours()
         check("the theme button turns the page light by keyboard, and says it is pressed",
-              themed.evaluate("document.documentElement.dataset.theme") == "light" and light["bg"] == [250, 249, 245]
-              and toggle.get_attribute("aria-pressed") == "true", str(light["bg"]))
+              themed.evaluate("document.documentElement.dataset.theme") == "light" and page_is(light, "light")
+              and toggle.get_attribute("aria-pressed") == "true", str(light["css"]))
         check("light: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(light))
         check("light: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(light))
         themed.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home-light.png"), full_page=True)
         themed.reload()
         themed.wait_for_selector("#runs .need")
-        check("the choice survives a reload", colours()["bg"] == [250, 249, 245] and toggle.get_attribute("aria-pressed") == "true")
+        check("the choice survives a reload", page_is(colours(), "light") and toggle.get_attribute("aria-pressed") == "true")
         toggle.focus()
         themed.keyboard.press("Space")
         themed.reload()
         themed.wait_for_selector("#runs .need")
-        check("... and so does going back to dark", colours()["bg"] == [20, 20, 19] and toggle.get_attribute("aria-pressed") == "false")
+        check("... and so does going back to dark", page_is(colours(), "dark") and toggle.get_attribute("aria-pressed") == "false")
         themed.evaluate("localStorage.setItem('adorno-viewer-theme', 'banana')")
         themed.reload()
         themed.wait_for_selector("#runs .need")
         check("a stored value that is not 'light' gives the dark theme, the button not pressed",
-              themed.evaluate("document.documentElement.dataset.theme") is None and colours()["bg"] == [20, 20, 19]
-              and toggle.get_attribute("aria-pressed") == "false", str(colours()["bg"]))
+              themed.evaluate("document.documentElement.dataset.theme") is None and page_is(colours(), "dark")
+              and toggle.get_attribute("aria-pressed") == "false", str(colours()["css"]))
 
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))

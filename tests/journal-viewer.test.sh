@@ -24,8 +24,25 @@ for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.j
   [ -s "$V/$f" ] && ok "viewer/$f" || ko "viewer/$f is missing"
 done
 [ -s "$V/memory.js" ] && ok "viewer/memory.js, the memory view" || ko "viewer/memory.js is missing"
-found="$(grep -n -E '#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(' "$V"/viewer.css "$V"/*.js "$V"/index.html | grep -v 'location.hash' || true)"
+found="$(grep -n -E '#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|okl(ch|ab)\(|\bl(ab|ch)\(|\bcolor\(|color-mix\(|light-dark\(' "$V"/viewer.css "$V"/*.js "$V"/index.html | grep -v 'location.hash' || true)"
 [ -z "$found" ] && ok "colours are written in tokens.css only" || ko "a colour outside tokens.css" "$found"
+found="$(grep -rn -E '(^|[^a-z-])--(bg|ink-soft|accent|accent-tint|signal|surface-2|line|line-strong|on-accent)\b|JetBrains' "$V" || true)"
+[ -z "$found" ] && ok "the previous token names and JetBrains Mono are gone" || ko "a previous token name or JetBrains is left" "$found"
+# the token comparison (tests/journal-viewer.tokens.py), on a synthetic checkout: CI has no copy of the source
+SRC="$TMP/source/apps/desktop/src/renderer/src/styles"; mkdir -p "$SRC/themes"
+printf ':root {\n  --space-1: 4px;\n}\n' >"$SRC/tokens.css"
+printf ":root[data-theme='x'] {\n  --font-mono: ui-monospace,\n    monospace;\n}\n" >"$SRC/themes/n8n.css"
+printf ":root[data-theme='x'][data-color-mode='dark'] {\n  --color-ink: #ffffff;\n}\n" >"$SRC/themes/n8n-dark.css"
+printf ":root[data-theme='x']:not([data-color-mode='dark']) {\n  --color-ink: oklch(20%% 0 0);\n}\n" >"$SRC/themes/n8n-light.css"
+printf ':root { --space-1: 4px; --font-mono: ui-monospace, monospace; --color-ink: #ffffff; --mine: 1px; }\n:root[data-color-mode="light"] { --color-ink: oklch( 20%% 0 0 ); }\n' >"$TMP/same.css"
+sed 's/oklch( 20%/oklch( 21%/' "$TMP/same.css" >"$TMP/altered.css"
+sed 's/--mine:/--color-mine:/' "$TMP/same.css" >"$TMP/invented.css"
+python3 "$ROOT/tests/journal-viewer.tokens.py" "$TMP/source" "$TMP/same.css" >/dev/null \
+  && ! python3 "$ROOT/tests/journal-viewer.tokens.py" "$TMP/source" "$TMP/altered.css" >"$TMP/tokens.out" \
+  && grep -qx -- '--color-ink · light · oklch( 21% 0 0 ) · oklch(20% 0 0)' "$TMP/tokens.out" \
+  && ! python3 "$ROOT/tests/journal-viewer.tokens.py" "$TMP/source" "$TMP/invented.css" >/dev/null \
+  && ok "the token comparison passes on equal values, names an altered one and refuses an invented name" \
+  || ko "the token comparison script" "$(cat "$TMP/tokens.out" 2>/dev/null)"
 found="$(grep -n -E "font-family|font:" "$V"/viewer.css | grep -v 'var(--font' | grep -v 'font: inherit' || true)"
 [ -z "$found" ] && ok "fonts are named in tokens.css only" || ko "a font outside tokens.css" "$found"
 found="$(grep -n -E 'https?://' "$V"/*.html "$V"/*.css "$V"/*.js | grep -v 'www.w3.org/2000/svg' || true)"
