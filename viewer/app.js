@@ -3,9 +3,10 @@
 
 import { el } from "./dom.js";
 import { Diagram } from "./diagram.js";
-import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, shortName, tOf, tokenPrefix, uOf, visible } from "./model.js";
+import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, needsYou, shortName, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
+import { railCompare, railCurrent, railNeeds, startShell } from "./shell.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
@@ -75,22 +76,20 @@ function go(ids) {
   else location.hash = hash;
 }
 
-function nav(current) {
-  for (const link of document.querySelectorAll(".top nav a")) {
-    if (link.id === current) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  }
-}
-
-// The header: the views and the search, or on a run its breadcrumb, "Runs / <workflow> · <repos>", and its tools
-// (spec criterion 9).
+// The header: the search, or on a run its breadcrumb, "Runs / <workflow> · <repos>", and its tools (spec criterion 9).
 function header(run) {
-  for (const part of document.querySelectorAll(".top nav[aria-label=Views], .top .search")) part.hidden = Boolean(run);
+  document.querySelector(".top .search").hidden = Boolean(run);
   $("crumbs").hidden = $("run-tools").hidden = !run;
   if (!run) return;
   $("crumb-run").replaceChildren(el("strong", { text: shortName(run.workflow) || run.id }),
     run.repos.length ? ` · ${run.repos.join(", ")}` : "");
   $("uncompare").hidden = state.open.length < 2;
+}
+
+// Compare…: the list a run is compared with, shown or hidden.
+function togglePicker() {
+  $("picker").hidden = !$("picker").hidden;
+  $("choose").setAttribute("aria-expanded", String(!$("picker").hidden));
 }
 
 // The list a run is compared with.
@@ -106,6 +105,7 @@ async function loadRuns() {
     const list = await (await api("/api/runs")).json();
     state.runs = list.runs;
     state.now = Date.parse(list.now);
+    railNeeds(needsYou(state.runs, state.now).length);
     const live = state.runs.filter((run) => liveness(run, state.now) === "live").length;
     $("running").hidden = !live;   // none live: left out, never "0 runs live"
     $("running").replaceChildren(el("span", { class: "status-dot dot-good pulse", "aria-hidden": "true" }), `${live} run${live === 1 ? "" : "s"} live`);
@@ -119,6 +119,7 @@ async function route() {
   pause();
   state.detail = false;
   header(null);
+  railCompare(false);
   const params = new URLSearchParams(location.hash.slice(1));
   const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
   // a hash change keeps the window's scroll: the scroll a run left would open the memory or the home part way down
@@ -130,7 +131,7 @@ async function route() {
   $("runs").hidden = true;
   if (onMemory) {
     // the owner's memory, read only (validated in /adorno-profile-learn); no run is open there
-    nav("to-memory");
+    railCurrent("to-memory");
     state.open = [];
     $("stage").hidden = true;
     $("picker").hidden = true;
@@ -146,7 +147,7 @@ async function route() {
     if ($("rule-panel").hidden) $("memory").querySelector("h2").focus();   // else the rule's panel holds the focus
     return;
   }
-  nav(ids.length ? null : "to-runs");
+  railCurrent("to-runs");   // a run is one of the runs: the rail keeps Runs marked
   if (!ids.length) {
     state.open = [];
     $("stage").hidden = true;
@@ -183,6 +184,7 @@ function stage() {
   $("diagrams").classList.toggle("compare", Boolean(b));
   state.diagrams = state.open.map((run, i) => new Diagram($("diagrams"), run, (indices, lane) => select(indices, i, lane)));
   header(a);
+  railCompare(true);
   renderSummary($("summary"), a);
   renderDelta($("delta"), a, b);
   const notes = [];
@@ -549,10 +551,7 @@ function start() {
   $("zoom-fit").addEventListener("click", () => zoom(0));
   for (const mode of MODES) $(`tab-${mode}`).addEventListener("click", () => tab(mode));
   $("reload").addEventListener("click", reload);
-  $("choose").addEventListener("click", () => {
-    $("picker").hidden = !$("picker").hidden;
-    $("choose").setAttribute("aria-expanded", String(!$("picker").hidden));
-  });
+  $("choose").addEventListener("click", togglePicker);
   $("uncompare").addEventListener("click", () => go([state.open[0].id]));
   $("help-open").addEventListener("click", () => $("help").showModal());
   // the header's search narrows the home; typed from another view, it shows the home with that query
@@ -563,6 +562,7 @@ function start() {
   });
   $("help-close").addEventListener("click", () => $("help").close());
   document.addEventListener("keydown", keyboard);
+  startShell({ onCompare: togglePicker });
   tooltips();
   window.addEventListener("hashchange", route);
   window.addEventListener("resize", () => state.diagrams.forEach((d) => d.schedule()));

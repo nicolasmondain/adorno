@@ -4,21 +4,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>adorno — run journal</title>
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="data:,">
   <script src="theme.js"></script>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="viewer.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
+  <div class="app">
+  <div class="side-frame">
+    <div class="window-bar">
+      <a href="#" id="home" class="wordmark">adorno</a>
+      <button id="sidebar-toggle" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Sidebar" aria-expanded="true"
+        aria-controls="sidebar" data-tip="Hide the sidebar" data-icon="panel-left"></button>
+      <button id="go-back" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Back" data-tip="Back" data-icon="chevron-left"></button>
+      <button id="go-forward" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Forward" data-tip="Forward" data-icon="chevron-right"></button>
+    </div>
+    <nav class="app-rail" aria-label="Views">
+      <a href="#" id="to-runs" class="app-rail-item" aria-label="Runs" data-tip="Runs" data-icon="history"><span class="app-rail-dot" hidden></span></a>
+      <a href="#memory" id="to-memory" class="app-rail-item" aria-label="Memory" data-tip="Memory" data-icon="library"></a>
+      <button id="rail-compare" type="button" class="app-rail-item" aria-label="Compare" aria-disabled="true" data-tip="Compare (open a run first)"
+        data-icon="git-compare"></button>
+    </nav>
+    <aside id="sidebar" class="sidebar" aria-label="Sidebar"></aside>
+  </div>
+
+  <div class="app-main">
   <header class="top">
-    <img class="logo" src="icon.svg" alt="adorno icon" width="28" height="28">
-    <h1><a href="#" id="home">adorno</a> <span>journal</span></h1>
-    <nav aria-label="Views"><a href="#" id="to-runs" class="chip">Runs</a> <a href="#memory" id="to-memory" class="chip">Memory</a></nav>
-    <div class="search" role="search">
-      <svg class="search-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-        <circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path>
-      </svg>
+    <div class="search" role="search" data-icon="search">
       <input type="search" id="search" class="input" autocomplete="off" placeholder="Find a run, a PR, an agent, a repo…"
         aria-label="Find a run, a PR, an agent, a repo" aria-keyshortcuts="Control+K Meta+K">
       <kbd aria-hidden="true">⌘K</kbd>
@@ -86,6 +99,8 @@
       <p id="live" class="sr" aria-live="polite"></p>
     </section>
   </main>
+  </div>
+  </div>
 
   <dialog id="help" aria-label="Keyboard shortcuts">
     <h2>Keyboard</h2>

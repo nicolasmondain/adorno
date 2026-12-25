@@ -172,6 +172,12 @@
   --rule-heavy: 2px;
   --head-w: 200px;
   --panel-w: 380px;
+  /* the frame (the mockups' sizes): window bar, rail, sidebar, the sidebar's column once folded, a rail button's corners */
+  --bar-h: 40px;
+  --rail-w: 52px;
+  --sidebar-w: 252px;
+  --folded-w: 108px;
+  --rail-corner: 10px;
 }
 :root[data-color-mode="light"] {
   --focus: var(--color-muted);   /* the light --color-focus-ring (black at 40 %) gives 2.8:1 on the canvas */

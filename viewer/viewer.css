@@ -127,14 +127,45 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 .panel-action:hover { background: var(--color-floor-hover); color: var(--color-ink); }
 .panel-action:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* The frame: on the left the window bar over the rail and the sidebar, held in the window while the page scrolls; the
+   main column beside it. */
+.app { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100vh; }
+.side-frame {
+  position: sticky; top: 0; align-self: start; height: 100vh; display: grid;
+  grid-template-columns: var(--rail-w) var(--sidebar-w); grid-template-rows: var(--bar-h) minmax(0, 1fr); background: var(--color-floor);
+}
+.app.folded .side-frame { grid-template-columns: var(--rail-w) var(--folded-w); }
+.app-main { min-width: 0; background: var(--color-canvas); }
+.window-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: var(--rule) solid var(--color-hairline-soft); }
+.window-bar .btn, .window-bar .btn[aria-expanded="true"] { background: transparent; color: var(--color-muted); }
+.window-bar .btn:hover { background: var(--color-floor-hover); color: var(--color-ink); }
+.wordmark { padding: 0 6px 0 4px; color: var(--color-ink); font-weight: 600; letter-spacing: -0.01em; text-decoration: none; }
+/* the rail: one 36 px square per view, the current one on the selected fill with a 3 px ink marker at its left */
+.app-rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0 12px; }
+.app-rail-item {
+  position: relative; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0;
+  border-radius: var(--rail-corner); background: transparent; color: var(--color-muted);
+}
+.app-rail-item:hover { background: var(--color-floor-hover); color: var(--color-ink); }
+.app-rail-item[aria-current="page"] { background: var(--color-selected); color: var(--color-ink); }
+.app-rail-item[aria-current="page"]::before {
+  content: ""; position: absolute; left: -8px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--color-ink);
+}
+.app-rail-item[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.app-rail-item[aria-disabled="true"]:hover { background: transparent; color: var(--color-muted); }
+/* attention: a pink dot, ringed with the rail's floor; the link's name says it too */
+.app-rail-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--color-primary); box-shadow: 0 0 0 2px var(--color-floor); }
+.sidebar { display: flex; flex-direction: column; overflow: hidden; border-right: var(--rule) solid var(--color-hairline-soft);
+  border-radius: var(--radius-card) 0 0 0; background: var(--color-surface-soft); }
+@media (forced-colors: active) {
+  .app-rail-item[aria-current="page"] { outline: var(--rule-heavy) solid var(--forced-mark); }
+  .app-rail-dot { forced-color-adjust: none; background: var(--forced-mark); }
+}
+
 .top {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);
   padding: 10px var(--space-3); border-bottom: var(--rule) solid var(--color-hairline); background: var(--color-surface);
 }
-.logo { display: block; width: 28px; height: 28px; }
-.top h1 { margin: 0; font-size: var(--text-h2-size); font-weight: 600; white-space: nowrap; }
-.top h1 a { color: inherit; text-decoration: none; }
-.top h1 span { color: var(--color-attention-ink); }
 #status { margin: 0; color: var(--color-muted); }
 #status:empty { position: absolute; }   /* rendered, so its live region stays in the tree; out of the flow: no gap in the header */
 /* the open runs whose last event is under an hour old: a dot, then their count */
@@ -145,15 +176,10 @@ main { padding: var(--space-3); }
 /* the inspector is beside the page, its header included, never over it */
 body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: var(--panel-w); }
 
-/* the header's views: two chips, the current one filled */
-.top nav { display: flex; gap: 6px; }
-.top nav a { text-decoration: none; padding: 2px 12px; border: var(--rule) solid var(--edge); background: var(--color-surface); color: var(--color-ink); }
-.top nav a:hover { background: var(--color-floor-hover); }
-.top nav a[aria-current="page"]:hover { background: var(--color-ink); }
 /* the header's search: the home's runs, from any view */
 .search { position: relative; flex: 1 1 300px; min-width: 0; display: flex; align-items: center; }
 .search input { width: 100%; padding-left: 34px; padding-right: 44px; }
-.search-icon { position: absolute; left: 11px; fill: none; stroke: var(--color-muted); stroke-width: 1.5; stroke-linecap: round; pointer-events: none; }
+.search > .icon { position: absolute; left: 11px; color: var(--color-muted); pointer-events: none; }
 .search kbd { position: absolute; right: 10px; font-family: var(--font-mono); font-size: var(--text-caption-size); color: var(--color-muted); pointer-events: none; }
 
 /* the home: what needs you, today's figures, workflow chips, then the runs by day */
@@ -204,7 +230,7 @@ body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { p
 .day-toggle:hover .count { color: inherit; }
 .home-runs thead th { border-bottom-color: var(--color-hairline); color: var(--color-muted); }
 /* one table per day: fixed widths keep the columns lined up from day to day; the workflow takes what is left, so
-   under 960 px, where that is under 120 px, the rows stack (below) */
+   under a main column of 960 px, where that is under 120 px, the rows stack (below) */
 .home-runs { table-layout: fixed; border-collapse: separate; border-spacing: 0; overflow: clip;
   background: var(--color-surface); border-radius: var(--radius-card); box-shadow: var(--shadow-card-edge); }
 .home-runs th:first-child, .home-runs td:first-child { padding-left: 12px; }
@@ -563,7 +589,8 @@ button.sq:hover { border-color: var(--color-ink); }
   .agent-bar { fill: var(--forced-bg); stroke: var(--forced-ink); }
 }
 
-@media (max-width: 960px) {
+/* 1264 px: a main column of 960 px beside the rail and the sidebar (--rail-w + --sidebar-w) */
+@media (max-width: 1264px) {
   .home-runs thead { display: none; }
   .home-runs tr { display: block; padding: 6px 0; border-bottom: var(--rule) solid var(--color-hairline); }
   .home-runs td { display: inline-block; border: 0; padding: 0 8px 0 0; }
@@ -571,6 +598,13 @@ button.sq:hover { border-color: var(--color-ink); }
 }
 @media (max-width: 720px) {
   :root { --head-w: 110px; }
+  /* one column: the window bar and the rail in one row above the page, the sidebar left out (the drawer is to come) */
+  .app { display: block; min-height: 0; }
+  .side-frame { position: static; height: auto; display: flex; align-items: center; border-bottom: var(--rule) solid var(--color-hairline-soft); }
+  .window-bar { border: 0; }
+  .app-rail { flex-direction: row; padding: 0 8px; }
+  .app-rail-item[aria-current="page"]::before { left: 8px; right: 8px; top: auto; bottom: -2px; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
+  .sidebar, #sidebar-toggle { display: none; }
   .flag { white-space: normal; }
   .listing th, .listing td { padding-right: 6px; }
   body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: 0; padding-bottom: 45vh; }

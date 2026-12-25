@@ -20,7 +20,7 @@ ko() { fail=$((fail + 1)); printf '  FAIL %s\n' "$1"; [ -z "${2:-}" ] || printf 
 
 echo "the viewer's files"
 V="$ROOT/viewer"
-for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js theme.js story.js triage.js icons.js THIRD_PARTY_NOTICES.md fonts/inter-latin-wght-normal.woff2 fonts/OFL.txt; do
+for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.js home.js theme.js story.js triage.js icons.js shell.js THIRD_PARTY_NOTICES.md fonts/inter-latin-wght-normal.woff2 fonts/OFL.txt; do
   [ -s "$V/$f" ] && ok "viewer/$f" || ko "viewer/$f is missing"
 done
 [ -s "$V/memory.js" ] && ok "viewer/memory.js, the memory view" || ko "viewer/memory.js is missing"
@@ -63,6 +63,9 @@ found="$(grep -n -E 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|\bev
 [ -z "$found" ] && ok "what a journal holds is never parsed as markup" || ko "markup built from text" "$found"
 found="$(grep -n -E '<script(>| [^>]*[^c]>)|<style|\son[a-z]+=|\sstyle=' "$V"/index.html | grep -v -E 'src="(app|theme)\.js"' || true)"
 [ -z "$found" ] && ok "no inline script nor style: the content policy holds" || ko "inline script or style" "$found"
+found="$(grep -n -i -E '<svg|<img|icon\.svg' "$V"/index.html || true)"
+[ -z "$found" ] && grep -q '<link rel="icon" href="data:,">' "$V"/index.html \
+  && ok "the page holds no image and no SVG markup, its icon empty data" || ko "an image, SVG markup or an icon in index.html" "$found"
 
 echo "the journals"
 RUNS="$TMP/runs"; FIX="$ROOT/tests/fixtures/journal"

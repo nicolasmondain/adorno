@@ -91,6 +91,10 @@ DRAWN_STORY = """(ss) => ss.map((s) => [s.querySelector('h3 span').textContent,
     [...s.querySelectorAll('.story-lines > li:not(.more)')].map((l) => l.dataset.i !== undefined ? ['e', +l.dataset.i] : ['r', l.querySelector('time').textContent]),
     s.querySelector('.story-lines > .more')?.textContent ?? null])"""
 
+# a token's computed value, for a property: what a computed style is compared with
+TOKEN = """(name, prop = 'color') => { const probe = document.createElement('i'); document.body.append(probe);
+    probe.style[prop] = `var(${name})`; const out = getComputedStyle(probe)[prop]; probe.remove(); return out; }"""
+
 
 def main(argv):
     if argv == ["--install"]:
@@ -171,15 +175,79 @@ def main(argv):
         page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home.png"), full_page=True)
         toggles = page.locator(".day-toggle")
         days = toggles.evaluate_all("(ts) => ts.map((t) => [t.textContent, t.getAttribute('aria-expanded'), t.querySelector('.count').textContent])")
-        check("the header's nav says the runs are the page shown",
+        check("the rail says the runs are the page shown",
               page.locator("#to-runs").get_attribute("aria-current") == "page" and page.locator("#to-memory").get_attribute("aria-current") is None)
-        check("the header holds the name, the Runs and Memory chips, the search with its ⌘K and the runs live; the page body no search",
-              page.locator("header.top h1").inner_text() == "adorno journal"
-              and page.locator("header.top nav a.chip").all_inner_texts() == ["Runs", "Memory"]
+        names = "(bs) => bs.map((b) => [b.getAttribute('aria-label'), b.querySelector(':scope > svg.icon') !== null])"
+        check("the window bar holds the plain wordmark, the sidebar toggle, back and forward; the header the search with its ⌘K and "
+              "the runs live; the page body no search",
+              page.locator(".window-bar > a#home.wordmark").inner_text() == "adorno"
+              and page.locator(".window-bar button").evaluate_all(names) == [["Sidebar", True], ["Back", True], ["Forward", True]]
               and page.locator("header.top #search").count() == 1 and page.locator("header.top .search kbd").inner_text() == "⌘K"
+              and page.locator("header.top .search > svg.icon").count() == 1
               and page.locator("main #search, main [role=search]").count() == 0
               and page.locator("#running").inner_text() == "1 run live",
               page.locator("#running").inner_text())
+        frame = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+            const [bar, rail, side, main] = ['.window-bar', '.app-rail', '.sidebar', '.app-main'].map(r);
+            return [bar.height, rail.width, side.width, bar.width, rail.top - bar.bottom, side.top - bar.bottom, main.left - side.right]; }""")
+        check("the frame: a 40 px window bar over a 52 px rail and a 252 px sidebar, the main column beside them",
+              all(abs(got - want) <= 1 for got, want in zip(frame, [40, 52, 252, 304, 0, 0, 0])), str(frame))
+        rail = page.locator(".app-rail .app-rail-item").evaluate_all("""(is) => is.map((i) => [i.id, i.getAttribute('aria-label').split(',')[0],
+            i.getAttribute('aria-current'), getComputedStyle(i, '::before').width, i.querySelector(':scope > svg.icon')?.getAttribute('width')])""")
+        check("the rail: Runs, Memory and Compare, 18 px icons, the current view with aria-current and its 3 px marker",
+              rail == [["to-runs", "Runs", "page", "3px", "18"], ["to-memory", "Memory", None, "auto", "18"], ["rail-compare", "Compare", None, "auto", "18"]],
+              str(rail))
+        cards = page.locator("#runs .need").count()
+        dot = page.locator("#to-runs .app-rail-dot").evaluate(f"""(d) => [d.checkVisibility(), getComputedStyle(d).backgroundColor === ({TOKEN})('--color-primary', 'backgroundColor'),
+            d.closest('a').getAttribute('aria-label')]""")
+        check("while 'Needs you' holds cards, a pink dot on Runs, and the link's name says how many",
+              cards > 0 and dot == [True, True, f"Runs, {cards} need{'s' if cards == 1 else ''} you"], f"{cards} {dot}")
+        page.route(f"{base}/api/runs", lambda route: route.fulfill(json={**route.fetch().json(), "runs": []}))
+        page.reload()
+        page.wait_for_selector("#runs .empty")
+        check("... and with nothing waiting, no dot, the name 'Runs'",
+              page.locator("#to-runs .app-rail-dot").is_hidden() and page.locator("#to-runs").get_attribute("aria-label") == "Runs")
+        page.unroute(f"{base}/api/runs")
+        page.reload()
+        page.wait_for_selector("#runs .day")
+        page.keyboard.press("Shift")   # a key last, so the focus below is a keyboard one (:focus-visible)
+        tipped = []
+        for item in ("#to-runs", "#to-memory", "#rail-compare", "#sidebar-toggle", "#go-back"):
+            page.focus(item)
+            tipped.append(page.locator("#tooltip").text_content() if page.locator("#tooltip").is_visible() else None)
+        page.evaluate("document.activeElement.blur()")
+        check("each button of the rail and the window bar is reached by the keyboard and shows its tooltip",
+              tipped == ["Runs", "Memory", "Compare (open a run first)", "Hide the sidebar", "Back"], str(tipped))
+        page.focus("#rail-compare")
+        page.keyboard.press("Enter")   # a click waits for a control Playwright reads as disabled: the keyboard presses it
+        check("off a run, Compare is marked disabled and does nothing",
+              page.locator("#rail-compare").get_attribute("aria-disabled") == "true" and page.locator("#picker").is_hidden()
+              and page.locator("#runs").is_visible())
+        page.click("#sidebar-toggle")
+        folded = page.evaluate("""() => [document.getElementById('sidebar-toggle').getAttribute('aria-expanded'),
+            document.getElementById('sidebar').checkVisibility(), document.querySelector('.window-bar').getBoundingClientRect().width,
+            Math.round(document.querySelector('.app-main').getBoundingClientRect().left)]""")
+        page.click("#sidebar-toggle")
+        check("the window bar's toggle folds the sidebar, the main column taking its room, and shows it again",
+              folded == ["false", False, 160, 160] and page.locator("#sidebar").is_visible()
+              and page.locator("#sidebar-toggle").get_attribute("aria-expanded") == "true", str(folded))
+        page.locator(".day.today tr[data-run] a").first.click()
+        page.wait_for_selector("#stage:not([hidden])")
+        opened = page.url
+        page.click("#rail-compare")
+        compare = [page.locator("#rail-compare").get_attribute("aria-disabled"), page.locator("#picker").is_visible(),
+                   page.locator("#choose").get_attribute("aria-expanded"), page.locator("#to-runs").get_attribute("aria-current")]
+        page.click("#rail-compare")
+        check("on a run, the rail keeps Runs marked and Compare opens the runs to compare with, and closes them",
+              compare == ["false", True, "true", "page"] and page.locator("#picker").is_hidden(), str(compare))
+        page.click("#go-back")
+        page.wait_for_selector("#runs:not([hidden])")
+        back = page.locator("#stage").is_hidden()
+        page.click("#go-forward")
+        page.wait_for_selector("#stage:not([hidden])")
+        check("back goes to the home, forward to the run again", back and page.url == opened, page.url)
+        page.goto(base + "/")
+        page.wait_for_selector("#runs .day")
         page.route(f"{base}/api/runs", lambda route: route.fulfill(json={**route.fetch().json(), "now": "2099-01-01T00:00:00Z"}))
         page.reload()
         page.wait_for_selector("#runs .day")
@@ -210,7 +278,7 @@ def main(argv):
         check("... its columns lined up from one day to the next", len(set(lefts)) == 1, str(sorted(set(lefts))))
         # between the phone and the desk: a row still names its workflow on one line, whichever layout draws it (a run
         # with no workflow shows its id, which a table's column may wrap)
-        for width in (760, 800, 961):   # 961: the narrowest window that still draws the table
+        for width in (760, 800, 961, 1265):   # 1265: the narrowest window that still draws the table, beside the rail and the sidebar
             page.set_viewport_size({"width": width, "height": 800})
             rows = page.evaluate("""[...document.querySelectorAll('#runs tr[data-run]')].map((r) => {
               const cell = r.cells[0], link = cell.querySelector('a');
@@ -223,7 +291,7 @@ def main(argv):
             check(f"at {width} px a workflow's link to its run is on one line, in a cell wide enough for it, the row at most 60 px tall",
                   len(named) >= 5 and all(r["lines"] == 1 and r["cell"] >= r["link"] and r["row"] <= 60 for r in named), str(worst))
             check(f"... and at {width} px a row drawn as a table leaves its workflow 120 px, lined up from day to day",
-                  any(r["table"] for r in rows) == (width > 960) and all(not r["table"] or r["cell"] >= 120 for r in rows) and len({r["lefts"] for r in rows if r["table"]}) <= 1, str(worst[1]))
+                  any(r["table"] for r in rows) == (width > 1264) and all(not r["table"] or r["cell"] >= 120 for r in rows) and len({r["lefts"] for r in rows if r["table"]}) <= 1, str(worst[1]))
             check(f"... and at {width} px the page never scrolls sideways",
                   page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
         page.set_viewport_size({"width": 1280, "height": 800})
@@ -875,7 +943,7 @@ def main(argv):
         check("tool calls are drawn in 'everything' only: the tokens and workflow views keep the bars, the arrows and the "
               "singular marks without them (spec criterion 16)",
               tokens_view == workflow_view and tokens_view[0] == 0 and all(tokens_view[1:]), f"{tokens_view} {workflow_view}")
-        for _ in range(4):   # labels of neighbouring steps and gaps now closer than their text
+        for _ in range(2):   # labels of neighbouring steps and gaps now closer than their text (the lanes beside the sidebar)
             page.keyboard.press("-")
         spans = sorted(page.evaluate("[...document.querySelectorAll('.step-label, .gap-label')]"
                                      ".map((t) => { const b = t.getBBox(); return [b.x, b.x + b.width, t.textContent]; })"))
@@ -1070,9 +1138,10 @@ def main(argv):
         began = datetime.fromisoformat(run["t0"].replace("Z", "+00:00")).astimezone(here)
         ended = began + timedelta(milliseconds=run["duration_ms"])
         crumbs = page.locator("header.top #crumbs")
-        check("on a run the header reads 'Runs / <workflow> · <repos>', in place of the views and the search",
+        check("on a run the header reads 'Runs / <workflow> · <repos>', in place of the search; the rail stays, Runs marked",
               crumbs.is_visible() and crumbs.inner_text() == f'Runs / {run["workflow"].removeprefix("workflow:")} · {", ".join(run["repos"])}'
-              and page.locator("header.top nav[aria-label=Views]").is_hidden() and page.locator("header.top .search").is_hidden()
+              and page.locator(".app-rail").is_visible() and page.locator("#to-runs").get_attribute("aria-current") == "page"
+              and page.locator("header.top .search").is_hidden()
               and page.locator("#theme").is_visible(), crumbs.inner_text())
         check("above the content, the run's time range and its id",
               summary.locator(".when").text_content() == f"{began:%Y-%m-%d %H:%M} → {ended:%H:%M} · {run_id}", summary.locator(".when").text_content())
@@ -1089,7 +1158,7 @@ def main(argv):
         check("... its refusals above 0 in the signal colour of the refusal marks", run["guard_denied"] > 0 and signal[0] == signal[1], str(signal))
         crumbs.get_by_role("link", name="Runs").focus()
         page.keyboard.press("Enter")
-        check("... and Enter on 'Runs' goes to the home, the views and the search back in the header",
+        check("... and Enter on 'Runs' goes to the home, the search back in the header",
               *retried(lambda: (expect(page.locator("#runs")).to_be_visible(), expect(crumbs).to_be_hidden(),
                                 expect(page.locator("header.top .search")).to_be_visible(), expect(page.locator("#run-tools")).to_be_hidden())))
         page.goto(f"{base}/#run={run_id}")
@@ -2209,8 +2278,6 @@ def main(argv):
         print("the components")
         parts = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}))
         # a token as the browser computes it for a property, through a probe, for comparing with an element's own value
-        TOKEN = """(name, prop = 'color') => { const probe = document.createElement('i'); document.body.append(probe);
-            probe.style[prop] = `var(${name})`; const out = getComputedStyle(probe)[prop]; probe.remove(); return out; }"""
         # every button of the page whose fill is the brand pink: none, pink marks attention only
         PINK = f"""() => {{ const pink = ({TOKEN})('--color-primary', 'backgroundColor');
             return [...document.querySelectorAll('button')].filter((b) => getComputedStyle(b).backgroundColor === pink).map((b) => b.id || b.className); }}"""
@@ -2346,7 +2413,8 @@ def main(argv):
                 await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished.catch(() => null)));
                 const css = (sel, prop) => getComputedStyle(document.querySelector(sel))[prop];
                 const probe = document.createElement('i'); document.body.append(probe);
-                probe.style.color = 'var(--color-canvas)'; const canvas = getComputedStyle(probe).color; probe.remove();
+                probe.style.color = 'var(--color-canvas)'; const canvas = getComputedStyle(probe).color;
+                probe.style.color = 'var(--color-attention-ink)'; const accent = getComputedStyle(probe).color; probe.remove();
                 const paint = (...cs) => { const x = document.createElement('canvas').getContext('2d');
                     x.canvas.width = x.canvas.height = 1;
                     for (const c of cs) { x.fillStyle = c; x.fillRect(0, 0, 1, 1); }
@@ -2356,7 +2424,7 @@ def main(argv):
                 const ring = css('#search', 'outlineColor');
                 field.blur();
                 const under = { bg: css('body', 'backgroundColor'), card: css('.need', 'backgroundColor') };
-                const over = { ink: css('body', 'color'), soft: css('.kpis dt', 'color'), accent: css('.top h1 span', 'color'),
+                const over = { ink: css('body', 'color'), soft: css('.kpis dt', 'color'), accent,
                                signal: css('.need[data-need=stopped] .need-label', 'color'), edge: css('#search', 'borderTopColor'),
                                chip: css('.chip[aria-pressed=true]', 'backgroundColor'), ring };
                 const out = { canvas: paint(canvas), bg: paint(under.bg), card: paint(under.bg, under.card), css: { ...under, canvas } };
@@ -2401,13 +2469,11 @@ def main(argv):
         check("dark: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(dark))
         check("dark: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(dark))
         check("the signal is not the accent", dark["signal"]["bg"] != dark["accent"]["bg"])
-        logo = themed.locator("header.top > img.logo")
-        check("the header opens on the adorno icon, with a text alternative, loaded from this server",
-              themed.locator("header.top > :first-child").evaluate("(e) => e.matches('img.logo')")
-              and (logo.get_attribute("alt") or "").strip() != "" and logo.get_attribute("src") == "icon.svg"
-              and logo.evaluate("(i) => i.complete && i.naturalWidth > 0"))
-        check("... and it is the page's icon too", themed.evaluate(
-            "[...document.querySelectorAll('link[rel=icon]')].map((l) => l.href)") == [base + "/icon.svg"])
+        check("the window bar opens on the wordmark, plain text; no image in the page",
+              themed.locator(".window-bar > :first-child").evaluate("(e) => e.matches('a.wordmark') && e.textContent === 'adorno' && !e.children.length")
+              and themed.locator("img").count() == 0)
+        check("... and the page's icon is empty data, so the browser asks for none", themed.evaluate(
+            "[...document.querySelectorAll('link[rel=icon]')].map((l) => l.getAttribute('href'))") == ["data:,"])
         toggle.focus()
         themed.keyboard.press("Enter")
         light = colours()
@@ -2454,6 +2520,8 @@ def main(argv):
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))
         check("nothing was asked from another origin", not elsewhere, "; ".join(elsewhere[:3]))
+        iconed = [m for m in methods if m.split("?")[0].endswith(("/icon.svg", "/favicon.ico"))]
+        check("no page asked for /icon.svg nor /favicon.ico", methods and not iconed, "; ".join(iconed[:3]))
         sent = [m for m in methods if not m.startswith("GET ")]
         check("every request of the whole test was a GET: the page never sends anything (C24)", methods and not sent, "; ".join(sent[:3]))
         browser.close()
