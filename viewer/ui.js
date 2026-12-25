@@ -32,7 +32,7 @@ export function renderSummary(root, run) {
 // shortcut: every run is listed, not narrowed, though a folder of a thousand runs outgrows a screenful; narrow it with
 // holds() in PR 2 (feat/viewer-run-lanes), where comparison moves to Lanes
 export function renderPicker(root, runs, compareWith, handlers) {
-  root.replaceChildren(
+  root.replaceChildren(el("h2", { id: "picker-title", class: "picker-title", text: "Compare with another run" }),
     el("table", { class: "runs" },
       el("thead", {}, el("tr", {}, ...["run", "repos", "started", "lasted", "outcome", "agents", "tokens", ""].map((t) => el("th", { text: t, scope: "col" })))),
       el("tbody", {}, ...runs.map((run) => el("tr", { "data-run": run.id },
@@ -45,7 +45,8 @@ export function renderPicker(root, runs, compareWith, handlers) {
         el("td", { text: String(run.agents) }),
         el("td", { text: formatTokens(run.tokens) }),
         el("td", {}, compareWith && compareWith !== run.id
-          ? el("button", { class: "compare", text: "compare", on: { click: () => handlers.onCompare(run.id) } }) : null))))));
+          ? el("button", { class: "compare btn btn-outline btn-xs", on: { click: () => handlers.onCompare(run.id) } }, icon("git-compare", 12), "compare")
+          : null))))));
 }
 
 // The same events as the diagram, as text: one row per event, a button that opens its detail. Returns the rows by
@@ -227,11 +228,11 @@ export function renderDelta(root, a, b) {
     root.replaceChildren();
     return;
   }
-  root.replaceChildren(el("table", { class: "delta" },
+  root.replaceChildren(el("div", { class: "card delta-card" }, el("table", { class: "delta" },
     el("thead", {}, el("tr", {}, ...["", a.workflow || a.id, b.workflow || b.id, "difference"].map((t) => el("th", { text: t, scope: "col" })))),
     el("tbody", {}, ...compareRows(a, b).map(([name, x, y, format]) => el("tr", {},
       el("th", { text: name, scope: "row" }), el("td", { text: format(x) }), el("td", { text: format(y) }),
-      el("td", { text: x === y ? "=" : `${y > x ? "+" : "−"}${format(Math.abs(y - x))}` }))))));
+      el("td", { text: x === y ? "=" : `${y > x ? "+" : "−"}${format(Math.abs(y - x))}` })))))));
 }
 
 export const KEYS = [

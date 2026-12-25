@@ -24,7 +24,7 @@
       <a href="#" id="to-runs" class="app-rail-item" aria-label="Runs" data-tip="Runs" data-icon="history"><span class="app-rail-dot" hidden></span></a>
       <a href="#memory" id="to-memory" class="app-rail-item" aria-label="Memory" data-tip="Memory" data-icon="library"></a>
       <button id="rail-compare" type="button" class="app-rail-item" aria-label="Compare" aria-disabled="true" data-tip="Compare (open a run first)"
-        data-icon="git-compare"></button>
+        aria-expanded="false" aria-controls="picker" data-icon="git-compare"></button>
       <div class="theme-picker">
         <button id="theme-button" type="button" class="app-rail-item" aria-label="Theme" aria-haspopup="menu" aria-expanded="false"
           aria-controls="theme-menu" data-tip="Theme"></button>
@@ -59,8 +59,8 @@
   <header class="top">
     <nav id="crumbs" aria-label="Breadcrumb"></nav>
     <div id="run-tools" role="toolbar" aria-label="Run" hidden>
-      <button id="choose" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="picker">Compare…</button>
-      <button id="uncompare" class="btn btn-ghost btn-sm" hidden>stop comparing</button>
+      <button id="choose" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="picker" data-icon="git-compare">Compare…</button>
+      <button id="uncompare" class="btn btn-ghost btn-sm" data-icon="x" hidden>stop comparing</button>
       <button id="help-open" class="btn btn-ghost btn-icon-sm" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts (?)" data-icon="circle-help"></button>
       <button id="panel-toggle" class="btn btn-ghost btn-icon-sm" type="button" aria-label="Inspector" aria-expanded="false"
         aria-controls="panel" data-tip="Show or hide the inspector" data-icon="panel-right"></button>
@@ -76,7 +76,7 @@
   <main>
     <section id="runs" aria-label="Runs" hidden></section>
 
-    <section id="picker" aria-label="Compare with" hidden></section>
+    <section id="picker" class="card" aria-labelledby="picker-title" hidden></section>
 
     <section id="memory" aria-label="Memory" hidden></section>
 

@@ -383,8 +383,17 @@ thead th { border-bottom: var(--rule) solid var(--color-hairline-strong); font-w
 .tab-strip [role=tab][aria-selected="true"]::after { opacity: 1; }
 .tab-strip [role=tab]:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .note { margin: 0 0 8px; color: var(--color-muted); min-height: 1.4em; }
-.delta { width: auto; margin-bottom: var(--space-3); }
+/* Compare: the runs to compare with, then two runs' differences, each a card above the content */
+#picker { margin: 0 0 var(--space-3); padding: 12px 14px; }
+.picker-title { margin: 0 0 8px; font-size: var(--text-body-size); font-weight: 600; }
+#picker .open { padding: 0; border: 0; background: none; color: var(--color-ink); font-weight: 500; text-align: left; overflow-wrap: anywhere; }
+#picker .open:hover { background: none; text-decoration: underline; }
+#picker td { vertical-align: middle; }
+.delta-card { width: fit-content; max-width: 100%; margin-bottom: var(--space-3); padding: 4px 14px; }
+.delta { width: auto; }
 .delta td, .delta th { padding-right: 24px; }
+.delta tbody tr:last-child > * { border-bottom: 0; }
+.delta td:last-child { font-family: var(--font-mono); font-size: var(--text-caption-size); }
 
 #diagrams { display: grid; gap: var(--space-3); }
 @media (min-width: 1400px) {
@@ -479,9 +488,10 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 /* the text log */
 .log-rows { list-style: none; margin: 0; padding: 0; border-top: var(--rule) solid var(--color-hairline); }
 .log-rows li { border-bottom: var(--rule) solid var(--color-hairline); content-visibility: auto; contain-intrinsic-size: auto 30px; }
-.log-rows button { display: grid; grid-template-columns: 64px minmax(120px, 240px) 1fr; gap: 8px; width: 100%; border: 0; border-radius: 0; background: none; text-align: left; padding: 4px 0 4px 9px; }
+.log-rows button { display: grid; grid-template-columns: 64px minmax(120px, 240px) minmax(0, 1fr); gap: 8px; width: 100%; border: 0; border-radius: 0; background: none; text-align: left; padding: 4px 0 4px 9px; }
 .log-rows button:hover { background: var(--color-floor-hover); }
-.log-rows .who { color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-rows .who, .log-rows time { color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-rows .what { overflow-wrap: anywhere; }
 .log-rows button:hover .who { color: inherit; }
 /* a row clips what it paints outside itself (content-visibility): its focus ring is drawn inside the button */
 .log-rows button:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
@@ -601,6 +611,11 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margi
 dt { color: var(--color-muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top: var(--rule) solid var(--color-hairline); padding-top: 8px; }
+/* a file of the run, as text: mono on the card surface */
+pre.file-view {
+  padding: 10px 12px; border: 0; border-radius: var(--radius-control); background: var(--color-surface-card); color: var(--color-body);
+  font-family: var(--font-mono); font-size: var(--text-caption-size); line-height: var(--text-caption-leading);
+}
 .tokens { width: auto; margin-bottom: var(--space-3); }
 .tokens td { text-align: right; }
 .group, .files ul, .wrote ul { list-style: none; margin: 0; padding: 0; }

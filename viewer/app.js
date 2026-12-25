@@ -116,11 +116,13 @@ function bars(screen, run = null, memory = null) {
   }
 }
 
-// Compare…: the list a run is compared with, shown or hidden.
-function togglePicker() {
-  $("picker").hidden = !$("picker").hidden;
-  $("choose").setAttribute("aria-expanded", String(!$("picker").hidden));
+// The list a run is compared with, shown or hidden: the title bar's Compare… and the rail's Compare both say which.
+function showPicker(open) {
+  $("picker").hidden = !open;
+  for (const id of ["choose", "rail-compare"]) $(id).setAttribute("aria-expanded", String(open));
 }
+
+const togglePicker = () => showPicker($("picker").hidden);
 
 // The list a run is compared with.
 function picker() {
@@ -174,7 +176,7 @@ async function route() {
     railCurrent("to-memory");
     state.open = [];
     $("stage").hidden = true;
-    $("picker").hidden = true;
+    showPicker(false);
     inspect();
     bars("memory");
     try {
@@ -194,7 +196,7 @@ async function route() {
   if (!ids.length) {
     state.open = [];
     $("stage").hidden = true;
-    $("picker").hidden = true;
+    showPicker(false);
     inspect();
     $("runs").hidden = false;
     bars("home");
@@ -221,8 +223,7 @@ async function route() {
 function stage() {
   const [a, b] = state.open;
   state.prefix = tokenPrefix(a);
-  $("picker").hidden = true;
-  $("choose").setAttribute("aria-expanded", "false");
+  showPicker(false);
   $("stage").hidden = false;
   $("diagrams").replaceChildren();
   $("diagrams").classList.toggle("compare", Boolean(b));

@@ -279,9 +279,20 @@ def main(argv):
         page.click("#rail-compare")
         compare = [page.locator("#rail-compare").get_attribute("aria-disabled"), page.locator("#picker").is_visible(),
                    page.locator("#choose").get_attribute("aria-expanded"), page.locator("#to-runs").get_attribute("aria-current")]
+        listing = page.evaluate(f"""() => {{ const p = document.getElementById('picker'), s = getComputedStyle(p), token = {TOKEN};
+            return [document.getElementById('rail-compare').getAttribute('aria-expanded'), document.getElementById('rail-compare').getAttribute('aria-controls'),
+                    p.querySelector('h2')?.textContent, p.getAttribute('aria-labelledby') === p.querySelector('h2')?.id,
+                    s.borderRadius, s.backgroundColor === token('--color-surface', 'backgroundColor'),
+                    [...p.querySelectorAll('button.compare')].every((b) => b.classList.contains('btn-outline') && b.getBoundingClientRect().height === 24
+                                                                         && b.querySelector('svg.icon') !== null)]; }}""")
         page.click("#rail-compare")
         check("on a run, the rail keeps Runs marked and Compare opens the runs to compare with, and closes them",
               compare == ["false", True, "true", "page"] and page.locator("#picker").is_hidden(), str(compare))
+        check("... the rail's Compare saying so too (aria-expanded, aria-controls), then not, with the title bar's Compare…",
+              listing[:2] == ["true", "picker"] and page.get_attribute("#rail-compare", "aria-expanded") == "false"
+              and page.get_attribute("#choose", "aria-expanded") == "false", str(listing))
+        check("... the runs to compare with a card titled 'Compare with another run', each compare an outline button of 24 px with its icon",
+              listing[2:] == ["Compare with another run", True, "12px", True, True], str(listing))
         page.click("#go-back")
         page.wait_for_selector("#runs:not([hidden])")
         back = page.locator("#stage").is_hidden()
@@ -1015,6 +1026,10 @@ def main(argv):
         page.locator("#panel .files button", has_text="plan.md").click()
         page.wait_for_selector("#panel .file-view:not([hidden])")
         check("a file of the run opens as text in the panel", "paginate the teams list" in page.locator("#panel .file-view").text_content())
+        shown_file = page.locator("#panel .file-view").evaluate(f"""(v) => {{ const s = getComputedStyle(v), token = {TOKEN};
+            return [s.backgroundColor === token('--color-surface-card', 'backgroundColor'), s.fontFamily.startsWith('ui-monospace'), s.borderRadius, s.whiteSpace,
+                    v.scrollWidth <= v.clientWidth]; }}""")
+        check("... as mono text on the card surface, wrapped inside the panel, never wider than it", shown_file == [True, True, "8px", "pre-wrap", True], str(shown_file))
         page.keyboard.press("Escape")
         tools = sum(1 for e in run["events"] if e["type"] == "tool.call")
         x_before = page.locator(".t-agent-spawn .shaft").first.get_attribute("x1")
@@ -1027,6 +1042,14 @@ def main(argv):
         page.keyboard.press("1")
         check("the text log has one row per event", *counted(page.locator("#log li"), len(run["events"])))
         check("... and one current row", page.locator("#log li[aria-current]").count() == 1)
+        row_paint = page.evaluate(f"""() => {{ const token = {TOKEN}, row = document.querySelector('#log li[aria-current] > button'), log = document.getElementById('log');
+            const main = document.querySelector('.app-body > main').getBoundingClientRect(), pad = parseFloat(getComputedStyle(document.querySelector('.app-body > main')).paddingLeft);
+            return [getComputedStyle(row).backgroundColor === token('--color-selected', 'backgroundColor'),
+                    getComputedStyle(row.querySelector('time')).fontFamily.startsWith('ui-monospace'),
+                    getComputedStyle(row.querySelector('time')).color === token('--color-muted'),
+                    Math.round(main.right - pad - log.getBoundingClientRect().right), Math.round(log.getBoundingClientRect().left - main.left - pad)]; }}""")
+        check("the raw log on the main's width, its current row on the selected tint, each time in mono and muted",
+              row_paint == [True, True, True, 0, 0], str(row_paint))
         page.focus("#tab-log")
         page.keyboard.press("Space")
         check("Space on a focused tab does not play", stage.get_attribute("data-state") != "playing" and page.locator("#log").is_visible(),
@@ -1110,6 +1133,15 @@ def main(argv):
               and page.locator("#diagrams").is_visible() and page.locator("#uncompare").is_visible(), page.url)
         check("... the comparison table still gives the cache read the run's figures leave out",
               page.locator(".delta tbody th").all_text_contents()[6] == "cache read", str(page.locator(".delta tbody th").all_text_contents()))
+        framed = page.evaluate("""() => { const card = document.querySelector('#delta > .card'), stop = document.getElementById('uncompare');
+            return [card?.contains(document.querySelector('.delta')), card && getComputedStyle(card).borderRadius,
+                    stop.checkVisibility(), stop.querySelector(':scope > svg.icon') !== null, stop.closest('header.top') !== null]; }""")
+        check("... in a card above the lanes; 'stop comparing' in the title bar, with its icon (spec criterion 16)",
+              framed == [True, "12px", True, True, True], str(framed))
+        page.click("#uncompare")
+        check("... which goes back to the first run alone, still on Lanes",
+              *retried(lambda: (expect(page.locator(".diagram")).to_have_count(1), expect(page.locator("#uncompare")).to_be_hidden(),
+                                expect(page.locator("#delta")).to_be_empty(), expect(page).to_have_url(re.compile(rf"#run={run_id}&view=lanes$")))))
         page.keyboard.press("Control+k")
         page.wait_for_selector("#runs:not([hidden])")
         check("Ctrl+K from a run goes back to the home, the focus in its search",
