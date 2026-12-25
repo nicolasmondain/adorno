@@ -361,7 +361,7 @@ status 200 /api/runs -H "Host: localhost:$PORT"
 status 200 /fonts/inter-latin-wght-normal.woff2; [ "$(header content-type)" = "font/woff2" ] && cmp -s "$TMP/body" "$ROOT/viewer/fonts/inter-latin-wght-normal.woff2" \
   && ok "the viewer's Inter, served from viewer/fonts as font/woff2" || ko "the Inter font's type or body"
 for verb in POST PUT DELETE PATCH OPTIONS; do
-  for p in /api/runs "/api/runs/$F1" "/api/runs/$F1/file?path=plan.md" / /icon.svg; do status 405 "$p" -X "$verb"; done
+  for p in /api/runs "/api/runs/$F1" "/api/runs/$F1/file?path=plan.md" / /fonts/inter-latin-wght-normal.woff2; do status 405 "$p" -X "$verb"; done
 done
 get /api/runs -H "Origin: http://evil.test"
 [ -z "$(header access-control-allow-origin)" ] && ok "no CORS header, whoever asks" || ko "CORS header sent"
@@ -387,8 +387,7 @@ status 200 /index.html
 status 200 /a.css; [ "$(header content-type)" = "text/css; charset=utf-8" ] && ok "css" || ko "css type"
 status 200 /app.js; [ "$(header content-type)" = "text/javascript; charset=utf-8" ] && ok "javascript" || ko "js type"
 status 200 /fonts/f.woff2; [ "$(header content-type)" = "font/woff2" ] && ok "fonts" || ko "font type"
-status 200 /icon.svg; [ "$(header content-type)" = "image/svg+xml" ] && cmp -s "$TMP/body" "$ROOT/docs/assets/icon/adorno.svg" \
-  && ok "the adorno icon, served from its one file in docs/" || ko "icon type or body"
+status 404 /icon.svg; status 404 /favicon.ico   # no icon: the page declares an empty one
 for bad in /.env /linked.txt /fonts /fonts/ /../runs/$F1/plan.md /%2e%2e/bin/kit /index.html/ /nope.js; do status 404 "$bad"; done
 
 echo "a run with many idle gaps"
