@@ -214,6 +214,23 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 .side-run .status-dot { margin: 0; }
 .side-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-time { color: var(--color-muted); font-family: var(--font-mono); font-size: var(--text-caption-size); }
+/* the sidebar's two parts (the runs', the memory's), laid out as the sidebar's own children */
+.side-part { display: contents; }
+/* the memory's: the profile files (a row, then a strip of one cell per rule), the most cited rules */
+.side-eyebrow { margin: 10px 6px 6px; color: var(--color-muted); font-family: var(--font-mono); font-size: var(--text-caption-size); font-weight: 400;
+  letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; }
+.side-files { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.side-file, .side-rule { display: flex; width: 100%; min-width: 0; border: 0; border-radius: var(--radius-control); background: transparent;
+  color: var(--color-body); font-size: var(--text-small-size); text-align: left; }
+.side-file { flex-direction: column; gap: 5px; padding: 7px 8px; }
+.side-rule { align-items: center; gap: 8px; height: 28px; padding: 0 8px; }
+.side-file:hover, .side-rule:hover { background: var(--color-floor-hover); }
+.side-file[aria-pressed="true"], .side-rule[aria-expanded="true"] { background: var(--color-selected); color: var(--color-ink); }
+.side-file-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; color: var(--color-ink); }
+.health-strip { display: flex; gap: 2px; width: 100%; height: 8px; overflow: hidden; }
+.health-strip > i { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: var(--color-ink); opacity: 0.55; }
+.health-strip > .loaded { opacity: 0.22; }
+.health-strip > .unloaded { opacity: 0.1; }
 /* the foot: today's usage, a mini bar per day (a day without cost a 1 px rule) */
 .side-foot { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin: 0; padding: 10px 14px;
   border-top: var(--rule) solid var(--color-hairline-soft); color: var(--color-ink); font-weight: 500; }
@@ -223,7 +240,8 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 .side-spent { color: var(--color-muted); font-size: var(--text-small-size); font-weight: 400; font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) {
   .side-bars > i { forced-color-adjust: none; background: var(--forced-ink); }
-  .app-rail-item[aria-current="page"], .side-duo button[aria-pressed="true"], .side-run[aria-current="page"] { outline: var(--rule-heavy) solid var(--forced-mark); }
+  .app-rail-item[aria-current="page"], .side-duo button[aria-pressed="true"], .side-run[aria-current="page"], .side-file[aria-pressed="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
+  .health-strip > i { forced-color-adjust: none; background: var(--forced-ink); }
   .app-rail-dot { forced-color-adjust: none; background: var(--forced-mark); }
 }
 
@@ -624,7 +642,8 @@ pre.file-view {
 #help { padding: var(--space-3) var(--space-5); border: var(--rule) solid var(--color-hairline); border-radius: var(--radius-dialog); box-shadow: var(--shadow-lg); background: var(--color-surface); color: var(--color-ink); }
 #help::backdrop { background: var(--color-overlay); }
 
-/* the memory */
+/* the memory: its tabs' panels in the content column (820 px, centred, as the home) */
+#memory { max-width: var(--content-width); margin: 0 auto; }
 #memory h2 { margin: 0 0 4px; font-size: var(--text-body-size); font-weight: 600; }
 #memory h3 { margin: 0 0 8px; padding-bottom: 4px; border-bottom: var(--rule) solid var(--color-hairline); font-size: var(--text-body-size); font-weight: 600; }
 #memory section { margin-bottom: var(--space-5); }
@@ -642,11 +661,7 @@ pre.file-view {
 .decide-bar .said, .decide-bar #decisions-said { color: var(--color-muted); font-size: var(--text-caption-size); }
 .decide-bar .said { margin-left: auto; }
 .decisions-copy { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-left: auto; }
-/* the inbox on the left, the rules on the right, from 1100 px; one column in that order before */
-@media (min-width: 1100px) {
-  .memory-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-}
-#memory .memory-side section { margin-bottom: var(--space-3); }
+#memory-rules-panel > section { margin-bottom: var(--space-3); }
 /* the learn inbox: one compact card per waiting point, ready ones edged with the success ink */
 .points { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .point { display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; min-width: 0; }

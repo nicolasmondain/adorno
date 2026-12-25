@@ -530,13 +530,13 @@ def main(argv):
               page.locator("#runs .found").text_content() == ""
               and page.locator("tr[data-run]").count() == int(days[0][2].split()[0]), str(page.locator("tr[data-run]").count()))
         page.fill("#search", "")
-        page.goto(base + "/#memory")
-        page.wait_for_selector("#memory tr[data-rule]")
+        page.goto(f"{base}/#run={other_id}")
+        page.wait_for_selector("#story .story-phase")
         page.focus("#search")
         page.keyboard.type(other_id)
         page.wait_for_selector("#runs:not([hidden])")
-        check("typed from the memory, the sidebar's search shows the home with that query, the focus kept in the field",
-              page.locator("#memory").is_hidden() and page.locator("tr[data-run]").count() == 1
+        check("typed from a run, the sidebar's search shows the home with that query, the focus kept in the field",
+              page.locator("#memory").is_hidden() and page.locator("#runs tr[data-run]").count() == 1
               and page.locator("#runs .found").text_content() == f"1 of {len(listed)} runs"
               and page.evaluate("document.activeElement.id") == "search" and page.input_value("#search") == other_id,
               page.locator("#runs .found").text_content())
@@ -623,12 +623,12 @@ def main(argv):
         check("three cards, each one toggle button and no list of runs nor link",
               page.locator(".need").count() == 3 and page.locator(".need > .need-press[aria-pressed=false]").count() == 3
               and page.locator(".needs a, .needs li li").count() == 0)
-        before = page.locator("tr[data-run]").count()
+        before = page.locator("#runs tr[data-run]").count()
         page.focus('.need[data-need="stopped"] .need-press')
         page.keyboard.press("Enter")
         check("Enter on a card presses it, narrows the runs to its own, opens their day and moves the focus to the list",
               card("stopped").locator(".need-press").get_attribute("aria-pressed") == "true"
-              and page.locator("tr[data-run]").evaluate_all("(rs) => rs.map((r) => r.dataset.run)") == [stopped_id]
+              and page.locator("#runs tr[data-run]").evaluate_all("(rs) => rs.map((r) => r.dataset.run)") == [stopped_id]
               and page.locator("#runs .found").text_content() == f"1 of {len(listed)} runs"
               and page.evaluate("document.activeElement.getAttribute('href')") == f"#run={stopped_id}",
               page.locator("#runs .found").text_content())
@@ -636,7 +636,7 @@ def main(argv):
         page.keyboard.press("Enter")
         check("... and pressed again, it clears: every run back, the focus kept on the card",
               card("stopped").locator(".need-press").get_attribute("aria-pressed") == "false"
-              and page.locator("tr[data-run]").count() == before and page.locator("#runs .found").text_content() == ""
+              and page.locator("#runs tr[data-run]").count() == before and page.locator("#runs .found").text_content() == ""
               and page.evaluate("document.activeElement.matches('.need[data-need=stopped] .need-press')"))
         quiet = page.evaluate("""async () => {
             const { renderHome } = await import('/home.js');
@@ -1755,16 +1755,85 @@ def main(argv):
         page.wait_for_selector("#runs .day")
         page.focus("#to-memory")
         page.keyboard.press("Enter")
-        page.wait_for_selector("#memory tr[data-rule]")
+        page.wait_for_selector("#memory li.point")
         check("Enter on the header's memory link opens the view, in place of the runs, its title focused",
               page.locator("#runs").is_hidden() and page.locator("#stage").is_hidden()
               and page.locator("#to-runs").get_attribute("aria-current") is None
               and page.locator("#to-memory").get_attribute("aria-current") == "page"
               and page.evaluate("document.activeElement.matches('#memory h2')"))
-        check("... the title bar reads 'Memory', the status bar its rules and points and where the draft is kept",
-              page.evaluate(CRUMBS) == [["crumb-title", "Memory"]] and page.locator("#run-tools").is_hidden()
+        check("... the title bar reads 'Memory / Inbox', the status bar its rules and points and where the draft is kept",
+              page.evaluate(CRUMBS) == [["crumb", "Memory"], ["crumb", "/"], ["crumb-title", "Inbox"]] and page.locator("#run-tools").is_hidden()
               and page.evaluate(STATUS) == [[f'{len(memory["rules"])} rules · {len(memory["candidates"]["items"])} points'], ["Draft kept in this browser"]],
               f"{page.evaluate(CRUMBS)} {page.evaluate(STATUS)}")
+        print("the memory's sidebar and its tabs")
+        m_items = memory["candidates"]["items"]
+        m_ordered = [c["key"] for c in m_items if c["ready"]] + [c["key"] for c in m_items if not c["ready"]]
+        m_state = lambda r: "cited" if r["cited"]["count"] else "loaded" if r["loaded"]["count"] else "unloaded"
+        m_files = {}
+        for r in memory["rules"]:
+            if r.get("kind") != "repository":
+                m_files.setdefault(r["file"], []).append(r)
+        m_pair = page.locator("#side-for-memory .side-duo button")
+        pair_of = lambda: m_pair.evaluate_all("(bs) => bs.map((b) => [b.textContent, b.getAttribute('aria-pressed'), b.querySelector('svg.icon') !== null])")
+        check("the sidebar is the memory's: 'Memory', 'Inbox · N' pressed beside 'Rules · N', N from /api/memory; the runs' search and list hidden",
+              page.locator("#side-title").inner_text() == "Memory" and page.locator("#sidebar .search").is_hidden() and page.locator("#side-runs").is_hidden()
+              and pair_of() == [[f"Inbox · {len(m_items)}", "true", True], [f"Rules · {len(memory['rules'])}", "false", True]], str(pair_of()))
+        side_files = page.locator("#side-for-memory .side-file").evaluate_all("""(bs) => bs.map((b) => [b.dataset.file,
+            b.querySelector('.side-time').textContent, [...b.querySelectorAll('.health-strip > i')].map((i) => i.className),
+            b.getAttribute('aria-label'), b.getAttribute('aria-pressed'), b.querySelector('.health-strip').getAttribute('aria-hidden')])""")
+        check("... 'Profile files': each profile file with its rule count and a strip of one cell per rule in its state, said in the button's name",
+              side_files == [[f, str(len(of)), [m_state(r) for r in of],
+                              f"{f}, {len(of)} rule{'' if len(of) == 1 else 's'}, {sum(1 for r in of if r['cited']['count'])} cited", "false", "true"]
+                             for f, of in m_files.items()] and len(side_files) == 3, str(side_files))
+        top = [r for r in sorted(memory["rules"], key=lambda r: (-r["cited"]["count"], -r["loaded"]["count"])) if r["cited"]["count"]][:3]
+        side_top = page.locator("#side-for-memory .side-rule").evaluate_all(
+            "(bs) => bs.map((b) => [b.dataset.rule, b.querySelector('.side-label').textContent, b.querySelector('.side-time').textContent])")
+        check("... 'Most cited': the three most cited rules, with their counts", page.locator("#side-for-memory .side-eyebrow").all_inner_texts()
+              == ["PROFILE FILES", "MOST CITED"] and side_top == [[r["id"], r["lead"], f"{r['cited']['count']}×"] for r in top], str(side_top))
+        strip = page.locator("#side-for-memory .side-file .health-strip").first.evaluate("(s) => Math.round(s.getBoundingClientRect().height)")
+        check("... the strip 8 px high", strip == 8, str(strip))
+        tablist = page.locator("#memory-tabs")
+        tabs_of = lambda: tablist.locator("[role=tab]").evaluate_all(
+            "(ts) => ts.map((t) => [t.textContent, t.getAttribute('aria-selected'), t.tabIndex, t.querySelector('svg.icon') !== null, t.getAttribute('aria-controls')])")
+        panels_shown = lambda: [page.locator("#memory-inbox-panel").is_visible(), page.locator("#memory-rules-panel").is_visible()]
+        check("the tab strip: Inbox and Rule health, each with its icon, Inbox selected, its panel shown; no run tab",
+              tablist.is_visible() and tablist.get_attribute("role") == "tablist" and page.locator("#tab-strip").is_hidden()
+              and tabs_of() == [["Inbox", "true", 0, True, "memory-inbox-panel"], ["Rule health", "false", -1, True, "memory-rules-panel"]]
+              and panels_shown() == [True, False], str(tabs_of()))
+        page.focus("#tab-inbox")
+        page.keyboard.press("ArrowRight")
+        check("ArrowRight selects Rule health: its panel, 'Memory / Rules' in the title bar, the sidebar's Rules pressed, the focus on the tab",
+              tabs_of()[1][1:3] == ["true", 0] and panels_shown() == [False, True]
+              and page.evaluate(CRUMBS) == [["crumb", "Memory"], ["crumb", "/"], ["crumb-title", "Rules"]]
+              and [p[1] for p in pair_of()] == ["false", "true"] and page.evaluate("document.activeElement.id") == "tab-rules",
+              f"{tabs_of()} {page.evaluate(CRUMBS)}")
+        cramped = page.locator("#memory section[aria-labelledby=memory-rules] thead th").first.evaluate("(t) => Math.round(t.getBoundingClientRect().width)")
+        check("... the rules by use in the content column, its rule column no longer cramped (at least 280 px at 1280)", cramped >= 280, str(cramped))
+        page.keyboard.press("ArrowLeft")
+        check("... ArrowLeft back to Inbox", tabs_of()[0][1] == "true" and panels_shown() == [True, False]
+              and page.evaluate(CRUMBS)[-1] == ["crumb-title", "Inbox"])
+        m_pair.nth(1).click()
+        by_pair = [tabs_of()[1][1], panels_shown()]
+        m_pair.nth(0).click()
+        check("the sidebar's 'Rules · N' shows the same tab, and 'Inbox · N' the other",
+              by_pair == ["true", [False, True]] and tabs_of()[0][1] == "true" and panels_shown() == [True, False], str(by_pair))
+        narrow_to = next(f for f in m_files if any(c["target"].split("#")[0] == f for c in m_items))
+        page.locator(f'#side-for-memory .side-file[data-file="{narrow_to}"]').click()
+        kept_cards = view.locator("li.point").evaluate_all("(cs) => cs.map((c) => c.dataset.key)")
+        page.click("#tab-rules")
+        kept_groups = view.locator(".rule-file:not([hidden])").evaluate_all("(gs) => gs.map((g) => g.dataset.file)")
+        kept_rows = view.locator("tr[data-rule]:not([hidden])").evaluate_all("(rs) => rs.map((r) => r.dataset.rule)")
+        check(f"a click on a profile file ({narrow_to}) narrows the view to it, pressed: the points landing in it, its group of squares, its rows",
+              page.locator(f'#side-for-memory .side-file[data-file="{narrow_to}"]').get_attribute("aria-pressed") == "true"
+              and kept_cards == [k for k in m_ordered if next(c for c in m_items if c["key"] == k)["target"].split("#")[0] == narrow_to] != []
+              and kept_groups == [narrow_to]
+              and sorted(kept_rows) == sorted(r["id"] for r in m_files[narrow_to]), f"{kept_cards} {kept_groups} {kept_rows}")
+        page.locator(f'#side-for-memory .side-file[data-file="{narrow_to}"]').click()
+        page.click("#tab-inbox")
+        check("... pressed again, everything back",
+              page.locator("#side-for-memory .side-file[aria-pressed=true]").count() == 0
+              and view.locator("li.point").count() == len(m_items) and view.locator("tr[data-rule][hidden], .rule-file[hidden]").count() == 0)
+        page.focus("#memory h2")
         rows = view.locator("tr[data-rule]")
         repo_rules = [r["id"] for r in memory["rules"] if r.get("kind") == "repository"]
         by_usage = [r["id"] for r in sorted(memory["rules"], key=lambda r: (-r["cited"]["count"], -r["loaded"]["count"]))]
@@ -1799,18 +1868,20 @@ def main(argv):
         bar = view.locator(".decide-bar")
         check("a bar above the two columns, before the inbox: '0 decisions drafted', the tally by verb and rule tags, that nothing is"
               " written here, and Copy decisions",
-              bar.evaluate("(b) => b.nextElementSibling.matches('.memory-cols') && b.compareDocumentPosition(document.getElementById('memory-inbox')) === 4")
+              bar.evaluate("(b) => b.nextElementSibling.id === 'memory-inbox-panel' && b.compareDocumentPosition(document.getElementById('memory-inbox')) === 4")
               and bar.get_attribute("role") == "region" and bar.locator(".drafted").text_content() == "0 decisions drafted"
               and bar.locator(".by-verb").text_content() == "0 accept · 0 reject · 0 later · 0 rephrase · 0 rule tags"
               and bar.locator(".said").text_content() == "Nothing is written here: the command shows each diff, then applies."
               and bar.locator("button.copy").text_content() == "Copy decisions", bar.text_content())
-        cols = page.evaluate("""() => ['.inbox', '.memory-side'].map((s) => {
-            const r = document.querySelector('#memory ' + s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })""")
-        check("from 1100 px, two columns: the inbox on the left, the rules beside it, from the same top",
-              cols[0][0] < cols[1][0] and cols[0][1] == cols[1][1], str(cols))
-        right = view.locator(".memory-side > section").evaluate_all("(ss) => ss.map((s) => s.getAttribute('aria-labelledby'))")
-        check("... the rules' column in order: health, the rules, the preview, the draft, the memory files",
-              right == ["memory-health", "memory-rules", "memory-preview", "memory-draft", "memory-files"], str(right))
+        cols = page.evaluate("""() => { const m = document.getElementById('memory').getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect();
+            return [Math.round(m.width), Math.round(m.left - main.left - (main.right - m.right))]; }""")
+        check("the memory in the content column: 820 px, centred in the main area", cols[0] == 820 and abs(cols[1]) <= 1, str(cols))
+        panels = page.evaluate("""() => ['memory-inbox-panel', 'memory-rules-panel'].map((id) =>
+            [...document.getElementById(id).children].map((s) => s.getAttribute('aria-labelledby')))""")
+        check("... the tabs' panels: Inbox holds the inbox; Rule health the health, the rules by use, the memory files",
+              panels == [["memory-inbox"], ["memory-health", "memory-rules", "memory-files"]], str(panels))
+        right = view.locator(".memory-draft > section").evaluate_all("(ss) => ss.map((s) => s.getAttribute('aria-labelledby'))")
+        check("... under both: the preview, then the draft", right == ["memory-preview", "memory-draft"], str(right))
 
         print("the learn inbox")
         waiting = memory["candidates"]["items"]
@@ -1913,6 +1984,7 @@ def main(argv):
         }""")
         check("... one: '1 point waiting'", one == ["1 point waiting", 1], str(one))
         print("rule health")
+        page.click("#tab-rules")
         health = view.locator("section[aria-labelledby=memory-health]")
         w = memory["window"]
         cited_n = sum(1 for r in memory["rules"] if r["cited"]["count"])
@@ -2026,6 +2098,13 @@ def main(argv):
         check("Enter on its row in the most-cited table opens the same panel", *opened(row_pick))
         page.keyboard.press("Escape")
         check("... and Escape gives the focus back to that row", *retried(lambda: expect(row_pick).to_be_focused()))
+        page.locator("#side-for-memory .side-rule").first.click()
+        opened_from_side = retried(lambda: (expect(page.locator("#rule-panel")).to_have_attribute("data-rule", top[0]["id"]),
+                                            expect(page.locator("#side-for-memory .side-rule").first).to_have_attribute("aria-expanded", "true")))
+        page.keyboard.press("Escape")
+        check("the sidebar's most cited rules: one opens its rule's panel; Escape closes it, the focus back on it",
+              opened_from_side[0] and page.locator("#rule-panel").is_hidden()
+              and page.evaluate("document.activeElement.matches('#side-for-memory .side-rule')"), opened_from_side[1])
         never = memory["never_cited"][0]
         view.locator(f'button.sq[data-rule="{never}"]').focus()
         page.keyboard.press("Enter")
@@ -2083,6 +2162,7 @@ def main(argv):
         focused = lambda sel: page.evaluate(f"document.activeElement.matches({sel!r})")
         page.goto(base + "/#memory")
         page.wait_for_selector("#memory li.point .triage", state="attached")
+        page.click("#tab-inbox")
         tri = card("no-any").locator(".triage")
         note, said = tri.locator(".note-field"), tri.locator(".problem")
         check("a card offers accept, reject, later, rephrase as toggle buttons in a labelled group, none pressed, no note field"
@@ -2135,6 +2215,7 @@ def main(argv):
               pressed(tri) == [] and note.input_value() == "" and note.is_hidden() and stored()["points"] == {}
               and focused('li.point[data-key="no-any"] button.verb[value=rephrase]'), str(stored()))
 
+        page.click("#tab-rules")
         rtri = view.locator(f'tr[data-rule="{chosen}"] td.tag .triage')
         rtag, rnote, rsaid = rtri.locator("select.tag"), rtri.locator(".note-field"), rtri.locator(".problem")
         rof = rtri.locator(".of-rule")
@@ -2181,6 +2262,7 @@ def main(argv):
         rtag.select_option("obsolete")
         rnote.focus()
         page.keyboard.type("said twice")
+        page.click("#tab-inbox")
         verb_of(tri, "reject").focus()
         page.keyboard.press("Enter")
         note.focus()
@@ -2272,6 +2354,7 @@ def main(argv):
         check("... a stale choice alone: still nothing to copy", copy.is_disabled() and copy_said.text_content() == "Nothing to copy: no valid choice yet.")
 
         def tag(rule, verb, of=None, text=None):   # the keyboard on the tag is proven once, above
+            page.click("#tab-rules")
             cell = view.locator(f'tr[data-rule="{rule}"] td.tag')
             cell.locator("select.tag").select_option(verb)
             if of:
@@ -2281,6 +2364,7 @@ def main(argv):
                 page.keyboard.type(text)
 
         def pick(key, verb, text=None):
+            page.click("#tab-inbox")
             verb_of(card(key), verb).focus()
             page.keyboard.press("Enter")
             if text:
@@ -2369,8 +2453,10 @@ def main(argv):
               and copy_said.text_content() == "Left out of the copy: 2 with a problem, 3 stale.", repr(again))
 
         def untag(rule):
+            page.click("#tab-rules")
             view.locator(f'tr[data-rule="{rule}"] select.tag').select_option("")
 
+        page.click("#tab-inbox")
         for key in ("no-any", "batch-reads", "page-size", "cursor-tests"):
             card(key).locator('button.verb[aria-pressed="true"]').focus()
             page.keyboard.press("Enter")
@@ -2469,7 +2555,7 @@ def main(argv):
               bands and labels and edged and set(bands) == {system[0]} and set(labels) == {system[1]} and {tuple(e) for e in edged} == {tuple(system)},
               f"{system} {bands} {labels} {edged[:2]}")
         contrast.evaluate("document.activeElement && document.activeElement.blur()")
-        selected = contrast.locator('[role=tab][aria-selected="true"]')
+        selected = contrast.locator('#tab-strip [role=tab][aria-selected="true"]')
         check("in forced colours, the selected view tab keeps a mark",
               selected.count() == 1 and selected.evaluate("(t) => getComputedStyle(t).outlineStyle") != "none")
         contrast.keyboard.press("l")
@@ -2478,7 +2564,8 @@ def main(argv):
         check("in forced colours, where the tint is replaced, the current row of the text log keeps a mark",
               found[0] and current.evaluate("(b) => getComputedStyle(b).outlineStyle") != "none", found[1])
         contrast.goto(f"{base}/#memory")
-        contrast.wait_for_selector("#memory button.sq.loaded")
+        contrast.wait_for_selector("#memory button.sq.loaded", state="attached")
+        contrast.click("#tab-rules")
         for scheme in ("dark", "light"):
             contrast.evaluate(f"document.documentElement.dataset.colorMode = {scheme!r}")
             edges = contrast.locator("#memory .sq.loaded, #memory .sq.unloaded").evaluate_all(
@@ -2494,6 +2581,7 @@ def main(argv):
         check("... a focused square's ring is Highlight, the accent replaced", ring == [True, mark], f"{mark} {ring}")
         square.hover()
         check("... and a hovered one keeps its CanvasText edge", square.evaluate("(s) => getComputedStyle(s).borderTopColor") == system[1])
+        contrast.click("#tab-inbox")
         choice = contrast.locator("#memory li.point").first.locator("button.verb[value=reject]")
         contrast.keyboard.press("Shift")
         choice.focus()
@@ -3131,17 +3219,17 @@ def volume_run(page, base, big):
 
 def volume_memory(page, base):
     page.goto(base + "/#memory")   # a hash change from the run left scrolled down
-    page.wait_for_selector("#memory-health")
+    page.wait_for_selector("#memory-inbox")
     check("from a run scrolled down, the memory opens at its top", page.evaluate("scrollY") == 0, str(page.evaluate("scrollY")))
     check("the memory view opens on the 90 waiting points", page.locator("#memory-inbox").inner_text() == "90 points waiting",
           page.locator("#memory-inbox").inner_text())
-    check("the 'Rule health' heading is inside the viewport", *in_viewport(page.get_by_role("heading", name="Rule health")))
+    check("the 'Rule health' tab is inside the viewport", *in_viewport(page.get_by_role("tab", name="Rule health")))
     copy = page.get_by_role("button", name="Copy decisions")
     check("the sticky bar's Copy decisions button is inside the viewport", *in_viewport(copy))
-    cols = page.evaluate("""() => ['.inbox', '.memory-side'].map((s) => {
-        const r = document.querySelector('#memory ' + s).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.top)]; })""")
-    check("two columns: the inbox on the left, the rules on the right, side by side",
-          cols[0][1] <= cols[1][0] and cols[0][2] == cols[1][2], str(cols))
+    cols = page.evaluate("""() => [document.querySelector('#memory .inbox'), document.getElementById('memory-rules-panel')].map((s) =>
+        [Math.round(s.getBoundingClientRect().width), s.checkVisibility()])""")
+    check("the inbox on the content column's width (820 px), the rules on their own tab, not beside it",
+          cols == [[820, True], [0, False]], str(cols))
     page.evaluate("window.scrollTo(0, 3000)")
     held = page.evaluate("""() => { const b = document.querySelector('#memory .decide-bar').getBoundingClientRect();
         const c = document.querySelector('#memory .decide-bar .copy').getBoundingClientRect();
@@ -3171,6 +3259,7 @@ def volume_memory(page, base):
     first.locator("button.verb[value=accept]").click()
     check("... 'later' shows its note, 'accept' hides it again",
           later and first.locator(".note-field").is_hidden() and first.locator('button.verb[aria-pressed="true"]').text_content() == "accept")
+    page.click("#tab-rules")
     rows = page.locator("#memory tr[data-rule]")
     repo_rules = [r["id"] for r in memory["rules"] if r.get("kind") == "repository"]
     check("the rules table has a 'tag for --review' column, a labelled select in every profile rule's row and none on a repository rule",
@@ -3189,6 +3278,7 @@ def volume_memory(page, base):
     page.locator("#memory .decide-bar .copy", has_text="copied").wait_for()   # wait_for_function evaluates a string: the CSP refuses it
     check("Copy decisions copies the very text of the preview", page.evaluate("navigator.clipboard.readText()") == block.input_value())
 
+    page.click("#tab-inbox")
     more.focus()
     page.keyboard.press("Enter")
     check("Enter on 'Show N more' draws the rest, the focus on the first card it drew",

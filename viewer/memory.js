@@ -1,12 +1,13 @@
-// The owner's memory, as `GET /api/memory` returns it (bin/kit_serve.py › memory_of): a sticky bar with the decisions
-// drafted and "Copy decisions"; then, in two columns from 1100 px, the points waiting for /adorno-profile-learn on the
-// left, and on the right the rules' health, the rules by use (profile and repository rules; each profile rule with its
-// tag for --review), the block as it will be copied, the draft and the memory files; and one rule's side panel (its
-// runs, the candidates that landed on it, where it is). A repository rule has no triage and no private path. It only
-// reads: no control here changes a rule or decides a point, that is done in the command. The triage only fills a draft
-// kept in this browser (triage.js).
+// The owner's memory, as `GET /api/memory` returns it (bin/kit_serve.py › memory_of), in two tabs: the points waiting for
+// /adorno-profile-learn (Inbox), and the rules (Rule health: the rules' health, the rules by use, each profile rule with
+// its tag for --review, the memory files); above them a sticky bar with the decisions drafted and "Copy decisions",
+// under them the block as it will be copied and the draft; one rule's side panel (its runs, the candidates that landed
+// on it, where it is). In the sidebar: the pair Inbox / Rules, the profile files with their rules' health, the most
+// cited rules. A repository rule has no triage and no private path. It only reads: no control here changes a rule or
+// decides a point, that is done in the command. The triage only fills a draft kept in this browser (triage.js).
 
 import { el } from "./dom.js";
+import { icon } from "./icons.js";
 import { formatCount } from "./model.js";
 import { NAMES_A_RULE, NOTE, VERBS, choose, decisions, entries, line, problem, read, write } from "./triage.js";
 import { copyText } from "./ui.js";
@@ -130,7 +131,8 @@ function point(c, decide) {
 const CAP = 20; // points drawn at first, then "Show N more"
 
 // The points waiting for /adorno-profile-learn: the ready ones first (else the server's order), CAP drawn, then
-// "Show N more" for the rest; a kind chip narrows before the cap. Only the drawn cards are in the page.
+// "Show N more" for the rest; a kind chip, or a profile file (the sidebar's: byFile), narrows before the cap. Only the
+// drawn cards are in the page. Returns the section and byFile(file).
 function inbox(queue, decide) {
   const items = queue.items;
   const ordered = [...items.filter((c) => c.ready), ...items.filter((c) => !c.ready)];
@@ -138,9 +140,9 @@ function inbox(queue, decide) {
   for (const c of items) counts.set(c.kind, (counts.get(c.kind) || 0) + 1);
   const list = el("ul", { class: "points", id: "memory-points" });
   const more = el("button", { type: "button", class: "show-more btn btn-outline btn-sm", "aria-controls": "memory-points" });
-  let kind = "";
+  let kind = "", file = "";
   const draw = (all) => {
-    const of = ordered.filter((c) => !kind || c.kind === kind);
+    const of = ordered.filter((c) => (!kind || c.kind === kind) && (!file || c.target.split("#")[0] === file));
     const shown = all ? of : of.slice(0, CAP);
     list.replaceChildren(...shown.map((c) => point(c, decide)));
     more.hidden = shown.length === of.length;
@@ -163,7 +165,11 @@ function inbox(queue, decide) {
     chips.push(b);
     return b;
   };
-  return el("section", { class: "inbox", "aria-labelledby": "memory-inbox" },
+  const byFile = (f) => {
+    file = f;
+    draw(false);
+  };
+  return [el("section", { class: "inbox", "aria-labelledby": "memory-inbox" },
     el("h3", { id: "memory-inbox", text: `${items.length} ${items.length === 1 ? "point" : "points"} waiting` }),
     el("p", { class: "note", text: "Noted by adorno-learn, not yet in the profile." }),
     items.length === 0 ? el("p", { class: "empty", text: "No point waits: adorno-learn has nothing new to propose." }) : null,
@@ -173,7 +179,7 @@ function inbox(queue, decide) {
     items.length ? more : null,
     el("p", { class: "command" }, "Decide them in the command ", el("code", { text: queue.command }), " ",
       el("button", { class: "copy btn btn-ghost btn-xs", text: "copy",
-        on: { click: (e) => copyText(queue.command, e.target, (b) => { b.textContent = "copy refused: select the command"; }) } })));
+        on: { click: (e) => copyText(queue.command, e.target, (b) => { b.textContent = "copy refused: select the command"; }) } }))), byFile];
 }
 
 // A rule's state over the window: cited, loaded (its file was loaded) but not cited, or not loaded at all.
@@ -199,6 +205,36 @@ function health(rules, w, opener) {
       el("ul", { class: "squares" }, ...of.map(square)))),
     w.runs_with_rules < w.runs ? el("p", { class: "filling", text: `Measure still filling: citations recorded in ${w.runs_with_rules} of ${plural(w.runs, "run")}. `
       + "\u201cNever cited\u201d means \u201cnot measured yet\u201d for most rules." }) : null);
+}
+
+const TOP = 3; // the most cited rules the sidebar lists
+
+// The memory's sidebar: the pair Inbox · N / Rules · N (onTab(tab)); the profile files, each its rule count and a strip of
+// one cell per rule in its state (the health tab's three, said in the button's name), a toggle that narrows the view to
+// that file (narrow(file)); the TOP most cited rules with their counts, each opening its panel. Returns its parts and
+// the pair's buttons.
+// shortcut: one cell per rule in a 230 px strip, the cells past about 70 rules in a file are clipped; draw the strip as
+// proportions when a profile file holds that many
+function sidebar(memory, profile, opener, onTab, narrow) {
+  const pair = [["inbox", `Inbox · ${memory.candidates.items.length}`, "circle-alert"], ["rules", `Rules · ${memory.rules.length}`, "library"]]
+    .map(([tab, text, glyph]) => el("button", { type: "button", "data-tab": tab, "aria-pressed": "false", "aria-controls": `memory-${tab}-panel`,
+      on: { click: () => onTab(tab) } }, icon(glyph, 14), text));
+  const files = [...Map.groupBy(profile.rules, (r) => r.file)].map(([file, of]) => el("li", {}, el("button", {
+    type: "button", class: "side-file", "data-file": file, "aria-pressed": "false",
+    "aria-label": `${file}, ${plural(of.length, "rule")}, ${of.filter((r) => r.cited.count).length} cited`, on: { click: () => narrow(file) },
+  }, el("span", { class: "side-file-row" }, icon("file", 14), el("span", { class: "side-label", text: file }), el("span", { class: "side-time", text: String(of.length) })),
+  el("span", { class: "health-strip", "aria-hidden": "true" }, ...of.map((r) => el("i", { class: stateOf(r)[0] }))))));
+  const top = byUsage(memory.rules).filter((r) => r.cited.count).slice(0, TOP);
+  return [[
+    el("div", { class: "side-duo", role: "group", "aria-label": "Show" }, ...pair),
+    el("div", { class: "side-list" },
+      files.length ? el("h3", { class: "side-eyebrow", text: "Profile files" }) : null,
+      files.length ? el("ul", { class: "side-files" }, ...files) : null,
+      top.length ? el("h3", { class: "side-eyebrow", text: "Most cited" }) : null,
+      top.length ? el("ul", { class: "side-files" }, ...top.map((r) => el("li", {}, opener(el("button", {
+        type: "button", class: "side-rule", "data-rule": r.id, "aria-label": `${r.lead}, cited ${r.cited.count} times`,
+      }, el("span", { class: "side-label", text: r.lead }), el("span", { class: "side-time", text: `${r.cited.count}×` })))))) : null),
+  ].filter(Boolean), pair];
 }
 
 // A rule's side panel: the runs that cited it (each a link to its replay), the candidates that landed on it, and where
@@ -259,10 +295,11 @@ function preview(text, count, block) {
     count ? null : el("p", { class: "empty", text: "Nothing yet: choose for a point, or tag a rule in the table." })];
 }
 
-// Fills `root` from the memory, `rule`'s panel open if the profile holds it. A rule's square or row opens its panel and
-// the hash names it (#memory&rule=<id>, as Story's "Rules cited" links); closing it gives the focus back to its opener.
-// Returns the closing, for Escape.
-export function renderMemory(root, memory, rule) {
+// Fills `root` from the memory, on its tab (`tab`: "inbox" or "rules"), `rule`'s panel open if the profile holds it, and
+// `side` (the sidebar's memory part) when given; onTab(tab): the sidebar's pair asking for a tab. A rule's square, row
+// or sidebar entry opens its panel and the hash names it (#memory&rule=<id>, as Story's "Rules cited" links); closing it
+// gives the focus back to its opener. Returns { close, show }: the closing, for Escape; show(tab), the tab shown.
+export function renderMemory(root, memory, rule, { side = null, tab = "inbox", onTab = () => {} } = {}) {
   const w = memory.window;
   const never = new Set(memory.never_cited);
   const rules = byUsage(memory.rules);
@@ -353,33 +390,52 @@ export function renderMemory(root, memory, rule) {
       tags.get(r.id));
   });
 
+  const [inboxBox, byFile] = inbox(memory.candidates, (c) => pointChoice(c, draft.points[c.key], save("point", c.key)));
+  const inboxPanel = el("div", { id: "memory-inbox-panel", role: "tabpanel", "aria-labelledby": "tab-inbox" }, inboxBox);
+  const rulesPanel = el("div", { id: "memory-rules-panel", role: "tabpanel", "aria-labelledby": "tab-rules" },
+    rules.length ? health(memory.rules, w, opener) : null,
+    el("section", { "aria-labelledby": "memory-rules" },
+      el("h3", { id: "memory-rules", text: "Rules by use" }),
+      !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." }) : null,
+      rules.length ? table(["rule", "cited", "loaded", "ratio", "tag for --review"], rows)
+        : memory.profile && el("p", { class: "empty", text: "The profile holds no rule." }),
+      memory.unknown.length ? el("p", { class: "note" }, "Cited, but no longer in the profile (a reworded lead changes its id): ",
+        ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
+    el("section", { "aria-labelledby": "memory-files" },
+      el("h3", { id: "memory-files", text: "Memory files" }),
+      memory.files.length === 0 ? el("p", { class: "empty", text: "No profile, voice or auto-memory file found." }) : null,
+      ...[...Map.groupBy(memory.files, (f) => f.kind)].map(([kind, of]) => el("div", { class: "file-kind" },
+        el("h4", {}, kind, " ", el("span", { class: "count", text: String(of.length) })),
+        table(["file", "size", "changed", "loaded"], of.map((f) => el("tr", { "data-kind": f.kind },
+          el("td", {}, el("code", { text: f.name })), el("td", { text: `${formatCount(f.size)} B` }),
+          el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))))));
+
+  // the sidebar's file narrows the inbox (a point landing in that file), the health's groups and the table's rows;
+  // pressing the pressed one gives everything back
+  let narrowed = "";
+  const narrow = (file) => {
+    narrowed = narrowed === file ? "" : file;
+    for (const b of side?.querySelectorAll(".side-file") || []) b.setAttribute("aria-pressed", String(b.dataset.file === narrowed));
+    byFile(narrowed);
+    for (const g of rulesPanel.querySelectorAll(".rule-file")) g.hidden = Boolean(narrowed) && g.dataset.file !== narrowed;
+    for (const row of rows) row.hidden = Boolean(narrowed) && byId.get(row.dataset.rule).file !== narrowed;
+  };
+  const [sideParts, pair] = sidebar(memory, profile, opener, onTab, narrow);
+  side?.replaceChildren(...sideParts);
+  const show = (name) => {
+    inboxPanel.hidden = name !== "inbox";
+    rulesPanel.hidden = name !== "rules";
+    for (const b of pair) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
+  };
+  show(tab);
+
   root.replaceChildren(
     el("h2", { text: "Memory", tabindex: "-1" }),
     el("p", { class: "note" }, `Read only. ${counted}`,
       memory.bad_lines ? ` ${memory.bad_lines} unreadable line(s) of the journals were skipped.` : ""),
-    decided,
-    el("div", { class: "memory-cols" },
-      inbox(memory.candidates, (c) => pointChoice(c, draft.points[c.key], save("point", c.key))),
-      el("div", { class: "memory-side" },
-        rules.length ? health(memory.rules, w, opener) : null,
-        el("section", { "aria-labelledby": "memory-rules" },
-          el("h3", { id: "memory-rules", text: "Most cited" }),
-          !memory.profile ? el("p", { class: "empty", text: "No profile found where kit serve reads it (--profile): set one up with /adorno-setup profile." }) : null,
-          rules.length ? table(["rule", "cited", "loaded", "ratio", "tag for --review"], rows)
-            : memory.profile && el("p", { class: "empty", text: "The profile holds no rule." }),
-          memory.unknown.length ? el("p", { class: "note" }, "Cited, but no longer in the profile (a reworded lead changes its id): ",
-            ...memory.unknown.flatMap((id, i) => [i ? ", " : "", el("code", { text: id })])) : null),
-        shown,
-        box,
-        el("section", { "aria-labelledby": "memory-files" },
-          el("h3", { id: "memory-files", text: "Memory files" }),
-          memory.files.length === 0 ? el("p", { class: "empty", text: "No profile, voice or auto-memory file found." }) : null,
-          ...[...Map.groupBy(memory.files, (f) => f.kind)].map(([kind, of]) => el("div", { class: "file-kind" },
-            el("h4", {}, kind, " ", el("span", { class: "count", text: String(of.length) })),
-            table(["file", "size", "changed", "loaded"], of.map((f) => el("tr", { "data-kind": f.kind },
-              el("td", {}, el("code", { text: f.name })), el("td", { text: `${formatCount(f.size)} B` }),
-              el("td", { text: day(f.modified) }), el("td", { text: String(f.loaded.count) }))))))))),
+    decided, inboxPanel, rulesPanel,
+    el("div", { class: "memory-draft" }, shown, box),
     panel);
   if (byId.has(rule)) open(byId.get(rule), rows.find((row) => row.dataset.rule === rule).querySelector(".pick"));
-  return close;
+  return { close, show };
 }

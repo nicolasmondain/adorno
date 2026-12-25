@@ -6,7 +6,7 @@ import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, formatUsd, liveness, needsYou, runTitle, splitRecent, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome, todayUsage } from "./home.js";
 import { renderMemory } from "./memory.js";
-import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, setSidebar, startShell, statusBar, titleBar } from "./shell.js";
+import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, setSidebar, sidebarFor, startShell, statusBar, titleBar } from "./shell.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
@@ -15,6 +15,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const wide = matchMedia("(min-width: 1100px)");   // room for the inspector as a card beside Story and the lanes
 const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead at most this often
 const MODES = ["story", "lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
+const MEMORY_TABS = { inbox: "Inbox", rules: "Rules" }; // the memory's tabs, in their order, and their name in the title bar
 
 const state = {
   runs: [],        // the list (GET /api/runs)
@@ -40,7 +41,8 @@ const state = {
   before: 0,
   detail: false,   // the inspector shows a selection, not the run
   focusBack: null,
-  closeRule: null, // closes the memory's rule panel (renderMemory gives it), for Escape
+  memoryTab: "inbox", // the memory's tab, kept while the page is open
+  memory: null,    // the memory view's { close, show } (renderMemory gives it): Escape closes its rule panel
 };
 
 async function api(path) {
@@ -98,13 +100,15 @@ function chooseSidebar(open) {
 // The title bar and the status bar of what the window shows: "home", "memory" (with its data, once read) or a run.
 function bars(screen, run = null, memory = null) {
   sidebar();
+  sidebarFor(screen === "memory" ? "memory" : "runs");
   $("run-tools").hidden = !run;
   $("tab-strip").hidden = !run;   // a run's tabs: Story, Lanes, Raw log
+  $("memory-tabs").hidden = screen !== "memory";   // the memory's: Inbox, Rule health
   if (screen === "home") {
     titleBar(["Runs"], "Today");
     statusBar([`${splitRecent(state.runs, state.now).recent.length} runs · 7 days`], [location.host]);
   } else if (screen === "memory") {
-    titleBar([], "Memory");
+    titleBar(["Memory"], MEMORY_TABS[state.memoryTab]);
     statusBar(memory ? [`${memory.rules.length} rules · ${memory.candidates?.items?.length ?? 0} points`] : [], ["Draft kept in this browser"]);
   } else {
     const delegations = run.events.filter((e) => e.type === "agent.spawn").length;
@@ -114,6 +118,17 @@ function bars(screen, run = null, memory = null) {
         run.usd === null || run.usd === undefined ? null : formatUsd(run.usd)]);
     $("uncompare").hidden = state.open.length < 2;
   }
+}
+
+// The memory's tab, chosen by its tab strip or the sidebar's pair: the tab selected, the title bar naming it, its panel shown.
+function memoryTab(name) {
+  state.memoryTab = name;
+  for (const tab of Object.keys(MEMORY_TABS)) {
+    $(`tab-${tab}`).setAttribute("aria-selected", String(tab === name));
+    $(`tab-${tab}`).tabIndex = tab === name ? 0 : -1;
+  }
+  titleBar(["Memory"], MEMORY_TABS[name]);
+  state.memory?.show(name);
 }
 
 // The list a run is compared with, shown or hidden: the title bar's Compare… and the rail's Compare both say which.
@@ -179,9 +194,11 @@ async function route() {
     showPicker(false);
     inspect();
     bars("memory");
+    if (params.has("rule")) state.memoryTab = "rules";   // the rule's row is there, to give the focus back to
+    memoryTab(state.memoryTab);
     try {
       const memory = await (await api("/api/memory")).json();
-      state.closeRule = renderMemory($("memory"), memory, params.get("rule"));
+      state.memory = renderMemory($("memory"), memory, params.get("rule"), { side: $("side-for-memory"), tab: state.memoryTab, onTab: memoryTab });
       bars("memory", null, memory);
       say("");
     } catch (error) {
@@ -555,7 +572,7 @@ function keyboard(event) {
   const typing = event.target.closest("input, select, textarea, dialog");
   if (event.key === "Escape") {
     closePanel();
-    if (!$("memory").hidden) state.closeRule?.();
+    if (!$("memory").hidden) state.memory?.close();
     return;
   }
   if (typing || event.metaKey || event.ctrlKey || event.altKey || !state.open.length) return;
@@ -618,6 +635,18 @@ function start() {
   $("zoom-out").addEventListener("click", () => zoom(1 / 1.5));
   $("zoom-fit").addEventListener("click", () => zoom(0));
   for (const mode of MODES) $(`tab-${mode}`).addEventListener("click", () => tab(mode));
+  for (const name of Object.keys(MEMORY_TABS)) $(`tab-${name}`).addEventListener("click", () => memoryTab(name));
+  // on the memory's tabs, the arrows, Home and End move between them and show the one they land on
+  $("memory-tabs").addEventListener("keydown", (event) => {
+    const names = Object.keys(MEMORY_TABS);
+    const at = names.indexOf(state.memoryTab);
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: names.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const name = names[(to + names.length) % names.length];
+    memoryTab(name);
+    $(`tab-${name}`).focus();
+  });
   $("reload").addEventListener("click", reload);
   $("choose").addEventListener("click", togglePicker);
   $("uncompare").addEventListener("click", () => go([state.open[0].id]));

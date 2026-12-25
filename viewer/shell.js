@@ -188,6 +188,14 @@ export function statusBar(where, what) {
   $("status-what").replaceChildren(...what.filter(Boolean).map((text) => el("span", { text })));
 }
 
+// The sidebar of a view: the runs' (the search, Overview / Needs you, the runs, the usage), or the memory's (memory.js
+// fills it), under its title.
+export function sidebarFor(view) {
+  $("side-title").textContent = view === "memory" ? "Memory" : "Runs";
+  $("side-for-runs").hidden = view === "memory";
+  $("side-for-memory").hidden = view !== "memory";
+}
+
 // The sidebar shown, or folded: the rail stays, and the window bar shrinks to its buttons (viewer.css › .folded).
 export function setSidebar(open) {
   const toggle = $("sidebar-toggle");

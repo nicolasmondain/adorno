@@ -37,21 +37,24 @@
     </nav>
     <aside id="sidebar" class="sidebar" aria-labelledby="side-title">
       <h2 id="side-title" class="side-head">Runs</h2>
-      <div class="search" role="search" data-icon="search">
-        <input type="search" id="search" class="input" autocomplete="off" placeholder="Find a run…"
-          aria-label="Find a run, a PR, an agent, a repo" aria-keyshortcuts="Control+K Meta+K">
-        <kbd aria-hidden="true">⌘K</kbd>
+      <div id="side-for-runs" class="side-part">
+        <div class="search" role="search" data-icon="search">
+          <input type="search" id="search" class="input" autocomplete="off" placeholder="Find a run…"
+            aria-label="Find a run, a PR, an agent, a repo" aria-keyshortcuts="Control+K Meta+K">
+          <kbd aria-hidden="true">⌘K</kbd>
+        </div>
+        <div class="side-duo" role="group" aria-label="Show">
+          <button type="button" id="side-all" aria-pressed="true" data-icon="chart-gantt">Overview</button>
+          <button type="button" id="side-needs" aria-pressed="false" data-icon="circle-alert">Needs you · <span id="side-needs-n">0</span></button>
+        </div>
+        <div id="side-runs" class="side-list"></div>
+        <p id="side-usage" class="side-foot" hidden>
+          <span class="side-usage-name" data-icon="dollar-sign">Usage</span>
+          <span id="side-bars" class="side-bars" aria-hidden="true"></span>
+          <span id="side-spent" class="side-spent"></span>
+        </p>
       </div>
-      <div class="side-duo" role="group" aria-label="Show">
-        <button type="button" id="side-all" aria-pressed="true" data-icon="chart-gantt">Overview</button>
-        <button type="button" id="side-needs" aria-pressed="false" data-icon="circle-alert">Needs you · <span id="side-needs-n">0</span></button>
-      </div>
-      <div id="side-runs" class="side-list"></div>
-      <p id="side-usage" class="side-foot" hidden>
-        <span class="side-usage-name" data-icon="dollar-sign">Usage</span>
-        <span id="side-bars" class="side-bars" aria-hidden="true"></span>
-        <span id="side-spent" class="side-spent"></span>
-      </p>
+      <div id="side-for-memory" class="side-part" hidden></div>
     </aside>
   </div>
 
@@ -70,6 +73,10 @@
     <button id="tab-story" type="button" role="tab" aria-selected="true" aria-controls="story" data-icon="book-open">Story</button>
     <button id="tab-lanes" type="button" role="tab" aria-selected="false" aria-controls="diagrams" tabindex="-1" data-icon="chart-gantt">Lanes</button>
     <button id="tab-log" type="button" role="tab" aria-selected="false" aria-controls="log" tabindex="-1" data-icon="terminal">Raw log</button>
+  </div>
+  <div id="memory-tabs" class="tab-strip" role="tablist" aria-label="Memory" hidden>
+    <button id="tab-inbox" type="button" role="tab" aria-selected="true" aria-controls="memory-inbox-panel" data-icon="circle-alert">Inbox</button>
+    <button id="tab-rules" type="button" role="tab" aria-selected="false" aria-controls="memory-rules-panel" tabindex="-1" data-icon="library">Rule health</button>
   </div>
 
   <div class="app-body">
