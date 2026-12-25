@@ -1,8 +1,10 @@
 """Write one change to the configured repository memory, with a private receipt for run-end."""
 import argparse
 from datetime import date, datetime, timedelta, timezone
+from difflib import unified_diff
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -19,6 +21,7 @@ TODAY = datetime.now(timezone.utc).date().isoformat()
 LEARN = "workflow:repo:learn"
 CANDIDATES = SKILLS / "adorno-learn/scripts"
 LINK = re.compile(r"https?://[^\s<>\x00-\x1f\x7f]+")
+INDEXES = {folder: folder + "-index" for folder in ("rules", "decisions", "feedbacks")}
 
 
 def refuse(reason, code=4):
@@ -26,9 +29,9 @@ def refuse(reason, code=4):
     sys.exit(code)
 
 
-def git(directory, *args, check=True, raw=False):
+def git(directory, *args, check=True, raw=False, stdin=None):
     output = subprocess.run(["git", "-C", directory, "-c", "core.hooksPath=/dev/null", "--literal-pathspecs", *args],
-                            check=check, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=not raw).stdout
+                            check=check, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=not raw, input=stdin).stdout
     return output if raw else output.rstrip("\n")
 
 
@@ -96,17 +99,22 @@ def branch_check(vault, branch):
 
 
 def clean_targets(vault, names):
-    if (git(vault, "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *names)
+    if (git(vault, "--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *names)
             or any(not row.startswith("H ") for row in git(vault, "ls-files", "-v", "--", *names).splitlines())):
         refuse("a target path has local changes")
 
 
-def commit(vault, branch, changes, message):
+def commit(vault, branch, changes, message, expected=None):
     """Only clean target paths. Leave the owner's index and worktree outside this pathspec alone."""
     names = [str(p.relative_to(vault)) for p in changes]
     clean_targets(vault, names)
     branch_check(vault, branch)
-    originals = {p: p.read_bytes() if p.exists() else None for p in changes}
+    if expected is None:
+        originals = {p: p.read_bytes() if p.exists() else None for p in changes}
+    else:
+        originals = {p: migration_bytes(vault, p) for p in changes}
+        if originals != expected:
+            refuse("migration targets changed after review")
     try:
         deletes = []
         for path, content in changes.items():
@@ -127,14 +135,19 @@ def commit(vault, branch, changes, message):
             if content is None:
                 path.unlink(missing_ok=True)
             else:
+                path.parent.mkdir(parents=True, exist_ok=True)  # git rm may have removed the last entry.
                 path.write_bytes(content)
         raise
     return git(vault, "rev-parse", "HEAD")
 
 
+def valid_slug(slug):
+    return isinstance(slug, str) and re.fullmatch(r"[\w.-]+", slug) and slug not in (".", "..")
+
+
 def rule_path(root, repo, identifier):
     slug = identifier.removeprefix(repo + "/rules#")
-    if not re.fullmatch(r"[\w.-]+", slug) or slug in (".", ".."):
+    if not valid_slug(slug):
         refuse("expected a rule ID for this repository", 2)
     path = root / "rules" / (slug + ".md")
     if path.parent.is_symlink() or not regular(path) or path.stat().st_nlink != 1:
@@ -142,9 +155,10 @@ def rule_path(root, repo, identifier):
     return path
 
 
-def update(path, fields):
+def update(path, fields, text=None):
     """Keep unknown front matter, comments and body intact when replacing a field."""
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    lines = (path.read_text(encoding="utf-8") if text is None else text).splitlines(keepends=True)
+    newline = lines[0][3:]
     end = next(i for i in range(1, len(lines)) if lines[i].rstrip("\r\n") == "---")
     kept = []
     replacing = False
@@ -155,9 +169,207 @@ def update(path, fields):
             if replacing:
                 continue
         kept.append(line)
-    values = [f"{k}: {json.dumps(v, ensure_ascii=False) if isinstance(v, list) else v}\n"
+    values = [f"{k}: {json.dumps(v, ensure_ascii=False) if isinstance(v, list) else v}{newline}"
               for k, v in fields.items() if v is not None]
     return "".join(lines[:1] + kept + values + lines[end:])
+
+
+def manifest(filename):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            refuse("duplicate manifest key", 2)
+        return obj
+
+    try:
+        batch = json.loads(Path(filename).read_text(encoding="utf-8"), object_pairs_hook=unique)
+        json.dumps(batch, ensure_ascii=False).encode("utf-8")  # Reject unpaired Unicode escapes before writing.
+    except (ValueError, RecursionError):
+        refuse("expected a UTF-8 JSON manifest", 2)
+    if not isinstance(batch, dict) or batch.keys() - {"rules", "decisions", "remove_indexes"}:
+        refuse("expected a manifest with rules, decisions or remove_indexes", 2)
+    if not isinstance(batch.get("remove_indexes", False), bool) or not any(batch.values()):
+        refuse("expected a nonempty selection and a boolean remove_indexes", 2)
+    for folder, kind in (("rules", list), ("decisions", dict)):
+        if folder not in batch:
+            continue
+        if not isinstance(batch[folder], kind) or not batch[folder]:
+            refuse(f"expected a nonempty {folder} selection", 2)
+        if any(not valid_slug(s) or s.lower() == INDEXES[folder] for s in batch[folder]):
+            refuse("expected note slugs, excluding legacy indexes", 2)
+    for tags in batch.get("decisions", {}).values():
+        if not isinstance(tags, list) or not tags or not all(
+                isinstance(t, str) and t.strip() and len(t.strip().splitlines()) == 1 for t in tags):
+            refuse("expected nonempty single-line topic tags", 2)
+    return batch
+
+
+def missing_pulls(text, repo, links):
+    """Only explicit evidence in the rule body. A review or comment URL already covers that PR."""
+    base = f"github.com/{repo}/pull/"
+    end = r"""(?=$|[\s)}>"'`]|\](?!\()|[.,;:!?](?:\s|$))"""
+    url = rf"https?://{re.escape(base)}([1-9][0-9]*)(?=[/?#]|{end})"
+    label = rf"(?:PR|pull[ \t]+request)[ \t]*#([1-9][0-9]*){end}"
+    destination = re.compile(r"\]?(?:\s*[:=-])?(?:\s*\()?\s*<?https?://", re.I)
+    github = re.compile(r"https?://(github\.com/[\w.-]+/[\w.-]+/(?:pull|issues)/)([1-9][0-9]*)\b", re.I)
+    reference = re.compile(r"""(?<![^\s(<\[{"'`])""" + rf"(?:{url}|{label})", re.I)
+    known = {m[1] for link in links if (m := re.match(url, link, re.I))}
+    lines = text.splitlines()
+    occurrences = False
+    fence = None
+    for line in lines[lines.index("---", 1) + 1:]:
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if marker:
+            if fence is None:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not line[marker.end():].strip():
+                fence = None
+            continue
+        if fence:
+            continue
+        if re.match(r"^ {0,3}#{1,2}(?:\s|$)", line):
+            occurrences = line.strip() == "## Occurrences"
+        if occurrences:
+            # A bare label is ambiguous if the same line assigns its number to another PR or an issue.
+            ambiguous = {m[2] for m in github.finditer(line) if m[1].lower() != base.lower()}
+            for match in reference.finditer(line):
+                if match[2] and (match[2] in ambiguous or destination.match(line, match.end())):
+                    continue
+                number = match[1] or match[2]
+                if number not in known:
+                    known.add(number)
+                    yield "https://" + base + number
+
+
+def index_links(root):
+    folders = {}
+    for folder, slug in INDEXES.items():
+        name = f"{folder}/{slug}"
+        for target in (slug, name, f"{root.name}/{name}", f"repos/{root.name}/{name}"):
+            folders[target] = f"`{folder}/`"
+    targets = "|".join(map(re.escape, folders))
+    pattern = re.compile(rf"\[\[({targets})(?:\.md)?(?:[#|][^\[\]\r\n]*)?\]\]")
+
+    def repair(text):
+        start = 0
+        if re.match(r"\ufeff?---[\r\n]", text):
+            end = re.search(r"(?<=[\r\n])---(?=[\r\n]|\Z)", text)
+            if not end:
+                return text
+            start = end.end()
+        return text[:start] + pattern.sub(lambda m: folders[m[1]], text[start:])
+
+    return repair
+
+
+def tracked_links(vault, root, repair):
+    """A local draft or deletion can hide an index link that would remain in the scoped commit."""
+    prefix = str(root.relative_to(vault))
+    changed = git(vault, "--no-optional-locks", "diff", "--no-ext-diff", "--no-renames", "--name-only",
+                  "-z", "HEAD", "--", prefix)
+    dirty = set(changed.split("\0"))
+    # Git diff can omit assume-unchanged and skip-worktree paths.
+    flags = git(vault, "ls-files", "-v", "-z", "--", prefix)
+    dirty.update(row[2:] for row in flags.split("\0") if not row.startswith("H "))
+    if not any(name.endswith(".md") for name in dirty):
+        return
+    tree = git(vault, "ls-tree", "-r", "-z", "HEAD", "--", prefix)
+    blobs = {}
+    for row in tree.split("\0")[:-1]:
+        info, name = row.split("\t", 1)
+        if name in dirty and name.endswith(".md") and info.startswith("100"):
+            blobs[vault / name] = info.split()[-1]
+    if not blobs:
+        return
+    ids = "".join(sha + "\n" for sha in blobs.values()).encode()
+    stream = io.BytesIO(git(vault, "cat-file", "--batch", raw=True, stdin=ids))
+    for path in blobs:
+        size = int(stream.readline().split()[-1])
+        text = stream.read(size).decode("utf-8")
+        stream.read(1)  # Git terminates each blob with LF.
+        if repair(text) != text:
+            yield path
+
+
+def migration_bytes(vault, path):
+    if (any((vault / parent).is_symlink() for parent in reversed(path.relative_to(vault).parents))
+            or not regular(path) or path.stat().st_nlink != 1):
+        refuse("missing or unsafe migration target")
+    return path.read_bytes()
+
+
+def migration_diff(name, before, after):
+    if after is None and not before:
+        return f"--- a/{name}\n+++ /dev/null\n"
+    diff = unified_diff(before.splitlines(True), (after or "").splitlines(True),
+                        "a/" + name, "/dev/null" if after is None else "b/" + name)
+    return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in diff)
+
+
+def migrate(args, vault, root, branch):
+    branch_check(vault, branch)
+    repo = args.repo.lower()
+    batch = args.manifest
+    decisions = batch.get("decisions", {})
+    selected = {root / "decisions" / (slug + ".md") for slug in decisions}
+    selected.update(root / "rules" / (slug + ".md") for slug in batch.get("rules", []))
+    paths = selected.copy()
+    indexes = set()
+    if batch.get("remove_indexes"):
+        indexes = {root / folder / (slug + ".md") for folder, slug in INDEXES.items()}
+        repair = index_links(root)
+        if root.exists():
+            for directory, dirs, files in os.walk(root, onerror=lambda e: refuse(str(e), 1)):
+                dirs[:] = [d for d in dirs if d != ".git"]
+                paths.update(Path(directory) / f for f in files if f.endswith(".md"))
+        for path in indexes:
+            if path.parent.is_symlink() or path.is_symlink() or path.exists() and path not in paths:
+                refuse("unsafe legacy index")
+
+    edits, changes, review, originals = {}, [], [], {}
+    for path in sorted(paths, key=str):
+        name = str(path.relative_to(root))
+        raw = migration_bytes(vault, path)
+        try:
+            before = after = raw.decode("utf-8")
+            if path in indexes:
+                if before.lstrip("\ufeff \r\n\t").splitlines()[:1] == ["---"]:
+                    refuse("refusing to delete an index with note front matter")
+                after = None
+            elif path in selected:
+                kind = path.parent.name
+                fields, _ = note(path, root.name, kind)
+                key = "tags" if kind == "decisions" else "links"
+                current = fields.get(key, [])
+                if kind == "decisions":
+                    additions = [t for t in dict.fromkeys(t.strip() for t in decisions[path.stem]) if t not in current]
+                else:
+                    additions = list(missing_pulls(before, repo, current))
+                if additions:
+                    after = update(path, {key: current + additions}, before)
+                    after.encode("utf-8")
+        except ValueError:
+            refuse(f"malformed migration target: {name}")
+        if indexes and after is not None:
+            after = repair(after)
+        if before == after:
+            continue
+        originals[path] = raw
+        edits[path] = after
+        review.append((name, before, after))
+        changes.append(dict(path=name, action="delete" if after is None else "edit",
+                            diff=migration_diff(name, before, after)))
+
+    # Check even absent indexes and unchanged selections, including local removals or staged edits.
+    targets = selected | indexes | edits.keys()
+    if indexes:
+        targets.update(tracked_links(vault, root, repair))
+    clean_targets(vault, [str(p.relative_to(vault)) for p in targets])
+    payload = json.dumps([repo, str(root), branch, batch, review], sort_keys=True)
+    fingerprint = hashlib.sha256(payload.encode()).hexdigest()
+    if args.apply and edits and args.apply != fingerprint:
+        refuse("migration changed since preview, review a fresh preview")
+    return edits, dict(id=repo, changed=False, fingerprint=fingerprint, changes=changes), originals
 
 
 def propose(args):
@@ -367,6 +579,10 @@ def main():
     writer = verbs.add_parser("apply", allow_abbrev=False)
     writer.add_argument("key")
     writer.add_argument("--text")
+    migration = verbs.add_parser("migrate", allow_abbrev=False)
+    migration.add_argument("repo")
+    migration.add_argument("--manifest", type=manifest, required=True)
+    migration.add_argument("--apply", metavar="FINGERPRINT")
     promote = verbs.add_parser("promote", allow_abbrev=False)
     promote.add_argument("--paths", nargs="+", required=True)
     promote.add_argument("--severity", choices=("major", "blocker"), default="major")
@@ -379,6 +595,8 @@ def main():
         command.add_argument("--days", type=int, default=90)
         command.add_argument("--since")
     args = parser.parse_args()
+    if args.verb == "migrate" and args.apply is not None and not re.fullmatch(r"[a-f0-9]{64}", args.apply):
+        parser.error("expected a SHA-256 preview fingerprint")
     if hasattr(args, "evidence") and not LINK.fullmatch(args.evidence):
         parser.error("expected a single evidence link")
     if args.verb == "propose" and (not args.text.strip() or not all(t.strip() for t in args.tags.split(","))):
@@ -390,6 +608,8 @@ def main():
         os.environ.pop(key, None)
     if args.verb == "list":
         return inventory(args, configuration(args.repo)[1], args.repo.split("/")[1])[1]
+    if args.verb == "migrate" and args.apply is None:
+        return migrate(args, *configuration(args.repo))[1]
     if not (HOME / "runs").is_dir():
         refuse("expected an active run", 5)
     # run-end takes this lock before withdrawing the grant. Validate only after acquiring it.
@@ -399,6 +619,7 @@ def main():
         if not run:
             return {"changed": False, "reason": "dry run or untrusted workspace"}
         vault, root, branch = configuration(args.repo)
+        expected = None
         if args.verb == "propose":
             if not args.learn_diff or args.kind != "radar":
                 return propose(args)
@@ -410,13 +631,15 @@ def main():
                 return propose(args)
             changes, result = match
             args.verb = "seen"
+        elif args.verb == "migrate":
+            changes, result, expected = migrate(args, vault, root, branch)
         else:
             branch_check(vault, branch)
             changes, result = mutation(args, root)
         result["changed"] = bool(changes)
         if changes:
             message = f"adorno: {args.verb} {result['id']}"
-            result["commit"] = commit(vault, branch, changes, message)
+            result["commit"] = commit(vault, branch, changes, message, expected)
             if args.verb == "seen" and run["workflow"] != LEARN:
                 journal = Path(run["journal"])
                 journal.mkdir(mode=0o700, exist_ok=True)
