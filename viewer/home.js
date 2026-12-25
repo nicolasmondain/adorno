@@ -152,7 +152,7 @@ function day({ day: key, runs }, now, view, narrowed, limit, head) {
 }
 
 // runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, query, days, need, older, cost}, kept by the
-// caller across renders. The search field is the header's (app.js): it sets view.query and draws the home again.
+// caller across renders. The search field is the sidebar's (app.js): it sets view.query and draws the home again.
 export function renderHome(root, runs, now, view) {
   const needs = needsYou(runs, now);
   const need = needs.find((n) => n.kind === view.need);

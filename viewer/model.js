@@ -238,6 +238,33 @@ export function formatDuration(ms) {
   return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`;
 }
 
+// A duration in the sidebar's few characters: "42 s", "9m", "2h".
+export function shortDuration(ms) {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
+}
+
+export const RECENT_DAYS = 7; // the sidebar draws the runs started in these last days; the older ones on demand
+
+// The sidebar's runs (GET /api/runs's, newest first) at now (ms): {recent, older}, a run with no start among the older.
+export function splitRecent(runs, now) {
+  const since = now - RECENT_DAYS * 86400000;
+  const recent = [], older = [];
+  for (const run of runs) (run.start && Date.parse(run.start) >= since ? recent : older).push(run);
+  return { recent, older };
+}
+
+// Runs by their first repo, in the order of each repo's newest run: [{repo, runs}], repo "" for the runs with none.
+export function byRepo(runs) {
+  const groups = new Map();
+  for (const run of runs) {
+    const repo = run.repos[0] || "";
+    if (!groups.has(repo)) groups.set(repo, []);
+    groups.get(repo).push(run);
+  }
+  return [...groups].map(([repo, list]) => ({ repo, runs: list }));
+}
+
 export function formatClock(ms) {
   const s = Math.floor(ms / 1000);
   const hours = Math.floor(s / 3600);

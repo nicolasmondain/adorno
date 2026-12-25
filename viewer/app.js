@@ -6,7 +6,7 @@ import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, needsYou, shortName, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
-import { railCompare, railCurrent, railNeeds, startShell } from "./shell.js";
+import { railCompare, railCurrent, railNeeds, renderRuns, startShell } from "./shell.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
@@ -20,6 +20,7 @@ const state = {
   runs: [],        // the list (GET /api/runs)
   now: 0,          // its `now`, in ms: what live, silent and today are told against
   home: { workflow: "", query: "", days: {} }, // the home's chip, its search and the days the reader opened or closed
+  side: { needs: false, folded: {}, older: false }, // the sidebar: Needs you pressed, the groups folded, the older runs open
   find: false,     // ⌘K away from the home: focus the search once the home is drawn
   screen: "",      // what the window shows: "home", "memory" or the open runs' ids; another one opens at the top
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
@@ -76,9 +77,8 @@ function go(ids) {
   else location.hash = hash;
 }
 
-// The header: the search, or on a run its breadcrumb, "Runs / <workflow> · <repos>", and its tools (spec criterion 9).
+// The header: on a run its breadcrumb, "Runs / <workflow> · <repos>", and its tools (spec criterion 9).
 function header(run) {
-  document.querySelector(".top .search").hidden = Boolean(run);
   $("crumbs").hidden = $("run-tools").hidden = !run;
   if (!run) return;
   $("crumb-run").replaceChildren(el("strong", { text: shortName(run.workflow) || run.id }),
@@ -106,6 +106,7 @@ async function loadRuns() {
     state.runs = list.runs;
     state.now = Date.parse(list.now);
     railNeeds(needsYou(state.runs, state.now).length);
+    side();
     const live = state.runs.filter((run) => liveness(run, state.now) === "live").length;
     $("running").hidden = !live;   // none live: left out, never "0 runs live"
     $("running").replaceChildren(el("span", { class: "status-dot dot-good pulse", "aria-hidden": "true" }), `${live} run${live === 1 ? "" : "s"} live`);
@@ -115,8 +116,14 @@ async function loadRuns() {
   }
 }
 
+// The sidebar's runs, the open one marked.
+function side() {
+  renderRuns(state.runs, state.now, state.side, state.home.query, hashRuns()[0]);
+}
+
 async function route() {
   pause();
+  side();
   state.detail = false;
   header(null);
   railCompare(false);
@@ -475,7 +482,7 @@ function setSpeed(speed) {
 }
 
 function keyboard(event) {
-  // ⌘K / Ctrl+K: the header's search, on the home, from any view
+  // ⌘K / Ctrl+K: the sidebar's search, on the home, from any view
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
     event.preventDefault();
     if ($("runs").hidden) {
@@ -554,11 +561,18 @@ function start() {
   $("choose").addEventListener("click", togglePicker);
   $("uncompare").addEventListener("click", () => go([state.open[0].id]));
   $("help-open").addEventListener("click", () => $("help").showModal());
-  // the header's search narrows the home; typed from another view, it shows the home with that query
+  for (const [id, needs] of [["side-all", false], ["side-needs", true]]) {
+    $(id).addEventListener("click", () => {
+      state.side.needs = needs;
+      side();
+    });
+  }
+  // the sidebar's search narrows the home and the sidebar; typed from another view, it shows the home with that query
   $("search").addEventListener("input", (event) => {
     state.home.query = event.target.value.trim();
+    side();
     if ($("runs").hidden) go([]);
-    else renderHome($("runs"), state.runs, state.now, state.home);   // the field is the header's: it keeps its focus
+    else renderHome($("runs"), state.runs, state.now, state.home);   // the field is the sidebar's: it keeps its focus
   });
   $("help-close").addEventListener("click", () => $("help").close());
   document.addEventListener("keydown", keyboard);

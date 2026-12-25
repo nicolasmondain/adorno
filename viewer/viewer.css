@@ -174,8 +174,40 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 .menu [aria-checked="false"] > .menu-check { visibility: hidden; }
 .sidebar { display: flex; flex-direction: column; overflow: hidden; border-right: var(--rule) solid var(--color-hairline-soft);
   border-radius: var(--radius-card) 0 0 0; background: var(--color-surface-soft); }
+/* the sidebar's runs: a title, the search, Overview / Needs you, then the runs by repo */
+.side-head { display: flex; align-items: center; flex-shrink: 0; height: var(--bar-h); margin: 0; padding: 0 10px 0 14px;
+  color: var(--color-ink); font-size: var(--text-body-size); font-weight: 500; }
+.side-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 0 10px 10px; border-bottom: var(--rule) solid var(--color-hairline-soft); }
+.side-duo button {
+  display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 30px; padding: 0 4px; border: 0;
+  border-radius: var(--radius-control); background: var(--color-surface-card); color: var(--color-muted);
+  font-size: var(--text-small-size); font-weight: 500; white-space: nowrap;
+}
+.side-duo .icon { width: 14px; height: 14px; }
+.side-duo button:hover { background: var(--color-floor-hover); color: var(--color-ink); }
+.side-duo button[aria-pressed="true"] { background: var(--color-selected); color: var(--color-ink); }
+.side-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px; }
+.side-list .empty { margin: 6px; font-size: var(--text-small-size); }
+.side-groups, .side-runs { margin: 0; padding: 0; list-style: none; }
+.side-group, .side-older {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 6px; border: 0; background: transparent; color: var(--color-muted);
+  font-family: var(--font-mono); text-align: left;
+}
+.side-group { height: 28px; font-size: var(--text-small-size); }
+.side-group[aria-expanded="false"] > .icon:last-child { rotate: -90deg; }
+.side-older { height: 30px; margin-top: 6px; font-size: var(--text-caption-size); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; }
+.side-older[aria-expanded="true"] > .icon { rotate: 90deg; }
+.side-run {
+  display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px 0 22px; border-radius: var(--radius-control);
+  color: var(--color-body); font-size: var(--text-small-size); text-decoration: none;
+}
+.side-run:hover { background: var(--color-floor-hover); }
+.side-run[aria-current="page"] { background: var(--color-selected); color: var(--color-ink); }
+.side-run .status-dot { margin: 0; }
+.side-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-time { color: var(--color-muted); font-family: var(--font-mono); font-size: var(--text-caption-size); }
 @media (forced-colors: active) {
-  .app-rail-item[aria-current="page"] { outline: var(--rule-heavy) solid var(--forced-mark); }
+  .app-rail-item[aria-current="page"], .side-duo button[aria-pressed="true"], .side-run[aria-current="page"] { outline: var(--rule-heavy) solid var(--forced-mark); }
   .app-rail-dot { forced-color-adjust: none; background: var(--forced-mark); }
 }
 
@@ -192,8 +224,8 @@ main { padding: var(--space-3); }
 /* the inspector is beside the page, its header included, never over it */
 body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: var(--panel-w); }
 
-/* the header's search: the home's runs, from any view */
-.search { position: relative; flex: 1 1 300px; min-width: 0; display: flex; align-items: center; }
+/* the sidebar's search: the runs, from any view */
+.search { position: relative; display: flex; align-items: center; margin: 0 10px 10px; }
 .search input { width: 100%; padding-left: 34px; padding-right: 44px; }
 .search > .icon { position: absolute; left: 11px; color: var(--color-muted); pointer-events: none; }
 .search kbd { position: absolute; right: 10px; font-family: var(--font-mono); font-size: var(--text-caption-size); color: var(--color-muted); pointer-events: none; }
@@ -613,7 +645,8 @@ button.sq:hover { border-color: var(--color-ink); }
 }
 @media (max-width: 720px) {
   :root { --head-w: 110px; }
-  /* one column: the wordmark and the rail in one row above the page, the sidebar left out (the drawer is to come) */
+  /* one column: the wordmark and the rail in one row above the page, the search under them, the sidebar's runs left
+     out (the drawer is to come) */
   .app { display: block; min-height: 0; }
   .side-frame { position: static; height: auto; display: flex; align-items: center; border-bottom: var(--rule) solid var(--color-hairline-soft); }
   .window-bar { border: 0; }
@@ -621,7 +654,10 @@ button.sq:hover { border-color: var(--color-ink); }
   .theme-picker { margin: 0; }
   .menu { left: auto; right: 0; bottom: auto; top: calc(100% + 4px); }
   .app-rail-item[aria-current="page"]::before { left: 8px; right: 8px; top: auto; bottom: -2px; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
-  .sidebar, #sidebar-toggle, #go-back, #go-forward { display: none; }   /* the browser's own back and forward stay */
+  #sidebar-toggle, #go-back, #go-forward { display: none; }   /* the browser's own back and forward stay */
+  .side-frame { flex-wrap: wrap; }
+  .sidebar { flex: 1 1 100%; border: 0; border-radius: 0; background: none; }   /* its search only, under the row */
+  .side-head, .side-duo, .side-list { display: none; }
   .flag { white-space: normal; }
   .listing th, .listing td { padding-right: 6px; }
   body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: 0; padding-bottom: 45vh; }

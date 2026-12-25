@@ -178,12 +178,12 @@ def main(argv):
         check("the rail says the runs are the page shown",
               page.locator("#to-runs").get_attribute("aria-current") == "page" and page.locator("#to-memory").get_attribute("aria-current") is None)
         names = "(bs) => bs.map((b) => [b.getAttribute('aria-label'), b.querySelector(':scope > svg.icon') !== null])"
-        check("the window bar holds the plain wordmark, the sidebar toggle, back and forward; the header the search with its ⌘K and "
-              "the runs live; the page body no search",
+        check("the window bar holds the plain wordmark, the sidebar toggle, back and forward; the sidebar the search with its ⌘K; "
+              "the header the runs live; the page body no search",
               page.locator(".window-bar > a#home.wordmark").inner_text() == "adorno"
               and page.locator(".window-bar button").evaluate_all(names) == [["Sidebar", True], ["Back", True], ["Forward", True]]
-              and page.locator("header.top #search").count() == 1 and page.locator("header.top .search kbd").inner_text() == "⌘K"
-              and page.locator("header.top .search > svg.icon").count() == 1
+              and page.locator("#sidebar #search").count() == 1 and page.locator("#sidebar .search kbd").inner_text() == "⌘K"
+              and page.locator("#sidebar .search > svg.icon").count() == 1
               and page.locator("main #search, main [role=search]").count() == 0
               and page.locator("#running").inner_text() == "1 run live",
               page.locator("#running").inner_text())
@@ -249,10 +249,75 @@ def main(argv):
         check("back goes to the home, forward to the run again", back and page.url == opened, page.url)
         page.goto(base + "/")
         page.wait_for_selector("#runs .day")
+
+        print("the sidebar")
+        side = page.locator("#sidebar")
+        start_of = lambda r: datetime.fromisoformat(r["start"].replace("Z", "+00:00")) if r["start"] else None
+        recent = [r for r in listed if r["start"] and start_of(r) >= now - timedelta(days=7)]
+        older = [r for r in listed if r not in recent]
+
+        def grouped(runs):   # model.js › byRepo, as the sidebar names a group
+            out = {}
+            for r in runs:
+                out.setdefault(r["repos"][0] if r["repos"] else "no repo", []).append(r["id"])
+            return [[repo, ids] for repo, ids in out.items()]
+
+        groups = lambda sel: page.locator(sel).evaluate_all("""(gs) => gs.map((g) => [g.querySelector(':scope > .side-group').textContent,
+            [...g.querySelectorAll('.side-run')].map((a) => a.dataset.run)])""")
+        label = lambda r: r["workflow"].removeprefix("workflow:") + (f' #{r["pr"]["number"]}' if r["pr"] else "")
+        short = lambda ms: f"{round(ms / 1000)} s" if ms < 59500 else f"{round(ms / 1000) // 60}m" if ms < 3599500 else f"{round(ms / 1000) // 3600}h"
+        check("the sidebar: 'Runs', the search with its ⌘K, Overview pressed and 'Needs you · N', N the home's cards",
+              side.locator("h2").inner_text() == "Runs" and side.locator("#search").count() == 1 and side.locator(".search kbd").inner_text() == "⌘K"
+              and side.locator(".side-duo button").evaluate_all("(bs) => bs.map((b) => [b.textContent, b.getAttribute('aria-pressed'), b.querySelector('svg.icon') !== null])")
+              == [["Overview", "true", True], [f"Needs you · {cards}", "false", True]], str(side.locator(".side-duo").text_content()))
+        check("... the runs of the last 7 days by their first repo, newest first; the older ones only counted, under 'Older · N'",
+              recent and older and groups("#side-runs > .side-groups > li") == grouped(recent) and side.locator("#side-older .side-run").count() == 0
+              and side.locator(".side-older").text_content() == f"Older · {len(older)}" and side.locator(".side-older").get_attribute("aria-expanded") == "false",
+              str(groups("#side-runs > .side-groups > li")))
+        items = {i: side.locator(f'.side-run[data-run="{i}"]').evaluate("""(a) => [a.querySelector('.status-dot').className,
+            a.querySelector('.side-label').textContent, a.querySelector('.side-time').textContent, a.querySelector('.sr').textContent]""")
+                 for i in (live_id, stopped_id)}
+        live_run, stopped_run = (next(r for r in listed if r["id"] == i) for i in (live_id, stopped_id))
+        check("a run: its status dot, its label (workflow, PR), its duration or 'live', its state in words beside the hidden dot",
+              items == {live_id: ["status-dot dot-good pulse", label(live_run), "live", ", live, "],
+                        stopped_id: ["status-dot dot-bad", label(stopped_run), short(stopped_run["duration_ms"]), ", stopped, "]}, str(items))
+        side.locator(".side-older").focus()
+        page.keyboard.press("Enter")
+        check("Enter on 'Older · N' opens them by repo, a run with no repo under 'no repo'",
+              side.locator(".side-older").get_attribute("aria-expanded") == "true" and groups("#side-older > .side-groups > li") == grouped(older)
+              and "no repo" in [repo for repo, _ in grouped(older)], str(groups("#side-older > .side-groups > li")))
+        page.keyboard.press("Enter")
+        head = side.locator("#side-runs > .side-groups > li > .side-group").first
+        head.click()
+        folded = [head.get_attribute("aria-expanded"), side.locator(f'.side-run[data-run="{live_id}"]').is_visible()]
+        head.click()
+        check("a repo's group folds, and opens again", folded == ["false", False] and head.get_attribute("aria-expanded") == "true"
+              and side.locator(".side-older").get_attribute("aria-expanded") == "false", str(folded))
+        side.locator("#side-needs").click()
+        waiting = page.evaluate("""async () => { const { needsYou } = await import('/model.js'); const got = await (await fetch('/api/runs')).json();
+            return needsYou(got.runs, Date.parse(got.now)).flatMap((n) => n.runs.map((r) => r.id)); }""")
+        narrowed = sorted(side.locator(".side-run").evaluate_all("(as) => as.map((a) => a.dataset.run)"))
+        check("'Needs you' narrows the sidebar to the runs of the home's cards, pressed in place of Overview",
+              waiting and narrowed == sorted(set(waiting)) and side.locator("#side-needs").get_attribute("aria-pressed") == "true"
+              and side.locator("#side-all").get_attribute("aria-pressed") == "false", f"{narrowed} {waiting}")
+        side.locator("#side-all").click()
+        page.fill("#search", other_id)
+        check("the search narrows the sidebar too: a run of last January only counted under 'Older · 1'",
+              side.locator(".side-run").count() == 0 and side.locator(".side-older").text_content() == "Older · 1"
+              and side.locator(".side-list .empty").text_content() == "No run holds that text.", side.locator(".side-list").text_content())
+        page.fill("#search", "")
+        side.locator(f'.side-run[data-run="{live_id}"]').click()
+        page.wait_for_selector("#stage:not([hidden])")
+        chosen = side.locator(f'.side-run[data-run="{live_id}"]').evaluate(
+            f"(a) => [a.getAttribute('aria-current'), getComputedStyle(a).backgroundColor === ({TOKEN})('--color-selected', 'backgroundColor')]")
+        check("a run of the sidebar opens it, marked there with aria-current on the selected fill",
+              chosen == ["page", True] and live_id in page.url and side.locator('.side-run[aria-current]').count() == 1, str(chosen))
+        page.goto(base + "/")
+        page.wait_for_selector("#runs .day")
         page.route(f"{base}/api/runs", lambda route: route.fulfill(json={**route.fetch().json(), "now": "2099-01-01T00:00:00Z"}))
         page.reload()
         page.wait_for_selector("#runs .day")
-        check("... and with no run live, the header leaves the count out, never '0 runs live'", page.locator("#running").is_hidden())
+        check("with no run live, the header leaves the count out, never '0 runs live'", page.locator("#running").is_hidden())
         page.unroute(f"{base}/api/runs")
         page.reload()
         page.wait_for_selector("#runs .day")
@@ -403,7 +468,7 @@ def main(argv):
         page.focus("#search")
         page.keyboard.type(other_id)
         page.wait_for_selector("#runs:not([hidden])")
-        check("typed from the memory, the header's search shows the home with that query, the focus kept in the field",
+        check("typed from the memory, the sidebar's search shows the home with that query, the focus kept in the field",
               page.locator("#memory").is_hidden() and page.locator("tr[data-run]").count() == 1
               and page.locator("#runs .found").text_content() == f"1 of {len(listed)} runs"
               and page.evaluate("document.activeElement.id") == "search" and page.input_value("#search") == other_id,
@@ -1139,10 +1204,10 @@ def main(argv):
         began = datetime.fromisoformat(run["t0"].replace("Z", "+00:00")).astimezone(here)
         ended = began + timedelta(milliseconds=run["duration_ms"])
         crumbs = page.locator("header.top #crumbs")
-        check("on a run the header reads 'Runs / <workflow> · <repos>', in place of the search; the rail stays, Runs marked",
+        check("on a run the header reads 'Runs / <workflow> · <repos>'; the rail stays, Runs marked, and the search in the sidebar",
               crumbs.is_visible() and crumbs.inner_text() == f'Runs / {run["workflow"].removeprefix("workflow:")} · {", ".join(run["repos"])}'
               and page.locator(".app-rail").is_visible() and page.locator("#to-runs").get_attribute("aria-current") == "page"
-              and page.locator("header.top .search").is_hidden()
+              and page.locator("#sidebar .search").is_visible()
               and page.locator("#theme-button").is_visible(), crumbs.inner_text())
         check("above the content, the run's time range and its id",
               summary.locator(".when").text_content() == f"{began:%Y-%m-%d %H:%M} → {ended:%H:%M} · {run_id}", summary.locator(".when").text_content())
@@ -1159,9 +1224,9 @@ def main(argv):
         check("... its refusals above 0 in the signal colour of the refusal marks", run["guard_denied"] > 0 and signal[0] == signal[1], str(signal))
         crumbs.get_by_role("link", name="Runs").focus()
         page.keyboard.press("Enter")
-        check("... and Enter on 'Runs' goes to the home, the search back in the header",
+        check("... and Enter on 'Runs' goes to the home, its breadcrumb and tools gone, the search still in the sidebar",
               *retried(lambda: (expect(page.locator("#runs")).to_be_visible(), expect(crumbs).to_be_hidden(),
-                                expect(page.locator("header.top .search")).to_be_visible(), expect(page.locator("#run-tools")).to_be_hidden())))
+                                expect(page.locator("#sidebar .search")).to_be_visible(), expect(page.locator("#run-tools")).to_be_hidden())))
         page.goto(f"{base}/#run={run_id}")
         page.wait_for_selector("#story .story-phase")
         switch = page.locator("#stage [role=tablist] [role=tab]")
@@ -2610,7 +2675,13 @@ def volume_home(page, base):
         ok, detail = False, str(e).strip().splitlines()[0]
     check("the home opens on the volume, today's day first",
           page.locator(".day-toggle").first.inner_text().startswith("Today") and page.locator("tr[data-run]").count() > 0)
-    check("the header's search is inside the viewport", *in_viewport(page.locator("#search")))
+    check("the sidebar's search is inside the viewport", *in_viewport(page.locator("#search")))
+    since = now - timedelta(days=7)
+    recent = [r for r in got["runs"] if r["start"] and datetime.fromisoformat(r["start"].replace("Z", "+00:00")) >= since]
+    check("the sidebar draws the runs of the last 7 days only, the older ones counted under 'Older · N', drawn on demand",
+          page.locator("#sidebar .side-run").count() == len(recent) < len(got["runs"])
+          and page.locator("#sidebar .side-older").text_content() == f"Older · {len(got['runs']) - len(recent)}"
+          and page.locator("#side-older").evaluate("(b) => b.hidden && !b.firstChild"), f"{page.locator('#sidebar .side-run').count()} {len(recent)}")
     check("the KPI row is inside the viewport", *in_viewport(page.locator("#runs .kpis")))
     check("the first run row of today is inside the viewport, without scrolling",
           *in_viewport(page.locator(".day").first.locator("tr[data-run]")))

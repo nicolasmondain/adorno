@@ -35,16 +35,23 @@
         </div>
       </div>
     </nav>
-    <aside id="sidebar" class="sidebar" aria-label="Sidebar"></aside>
+    <aside id="sidebar" class="sidebar" aria-labelledby="side-title">
+      <h2 id="side-title" class="side-head">Runs</h2>
+      <div class="search" role="search" data-icon="search">
+        <input type="search" id="search" class="input" autocomplete="off" placeholder="Find a run…"
+          aria-label="Find a run, a PR, an agent, a repo" aria-keyshortcuts="Control+K Meta+K">
+        <kbd aria-hidden="true">⌘K</kbd>
+      </div>
+      <div class="side-duo" role="group" aria-label="Show">
+        <button type="button" id="side-all" aria-pressed="true" data-icon="chart-gantt">Overview</button>
+        <button type="button" id="side-needs" aria-pressed="false" data-icon="circle-alert">Needs you · <span id="side-needs-n">0</span></button>
+      </div>
+      <div id="side-runs" class="side-list"></div>
+    </aside>
   </div>
 
   <div class="app-main">
   <header class="top">
-    <div class="search" role="search" data-icon="search">
-      <input type="search" id="search" class="input" autocomplete="off" placeholder="Find a run, a PR, an agent, a repo…"
-        aria-label="Find a run, a PR, an agent, a repo" aria-keyshortcuts="Control+K Meta+K">
-      <kbd aria-hidden="true">⌘K</kbd>
-    </div>
     <nav id="crumbs" aria-label="Breadcrumb" hidden><a href="#" id="crumb-runs">Runs</a> / <span id="crumb-run"></span></nav>
     <p id="status" role="status"></p>
     <div id="run-tools" role="toolbar" aria-label="Run" hidden>

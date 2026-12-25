@@ -1,8 +1,10 @@
 // The frame around the views: the window bar (the wordmark, the sidebar toggle, back and forward), the rail (Runs,
-// Memory, Compare, then the theme menu at its foot) and the sidebar's column. index.html holds their markup; this file gives them their icons and
-// their states. The views themselves are drawn by app.js in the main column.
+// Memory, Compare, then the theme menu at its foot) and the sidebar (the runs: the search, Overview / Needs you, the
+// runs by repo). index.html holds their markup; this file gives them their icons, their states and the sidebar's list. The views themselves are drawn by app.js in the main column.
 
+import { el } from "./dom.js";
 import { icon } from "./icons.js";
+import { RECENT_DAYS, byRepo, holds, liveness, needsYou, shortDuration, shortName, splitRecent, stateMark } from "./model.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -89,6 +91,67 @@ export function railCompare(enabled) {
   const button = $("rail-compare");
   button.setAttribute("aria-disabled", String(!enabled));
   button.dataset.tip = enabled ? "Compare with another run" : "Compare (open a run first)";
+}
+
+// A run of the sidebar: its StatusDot, its label (the workflow, its PR), its duration or "live"; the state in words for
+// assistive technology, the dot being hidden from it.
+function sideRun(run, now, selected) {
+  const live = liveness(run, now);
+  const state = live || run.outcome;
+  return el("li", {}, el("a", {
+    class: "side-run", href: `#run=${encodeURIComponent(run.id)}`, "data-run": run.id, title: run.id, "aria-current": run.id === selected ? "page" : null,
+  }, el("span", { class: `status-dot ${stateMark(state)[1]}${live === "live" ? " pulse" : ""}`, "aria-hidden": "true" }),
+  el("span", { class: "side-label", text: `${shortName(run.workflow) || run.id}${run.pr ? ` #${run.pr.number}` : ""}` }),
+  el("span", { class: "sr", text: `, ${state}, ` }),
+  el("span", { class: "side-time", text: live === "live" ? "live" : shortDuration(run.duration_ms) })));
+}
+
+// The runs by repo, each group a disclosure; side.folded[key] keeps the ones the reader folded.
+function repoGroups(runs, now, side, selected, prefix) {
+  return el("ul", { class: "side-groups" }, ...byRepo(runs).map(({ repo, runs: list }, i) => {
+    const key = `${prefix}${repo}`, id = `side-${prefix}${i}`;
+    const items = el("ul", { class: "side-runs", id, hidden: Boolean(side.folded[key]) }, ...list.map((run) => sideRun(run, now, selected)));
+    const head = el("button", { type: "button", class: "side-group", "aria-expanded": String(!side.folded[key]), "aria-controls": id },
+      icon("folder", 14), el("span", { text: repo || "no repo" }), icon("chevron-down", 12));
+    head.addEventListener("click", () => {
+      side.folded[key] = !side.folded[key];
+      head.setAttribute("aria-expanded", String(!side.folded[key]));
+      items.hidden = side.folded[key];
+    });
+    return el("li", {}, head, items);
+  }));
+}
+
+// The sidebar's runs (GET /api/runs's, newest first) at now (ms): Overview, or Needs you (the runs of the home's cards,
+// as many cards as it counts); the search's query narrows them too. The runs of the last RECENT_DAYS days by repo, the
+// older ones folded under "Older · N", drawn only once opened. side: {needs, folded, older}, kept by the caller;
+// selected: the open run's id.
+// shortcut: every run of the recent days is drawn, no cap, window the list when a week holds thousands of runs
+export function renderRuns(runs, now, side, query, selected) {
+  const needs = needsYou(runs, now);
+  $("side-needs-n").textContent = String(needs.length);
+  $("side-all").setAttribute("aria-pressed", String(!side.needs));
+  $("side-needs").setAttribute("aria-pressed", String(side.needs));
+  const waiting = side.needs && new Set(needs.flatMap((need) => need.runs));
+  const { recent, older } = splitRecent(runs.filter((run) => (!waiting || waiting.has(run)) && (!query || holds(run, query))), now);
+  const parts = [recent.length ? repoGroups(recent, now, side, selected, "")
+    : el("p", { class: "empty", text: !runs.length ? "No run yet." : side.needs ? "Nothing needs you."
+      : query ? "No run holds that text." : `No run in the last ${RECENT_DAYS} days.` })];
+  if (older.length) {
+    const box = el("div", { id: "side-older", hidden: !side.older });
+    const toggle = el("button", { type: "button", class: "side-older", "aria-expanded": String(side.older), "aria-controls": "side-older" },
+      `Older · ${older.length}`, icon("chevron-right", 12));
+    const fill = () => box.replaceChildren(repoGroups(older, now, side, selected, "older:"));
+    if (side.older) fill();
+    toggle.addEventListener("click", () => {
+      side.older = !side.older;
+      toggle.setAttribute("aria-expanded", String(side.older));
+      box.hidden = !side.older;
+      if (side.older && !box.firstChild) fill();
+    });
+    parts.push(toggle, box);
+  }
+  $("side-runs").replaceChildren(...parts);
 }
 
 export function startShell({ onCompare }) {
