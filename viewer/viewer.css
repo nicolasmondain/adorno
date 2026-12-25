@@ -131,10 +131,17 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
    main column beside it. */
 .app { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100vh; }
 .side-frame {
-  position: sticky; top: 0; align-self: start; height: 100vh; display: grid;
+  position: sticky; top: 0; z-index: 5; align-self: start; height: 100vh; display: grid;
   grid-template-columns: var(--rail-w) var(--sidebar-w); grid-template-rows: var(--bar-h) minmax(0, 1fr); background: var(--color-floor);
 }
-.app.folded .side-frame { grid-template-columns: var(--rail-w) var(--folded-w); }
+/* the sidebar folded (on Lanes until shown there): the rail alone beside the main column, the window bar shrunk to its
+   three buttons (--folded-w) over the start of the title bar, whose crumbs move after it */
+@media (min-width: 721px) {   /* the narrow window has no sidebar column to fold */
+  .app.folded .side-frame { grid-template-columns: var(--rail-w); }
+  .app.folded .sidebar, .app.folded .wordmark { display: none; }
+  .app.folded .window-bar { width: var(--folded-w); gap: 2px; padding: 0 0 0 8px; overflow: hidden; background: var(--color-floor); }
+  .app.folded .top { padding-left: calc(var(--folded-w) - var(--rail-w) + 14px); }
+}
 .app-main { display: flex; flex-direction: column; min-width: 0; background: var(--color-canvas); }
 .app-main > main { flex: 1; }
 .window-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: var(--rule) solid var(--color-hairline-soft); }

@@ -61,7 +61,7 @@
     <div id="run-tools" role="toolbar" aria-label="Run" hidden>
       <button id="choose" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="picker">Compare…</button>
       <button id="uncompare" class="btn btn-ghost btn-sm" hidden>stop comparing</button>
-      <button id="help-open" class="btn btn-ghost btn-icon-sm" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts (?)">?</button>
+      <button id="help-open" class="btn btn-ghost btn-icon-sm" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts (?)" data-icon="circle-help"></button>
       <button id="panel-toggle" class="btn btn-ghost btn-icon-sm" type="button" aria-label="Inspector" aria-expanded="false"
         aria-controls="panel" data-tip="Show or hide the inspector" data-icon="panel-right"></button>
     </div>
@@ -83,9 +83,9 @@
       <header id="summary" class="summary"></header>
       <div class="modes">
         <div class="bar" role="toolbar" aria-label="View">
-          <button id="zoom-out" class="btn btn-outline btn-icon-xs" aria-label="Zoom out" data-tip="Zoom out (−)">−</button>
+          <button id="zoom-out" class="btn btn-outline btn-icon-xs" aria-label="Zoom out" data-tip="Zoom out (−)" data-icon="minus"></button>
           <button id="zoom-fit" class="btn btn-outline btn-xs" data-tip="Fit the whole run (0)">fit</button>
-          <button id="zoom-in" class="btn btn-outline btn-icon-xs" aria-label="Zoom in" data-tip="Zoom in (+)">+</button>
+          <button id="zoom-in" class="btn btn-outline btn-icon-xs" aria-label="Zoom in" data-tip="Zoom in (+)" data-icon="plus"></button>
           <button id="reload" class="btn btn-outline btn-xs" data-tip="Read the run again (R)">reload</button>
         </div>
       </div>
@@ -98,9 +98,9 @@
         <aside id="panel" aria-label="Inspector" hidden></aside>
       </div>
       <div id="playback" class="bar playback" role="toolbar" aria-label="Playback">
-        <button id="back" class="btn btn-outline btn-icon-sm" aria-label="Previous event" data-tip="Previous event (←)">◂</button>
+        <button id="back" class="btn btn-outline btn-icon-sm" aria-label="Previous event" data-tip="Previous event (←)" data-icon="chevron-left"></button>
         <button id="play" class="btn btn-sm" data-tip="Play or pause (Space)">Play</button>
-        <button id="forward" class="btn btn-outline btn-icon-sm" aria-label="Next event" data-tip="Next event (→)">▸</button>
+        <button id="forward" class="btn btn-outline btn-icon-sm" aria-label="Next event" data-tip="Next event (→)" data-icon="chevron-right"></button>
         <label>speed
           <select id="speed"></select>
         </label>

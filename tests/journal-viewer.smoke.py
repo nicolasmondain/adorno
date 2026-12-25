@@ -101,6 +101,18 @@ TOKEN = """(name, prop = 'color') => { const probe = document.createElement('i')
     probe.style[prop] = `var(${name})`; const out = getComputedStyle(probe)[prop]; probe.remove(); return out; }"""
 
 
+# the sidebar folded or not: the toggle's state, the sidebar and the rail shown, the window bar's width, where the main
+# column starts, the crumbs after the window bar
+FOLDED = """() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+    return [document.getElementById('sidebar-toggle').getAttribute('aria-expanded'), document.getElementById('sidebar').checkVisibility(),
+            document.querySelector('.app-rail').checkVisibility(), Math.round(r('.window-bar').width), Math.round(r('.app-main').left),
+            r('#crumbs').left >= r('.window-bar').right]; }"""
+
+# Lucide icons of the validated mockups (source/plan-mockups.html), sorted
+MOCKUP_ICONS = ["book-open", "bot", "chart-gantt", "check", "chevron-down", "chevron-left", "chevron-right", "circle-alert", "circle-pause",
+                "clock", "copy", "dollar-sign", "file", "folder", "git-branch", "git-compare", "git-pull-request", "history", "library",
+                "menu", "monitor", "moon", "panel-left", "panel-right", "play", "search", "shield-alert", "sun", "terminal", "x"]
+
 # the title bar's parts, as [class, text]; the status bar's texts, left then right
 CRUMBS = "() => [...document.getElementById('crumbs').children].map((c) => [c.className, c.textContent])"
 STATUS = """() => [[...document.querySelectorAll('#status-where > span')].map((s) => s.textContent),
@@ -172,16 +184,17 @@ def main(argv):
             const one = (n, s) => { const i = icon(n, s); return [i.namespaceURI, ...['width', 'viewBox', 'fill', 'stroke', 'stroke-width',
                 'stroke-linecap', 'stroke-linejoin', 'aria-hidden'].map((a) => i.getAttribute(a))]; };
             let unknown = null; try { icon('nope'); } catch (e) { unknown = e.message; }
-            return { sizes: [18, 16, 12].map((s) => one('search', s)), unknown,
+            return { sizes: [18, 16, 12].map((s) => one('search', s)), unknown, names: [...ICONS].sort(),
                      all: ICONS.map((n) => [...icon(n).children].map((c) => c.namespaceURI === 'http://www.w3.org/2000/svg')) }; }""", base)
         svg_ns = "http://www.w3.org/2000/svg"
         check("icons.js draws an icon as SVG elements, never markup: 24 x 24, stroked in the text colour, hidden from assistive "
               "technology, its stroke 2 at 18 px, 2.25 at 16, 3 at 12",
               icons["sizes"] == [[svg_ns, str(s), "0 0 24 24", "none", "currentColor", w, "round", "round", "true"]
                                  for s, w in ((18, "2"), (16, "2.25"), (12, "3"))], str(icons["sizes"]))
-        check("... from a set of 25 to 30 Lucide icons, each of SVG shapes; an unknown name is an error, never a blank",
-              25 <= len(icons["all"]) <= 30 and all(shapes and all(shapes) for shapes in icons["all"])
-              and icons["unknown"] == "no icon named nope", f'{len(icons["all"])} {icons["unknown"]}')
+        check("... from the mockups' set of 30 Lucide icons and the three of the toolbars (minus, plus, circle-help), each of SVG "
+              "shapes; an unknown name is an error, never a blank",
+              icons["names"] == sorted(MOCKUP_ICONS + ["circle-help", "minus", "plus"]) and all(shapes and all(shapes) for shapes in icons["all"])
+              and icons["unknown"] == "no icon named nope", f'{icons["names"]} {icons["unknown"]}')
         page.mouse.move(0, 0)
         page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home.png"), full_page=True)
         toggles = page.locator(".day-toggle")
@@ -237,12 +250,11 @@ def main(argv):
               page.locator("#rail-compare").get_attribute("aria-disabled") == "true" and page.locator("#picker").is_hidden()
               and page.locator("#runs").is_visible())
         page.click("#sidebar-toggle")
-        folded = page.evaluate("""() => [document.getElementById('sidebar-toggle').getAttribute('aria-expanded'),
-            document.getElementById('sidebar').checkVisibility(), document.querySelector('.window-bar').getBoundingClientRect().width,
-            Math.round(document.querySelector('.app-main').getBoundingClientRect().left)]""")
+        folded = page.evaluate(FOLDED)
         page.click("#sidebar-toggle")
-        check("the window bar's toggle folds the sidebar, the main column taking its room, and shows it again",
-              folded == ["false", False, 160, 160] and page.locator("#sidebar").is_visible()
+        check("the window bar's toggle folds the sidebar, the main column taking its room from the rail, the window bar shrunk to "
+              "108 px before the crumbs (spec criterion 19), and shows it again",
+              folded == ["false", False, True, 108, 52, True] and page.locator("#sidebar").is_visible()
               and page.locator("#sidebar-toggle").get_attribute("aria-expanded") == "true", str(folded))
         page.locator(".day.today tr[data-run] a").first.click()
         page.wait_for_selector("#stage:not([hidden])")
@@ -1061,6 +1073,7 @@ def main(argv):
               seen / zoom < turn["dur"] / 3 and page.locator(f'.diagram .mark.bar[data-i="{turn["i"]}"]').count() == 1,
               f"screen {seen / zoom:.0f} ms of {turn['dur']}")
         page.keyboard.press("0")
+        page.click("#tab-story")   # the folded window bar of Lanes holds no wordmark: the home link is Story's
         page.focus("#home")
         page.keyboard.press("Enter")
         page.wait_for_timeout(200)
@@ -1362,6 +1375,33 @@ def main(argv):
         check("... and so does view=lanes", *retried(lambda: (expect(page.locator("#diagrams")).to_be_visible(),
                                                               expect(page.locator("#tab-lanes")).to_have_attribute("aria-selected", "true"),
                                                               expect(page.locator("#log")).to_be_hidden())))
+        on_lanes = page.evaluate(FOLDED)
+        wide = page.evaluate("""() => { const work = document.getElementById('work').getBoundingClientRect(), main = document.querySelector('main');
+            const pad = parseFloat(getComputedStyle(main).paddingLeft), box = main.getBoundingClientRect();
+            return [Math.round(work.left - box.left - pad), Math.round(box.right - pad - work.right)]; }""")
+        check("opening Lanes folds the sidebar: the rail stays, the window bar shrinks to 108 px, and the lanes and their inspector "
+              "take the main's whole width, from the rail (spec criteria 18, 19)",
+              on_lanes == ["false", False, True, 108, 52, True] and wide == [0, 0], f"{on_lanes} {wide}")
+        sidebar_toggle, side_shown = page.locator("#sidebar-toggle"), lambda: page.evaluate("document.getElementById('sidebar').checkVisibility()")
+        sidebar_toggle.click()
+        shown_on_lanes = [side_shown(), sidebar_toggle.get_attribute("aria-expanded"), sidebar_toggle.get_attribute("data-tip")]
+        page.click("#tab-story")
+        on_story = side_shown()
+        page.click("#tab-lanes")
+        kept = side_shown()
+        sidebar_toggle.click()
+        page.click("#tab-story")
+        story_after = side_shown()
+        page.click("#tab-lanes")
+        check("... the window bar's toggle shows it there; that choice is kept for Lanes, and folding it again on Lanes leaves "
+              "Story's sidebar shown",
+              shown_on_lanes == [True, "true", "Hide the sidebar"] and on_story and kept and story_after and not side_shown(),
+              f"{shown_on_lanes} {on_story} {kept} {story_after}")
+        glyphs = page.evaluate("""() => ['back', 'forward', 'zoom-out', 'zoom-in', 'help-open'].map((id) => { const b = document.getElementById(id);
+            return [b.getAttribute('aria-label'), b.textContent, b.querySelector(':scope > svg.icon')?.getAttribute('width')]; })""")
+        check("the toolbars' ◂ ▸ − + ? are icons, each with its accessible name (spec criterion 9)",
+              glyphs == [["Previous event", "", "16"], ["Next event", "", "16"], ["Zoom out", "", "16"], ["Zoom in", "", "16"],
+                         ["Keyboard shortcuts", "", "16"]], str(glyphs))
 
         print("the phase rail, the controls under the lanes")
         rail = page.locator(".diagram .rail button")

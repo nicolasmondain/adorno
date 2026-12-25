@@ -6,7 +6,7 @@ import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, formatUsd, liveness, needsYou, runTitle, splitRecent, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome, todayUsage } from "./home.js";
 import { renderMemory } from "./memory.js";
-import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, startShell, statusBar, titleBar } from "./shell.js";
+import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, setSidebar, startShell, statusBar, titleBar } from "./shell.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
@@ -20,7 +20,8 @@ const state = {
   runs: [],        // the list (GET /api/runs)
   now: 0,          // its `now`, in ms: what live, silent and today are told against
   home: { workflow: "", query: "", days: {} }, // the home's chip, its search and the days the reader opened or closed
-  side: { needs: false, folded: {}, older: false }, // the sidebar: Needs you pressed, the groups folded, the older runs open
+  side: { needs: false, folded: {}, older: false, // the sidebar: Needs you pressed, the groups folded, the older runs open,
+          shown: true, lanes: false },               // and shown or not, on Lanes and on the other views (spec criterion 19)
   find: false,     // ⌘K away from the home: focus the search once the home is drawn
   screen: "",      // what the window shows: "home", "memory" or the open runs' ids; another one opens at the top
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
@@ -77,8 +78,26 @@ function go(ids) {
   else location.hash = hash;
 }
 
+// Lanes is open: the run's lanes, which take the main's whole width.
+const onLanes = () => Boolean(state.open.length) && !$("stage").hidden && state.tab === "lanes";
+
+// The sidebar as the reader left it for what the window shows: Lanes keeps its own choice (folded until shown there),
+// the other views theirs (shown until hidden).
+function sidebar() {
+  setSidebar(onLanes() ? state.side.lanes : state.side.shown);
+}
+
+// The window bar's toggle: the choice is kept for Lanes, or for the other views, never both; the lanes take the room.
+function chooseSidebar(open) {
+  if (onLanes()) state.side.lanes = open;
+  else state.side.shown = open;
+  sidebar();
+  for (const d of state.diagrams) d.schedule();
+}
+
 // The title bar and the status bar of what the window shows: "home", "memory" (with its data, once read) or a run.
 function bars(screen, run = null, memory = null) {
+  sidebar();
   $("run-tools").hidden = !run;
   $("tab-strip").hidden = !run;   // a run's tabs: Story, Lanes, Raw log
   if (screen === "home") {
@@ -229,6 +248,7 @@ function stage() {
 function tab(name) {
   state.tab = name;
   $("stage").dataset.tab = name;   // Story in the content column, Lanes and the raw log on the main's width (viewer.css)
+  sidebar();
   for (const mode of MODES) {
     $(`tab-${mode}`).setAttribute("aria-selected", String(mode === name));
     $(`tab-${mode}`).tabIndex = mode === name ? 0 : -1;   // one tab in the Tab order; the arrows move along the others
@@ -609,7 +629,7 @@ function start() {
   });
   $("help-close").addEventListener("click", () => $("help").close());
   document.addEventListener("keydown", keyboard);
-  startShell({ onCompare: togglePicker });
+  startShell({ onCompare: togglePicker, onSidebar: chooseSidebar });
   tooltips();
   window.addEventListener("hashchange", route);
   window.addEventListener("resize", () => state.diagrams.forEach((d) => d.schedule()));

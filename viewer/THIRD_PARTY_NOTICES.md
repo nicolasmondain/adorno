@@ -21,9 +21,9 @@ files from the works below, each under its own licence.
 ## Lucide · ISC License (and the Feather MIT License)
 
 The icons of `viewer/icons.js` are Lucide's path data (lucide.dev): book-open, bot, chart-gantt, check, chevron-down,
-chevron-left, chevron-right, circle-alert, circle-pause, clock, copy, dollar-sign, file, folder, git-branch,
-git-compare, git-pull-request, history, library, menu, monitor, moon, panel-left, panel-right, play, search,
-shield-alert, sun, terminal, x.
+chevron-left, chevron-right, circle-alert, circle-help, circle-pause, clock, copy, dollar-sign, file, folder,
+git-branch, git-compare, git-pull-request, history, library, menu, minus, monitor, moon, panel-left, panel-right,
+play, plus, search, shield-alert, sun, terminal, x.
 
 ```text
 ISC License
@@ -44,7 +44,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
 Some Lucide icons derive from the Feather project (among the ones above: check, chevron-down, chevron-left,
-chevron-right, circle-alert, circle-pause, clock, dollar-sign, monitor, moon, search, terminal, x):
+chevron-right, circle-alert, circle-help, circle-pause, clock, dollar-sign, minus, monitor, moon, plus, search,
+terminal, x):
 
 ```text
 The MIT License (MIT)

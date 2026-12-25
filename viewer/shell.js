@@ -188,17 +188,20 @@ export function statusBar(where, what) {
   $("status-what").replaceChildren(...what.filter(Boolean).map((text) => el("span", { text })));
 }
 
-export function startShell({ onCompare }) {
+// The sidebar shown, or folded: the rail stays, and the window bar shrinks to its buttons (viewer.css › .folded).
+export function setSidebar(open) {
+  const toggle = $("sidebar-toggle");
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.dataset.tip = open ? "Hide the sidebar" : "Show the sidebar";
+  document.querySelector(".app").classList.toggle("folded", !open);
+}
+
+// onCompare(): the rail's Compare, on a run; onSidebar(open): the window bar's toggle, asking for the sidebar shown or not.
+export function startShell({ onCompare, onSidebar }) {
   placeIcons();
   themeMenu();
   const toggle = $("sidebar-toggle");
-  toggle.addEventListener("click", () => {
-    const open = toggle.getAttribute("aria-expanded") !== "true";
-    toggle.setAttribute("aria-expanded", String(open));
-    toggle.dataset.tip = open ? "Hide the sidebar" : "Show the sidebar";
-    $("sidebar").hidden = !open;
-    document.querySelector(".app").classList.toggle("folded", !open);
-  });
+  toggle.addEventListener("click", () => onSidebar(toggle.getAttribute("aria-expanded") !== "true"));
   $("go-back").addEventListener("click", () => history.back());
   $("go-forward").addEventListener("click", () => history.forward());
   $("rail-compare").addEventListener("click", () => {
