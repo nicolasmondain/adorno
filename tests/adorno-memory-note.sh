@@ -328,20 +328,31 @@ echo '{"remove_indexes":true}' >"$manifest"
 reject 4 migrate
 cmp "$file" "$index"
 mkdir -p "$app/feedbacks/history" "$vault/repos/other"
-for folder in rules decisions feedbacks; do
+for folder in rules decisions; do
   echo "legacy $folder" >"$app/$folder/$folder-index.md"
 done
+: >"$app/feedbacks/feedbacks-index.md"
 printf 'See [[rules-index]] and [[decisions/decisions-index.md|list]].\r\n' >>"$currency"
 cat >>"$file" <<'MD'
 ### Earlier
-- PR#42, Pull Request #43 and https://github.com/example/app/pull/44
+~~~markdown
+PR #54
+## Related
+~~~
+- PR #49 (https://github.com/example/other/pull/49), PR#42, Pull Request #43 and https://github.com/example/app/pull/44
 - https://github.com/example/app/pull/43
 - 45, #46, issue #47, https://github.com/example/app/issues/48
-- https://github.com/example/other/pull/49, https://github.com/example/app/pull/50oops, APR #51
+- [PR #55](https://github.com/example/other/pull/55), https://github.com/example/app/pull/50oops, APR #51
 ## Related
 PR #52 and [[app/rules/rules-index#Details]]
 MD
-echo 'PR #53' >>"$app/rules/login.md"
+cat >>"$app/rules/login.md" <<'MD'
+```markdown
+## Occurrences
+PR #56
+```
+PR #53
+MD
 keep='[[repos/other/rules/rules-index]] [[rules-index-old]] [[other/decisions-index]] [[feedback-index]]'
 printf '%s\n%s' '[[repos/app/feedbacks/feedbacks-index.md#Here|list]]' "$keep" >"$history"
 echo '[[rules-index]]' >"$vault/repos/other/note.md"
@@ -355,14 +366,16 @@ echo '{"rules":["refund","login"]}' >"$manifest"
 migrate | jq -e '[.changes[].path]==["rules/refund.md"] and (.changes[0].diff | contains("`rules/`") | not)'
 echo '{"remove_indexes":true}' >"$manifest"
 migrate | jq -e '[.changes[]|select(.action=="delete")]|length==3'
-echo '{"decisions":{"currency":["billing"," payments ","payments","tax"]},"rules":["refund","login"],"remove_indexes":true}' >"$manifest"
+echo '{"decisions":{"currency":["billing"," payments ","payments","tax","[[rules-index]]"]},"rules":["refund","login"],"remove_indexes":true}' >"$manifest"
 migrate >"$tmp/preview"
 migrate | cmp "$tmp/preview" -
 jq -e '.id=="example/app" and .changed==false and (has("commit")|not) and (.fingerprint|test("^[0-9a-f]{64}$"))
   and [.changes[].path]==["decisions/currency.md","decisions/decisions-index.md","feedbacks/feedbacks-index.md",
     "feedbacks/history/note.md","rules/refund.md","rules/rules-index.md"]
   and [.changes[].action]==["edit","delete","delete","edit","edit","delete"]
-  and all(.changes[]; .diff|contains("@@")) and (.changes[0].diff|contains("payments"))
+  and (.changes[2].diff|contains("--- a/feedbacks/feedbacks-index.md\n+++ /dev/null"))
+  and all(.changes[]|select(.path!="feedbacks/feedbacks-index.md"); .diff|contains("@@"))
+  and (.changes[0].diff|contains("payments"))
   and (.changes[4].diff|contains("/pull/44")) and (.changes[5].diff|contains("-legacy rules"))' "$tmp/preview"
 fingerprint="$(jq -er .fingerprint "$tmp/preview")"
 git -C "$vault" status --porcelain | cmp "$tmp/status" -
@@ -408,16 +421,54 @@ cp "$tmp/valid" "$manifest"
 [ "$(git -C "$vault" rev-parse HEAD)" = "$tip" ]
 git -C "$vault" status --porcelain | cmp "$tmp/status" -
 
-echo "a changed deletion or edit invalidates approval even on a clean branch"
+echo "a clean commit after the scan invalidates both the in-flight write and a retry"
 for target in "$index" "$currency"; do
-  echo changed >>"$target"
-  git -C "$vault" commit -qm changed --only -- repos
+  python3 -BS - "$skills" "$vault" "$target" "$id" "$manifest" "$fingerprint" <<'PY'
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+skills, vault, target = map(Path, sys.argv[1:4])
+sys.path.insert(0, str(skills / "adorno-memory/scripts"))
+import repo_note
+
+run, manifest, fingerprint = sys.argv[4:]
+sys.argv = ["repo-note", "--run", run, "migrate", "example/app", "--manifest", manifest, "--apply", fingerprint]
+commit = repo_note.commit
+tip = repo_note.git(vault, "rev-parse", "HEAD")
+changed = target.read_bytes() + b"changed\n"
+
+
+def advance_then_commit(*args, **kwargs):
+    target.write_bytes(changed)
+    repo_note.git(vault, "commit", "-qm", "changed", "--only", "--", target.relative_to(vault))
+    return commit(*args, **kwargs)
+
+
+with patch.object(repo_note, "commit", advance_then_commit):
+    try:
+        repo_note.main()
+    except SystemExit as error:
+        assert error.code == 4
+    else:
+        raise AssertionError(f"migration overwrote a newer commit at {target}")
+assert target.read_bytes() == changed and repo_note.git(vault, "rev-parse", "HEAD^") == tip
+assert not repo_note.git(vault, "status", "--porcelain", "--", "repos")
+PY
   reject 4 apply_migration
   migrate >"$tmp/preview"
   fingerprint="$(jq -er .fingerprint "$tmp/preview")"
 done
 tip="$(git -C "$vault" rev-parse HEAD)"
 echo "unsafe and dirty paths cannot partially apply a migration"
+mv "$history" "$tmp/history"
+reject 4 migrate
+reject 4 apply_migration
+echo "draft without the tracked link" >"$history"
+reject 4 migrate
+reject 4 apply_migration
+grep -qx 'draft without the tracked link' "$history"
+mv "$tmp/history" "$history"
 mv "$app/decisions" "$tmp/decisions"
 ln -s "$tmp/decisions" "$app/decisions"
 reject 4 migrate
@@ -448,6 +499,7 @@ rm "$vault/.git/refs/heads/memory.lock"
 git -C "$vault" status --porcelain | cmp "$tmp/status" -
 
 echo "one scoped commit merges metadata and wikilinks, then replays without a write or sync"
+echo "unrelated draft" >>"$app/architecture.md"
 apply_migration >"$tmp/result"
 commit="$(git -C "$vault" rev-parse HEAD)"
 jq -e --arg sha "$commit" --slurpfile preview "$tmp/preview" '.==($preview[0]+{changed:true,commit:$sha})' "$tmp/result"
@@ -457,16 +509,20 @@ git -C "$vault" diff-tree --no-commit-id --name-only -r HEAD | cmp "$tmp/paths" 
 for folder in rules decisions feedbacks; do [ ! -e "$app/$folder/$folder-index.md" ]; done
 git -C "$vault" show "$tip:repos/app/decisions/currency.md" |
   sed -e '/^tags:/d' -e '/^  - billing/d' -e 's/See .*\./See `rules\/` and `decisions\/`./' |
-  awk '{print} /^revisit:/{print "tags: [\"billing\", \"payments\", \"tax\"]"}' | cmp "$currency" -
+  awk '{print} /^revisit:/{print "tags: [\"billing\", \"payments\", \"tax\", \"[[rules-index]]\"]"}' | cmp "$currency" -
 git -C "$vault" show "$tip:repos/app/rules/refund.md" |
   sed -e '/^links:/s|]$|, "https://github.com/example/app/pull/42", "https://github.com/example/app/pull/43", "https://github.com/example/app/pull/44"]|' \
       -e 's|^PR #52 .*|PR #52 and `rules/`|' | cmp "$file" -
 printf '%s\n%s' '`feedbacks/`' "$keep" | cmp "$history" -
-"$skills/adorno-memory/scripts/repo-recall" example/app --tags payments | jq -e '[.decisions[].id]==["app/decisions#currency"]'
+for tag in payments '[[rules-index]]'; do
+  "$skills/adorno-memory/scripts/repo-recall" example/app --tags "$tag" | jq -e '[.decisions[].id]==["app/decisions#currency"]'
+done
 apply_migration | jq -e '.changes==[] and .changed==false and (has("commit")|not)'
 "$ghs/run-end" "$id" "done" | jq -e 'has("memory") | not'
 [ "$(git -C "$vault" rev-parse HEAD)" = "$commit" ]
 [ "$(git -C "$tmp/remote.git" rev-parse memory)" = "$remote" ]
+grep -qx 'unrelated draft' "$app/architecture.md"
+git -C "$vault" restore -- repos/app/architecture.md
 git -C "$vault" status --porcelain | cmp "$tmp/status" -
 [ "$(git -C "$vault" show :own)" = staged ]
 [ "$(cat "$vault/own")" = unstaged ]

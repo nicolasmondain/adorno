@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from difflib import unified_diff
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -28,9 +29,9 @@ def refuse(reason, code=4):
     sys.exit(code)
 
 
-def git(directory, *args, check=True, raw=False):
+def git(directory, *args, check=True, raw=False, stdin=None):
     output = subprocess.run(["git", "-C", directory, "-c", "core.hooksPath=/dev/null", "--literal-pathspecs", *args],
-                            check=check, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=not raw).stdout
+                            check=check, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=not raw, input=stdin).stdout
     return output if raw else output.rstrip("\n")
 
 
@@ -103,12 +104,17 @@ def clean_targets(vault, names):
         refuse("a target path has local changes")
 
 
-def commit(vault, branch, changes, message):
+def commit(vault, branch, changes, message, expected=None):
     """Only clean target paths. Leave the owner's index and worktree outside this pathspec alone."""
     names = [str(p.relative_to(vault)) for p in changes]
     clean_targets(vault, names)
     branch_check(vault, branch)
-    originals = {p: p.read_bytes() if p.exists() else None for p in changes}
+    if expected is None:
+        originals = {p: p.read_bytes() if p.exists() else None for p in changes}
+    else:
+        originals = {p: migration_bytes(vault, p) for p in changes}
+        if originals != expected:
+            refuse("migration targets changed after review")
     try:
         deletes = []
         for path, content in changes.items():
@@ -204,15 +210,29 @@ def missing_pulls(text, repo, links):
     end = r"""(?=$|[\s)}>"'`]|\](?!\()|[.,;:!?](?:\s|$))"""
     url = rf"https?://{re.escape(base)}([1-9][0-9]*)(?=[/?#]|{end})"
     label = rf"(?:PR|pull[ \t]+request)[ \t]*#([1-9][0-9]*){end}"
+    destination = re.compile(r"\]?(?:\s*[:=-])?(?:\s*\()?\s*<?https?://", re.I)
     reference = re.compile(r"""(?<![^\s(<\[{"'`])""" + rf"(?:{url}|{label})", re.I)
     known = {m[1] for link in links if (m := re.match(url, link, re.I))}
     lines = text.splitlines()
     occurrences = False
+    fence = None
     for line in lines[lines.index("---", 1) + 1:]:
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if marker:
+            if fence is None:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not line[marker.end():].strip():
+                fence = None
+            continue
+        if fence:
+            continue
         if re.match(r"^ {0,3}#{1,2}(?:\s|$)", line):
             occurrences = line.strip() == "## Occurrences"
         if occurrences:
             for match in reference.finditer(line):
+                # With an explicit destination only the URL can establish evidence for this repo.
+                if match[2] and destination.match(line, match.end()):
+                    continue
                 number = match[1] or match[2]
                 if number not in known:
                     known.add(number)
@@ -227,10 +247,58 @@ def index_links(root):
             folders[target] = f"`{folder}/`"
     targets = "|".join(map(re.escape, folders))
     pattern = re.compile(rf"\[\[({targets})(?:\.md)?(?:[#|][^\[\]\r\n]*)?\]\]")
-    return lambda text: pattern.sub(lambda m: folders[m[1]], text)
+
+    def repair(text):
+        start = 0
+        if re.match(r"\ufeff?---[\r\n]", text):
+            end = re.search(r"(?<=[\r\n])---(?=[\r\n]|\Z)", text)
+            if not end:
+                return text
+            start = end.end()
+        return text[:start] + pattern.sub(lambda m: folders[m[1]], text[start:])
+
+    return repair
+
+
+def tracked_links(vault, root, repair):
+    """A local draft or deletion can hide an index link that would remain in the scoped commit."""
+    prefix = str(root.relative_to(vault))
+    changed = git(vault, "--no-optional-locks", "diff", "--no-ext-diff", "--no-renames", "--name-only",
+                  "-z", "HEAD", "--", prefix)
+    dirty = set(changed.split("\0"))
+    # Git diff can omit assume-unchanged and skip-worktree paths.
+    flags = git(vault, "ls-files", "-v", "-z", "--", prefix)
+    dirty.update(row[2:] for row in flags.split("\0") if not row.startswith("H "))
+    if not any(name.endswith(".md") for name in dirty):
+        return
+    tree = git(vault, "ls-tree", "-r", "-z", "HEAD", "--", prefix)
+    blobs = {}
+    for row in tree.split("\0")[:-1]:
+        info, name = row.split("\t", 1)
+        if name in dirty and name.endswith(".md") and info.startswith("100"):
+            blobs[vault / name] = info.split()[-1]
+    if not blobs:
+        return
+    ids = "".join(sha + "\n" for sha in blobs.values()).encode()
+    stream = io.BytesIO(git(vault, "cat-file", "--batch", raw=True, stdin=ids))
+    for path in blobs:
+        size = int(stream.readline().split()[-1])
+        text = stream.read(size).decode("utf-8")
+        stream.read(1)  # Git terminates each blob with LF.
+        if repair(text) != text:
+            yield path
+
+
+def migration_bytes(vault, path):
+    if (any((vault / parent).is_symlink() for parent in reversed(path.relative_to(vault).parents))
+            or not regular(path) or path.stat().st_nlink != 1):
+        refuse("missing or unsafe migration target")
+    return path.read_bytes()
 
 
 def migration_diff(name, before, after):
+    if after is None and not before:
+        return f"--- a/{name}\n+++ /dev/null\n"
     diff = unified_diff(before.splitlines(True), (after or "").splitlines(True),
                         "a/" + name, "/dev/null" if after is None else "b/" + name)
     return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in diff)
@@ -256,13 +324,12 @@ def migrate(args, vault, root, branch):
             if path.parent.is_symlink() or path.is_symlink() or path.exists() and path not in paths:
                 refuse("unsafe legacy index")
 
-    edits, changes, review = {}, [], []
+    edits, changes, review, originals = {}, [], [], {}
     for path in sorted(paths, key=str):
-        if path.parent.is_symlink() or not regular(path) or path.stat().st_nlink != 1:
-            refuse("missing or unsafe migration target")
         name = str(path.relative_to(root))
+        raw = migration_bytes(vault, path)
         try:
-            before = after = path.read_bytes().decode("utf-8")
+            before = after = raw.decode("utf-8")
             if path in indexes:
                 if before.lstrip("\ufeff \r\n\t").splitlines()[:1] == ["---"]:
                     refuse("refusing to delete an index with note front matter")
@@ -285,18 +352,22 @@ def migrate(args, vault, root, branch):
             after = repair(after)
         if before == after:
             continue
+        originals[path] = raw
         edits[path] = after
         review.append((name, before, after))
         changes.append(dict(path=name, action="delete" if after is None else "edit",
                             diff=migration_diff(name, before, after)))
 
     # Check even absent indexes and unchanged selections, including local removals or staged edits.
-    clean_targets(vault, [str(p.relative_to(vault)) for p in selected | indexes | edits.keys()])
+    targets = selected | indexes | edits.keys()
+    if indexes:
+        targets.update(tracked_links(vault, root, repair))
+    clean_targets(vault, [str(p.relative_to(vault)) for p in targets])
     payload = json.dumps([repo, str(root), branch, batch, review], sort_keys=True)
     fingerprint = hashlib.sha256(payload.encode()).hexdigest()
     if args.apply and edits and args.apply != fingerprint:
         refuse("migration changed since preview, review a fresh preview")
-    return edits, dict(id=repo, changed=False, fingerprint=fingerprint, changes=changes)
+    return edits, dict(id=repo, changed=False, fingerprint=fingerprint, changes=changes), originals
 
 
 def propose(args):
@@ -546,6 +617,7 @@ def main():
         if not run:
             return {"changed": False, "reason": "dry run or untrusted workspace"}
         vault, root, branch = configuration(args.repo)
+        expected = None
         if args.verb == "propose":
             if not args.learn_diff or args.kind != "radar":
                 return propose(args)
@@ -558,14 +630,14 @@ def main():
             changes, result = match
             args.verb = "seen"
         elif args.verb == "migrate":
-            changes, result = migrate(args, vault, root, branch)
+            changes, result, expected = migrate(args, vault, root, branch)
         else:
             branch_check(vault, branch)
             changes, result = mutation(args, root)
         result["changed"] = bool(changes)
         if changes:
             message = f"adorno: {args.verb} {result['id']}"
-            result["commit"] = commit(vault, branch, changes, message)
+            result["commit"] = commit(vault, branch, changes, message, expected)
             if args.verb == "seen" and run["workflow"] != LEARN:
                 journal = Path(run["journal"])
                 journal.mkdir(mode=0o700, exist_ok=True)
