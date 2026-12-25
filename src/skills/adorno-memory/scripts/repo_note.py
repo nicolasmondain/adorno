@@ -211,6 +211,7 @@ def missing_pulls(text, repo, links):
     url = rf"https?://{re.escape(base)}([1-9][0-9]*)(?=[/?#]|{end})"
     label = rf"(?:PR|pull[ \t]+request)[ \t]*#([1-9][0-9]*){end}"
     destination = re.compile(r"\]?(?:\s*[:=-])?(?:\s*\()?\s*<?https?://", re.I)
+    github = re.compile(r"https?://(github\.com/[\w.-]+/[\w.-]+/(?:pull|issues)/)([1-9][0-9]*)\b", re.I)
     reference = re.compile(r"""(?<![^\s(<\[{"'`])""" + rf"(?:{url}|{label})", re.I)
     known = {m[1] for link in links if (m := re.match(url, link, re.I))}
     lines = text.splitlines()
@@ -229,9 +230,10 @@ def missing_pulls(text, repo, links):
         if re.match(r"^ {0,3}#{1,2}(?:\s|$)", line):
             occurrences = line.strip() == "## Occurrences"
         if occurrences:
+            # A bare label is ambiguous if the same line assigns its number to another PR or an issue.
+            ambiguous = {m[2] for m in github.finditer(line) if m[1].lower() != base.lower()}
             for match in reference.finditer(line):
-                # With an explicit destination only the URL can establish evidence for this repo.
-                if match[2] and destination.match(line, match.end()):
+                if match[2] and (match[2] in ambiguous or destination.match(line, match.end())):
                     continue
                 number = match[1] or match[2]
                 if number not in known:

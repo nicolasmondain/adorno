@@ -339,7 +339,10 @@ cat >>"$file" <<'MD'
 PR #54
 ## Related
 ~~~
-- PR #49 (https://github.com/example/other/pull/49), PR#42, Pull Request #43 and https://github.com/example/app/pull/44
+- PR #49 (https://github.com/example/other/pull/49), PR#42
+- PR #57 — https://github.com/example/other/pull/57
+- PR #58 – https://github.com/example/app/issues/58, Pull Request #43
+- PR #59 ([link](https://github.com/example/other/pull/59)) and https://github.com/example/app/pull/44
 - https://github.com/example/app/pull/43
 - 45, #46, issue #47, https://github.com/example/app/issues/48
 - [PR #55](https://github.com/example/other/pull/55), https://github.com/example/app/pull/50oops, APR #51
