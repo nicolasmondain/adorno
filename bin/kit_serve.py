@@ -17,6 +17,8 @@ lanes, totals, the compression of idle time); the viewer only draws.
                                  points (each ready or not), the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
   GET /api/usage?since=&until=   the same aggregate cost report as run-usage report for this server's runs folder;
                                  since / until (optional, ISO UTC like run-usage's) keep the runs started in between
+  GET /api/skills                the imports of kit.lock and their skills, each up to date or not as of the last
+                                 `kit import --check` (the server itself never asks upstream)
   GET /icon.svg                  the adorno icon (docs/assets/icon/adorno.svg, its one copy): the header's and the favicon
   GET /…                         the viewer's own files
 """
@@ -699,6 +701,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "adorno-journal"
     runs = ""       # set by serve()
     profile = memory = None
+    skills = None   # a function returning /api/skills (kitlib.imports.skills_status)
     static = {}     # {"/path": file}
     hosts = ()
     cache = {}      # {folder: (stamp, summary)}: a journal is read again only when it changed
@@ -738,6 +741,8 @@ class Handler(BaseHTTPRequestHandler):
                     timespec="milliseconds").replace("+00:00", "Z")})
             if path == "/api/memory":
                 return self.reply(200, memory_of(self.runs, self.profile, self.memory, self.scans))
+            if path == "/api/skills" and self.skills:
+                return self.reply(200, self.skills())
             if path == "/api/usage":
                 window = usage_window(url.query)
                 if isinstance(window, str):
@@ -802,7 +807,7 @@ def static_files(viewer):
     return table
 
 
-def serve(port, runs, viewer, profile=None, memory=None):
+def serve(port, runs, viewer, profile=None, memory=None, skills=None):
     """`profile`: the installed profile's references; `memory`: Claude Code's projects folder (None: none served)."""
     if port == 8000:
         print("kit serve: port 8000 is taken by convention on this machine: pass another --port", file=sys.stderr)
@@ -815,6 +820,7 @@ def serve(port, runs, viewer, profile=None, memory=None):
     bound = server.server_address[1]
     Handler.runs, Handler.static = os.path.realpath(runs), {**static_files(viewer), "/icon.svg": ICON}
     Handler.profile, Handler.memory = profile, memory
+    Handler.skills = staticmethod(skills) if skills else None
     Handler.hosts = (f"127.0.0.1:{bound}", f"localhost:{bound}")
     print(f"http://127.0.0.1:{bound}/", flush=True)
     try:

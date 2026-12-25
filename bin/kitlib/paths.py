@@ -29,6 +29,7 @@ EFFORTS = ("low", "medium", "high", "max")   # reasoning effort an agent or work
 SECRET_ENV_RE = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)", re.I)
 LOCK = ROOT / "kit.lock"
 STATE = ".adorno/installed.json"
+IMPORTS_CHECK = ".adorno/imports-check.json"  # under ~: what the last `kit import --check` found, read by `kit serve`
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 FM_RE = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)(.*)\Z", re.S)
 BEGIN = "<!-- adorno:begin (managed by kit — edits inside this block are overwritten) -->"

@@ -24,6 +24,7 @@ for f in index.html tokens.css viewer.css app.js model.js diagram.js ui.js dom.j
   [ -s "$V/$f" ] && ok "viewer/$f" || ko "viewer/$f is missing"
 done
 [ -s "$V/memory.js" ] && ok "viewer/memory.js, the memory view" || ko "viewer/memory.js is missing"
+[ -s "$V/skills.js" ] && ok "viewer/skills.js, the imported skills" || ko "viewer/skills.js is missing"
 found="$(grep -n -E '#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(' "$V"/viewer.css "$V"/*.js "$V"/index.html | grep -v 'location.hash' || true)"
 [ -z "$found" ] && ok "colours are written in tokens.css only" || ko "a colour outside tokens.css" "$found"
 found="$(grep -n -E "font-family|font:" "$V"/viewer.css | grep -v 'var(--font' | grep -v 'font: inherit' || true)"

@@ -153,7 +153,7 @@ bin/kit serve            # http://127.0.0.1:8765 — or --port N, --runs DIR, --
 `--profile` is the profile's references folder (default `~/.claude/skills/adorno-profile/references`), `--memory`
 Claude Code's projects folder, where each project's `memory/` holds its auto-memory (default `~/.claude/projects`).
 
-- **The header**: the adorno icon (served at `/icon.svg`, also the favicon), the `Runs` and `Memory` links, the search
+- **The header**: the adorno icon (served at `/icon.svg`, also the favicon), the `Runs`, `Memory` and `Skills` links, the search
   (below) and a theme switch. On a run, the links and the search give way to a breadcrumb, `Runs / <workflow> ·
   <repos>`, with `Compare…` (`stop comparing` while two runs are open) and `?` (the keys). The viewer is dark by default, whatever the OS says; the switch picks light, and the choice stays in the
   browser's local storage on this machine, never sent.
@@ -271,6 +271,11 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
     grammar and what the command does with each line: `src/workflows/profile/learn.md`, "Decisions block"). A rule
     flagged "never cited" is never proposed for removal by this; `obsolete` is the owner's own call.
   With no profile found, the page says so.
+- **Skills** (`#skills`): the skills imported from other repos (`kit.lock`), one table per import, what is behind first.
+  Each is up to date, outdated, removed upstream, new upstream, or unknown with the reason (never checked, the check
+  failed, the pin moved since). The status is the one of the last `bin/kit import --check` run on this machine, which
+  records it in `~/.adorno/imports-check.json`; its date is shown, and the page never asks upstream. The commands to
+  check and to update are there to copy. It tells what this repo pins, not what is installed in `~` (`bin/kit install`).
 - **Raw log**: the same events, one per row, for a screen reader or a narrow window; it shows the first run only.
 
 | Key | Does |
@@ -296,6 +301,8 @@ the run's own folder only when that is an `.agent-run/` folder; never a transcri
 
 `GET /api/runs/<id>` carries what the lanes draw: each lane's `group` and, for an agent, the `facts` its journal records;
 each step's `source` (`journal` when marked, `derived` otherwise); the run's `pr` and `guard_denied`.
+
+`GET /api/skills` is the imports of `kit.lock` with each skill's status, computed from the last recorded check.
 
 `GET /api/usage` is the aggregate cost report of `run-usage report` for the server's runs folder, built from the
 runs' `usage.json`. `?since=` and `?until=` (ISO UTC, like `run-usage`'s) keep the runs started in between; a value

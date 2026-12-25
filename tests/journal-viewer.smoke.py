@@ -155,9 +155,9 @@ def main(argv):
         days = toggles.evaluate_all("(ts) => ts.map((t) => [t.textContent, t.getAttribute('aria-expanded'), t.querySelector('.count').textContent])")
         check("the header's nav says the runs are the page shown",
               page.locator("#to-runs").get_attribute("aria-current") == "page" and page.locator("#to-memory").get_attribute("aria-current") is None)
-        check("the header holds the name, the Runs and Memory chips, the search with its ⌘K and the runs live; the page body no search",
+        check("the header holds the name, the Runs, Memory and Skills chips, the search with its ⌘K and the runs live; the page body no search",
               page.locator("header.top h1").inner_text() == "adorno journal"
-              and page.locator("header.top nav a.chip").all_inner_texts() == ["Runs", "Memory"]
+              and page.locator("header.top nav a.chip").all_inner_texts() == ["Runs", "Memory", "Skills"]
               and page.locator("header.top #search").count() == 1 and page.locator("header.top .search kbd").inner_text() == "⌘K"
               and page.locator("main #search, main [role=search]").count() == 0
               and page.locator("#running").inner_text() == "1 run live",
@@ -1364,6 +1364,31 @@ def main(argv):
                                 expect(page.locator("#story .story-phase h3 span")).to_have_text(["The run"])))
         check("a run with no phase is told in one section, 'The run', with no minimap",
               told[0] and page.locator("#story .minimap").count() == 0, told[1])
+
+        print("the imported skills")
+        fake = {"imports": [
+            {"name": "up", "source": "github:o/r", "commit": "a" * 40, "fetched": "2026-01-01T00:00:00Z", "checked": "2026-01-02T00:00:00Z",
+             "why": None, "behind": "3 commit(s) behind main", "compare": "https://github.com/o/r/compare/a...b",
+             "items": [{"id": "skill/fresh", "state": "current"}, {"id": "skill/stale", "state": "outdated"}]},
+            {"name": "never", "source": "github:o/n", "commit": "b" * 40, "fetched": None, "checked": None,
+             "why": "never checked", "behind": None, "compare": None, "items": [{"id": "skill/dunno", "state": "unknown"}]}]}
+        page.route("**/api/skills", lambda route: route.fulfill(json=fake))
+        page.goto(base + "/")
+        page.wait_for_selector("#runs .day")
+        page.focus("#to-skills")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#skills tr[data-skill]")
+        check("Enter on the header's skills link opens the view in place of the runs, its title focused",
+              page.locator("#runs").is_hidden() and page.locator("#to-skills").get_attribute("aria-current") == "page"
+              and page.evaluate("document.activeElement.matches('#skills h2')"))
+        told = page.locator("#skills tr[data-skill]").evaluate_all("(rows) => rows.map((r) => [...r.cells].map((c) => c.textContent))")
+        check("each skill with its status in words, the outdated ones first",
+              told == [["stale", "↑ outdated"], ["fresh", "✓ up to date"], ["dunno", "? unknown"]], str(told))
+        check("the tally, why a status is unknown, and the upstream diff",
+              page.locator("#skills .tally").text_content() == "1 up to date · 1 outdated · 1 unknown"
+              and "never checked" in page.locator("#skills [data-import=never]").text_content()
+              and page.locator("#skills [data-import=up] a").get_attribute("href") == fake["imports"][0]["compare"])
+        page.unroute("**/api/skills")
 
         print("the memory, keyboard only")
         memory = api(base, "/api/memory")

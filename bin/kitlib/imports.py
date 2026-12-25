@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import json
 import os
 import re
 import shutil
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from kitlib.paths import FM_RE, KINDS, LOCK, NAME_RE, ROOT, SRC, VENDOR
+from kitlib.paths import FM_RE, IMPORTS_CHECK, KINDS, LOCK, NAME_RE, ROOT, SRC, VENDOR
 from kitlib.util import as_list, die, dump_md, git, license_files, load_yaml, parse_md, rel, warn
 from kitlib.model import Config, Item, scan
 from kitlib.validate import cites, citing_texts
@@ -77,14 +78,19 @@ def cmd_import(args) -> None:
     texts = citing_texts(ours)
     if args.check:
         moved = failed = False
+        found = {}
         for imp in imports:
+            locked = lock.get(imp["name"]) or {}
+            found[imp["name"]] = record = {"source": imp.get("source"), "ref": imp.get("ref"), "commit": locked.get("commit"),
+                                           "checked": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
             try:
-                moved |= check_import(cfg, imp, lock.get(imp["name"]) or {}, ours, texts)
+                moved |= check_import(cfg, imp, locked, ours, texts, record)
             except (SystemExit, Exception) as e:  # the other imports are still checked
                 if not isinstance(e, SystemExit):  # die() said why on stderr; a Python error (unreadable upstream) has not
                     traceback.print_exc()
                 print(f"{imp['name']}: check failed")
-                failed = True
+                record["failed"] = failed = True
+        save_check(found)
         sys.exit(3 if failed else 1 if moved else 0)
     for imp in imports:
         name = imp["name"]
@@ -241,9 +247,72 @@ def item_changes(imp_name: str, old: dict[str, FileMap], new: dict[str, FileMap]
     return lines
 
 
-def check_import(cfg: Config, imp: dict, locked: dict, ours: list[Item], texts: list[tuple[str, str]]) -> bool:
+def last_check() -> dict:
+    """{import: record} of the last `kit import --check`; empty when none ran or its file does not read."""
+    try:
+        found = json.loads((Path.home() / IMPORTS_CHECK).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in found.items() if isinstance(v, dict)} if isinstance(found, dict) else {}
+
+
+def save_check(found: dict) -> None:
+    """Record what a check found, next to what earlier ones found of the other imports. Never fails the check."""
+    path = Path.home() / IMPORTS_CHECK
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}")
+        tmp.write_text(json.dumps({**last_check(), **found}, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as e:
+        warn(f"the result is not recorded for `kit serve`: {e}")
+
+
+def skills_status() -> dict:
+    """`GET /api/skills` of `kit serve`: each import of kit.lock and its items, `current`, `outdated`, `removed` or
+    `new` upstream as of the last check, `unknown` (with `why`) when that check says nothing of the commit pinned now."""
+    try:
+        lock = (yaml.safe_load(LOCK.read_text(encoding="utf-8")) if LOCK.exists() else None) or {}
+    except yaml.YAMLError as e:
+        raise ValueError(f"kit.lock: {e}") from e
+    if not isinstance(lock, dict) or not all(isinstance(v, dict) for v in lock.values()):
+        raise ValueError("kit.lock: not a map of imports")
+    checks, out = last_check(), []
+    for name, locked in sorted(lock.items()):
+        rec, commit = checks.get(name) or {}, locked.get("commit")
+        head, changes, compared, why = rec.get("head"), rec.get("changes"), rec.get("items"), None
+        if commit == "local":
+            why = "local source, nothing pinned"
+        elif not rec:
+            why = "never checked"
+        elif rec.get("source") != locked.get("source"):
+            why = "source changed since the last check"
+        elif rec.get("ref") != locked.get("ref"):
+            why = "ref changed since the last check"
+        elif head and commit == head:   # up to date then, or updated since to what the check saw
+            changes, compared = {}, locked.get("items") or []
+        elif rec.get("commit") != commit:
+            why = "pin moved since the last check"
+        elif rec.get("failed") or not head or not isinstance(changes, dict) or not isinstance(compared, list):
+            why = "the last check failed"
+        # an item imported since, at the same pin, was not compared: unknown
+        states = {k: "unknown" if why or k not in compared else changes.get(k, "current") for k in locked.get("items") or []}
+        if not why:
+            states.update({k: v for k, v in changes.items() if v == "new" and k not in states})
+        repo = re.fullmatch(r"github:([\w.-]+/[\w.-]+)", locked.get("source") or "")
+        compare = (f"https://github.com/{repo[1]}/compare/{commit}...{head}"
+                   if repo and head and not why and head != commit else None)
+        out.append({"name": name, "compare": compare, "source": locked.get("source"), "ref": locked.get("ref"), "commit": commit,
+                    "fetched": locked.get("fetched"), "checked": rec.get("checked"), "why": why,
+                    "head": None if why else head, "behind": None if why or commit == head else rec.get("behind"),
+                    "items": [{"id": k, "state": v} for k, v in sorted(states.items())]})
+    return {"imports": out}
+
+
+def check_import(cfg: Config, imp: dict, locked: dict, ours: list[Item], texts: list[tuple[str, str]],
+                 record: dict) -> bool:
     """`kit import --check`: how far an import is behind its `ref`, and what that would change in vendor/,
-    without writing anything. True when an imported item would change."""
+    changing nothing in the repo. True when an imported item would change. Fills `record` for `save_check`."""
     name = imp["name"]
     url, local = resolve_source(imp["source"])
     if local:
@@ -264,6 +333,7 @@ def check_import(cfg: Config, imp: dict, locked: dict, ours: list[Item], texts: 
         git("fetch", "-q", "--filter=blob:none", "origin", ref, cwd=repo)  # history, blobs only when read
         head = git("rev-parse", "FETCH_HEAD^{commit}", cwd=repo)  # an annotated tag: its commit, as fetch() pins
         if head == pinned:
+            record["head"] = head
             print(f"{name}: up to date ({pinned[:8]})")
             return False
         on_ref = subprocess.run(["git", "merge-base", "--is-ancestor", pinned, head], cwd=repo,
@@ -271,7 +341,11 @@ def check_import(cfg: Config, imp: dict, locked: dict, ours: list[Item], texts: 
         behind = (f"{git('rev-list', '--count', f'{pinned}..{head}', cwd=repo)} commit(s) behind {ref}" if on_ref
                   else f"pinned commit is no longer on {ref}")
         git("checkout", "-q", head, cwd=repo)
-        report = item_changes(name, vendored_files(name), item_files(import_items(cfg, imp, repo)), ours, texts)
+        old, new = vendored_files(name), item_files(import_items(cfg, imp, repo))
+        report = item_changes(name, old, new, ours, texts)
+    record.update(head=head, behind=behind, items=sorted(old), changes={
+        k: "removed" if k not in new else "outdated" if k in old else "new"
+        for k in sorted(old.keys() | new.keys()) if old.get(k) != new.get(k)})
     if on_ref and not report:
         print(f"{name}: {behind} ({pinned[:8]} → {head[:8]}), no imported item changed")
         return False
