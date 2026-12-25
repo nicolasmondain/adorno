@@ -1,6 +1,7 @@
 // The frame around the views: the window bar (the wordmark, the sidebar toggle, back and forward), the rail (Runs,
 // Memory, Compare, then the theme menu at its foot) and the sidebar (the runs: the search, Overview / Needs you, the
-// runs by repo). index.html holds their markup; this file gives them their icons, their states and the sidebar's list. The views themselves are drawn by app.js in the main column.
+// runs by repo); below 720 px, the top bar (the menu opening the sidebar over the page, the view's title, the search)
+// and the bottom tabs (Runs, Needs you, Memory, Theme) in their place. index.html holds their markup; this file gives them their icons, their states and the sidebar's list. The views themselves are drawn by app.js in the main column.
 
 import { el } from "./dom.js";
 import { icon } from "./icons.js";
@@ -10,16 +11,18 @@ const $ = (id) => document.getElementById(id);
 
 // Each [data-icon] gets its icon first: 18 px on a rail button, 16 px elsewhere.
 export function placeIcons(root = document) {
-  for (const host of root.querySelectorAll("[data-icon]")) host.prepend(icon(host.dataset.icon, host.matches(".app-rail-item") ? 18 : 16));
+  for (const host of root.querySelectorAll("[data-icon]")) host.prepend(icon(host.dataset.icon, host.matches(".app-rail-item, .mobile-tab") ? 18 : 16));
 }
 
 const MODE_ICON = { system: "monitor", light: "sun", dark: "moon" };
 
 // The theme menu (a menu button): three menuitemradio, the current choice checked and its icon on the button. Enter,
 // Space or ↓ opens it on the current choice; ↑ ↓ Home End move; Enter or Space chooses; Escape closes; the focus goes
-// back to the button. The choice itself is theme.js's (window.viewerTheme).
+// back to the button that opened it: the rail's, or below 720 px the bottom tab "Theme". The choice itself is
+// theme.js's (window.viewerTheme).
 function themeMenu() {
-  const button = $("theme-button"), menu = $("theme-menu");
+  const buttons = [$("theme-button"), $("mob-theme")], menu = $("theme-menu");
+  let button = buttons[0];
   const items = [...menu.querySelectorAll("[role=menuitemradio]")];
   for (const item of items) {
     const check = icon("check", 16);
@@ -29,7 +32,8 @@ function themeMenu() {
   const sync = () => {
     const choice = window.viewerTheme.chosen();
     for (const item of items) item.setAttribute("aria-checked", String(item.dataset.choice === choice));
-    button.replaceChildren(icon(MODE_ICON[choice], 18));
+    buttons[0].replaceChildren(icon(MODE_ICON[choice], 18));
+    buttons[1].replaceChildren(icon(MODE_ICON[choice], 18), "Theme");
   };
   const close = (back) => {
     if (menu.hidden) return;
@@ -37,18 +41,21 @@ function themeMenu() {
     button.setAttribute("aria-expanded", "false");
     if (back) button.focus();
   };
-  const open = () => {
+  const open = (from) => {
+    button = from;
     menu.hidden = false;
     button.setAttribute("aria-expanded", "true");
     items.find((item) => item.getAttribute("aria-checked") === "true").focus();
   };
   sync();
-  button.addEventListener("click", () => (menu.hidden ? open() : close(true)));
-  button.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    open();
-  });
+  for (const from of buttons) {
+    from.addEventListener("click", () => (menu.hidden ? open(from) : close(true)));
+    from.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      open(from);
+    });
+  }
   for (const item of items) {
     item.addEventListener("click", () => {
       window.viewerTheme.choose(item.dataset.choice);
@@ -68,22 +75,25 @@ function themeMenu() {
     event.stopPropagation();
   });
   document.addEventListener("click", (event) => {
-    if (!event.target.closest(".theme-picker")) close(false);
+    if (!event.target.closest(".theme-picker, #mob-theme")) close(false);
   });
 }
 
-// The view the reader is on, marked in the rail: "to-runs", "to-memory".
+// The view the reader is on, marked in the rail and the bottom tabs: "to-runs", "to-memory".
 export function railCurrent(id) {
-  for (const item of document.querySelectorAll(".app-rail a.app-rail-item")) {
-    if (item.id === id) item.setAttribute("aria-current", "page");
+  for (const item of document.querySelectorAll(".app-rail a.app-rail-item, .mobile-tabs a")) {
+    if (item.id === id || item.dataset.for === id) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   }
 }
 
-// The pink dot on Runs while the home's "Needs you" holds n cards, said in the link's name too (never by colour alone).
+// The pink dot on Runs (below 720 px on the tab "Needs you") while the home's "Needs you" holds n cards, said in the
+// name too (never by colour alone).
 export function railNeeds(n) {
   $("to-runs").querySelector(".app-rail-dot").hidden = !n;
   $("to-runs").setAttribute("aria-label", n ? `Runs, ${n} need${n === 1 ? "s" : ""} you` : "Runs");
+  $("mob-needs").querySelector(".app-rail-dot").hidden = !n;
+  $("mob-needs").setAttribute("aria-label", n ? `Needs you, ${n}` : "Needs you");
 }
 
 // Compare acts on an open run only; elsewhere it stays in the Tab order, its tooltip saying why it does nothing.
@@ -180,6 +190,7 @@ export function titleBar(before, title, branch = null, pr = null) {
   if (pr) parts.push(el("a", { class: "badge", href: pr.url, target: "_blank", rel: "noopener noreferrer", title: `${pr.repo}#${pr.number}` },
     icon("git-pull-request", 12), `#${pr.number}`));
   $("crumbs").replaceChildren(...parts);
+  $("bar-title").textContent = title;   // the top bar's, below 720 px
 }
 
 // The status bar: where (left) and what (right), a part left out when unknown. Never a path of this machine.
@@ -204,12 +215,19 @@ export function setSidebar(open) {
   document.querySelector(".app").classList.toggle("folded", !open);
 }
 
+// Below 720 px, the sidebar over the page (open) or out of it, the menu button saying which.
+export function setDrawer(open) {
+  $("menu-open").setAttribute("aria-expanded", String(open));
+  document.querySelector(".app").classList.toggle("drawer-open", open);
+}
+
 // onCompare(): the rail's Compare, on a run; onSidebar(open): the window bar's toggle, asking for the sidebar shown or not.
 export function startShell({ onCompare, onSidebar }) {
   placeIcons();
   themeMenu();
   const toggle = $("sidebar-toggle");
   toggle.addEventListener("click", () => onSidebar(toggle.getAttribute("aria-expanded") !== "true"));
+  $("menu-open").addEventListener("click", () => setDrawer($("menu-open").getAttribute("aria-expanded") !== "true"));
   $("go-back").addEventListener("click", () => history.back());
   $("go-forward").addEventListener("click", () => history.forward());
   $("rail-compare").addEventListener("click", () => {

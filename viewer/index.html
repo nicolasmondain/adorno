@@ -11,6 +11,13 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
+  <!-- below 720 px only: the top bar (the menu opening the sidebar, the wordmark, the view's title, the search) -->
+  <header class="mobile-bar">
+    <button id="menu-open" type="button" class="btn btn-ghost touch" aria-label="Menu" aria-expanded="false" aria-controls="sidebar" data-icon="menu"></button>
+    <a href="#" class="wordmark">adorno</a>
+    <span id="bar-title" class="bar-title"></span>
+    <button id="search-open" type="button" class="btn btn-ghost touch" aria-label="Find a run" aria-controls="sidebar" data-icon="search"></button>
+  </header>
   <div class="app">
   <div class="side-frame">
     <div class="window-bar">
@@ -137,6 +144,13 @@
   </footer>
   </div>
   </div>
+  <!-- below 720 px only: the bottom tabs, in place of the rail -->
+  <nav class="mobile-tabs" aria-label="Views">
+    <a href="#" id="mob-runs" class="mobile-tab" data-for="to-runs" data-icon="history">Runs</a>
+    <button id="mob-needs" type="button" class="mobile-tab" data-icon="circle-alert">Needs you<span class="app-rail-dot" hidden></span></button>
+    <a href="#memory" id="mob-memory" class="mobile-tab" data-for="to-memory" data-icon="library">Memory</a>
+    <button id="mob-theme" type="button" class="mobile-tab" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu">Theme</button>
+  </nav>
 
   <dialog id="help" aria-label="Keyboard shortcuts">
     <h2>Keyboard</h2>

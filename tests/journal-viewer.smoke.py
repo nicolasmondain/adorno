@@ -2751,14 +2751,88 @@ def main(argv):
         spans = small.evaluate("""() => { const r = document.getElementById('rule-panel').getBoundingClientRect();
             return [Math.round(r.left), Math.round(r.right), Math.round(r.bottom), window.innerWidth, window.innerHeight,
                     document.documentElement.scrollWidth]; }""")
-        check("... nor with a rule's panel open, which takes the bottom of the window, full width, like the inspector",
-              spans[0] == 0 and spans[1] == spans[3] and spans[2] == spans[4] and spans[5] <= spans[3], str(spans))
+        check("... nor with a rule's panel open, which takes the bottom of the window above the bottom tabs (56 px), full width, like the inspector",
+              spans[0] == 0 and spans[1] == spans[3] and spans[2] == spans[4] - 56 and spans[5] <= spans[3], str(spans))
         small.goto(base + "/")
         small.wait_for_selector("#runs tr[data-run]")
         cells = small.locator("#runs tr[data-run]").first.locator("td")
         check("... and with no column heads, a row says what its agents and tokens out are",
               cells.nth(5).inner_text().endswith((" agent", " agents")) and cells.nth(6).inner_text().endswith(" out"),
               f"{cells.nth(5).inner_text()!r} {cells.nth(6).inner_text()!r}")
+
+        print("mobile, 390 x 800")
+        phone = watch(browser.new_page(timezone_id=zone, viewport={"width": 390, "height": 800}))
+        phone.goto(base + "/")
+        phone.wait_for_selector("#runs tr[data-run]")
+        top = phone.evaluate("""() => { const bar = document.querySelector('.mobile-bar'), r = bar.getBoundingClientRect();
+            return [Math.round(r.top), Math.round(r.height), Math.round(r.width),
+                    [...bar.children].map((c) => [c.id || c.className, c.getAttribute('aria-label') || c.textContent]),
+                    ['.window-bar', '.app-rail-item', '#crumbs'].map((s) => [...document.querySelectorAll(s)].some((e) => e.checkVisibility()))]; }""")
+        check("at 390 px a top bar 48 px high across the window: the menu, the wordmark, the view's title, the search; no window bar, rail nor crumbs",
+              top[:3] == [0, 48, 390] and top[3] == [["menu-open", "Menu"], ["wordmark", "adorno"], ["bar-title", "Today"], ["search-open", "Find a run"]]
+              and top[4] == [False, False, False], str(top))
+        TABS = """() => { const nav = document.querySelector('.mobile-tabs'), r = nav.getBoundingClientRect();
+            return [Math.round(r.bottom - innerHeight), Math.round(r.height), Math.round(r.width), nav.getAttribute('aria-label'),
+                    [...nav.children].map((t) => [t.textContent, t.getAttribute('aria-current'), t.querySelector(':scope > svg.icon') !== null,
+                                                  Math.round(t.getBoundingClientRect().height), Math.round(t.getBoundingClientRect().width)])]; }"""
+        tabs = phone.evaluate(TABS)
+        check("... and at the bottom, tabs 56 px high across the window: Runs, Needs you, Memory, Theme, each an icon over its label,"
+              " Runs the current one (aria-current)",
+              tabs[:4] == [0, 56, 390, "Views"]
+              and [[t[0], t[1], t[2]] for t in tabs[4]] == [["Runs", "page", True], ["Needs you", None, True], ["Memory", None, True], ["Theme", None, True]]
+              and all(t[3] >= 44 and t[4] >= 44 for t in tabs[4]), str(tabs))
+        current = phone.locator(".mobile-tabs [aria-current=page]").evaluate("(t) => getComputedStyle(t).fontWeight")
+        check("... the current tab told by its weight too, not by its colour alone; Needs you carries the pink dot and its count in its name",
+              current == "600" and phone.locator("#mob-needs .app-rail-dot").is_visible()
+              and phone.locator("#mob-needs").get_attribute("aria-label").startswith("Needs you, "), current)
+        phone.click("#mob-theme")
+        menu_at = phone.evaluate("""() => { const m = document.getElementById('theme-menu').getBoundingClientRect(), t = document.querySelector('.mobile-tabs').getBoundingClientRect();
+            return [document.getElementById('theme-menu').checkVisibility(), m.bottom <= t.top, m.right <= innerWidth, document.activeElement.getAttribute('role'),
+                    document.getElementById('mob-theme').getAttribute('aria-expanded')]; }""")
+        phone.keyboard.press("Escape")
+        back_on = phone.evaluate("document.activeElement.id")
+        check("the tab Theme opens the rail's own menu, above the tabs and in the window, on its current choice; Escape gives the focus back to the tab",
+              menu_at == [True, True, True, "menuitemradio", "true"] and back_on == "mob-theme" and phone.locator("#theme-menu").is_hidden(), f"{menu_at} {back_on}")
+        phone.click("#mob-theme")
+        phone.get_by_role("menuitemradio", name="Light").click()
+        check("... and a choice there sets the theme, the tab showing its icon",
+              phone.evaluate("document.documentElement.dataset.colorMode") == "light" and phone.locator("#mob-theme svg.icon").count() == 1)
+        phone.click("#mob-theme")
+        phone.get_by_role("menuitemradio", name="System").click()
+        phone.click("#mob-memory")
+        phone.wait_for_selector("#memory li.point")
+        tabs = phone.evaluate(TABS)
+        check("on the memory the tab Memory is the current one, and the top bar names the memory's tab",
+              [t[1] for t in tabs[4]] == [None, None, "page", None] and phone.locator("#bar-title").inner_text() == "Inbox", str(tabs[4]))
+        phone.click("#mob-needs")
+        phone.wait_for_selector("#runs tr[data-run]")
+        needs_at = phone.evaluate("""() => { const h = document.getElementById('needs-title').getBoundingClientRect();
+            return [document.activeElement.id, Math.round(h.top) >= 48, h.bottom <= innerHeight - 56, location.hash]; }""")
+        check("the tab Needs you shows the home with its Needs you cards in view under the top bar, their heading focused",
+              needs_at == ["needs-title", True, True, ""], str(needs_at))
+        phone.click("#menu-open")
+        check("the menu button opens the sidebar over the page and says so (aria-expanded)",
+              phone.locator("#sidebar").is_visible() and phone.locator("#menu-open").get_attribute("aria-expanded") == "true"
+              and phone.locator("#sidebar").evaluate("(s) => getComputedStyle(s).position") == "fixed")
+        phone.click("#menu-open")
+        phone.click("#mob-memory")
+        phone.wait_for_selector("#memory li.point")
+        phone.click("#search-open")
+        phone.wait_for_selector("#runs tr[data-run]")
+        check("the top bar's search, from the memory, opens the sidebar on the runs' search field, focused",
+              phone.evaluate("document.activeElement.id") == "search" and phone.locator("#search").is_visible())
+        phone.click("#menu-open")
+        widths = {}
+        for name, url, ready in (("home", "/", "#runs tr[data-run]"), ("Story", f"/#run={run_id}", "#story .story-lines > li"),
+                                 ("Lanes", f"/#run={run_id}&view=lanes", ".diagram .delegation"), ("Raw log", f"/#run={run_id}&view=log", "#log li"),
+                                 ("Memory Inbox", "/#memory", "#memory li.point"), ("Memory Rules", "/#memory", "#memory li.point")):
+            phone.goto(base + url)
+            phone.wait_for_selector(ready, state="attached")
+            if name == "Memory Rules":
+                phone.click("#tab-rules")
+            widths[name] = phone.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+        check("at 390 px none of the six screens scrolls sideways (home, Story, Lanes, Raw log, Memory Inbox and Rules)",
+              all(w <= c for w, c in widths.values()), str(widths))
 
         print("the components")
         parts = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}))

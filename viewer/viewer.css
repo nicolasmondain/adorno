@@ -748,26 +748,47 @@ button.sq:hover { border-color: var(--color-ink); }
   .home-runs td { display: inline-block; border: 0; padding: 0 8px 0 0; }
   .home-runs .unit { display: inline; }
 }
+/* below 720 px: one column under a top bar (48 px), the bottom tabs (56 px) in place of the rail; the window bar and the
+   rail leave the page, the theme menu stays (opened from the tab "Theme"), the sidebar opens over the page */
+.mobile-bar, .mobile-tabs { display: none; }
 @media (max-width: 720px) {
   :root { --head-w: 110px; }
-  /* one column: the wordmark and the rail in one row above the page, the search under them, the sidebar's runs left
-     out (the drawer is to come) */
-  .app { display: block; min-height: 0; }
-  .side-frame { position: static; height: auto; display: flex; align-items: center; border-bottom: var(--rule) solid var(--color-hairline-soft); }
-  .window-bar { border: 0; }
-  .app-rail { flex-direction: row; padding: 0 8px; }
-  .theme-picker { margin: 0; }
-  .menu { left: auto; right: 0; bottom: auto; top: calc(100% + 4px); }
-  .app-rail-item[aria-current="page"]::before { left: 8px; right: 8px; top: auto; bottom: -2px; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
-  #sidebar-toggle, #go-back, #go-forward { display: none; }   /* the browser's own back and forward stay */
-  .side-frame { flex-wrap: wrap; }
-  .sidebar { flex: 1 1 100%; border: 0; border-radius: 0; background: none; }   /* its search only, under the row */
-  .side-head, .side-duo, .side-list, .side-foot { display: none; }
+  .app { display: block; min-height: 0; padding-bottom: var(--mobile-tabs-h); }
+  .mobile-bar {
+    position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 2px; height: var(--mobile-bar-h); padding: 0 2px;
+    border-bottom: var(--rule) solid var(--color-hairline-soft); background: var(--color-floor);
+  }
+  .touch { width: var(--touch); height: var(--touch); padding: 0; color: var(--color-ink); }
+  .mobile-bar .wordmark { flex-shrink: 0; padding: 0 6px; }
+  .bar-title { flex: 1; min-width: 0; overflow: hidden; color: var(--color-ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .side-frame, .app-rail, .theme-picker { display: contents; }
+  .window-bar, .app-rail-item { display: none; }
+  .menu { position: fixed; left: auto; right: 8px; top: auto; bottom: calc(var(--mobile-tabs-h) + 4px); }
+  .app:not(.drawer-open) .sidebar { display: none; }
+  .sidebar {
+    position: fixed; top: var(--mobile-bar-h); bottom: var(--mobile-tabs-h); left: 0; z-index: 30; width: min(300px, 86vw);
+    border-radius: 0; box-shadow: var(--shadow-md);
+  }
+  .top:not(:has(#run-tools:not([hidden]))), #crumbs { display: none; }   /* the view's title is the top bar's */
+  .mobile-tabs {
+    position: fixed; right: 0; bottom: 0; left: 0; z-index: 7; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    height: var(--mobile-tabs-h); border-top: var(--rule) solid var(--color-hairline-soft); background: var(--color-floor);
+  }
+  .mobile-tab {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0;
+    padding: 0; border: 0; background: transparent; color: var(--color-muted); font-size: var(--text-caption-size); font-weight: 500; text-decoration: none;
+  }
+  .mobile-tab:hover { color: var(--color-ink); }
+  .mobile-tab[aria-current="page"] { color: var(--color-ink); font-weight: 600; }   /* the weight tells it too, not the colour alone */
+  .mobile-tab .app-rail-dot { top: 8px; right: calc(50% - 16px); }
+  #needs-title { scroll-margin-top: calc(var(--mobile-bar-h) + 8px); }
+  .status-bar { bottom: var(--mobile-tabs-h); }
+  .playback { bottom: calc(var(--status-h) + var(--mobile-tabs-h)); }
   .flag { white-space: normal; }
   .listing th, .listing td { padding-right: 6px; }
   body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])):not(:has(#panel.docked:not([hidden]))) { padding-right: 0; padding-bottom: 45vh; }
-  body.with-panel .playback { bottom: 45vh; } /* held above the inspector, never under it */
-  #panel:not(.docked), #rule-panel { top: auto; bottom: 0; left: 0; width: auto; height: 45vh; border-left: 0; border-top: var(--rule) solid var(--color-hairline); }
+  body.with-panel .playback { bottom: calc(45vh + var(--mobile-tabs-h)); } /* held above the inspector, never under it */
+  #panel:not(.docked), #rule-panel { top: auto; bottom: var(--mobile-tabs-h); left: 0; width: auto; height: 45vh; border-left: 0; border-top: var(--rule) solid var(--color-hairline); }
   .runs thead { display: none; }
   .runs tr { display: block; padding: 6px 0; border-bottom: var(--rule) solid var(--color-hairline); }
   .runs td { display: inline-block; border: 0; padding: 0 8px 0 0; }

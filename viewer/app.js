@@ -6,7 +6,7 @@ import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, formatUsd, liveness, needsYou, runTitle, splitRecent, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome, todayUsage } from "./home.js";
 import { renderMemory } from "./memory.js";
-import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, setSidebar, sidebarFor, startShell, statusBar, titleBar } from "./shell.js";
+import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, setDrawer, setSidebar, sidebarFor, startShell, statusBar, titleBar } from "./shell.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
@@ -24,6 +24,7 @@ const state = {
   side: { needs: false, folded: {}, older: false, // the sidebar: Needs you pressed, the groups folded, the older runs open,
           shown: true, lanes: false },               // and shown or not, on Lanes and on the other views (spec criterion 19)
   find: false,     // ⌘K away from the home: focus the search once the home is drawn
+  needs: false,    // the bottom tab "Needs you": bring the home's cards into view once it is drawn
   screen: "",      // what the window shows: "home", "memory" or the open runs' ids; another one opens at the top
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
   diagrams: [],
@@ -231,7 +232,13 @@ async function route() {
     bars("home");
     renderHome($("runs"), state.runs, state.now, state.home);
     if (state.find) $("search").focus();
-    state.find = false;
+    if (state.needs) {   // the bottom tab "Needs you": its cards in view, under the top bar, their heading focused
+      const title = $("needs-title");
+      title.tabIndex = -1;
+      title.scrollIntoView({ block: "start" });
+      title.focus({ preventScroll: true });
+    }
+    state.find = state.needs = false;
     return;
   }
   try {
@@ -683,6 +690,18 @@ function start() {
   $("uncompare").addEventListener("click", () => go([state.open[0].id]));
   $("help-open").addEventListener("click", () => $("help").showModal());
   $("panel-toggle").addEventListener("click", togglePanel);
+  $("mob-needs").addEventListener("click", () => {
+    state.needs = true;
+    go([]);
+  });
+  // the top bar's search: the sidebar open on its field, from the home if the view's sidebar has none
+  $("search-open").addEventListener("click", () => {
+    setDrawer(true);
+    if ($("side-for-runs").hidden) {
+      state.find = true;
+      go([]);
+    } else $("search").focus();
+  });
   for (const [id, needs] of [["side-all", false], ["side-needs", true]]) {
     $(id).addEventListener("click", () => {
       state.side.needs = needs;
