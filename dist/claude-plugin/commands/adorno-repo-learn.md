@@ -1,5 +1,5 @@
 ---
-description: Review evidence for a repository, approve new memory notes, change rule status and optionally clean up stale observations. Run when Adorno reports ready repo points or for a periodic review.
+description: Review evidence for a repository, approve new memory notes, migrate existing notes, change rule status and optionally clean up stale observations. Run for ready repo points, a requested migration or a periodic review.
 argument-hint: owner/repo [--review] [--unattended]
 model: opus
 ---
@@ -19,6 +19,10 @@ Only `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/repo-note` writes repos
    Reread the lists after sync. For each file show one diff against the current content, labeling the key,
    count and sources. Group radar changes into a single diff. Ask for accept all, remove points, rephrase,
    later or reject. Keep omitted points pending. Show rephrased text again for approval.
+   If the owner requests a migration, preview their private manifest with
+   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/repo-note migrate owner/repo --manifest FILE`. Show each edit and deletion.
+   Ask separately before removing legacy indexes. If the selection changes, preview the revised manifest
+   and get fresh approval. Keep the approved fingerprint.
 3. **Promotions** are one table of unpromoted rules seen at least three times. Show ID, text, count,
    proposed paths from evidence and a proposed severity (major by default). When paths are missing, have the
    owner supply them. Require an explicit selection. Only use `--force` when the owner requests that exception.
@@ -36,6 +40,9 @@ Only `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/repo-note` writes repos
    - For a listed key only, `${CLAUDE_PLUGIN_ROOT}/skills/adorno-learn/scripts/learn-decide KEY later` or `${CLAUDE_PLUGIN_ROOT}/skills/adorno-learn/scripts/learn-decide KEY rejected`.
    - `promote RULE_ID --paths 'src/**' --severity major`, `demote RULE_ID` or `drop RULE_ID`.
    - `purge owner/repo --days 90` with the same restart date if applicable.
+   - `migrate owner/repo --manifest FILE --apply FINGERPRINT` with the approved fingerprint. If stale,
+     stop and repeat the preview and approval before retrying. Report a skip with its `reason`.
+     An empty `changes` list on replay needs no new commit or sync.
 6. After the last successful vault change, even if a later item failed, call `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/memory-sync push` once for
    the batch. Report a deferred push with its reason and number of commits ahead. Always close an opened
    run with `run-end ID done` or `run-end ID failed` and include its usage line. List applied, deferred and
