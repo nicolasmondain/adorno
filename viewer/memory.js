@@ -85,7 +85,12 @@ function choice(kind, id, entry, others, save) {
   return { verb: () => verb, set, said, parts: [ruleBox, noteBox, said] };
 }
 
-// A point's choice: its four verbs as toggle buttons in a labelled group; pressing the pressed one clears it.
+// A verb's button: its variant and its icon (Accept outline with a check, Reject destructive with an x, Later ghost with a
+// clock, Rephrase ghost), all of the same size.
+const VERB_LOOK = { accept: ["btn-outline", "check"], reject: ["btn-destructive", "x"], later: ["btn-ghost", "clock"], rephrase: ["btn-ghost", null] };
+
+// A point's choice: its four verbs as toggle buttons in a labelled group, Accept, Reject and Later held on one row (the
+// row wraps after them, never between them); pressing the pressed one clears it.
 function pointChoice(c, entry, save) {
   const ch = choice("point", c.key, entry, null, save);
   const press = (verb) => {
@@ -93,10 +98,14 @@ function pointChoice(c, entry, save) {
     for (const b of verbs) b.setAttribute("aria-pressed", String(b.value === next));
     ch.set(next);
   };
-  const verbs = VERBS.point.map((verb) => el("button", { type: "button", class: "verb", value: verb, text: verb,
-    "aria-pressed": String(entry?.verb === verb), on: { click: () => press(verb) } }));
+  const verbs = VERBS.point.map((verb) => {
+    const [variant, glyph] = VERB_LOOK[verb];
+    return el("button", { type: "button", class: `verb btn btn-sm ${variant}`, value: verb, "aria-pressed": String(entry?.verb === verb),
+      on: { click: () => press(verb) } }, glyph ? icon(glyph, 14) : null, verb.charAt(0).toUpperCase() + verb.slice(1));
+  });
   return el("div", { class: "triage", "data-kind": "point" },
-    el("div", { class: "verbs", role: "group", "aria-label": `Your choice for ${c.key}` }, ...verbs), ...ch.parts);
+    el("div", { class: "verbs", role: "group", "aria-label": `Your choice for ${c.key}` }, el("span", { class: "verb-trio" }, ...verbs.slice(0, 3)),
+      ...verbs.slice(3)), ...ch.parts);
 }
 
 // A rule's tag for --review, in its row of the table: none, or one of the rule verbs.

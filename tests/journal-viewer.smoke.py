@@ -101,6 +101,25 @@ TOKEN = """(name, prop = 'color') => { const probe = document.createElement('i')
     probe.style[prop] = `var(${name})`; const out = getComputedStyle(probe)[prop]; probe.remove(); return out; }"""
 
 
+# the triage row of each Inbox card drawn: whether its meta line wraps, then per verb button its value, variant, icon,
+# height, top and bottom (spec criterion 27)
+TRIAGE_ROW = """() => [...document.querySelectorAll('#memory li.point')].filter((c) => c.checkVisibility()).map((c) => {
+    const line = c.querySelector('.line').getBoundingClientRect().height, route = c.querySelector('.route').getBoundingClientRect().height;
+    return [c.dataset.key, line > 1.5 * route, [...c.querySelectorAll('button.verb')].map((b) => { const r = b.getBoundingClientRect();
+      return [b.value, [...b.classList].filter((k) => k.startsWith('btn-') && k !== 'btn-sm').join(' '), b.querySelector('svg.icon') !== null,
+              r.height, r.top, r.bottom]; })]; })"""
+
+
+def triage_aligned(rows):
+    """(ok, detail): in every card the verbs as criterion 27 has them, one height in every card, one top and one bottom per row
+    (0.5 px); and both a card whose meta line wraps and one whose meta line does not."""
+    looks = [["accept", "btn-outline", True], ["reject", "btn-destructive", True], ["later", "btn-ghost", True], ["rephrase", "btn-ghost", False]]
+    heights = {b[3] for _, _, bs in rows for b in bs}
+    ok = (rows != [] and all([b[:3] for b in bs] == looks for _, _, bs in rows) and len(heights) == 1
+          and all(max(b[4] for b in bs) - min(b[4] for b in bs) <= 0.5 and max(b[5] for b in bs) - min(b[5] for b in bs) <= 0.5 for _, _, bs in rows))
+    return ok, str([[k, w, [[round(x, 1) for x in b[3:]] for b in bs]] for k, w, bs in rows][:3]) + f" heights {sorted(heights)}"
+
+
 # the sidebar folded or not: the toggle's state, the sidebar and the rail shown, the window bar's width, where the main
 # column starts, the crumbs after the window bar
 FOLDED = """() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -1944,6 +1963,22 @@ def main(argv):
         origins = cards.evaluate_all("(cs) => cs.map((c) => c.querySelector('.origin').textContent)")
         check("... and where each proposal came from: a learned one, exactly once, not the agent default",
               origins == [f"proposed by {c.get('origin') or 'agent'}" for c in ordered] and origins.count("proposed by learn-diff") == 1)
+        aligned = {}
+        for scheme in ("dark", "light"):
+            page.evaluate(f"document.documentElement.dataset.colorMode = {scheme!r}")
+            for draft_shown in (True, False):
+                if page.locator("#panel").is_visible() != draft_shown:
+                    page.click("#panel-toggle")
+                aligned[(scheme, draft_shown)] = page.evaluate(TRIAGE_ROW)
+        page.evaluate("document.documentElement.dataset.colorMode = 'dark'")
+        page.click("#panel-toggle")   # the draft shown again, as it was
+        every = [row for rows in aligned.values() for row in rows]
+        check("in every Inbox card, Accept (outline, check), Reject (destructive, x), Later (ghost, clock) and Rephrase (ghost) on one row:"
+              " the same height, the same top and bottom (0.5 px), that height (28 px) in every card, dark and light, the draft beside or not",
+              *triage_aligned(every))
+        check("... measured on cards whose meta line wraps and on cards whose meta line does not",
+              {w for _, w, _ in every} == {True, False} and len(every) == 4 * len(ordered) and {b[3] for _, _, bs in every for b in bs} == {28},
+              str(sorted({(k, w) for k, w, _ in every})))
         view.locator("h2").focus()
         page.keyboard.press("Tab")
         check("Tab from the title reaches the first chip", page.evaluate("document.activeElement.matches('#memory .chip[data-kind=\"\"]')"))
@@ -2065,8 +2100,8 @@ def main(argv):
         check("... read only: nothing there takes an input or acts",
               files.locator("button, a, input, select, textarea, form, [contenteditable]").count() == 0)
         panel = page.locator("#rule-panel")
-        check("no rule panel on arrival, and no graph drawn: nothing in SVG in the memory view",
-              panel.is_hidden() and view.locator("svg").count() == 0 and view.locator("[aria-expanded=true]").count() == 0)
+        check("no rule panel on arrival, and no graph drawn: no SVG in the memory view but the buttons' icons",
+              panel.is_hidden() and view.locator("svg:not(.icon)").count() == 0 and view.locator("[aria-expanded=true]").count() == 0)
         view.locator('button.pick[data-rule="app/rules#amount"]').focus()
         page.keyboard.press("Enter")
         check("repository rules show only the ID, counts and runs, without profile triage or a private path",
@@ -2184,7 +2219,7 @@ def main(argv):
         check("a card offers accept, reject, later, rephrase as toggle buttons in a labelled group, none pressed, no note field"
               " before a choice, no draft stored",
               tri.locator("button.verb").evaluate_all("(bs) => bs.map((b) => [b.value, b.textContent, b.getAttribute('aria-pressed')])")
-              == [[v, v, "false"] for v in ("accept", "reject", "later", "rephrase")]
+              == [[v, v.capitalize(), "false"] for v in ("accept", "reject", "later", "rephrase")]
               and tri.locator("[role=group]").get_attribute("aria-label") == "Your choice for no-any"
               and note.is_hidden() and tri.locator(".clear").count() == 0 and page.evaluate(f"localStorage.getItem({DRAFT!r})") is None)
         check("... its problem, empty, stays rendered: a live region in the accessibility tree before any text comes",
@@ -2650,12 +2685,13 @@ def main(argv):
         contrast.keyboard.press("Enter")
         shown_note = contrast.locator("#memory li.point").first.locator(".note-field")
         edge = shown_note.evaluate("(n) => [n.checkVisibility(), getComputedStyle(n).borderTopStyle, getComputedStyle(n).borderTopColor]")
+        contrast.evaluate("document.activeElement.blur()")   # the outline below is the pressed one's, not a focus ring
         weights = contrast.locator("#memory li.point").first.locator("button.verb").evaluate_all(
-            "(bs) => bs.map((b) => [b.getAttribute('aria-pressed'), getComputedStyle(b).fontWeight])")
+            "(bs) => bs.map((b) => [b.getAttribute('aria-pressed'), getComputedStyle(b).fontWeight, getComputedStyle(b).outlineStyle !== 'none'])")
         check("in forced colours, a card's choice shows its focus ring in Highlight, its note field keeps an edge, and the pressed"
-              " one is told by its weight, not by a colour",
+              " one is told by its weight (600, the others the buttons' 500) and an outline, not by a colour",
               ring == [True, "solid", mark] and edge[:2] == [True, "solid"] and edge[2] != "rgba(0, 0, 0, 0)"
-              and {p: w for p, w in weights} == {"true": "600", "false": "400"}, f"{ring} {edge} {mark} {weights}")
+              and {p: (w, o) for p, w, o in weights} == {"true": ("600", True), "false": ("500", False)}, f"{ring} {edge} {mark} {weights}")
         contrast.evaluate("localStorage.removeItem('adorno-viewer-triage')")
         small = watch(browser.new_page(timezone_id=zone, viewport={"width": 480, "height": 800}))
         small.goto(f"{base}/#run={run_id}")
@@ -3320,7 +3356,7 @@ def volume_memory(page, base):
     later = first.locator(".note-field").is_visible()
     first.locator("button.verb[value=accept]").click()
     check("... 'later' shows its note, 'accept' hides it again",
-          later and first.locator(".note-field").is_hidden() and first.locator('button.verb[aria-pressed="true"]').text_content() == "accept")
+          later and first.locator(".note-field").is_hidden() and first.locator('button.verb[aria-pressed="true"]').text_content() == "Accept")
     page.click("#tab-rules")
     rows = page.locator("#memory tr[data-rule]")
     repo_rules = [r["id"] for r in memory["rules"] if r.get("kind") == "repository"]

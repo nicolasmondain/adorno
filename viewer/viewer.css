@@ -679,10 +679,9 @@ pre.file-view {
 .inbox .command { margin-top: var(--space-3); }
 /* the triage: a choice per point (toggles) and per rule (its tag), kept in the draft only; a problem is said in words, in the error ink */
 .triage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
-.triage .verbs { display: flex; flex-wrap: wrap; gap: 6px; }
-.triage .verb { padding: 2px 12px; border-radius: var(--radius-control); }
-/* pressed: ink-filled, and a weight that does not depend on colour */
-.triage .verb[aria-pressed="true"] { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-surface); font-weight: 600; }
+/* a point's verbs: buttons of one size (pressed, ink-filled and heavier: .btn), Accept, Reject and Later never apart */
+.triage .verbs, .verb-trio { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.verb-trio { flex-wrap: nowrap; }
 .triage label { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .triage .note-box { flex: 1 1 100%; }
 /* a rule's tag: one column of a set width, its other rule and note stacked under it, never widening the table */
