@@ -19,6 +19,7 @@ export class Diagram {
     this.zoom = 1;
     this.u = run.time.width;
     this.current = -1;
+    this.selected = null; // the lane of the delegation the inspector shows, outlined
     this.marks = [];
     this.pending = false;
     // the longest model turn, in drawn time: a turn that started that far left of the window can still cover it
@@ -194,9 +195,15 @@ export class Diagram {
     const text = facts ? `${lane.label} · ${facts}` : lane.label;
     const fit = Math.floor((w - 8) / CHAR_W);
     const label = text.length <= fit ? text : fit > 1 ? `${text.slice(0, fit - 1)}…` : "";
-    this.layers.lanes.append(svg("g", { class: "delegation", "data-lane": lane.id, on: { click: () => this.pick(lane) } },
+    this.layers.lanes.append(svg("g", { class: `delegation${lane.id === this.selected ? " selected" : ""}`, "data-lane": lane.id, on: { click: () => this.pick(lane) } },
       svg("title", { text }), svg("rect", { class: "agent-bar", x: x0, y: top + 3, width: w, height: h - 6 })));
     if (label) this.layers.labels.append(svg("text", { class: "bar-label", "data-lane": lane.id, x: x0 + 4, y: this.mid[lane.id] + 4, text: label }));
+  }
+
+  // The delegation the inspector shows (a lane id), outlined; null: none.
+  select(laneId) {
+    this.selected = laneId;
+    for (const g of this.layers.lanes.querySelectorAll(".delegation")) g.classList.toggle("selected", g.dataset.lane === laneId);
   }
 
   // A delegation in the inspector: its spawn, else (an agent seen without it) the first event that names its lane.

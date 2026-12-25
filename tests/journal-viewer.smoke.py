@@ -108,6 +108,23 @@ FOLDED = """() => { const r = (s) => document.querySelector(s).getBoundingClient
             document.querySelector('.app-rail').checkVisibility(), Math.round(r('.window-bar').width), Math.round(r('.app-main').left),
             r('#crumbs').left >= r('.window-bar').right]; }"""
 
+# what the diagram is painted with: the outlined bars and the selected one's stroke width, then whether each part takes
+# its token (the selected bar's ink, a bar's accent, its label, a phase, the playhead, a tick, the replay bar, its track)
+DIAGRAM_PAINT = """() => { const probe = document.createElement('i'); document.body.append(probe);
+    const token = (name, prop) => { probe.style[prop] = `var(${name})`; const out = getComputedStyle(probe)[prop]; probe.style[prop] = ''; return out; };
+    const css = (s, p) => { const n = document.querySelector(s); return n ? getComputedStyle(n)[p] : null; };
+    const out = [[...document.querySelectorAll('.diagram .delegation.selected')].map((g) => g.dataset.lane),
+        css('.diagram .delegation.selected .agent-bar', 'strokeWidth'),
+        css('.diagram .delegation.selected .agent-bar', 'stroke') === token('--color-ink', 'stroke'),
+        css('.diagram .delegation:not(.selected) .agent-bar', 'fill') === token('--color-accent-1', 'fill'),
+        css('.diagram .bar-label', 'fill') === token('--color-on-accent-1', 'fill'),
+        css('.diagram .rail .phase', 'backgroundColor') === token('--color-surface-strong', 'backgroundColor'),
+        css('.diagram .playhead', 'stroke') === token('--color-primary', 'stroke'),
+        css('.diagram .tick-line', 'stroke') === token('--color-ink', 'stroke'),
+        css('#playback', 'backgroundColor') === token('--color-surface-card', 'backgroundColor')
+            && css('#scrub', 'accentColor') === token('--color-ink', 'accentColor')];
+    probe.remove(); return out; }"""
+
 # Lucide icons of the validated mockups (source/plan-mockups.html), sorted
 MOCKUP_ICONS = ["book-open", "bot", "chart-gantt", "check", "chevron-down", "chevron-left", "chevron-right", "circle-alert", "circle-pause",
                 "clock", "copy", "dollar-sign", "file", "folder", "git-branch", "git-compare", "git-pull-request", "history", "library",
@@ -1176,9 +1193,20 @@ def main(argv):
         check("... its facts as the journal recorded them, never null",
               got_bar.get("delegation") == f'{clock(planner_spawn["t"])} → {clock(planner_back["t"])}' and got_bar.get("model") == planner_lane["model"]
               and got_bar.get("facts", "") == told(planner_lane["facts"]) and "null" not in panel.text_content(), str(got_bar))
+        painted = []
+        for scheme in ("dark", "light"):
+            page.evaluate(f"document.documentElement.dataset.colorMode = {scheme!r}")
+            painted.append(page.evaluate(DIAGRAM_PAINT))
+        page.evaluate("document.documentElement.dataset.colorMode = 'dark'")
+        check("the diagram on the tokens, in both modes: a delegation's bar on the first accent, its label in the accent's text colour, "
+              "the phases on the strong surface, the playhead pink, the ticks in ink, the replay bar a card with an ink track (spec criterion 26)",
+              all(p[2:] == [True] * 7 for p in painted), str(painted))
+        check("... and the bar the inspector shows outlined in ink, 2 px, the only one",
+              all(p[:2] == [[planner_lane["id"]], "2px"] for p in painted) and all(p[2] for p in painted), str(painted))
         page.keyboard.press("Escape")
         check("... Esc gives the run back to the inspector and the focus to the lanes",
               *retried(lambda: (expect(panel).to_have_attribute("data-shows", "run"), expect(page.locator(".diagram .scroll")).to_be_focused())))
+        check("... and no bar is outlined any more", page.locator(".diagram .delegation.selected").count() == 0)
         head = page.locator(f'.diagram button.head[data-lane="{planner_lane["id"]}"]')
         head.focus()
         page.keyboard.press("Enter")

@@ -417,6 +417,7 @@ async function reload() {
 // over the side of the window and closes with it.
 function inspect() {
   if (!state.detail) {
+    for (const d of state.diagrams) d.select(null);
     const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab === "lanes" && wide.matches;
     if (shown) fillPanel([], 0);
     $("panel").hidden = !shown;
@@ -464,6 +465,7 @@ function select(indices, which = 0, lane = null) {
   state.detail = true;
   if (which === 0 && indices.length === 1) seek(run.events[indices[0]].u / Math.max(1, run.time.width), { index: indices[0] });
   fillPanel(indices, which, lane);
+  state.diagrams.forEach((d, i) => d.select(i === which ? lane : null));   // a delegation's bar outlined, an event's none
   $("panel").hidden = false;
   place();
   $("panel").querySelector("h2").focus();
@@ -477,6 +479,7 @@ function togglePanel() {
   } else {
     state.detail = false;
     $("panel").hidden = true;
+    for (const d of state.diagrams) d.select(null);
   }
   place();
 }

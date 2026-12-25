@@ -357,7 +357,10 @@ thead th { border-bottom: var(--rule) solid var(--color-hairline-strong); font-w
 .modes .bar { margin: 0; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 /* under the content, held at the bottom of the window while a long run or log scrolls past */
-.playback { position: sticky; bottom: var(--status-h); margin: 8px 0 0; padding: 8px 0; background: var(--color-canvas); border-top: var(--rule) solid var(--color-hairline); }
+.playback {
+  position: sticky; bottom: var(--status-h); margin: var(--space-3) 0 0; padding: 8px 12px;
+  border-radius: var(--radius-card); background: var(--color-surface-card); box-shadow: var(--shadow-card-edge);
+}
 #scrub { flex: 1 1 160px; min-width: 120px; accent-color: var(--color-ink); }
 /* Tabs (line), in the strip under the title bar (36 px): icon and label, muted; the selected one in ink over a 2 px ink
    underline, never filled */
@@ -423,10 +426,12 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .rail { position: relative; border-bottom: var(--rule) solid var(--color-hairline); }
 .phase {
   position: absolute; top: 3px; bottom: 3px; min-width: 0; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  border-radius: var(--radius-xs); font-size: var(--text-caption-size); line-height: 1; text-align: left;
+  border-color: transparent; border-radius: var(--radius-xs); background: var(--color-surface-strong); color: var(--color-ink);
+  font-size: var(--text-caption-size); line-height: 1; text-align: left;
 }
+.phase:hover { background: var(--color-surface-strong); border-color: var(--color-ink); }
 /* drawn, not marked by the run: a dashed edge, said in words by the note above the lanes */
-.rail.derived .phase { border-style: dashed; }
+.rail.derived .phase { border-color: var(--edge); border-style: dashed; }
 /* the scroll clips above and below the rail: the focus ring is drawn inside the button */
 .phase:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .rail-note { margin: 0 0 4px; color: var(--color-muted); font-size: var(--text-caption-size); }
@@ -434,14 +439,16 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 
 .lane-rule { stroke: var(--color-hairline); stroke-width: 1; }
 .lifeline { stroke: var(--color-ink); stroke-width: 1; stroke-dasharray: 2 4; }
-/* a delegation: a soft bar from its spawn to its return, the agent's name inside it, in ink on the tint */
+/* a delegation: a bar of the first accent from its spawn to its return, the agent's name inside it in the accent's own
+   text colour; the one the inspector shows outlined in ink */
 .delegation { cursor: pointer; }
-.agent-bar { fill: var(--color-accent-2); stroke: var(--color-primary); stroke-width: var(--rule); rx: var(--radius-xs); }
-.delegation:hover .agent-bar { stroke-width: var(--rule-heavy); }
+.agent-bar { fill: var(--color-accent-1); stroke: var(--color-accent-1); stroke-width: var(--rule); rx: var(--radius-xs); }
+.delegation:hover .agent-bar { stroke: var(--color-ink); }
+.delegation.selected .agent-bar { stroke: var(--color-ink); stroke-width: var(--rule-heavy); }
 .gap { fill: var(--color-surface-strong); }
 .gap-label, .round-label, .step-label, .bar-label, .count { fill: var(--color-muted); font: var(--text-caption-size) var(--font-mono); }
-/* a halo of the surface around each letter: readable over the tool calls drawn on the bar */
-.bar-label { fill: var(--color-ink); stroke: var(--color-surface); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; pointer-events: none; }
+/* a halo of the bar's own fill around each letter: readable over the tool calls drawn on the bar */
+.bar-label { fill: var(--color-on-accent-1); stroke: var(--color-accent-1); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; pointer-events: none; }
 .round { fill: none; stroke: var(--color-ink); stroke-width: var(--rule); stroke-dasharray: 6 3; }
 .round.last { stroke: var(--color-primary); }
 .round.last + .round-label { fill: var(--color-attention-ink); }
