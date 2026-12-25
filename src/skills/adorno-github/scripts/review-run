@@ -52,9 +52,19 @@ done
 [[ "$agent" =~ ^agent:[a-z]+:[a-z0-9-]+$ ]] || die "AGENT: an agent id (agent:<type>:<specialty>), got '$agent'" "$E_USAGE"
 [ -d "$(dirname "$out")" ] || die "OUT_JSON: no folder for '$out'" "$E_USAGE"
 [[ ! -L "$out" && ! -d "$out" ]] || die "OUT_JSON: unsafe file '$out'" "$E_USAGE"
-[ -f "$brief" ] || die "BRIEF_FILE: no file '$brief'" "$E_USAGE"
 [ -d "$dir" ] || die "--dir: no folder '$dir'" "$E_USAGE"
-[ -z "$spec" ] || [ -f "$spec" ] || die "--spec: no file '$spec'" "$E_USAGE"
+# A hard link can bring a private document into a folder without its isolation marker.
+python3 -IBS - "$brief" ${spec:+"$spec"} <<'PY' || die "BRIEF_FILE and --spec must be regular files with exactly one link" "$E_USAGE"
+import os, stat, sys
+
+for path in sys.argv[1:]:
+    try:
+        info = os.lstat(path)
+    except OSError:
+        sys.exit(1)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        sys.exit(1)
+PY
 [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || die "--timeout: a number of seconds, got '$timeout'" "$E_USAGE"
 split_repo "$repo"
 run_dir=""
@@ -64,13 +74,15 @@ if [ -n "$run_id" ]; then
     | .dir | strings | select(length > 0)')" || die "--run: expected an active run of this session for $REPO" "$E_USAGE"
 fi
 
-# A resumed review may have private inputs even after the vault disappeared. Check the grant, per-PR
-# folders and the caller's handoffs (standalone calls have no grant). Never open the notes.
+# File tools can also read earlier runs in this checkout. Check marker names only, even without a grant.
 memory_handoff() {
-  local folder marker
-  for folder in "$run_dir" "$(dirname "$brief")" "$(dirname "${spec:-$brief}")"; do
-    [ -n "$folder" ] || continue
-    for marker in "$folder"/memory-*.json "$folder"/pr-[0-9]*/memory-*.json; do
+  local folder marker worktree
+  worktree="$(git -C "$dir" rev-parse --show-toplevel)" || return 0
+  for folder in "$run_dir" "$(dirname "$brief")" "$(dirname "${spec:-$brief}")" "$(dirname "$out")" \
+                "$worktree/.agent-run" "$worktree"/.agent-run/*; do
+    [ -d "$folder" ] || continue
+    for marker in "$folder"/memory-*.json "$folder"/pr-[0-9]*/memory-*.json \
+                  "$folder"/past-runs.json "$folder"/pr-[0-9]*/past-runs.json; do
       if [ -e "$marker" ] || [ -L "$marker" ]; then return 0; fi
     done
   done

@@ -260,15 +260,15 @@ def append(folder, event):
 
 def memory_operation(command):
     """CLI handoffs can expose private notes, IDs and paths both in arguments and in diagnostics."""
-    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|run-mark|review-merge|review-analysis)(?![\w.-])", command):
+    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|run-recall|run-mark|review-merge|review-analysis)(?![\w.-])", command):
         op = match[1]
-        if (op in ("repo-recall", "repo-check")
+        if (op in ("repo-recall", "repo-check", "run-recall")
                 or op == "run-mark" and re.search(r"\bmemory\b", command)
                 or op.startswith("review-") and "--memory" in command):
             return op
 
 
-def event_for(kind, fields, run_id, session, actor, schema):
+def event_for(kind, fields, run_id, session, actor, schema, shared=None):
     """The event as it is written: common fields filled (`t`: now minus `dur`, unless given), a `text` turned into
     excerpt + hash + chars, every string redacted. Raises unless schema.json accepts it."""
     if not isinstance(fields, dict):
@@ -288,7 +288,9 @@ def event_for(kind, fields, run_id, session, actor, schema):
     event = {"v": 1, "t": started(dur if isinstance(dur, int) and not isinstance(dur, bool) and dur > 0 else 0),
              "run": run_id, "session": session, "actor": actor,
              "parent": "session" if actor.startswith("agent:") else None, "type": kind}
-    event.update({k: v for k, v in redact(fields).items() if k not in ("v", "run", "session", "type")})
+    event.update({k: v for k, v in redact(fields).items() if k not in ("v", "run", "session", "type", "shared")})
+    if shared is not None:
+        event["shared"] = shared
     wrong = problems(event, schema)
     if wrong:
         raise ValueError(f"invalid {kind} event, not recorded: {'; '.join(wrong[:5])}")
@@ -326,9 +328,13 @@ def guard_asked(folder, event):
 def record(kind, fields, session, run=None, actor="session"):
     """Writes the event to each open run's journal. Returns how many journals got it."""
     schema, written = None, 0
-    for run_id, folder in open_runs(session, run):
+    targets = open_runs(session, run)
+    shared = True if len(targets) > 1 else None
+    if run is not None and kind in ("finding", "loop"):
+        shared = False  # explicitly addressed even when the session overlaps
+    for run_id, folder in targets:
         schema = schema or load_schema()
-        event = event_for(kind, fields, run_id, session, actor, schema)
+        event = event_for(kind, fields, run_id, session, actor, schema, shared)
         if guard_asked(folder, event):
             continue
         try:

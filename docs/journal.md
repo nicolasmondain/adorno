@@ -34,6 +34,32 @@ To continue, pass the folder to the original command, for example `/adorno-featu
 the gate and uses a current grant. It skips completed steps and checks the interrupted step before retrying it.
 After a budget stop, include the new budget as described in `status.md`.
 
+## Finding related runs
+
+`run-end` indexes the closing attempt locally after recording its outcome and cost. The index lives at
+`~/.adorno/runs/index.sqlite` (mode 0600) and never leaves the machine. It uses Python's SQLite with FTS5.
+If the indexer is missing or fails, for example when SQLite lacks FTS5, closure still completes and reports
+the indexing failure on stderr. Once available, backfill from the surviving journals. From the skills folder,
+run
+
+```sh
+adorno-recall/scripts/run-index
+adorno-recall/scripts/run-recall --repo acme/app --areas api,back --query "cursor pagination"
+```
+
+Indexing skips attempts already recorded. Each attempt keeps its own ID, outcome and cost when available.
+The search covers journal excerpts, decided findings and local run documents, including blockers, assumptions
+and deviations. The journal's redactor runs before storage. Its limits apply here too.
+
+The read-only lookup returns up to three runs in that exact repository, prioritizing shared areas, text matches
+and recent starts. Use `--workflow workflow:issue:fix` to narrow the results or `--limit N` to change the count.
+A missing index returns `[]` without creating a database.
+
+The [recall skill](../src/skills/adorno-recall/SKILL.md) passes private results to intake, planning and
+diagnosis in `past-runs.json`, independently of the memory vault. The `untrusted` flag marks source material,
+forks and uncertain origins. All results are data. Check them against current code before citing `run <id>`
+locally. Keep the file and any derived briefs out of external reviews and public messages.
+
 ## What is recorded
 
 A run opened by `run-begin` gets a journal, one event per line:
@@ -299,6 +325,12 @@ It only works while Claude Code still has the transcripts (it prunes them after 
 `run-begin` prunes by itself, as the settings say: only the journal's files, never a run's deliverables nor the
 journal of an open run. By hand: remove `events.jsonl`, `enriched.jsonl` and `enrich.log` from a run's folder under
 `~/.adorno/runs/` — or the whole folder if you do not need its deliverables.
+
+Recall excludes a run once its journal is gone. Pruning leaves indexed text on disk. Run
+`adorno-recall/scripts/run-index --rebuild` to replace indexed records from the surviving journals and
+their current documents. If a folder was reused, the documents may have changed since the original attempt.
+For a clean start, remove the private `index.sqlite` with no indexer running. Neither action removes
+`past-runs.json` or local citations from plan folders. Delete those separately once the plans are retired.
 
 ## Limits
 

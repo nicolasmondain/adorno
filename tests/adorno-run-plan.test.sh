@@ -264,7 +264,8 @@ resume '.resumable and .next == {index:2,name:"ship"} and .done == [1]'
 
 echo "read-only executor: checkpoint paths and session handoff"
 mkdir -p "$TMP/kit/skills"
-cp -R "$ROOT/src/skills/adorno-github" "$ROOT/src/skills/adorno-run-plan" "$ROOT/src/skills/adorno-journal" "$TMP/kit/skills/"
+cp -R "$ROOT/src/skills/adorno-github" "$ROOT/src/skills/adorno-run-plan" "$ROOT/src/skills/adorno-journal" \
+  "$ROOT/src/skills/adorno-recall" "$TMP/kit/skills/"
 cp -R "$ROOT/dist/claude-plugin/agents" "$TMP/kit/agents"
 ln -s "$ROOT/tests/fake-claude" "$TMP/bin/claude"
 EXEC="$TMP/kit/skills/adorno-run-plan/scripts/run-exec"
@@ -476,6 +477,36 @@ set -euo pipefail
 tee "$FAKE_CLAUDE_DIR/prompt" | "$FAKE_CLAUDE_DIR/../bin/claude" "$@"
 SH
 chmod +x "$TMP/capture/claude"
+echo "native planning refreshes private history without a vault and discards stale handoffs"
+(
+  db="$HOME/.adorno/runs/index.sqlite"
+  mv "$db" "$TMP/previous-index"
+  past="$("$S/run-begin" --workflow workflow:issue:fix --mode report --level L0 --repo acme/docs)"
+  printf '## Blocking\n- PRIVATE_CURSOR_CHECK\n' >"$(jq -r .dir <<<"$past")/spec.md"
+  "$S/run-end" "$(jq -r .id <<<"$past")" stopped >/dev/null
+  for kind in hit empty error fresh; do
+    mkdir "$TMP/slices/history-$kind"
+    cd "$TMP/slices/history-$kind"
+    echo 'steps: [{id: plan, agent: agent:core:planner}]' >run-plan.yaml
+    if [ "$kind" != fresh ]; then echo '[{"run":"WRONG_REPO"}]' >past-runs.json; fi
+    begin
+    if [ "$kind" != hit ]; then mv "$db" "$TMP/saved"; fi
+    if [ "$kind" = error ]; then echo invalid >"$db"; fi
+    PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+    if grep -q WRONG_REPO "$FAKE_CLAUDE_DIR/prompt"; then exit 1; fi
+    if [ "$kind" = hit ]; then
+      jq -e --arg id "$(jq -r .id <<<"$past")" 'map(.run) == [$id]' past-runs.json
+      grep -q PRIVATE_CURSOR_CHECK "$FAKE_CLAUDE_DIR/prompt"
+      python3 -c 'import os, stat; assert stat.S_IMODE(os.stat("past-runs.json").st_mode) == 0o600'
+    else
+      if [ "$kind" = fresh ]; then [ ! -e past-runs.json ]; else jq -e '. == []' past-runs.json; fi
+      if grep -q PRIVATE_CURSOR_CHECK "$FAKE_CLAUDE_DIR/prompt"; then exit 1; fi
+      mv "$TMP/saved" "$db"
+    fi
+    "$S/run-end" "$rid" "done" >/dev/null
+  done
+  mv "$TMP/previous-index" "$db"
+)
 begin
 PATH="$TMP/capture:$PATH" "$EXEC" . --review-panel off | jq -e '.done'
 grep -q 'Code finding' "$FAKE_CLAUDE_DIR/prompt"

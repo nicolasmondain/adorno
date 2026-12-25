@@ -32,6 +32,8 @@ the ones that are off; "let's discuss" switches back to `discuss`.
    one testable criterion); `discuss` otherwise. Announce the chosen mode in one line, with how to change it.
 4. **Scope** — follow Memory by area first. Pass `agent:core:intake` its `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/repo-recall owner/repo --for plan`
    result (`--paths` or `--tags` from the sources, when known) as `memory-core-intake.json` when available.
+   Independently run `${CLAUDE_PLUGIN_ROOT}/skills/adorno-recall/scripts/run-recall --repo owner/repo` with known areas and search terms
+   before intake. Follow the skill's private handoff for `<run folder>/past-runs.json`.
    Delegate with `request.md`, `source.md`, the mode and the repo's
    `max_level` (from step 1's `repo-conf`): in `discuss`, the conversation; in `confirm`, the spec right away, each
    point classed Blocking or Assumption. It writes `spec.md` (with its Sources, the Provided plan if
