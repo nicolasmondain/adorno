@@ -274,8 +274,8 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 
 main { padding: var(--space-3); }
 /* the inspector is beside the page, its header included, never over it */
-/* a rule's panel is beside the memory, never over it */
-body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: var(--panel-w); }
+/* a rule's panel is beside the memory, never over it: over the draft's docked panel, else beside the page */
+body:has(#memory:not([hidden]) > #rule-panel:not([hidden])):not(:has(#panel.docked:not([hidden]))) { padding-right: var(--panel-w); }
 
 /* the sidebar's search: the runs, from any view */
 .search { position: relative; display: flex; align-items: center; margin: 0 10px 10px; }
@@ -584,7 +584,7 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 
 /* the detail */
 #rule-panel {
-  position: fixed; top: 0; right: 0; bottom: 0; width: var(--panel-w); overflow: auto;
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 6; width: var(--panel-w); overflow: auto;
   background: var(--color-surface); border-left: var(--rule) solid var(--color-hairline); box-shadow: var(--shadow-md); padding: var(--space-3);
 }
 #rule-panel header { display: flex; align-items: baseline; justify-content: space-between; }
@@ -651,16 +651,17 @@ pre.file-view {
 .listing thead th { border-bottom-color: var(--color-hairline); color: var(--color-muted); }
 .pick { border: 0; background: none; padding: 0 4px; margin-left: -4px; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .pick[aria-expanded="true"] { text-decoration: none; }
-.flag { display: inline-block; margin-left: 6px; }
-/* the sticky bar: the decisions drafted and their copy, stuck to the top of the window while the page scrolls */
-.decide-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-3);
-  margin: var(--space-3) calc(-1 * var(--space-3)) var(--space-3); padding: 10px var(--space-3); background: var(--color-surface);
-  border-block: var(--rule) solid var(--color-hairline); }
-.decide-bar .drafted { font-size: var(--text-h2-size); font-weight: 600; }
+.flag { display: inline-flex; margin-left: 6px; vertical-align: middle; }
+/* the memory's draft, in the right panel: the tally, the choices (a card each, its mark first), the block, Copy decisions
+   on the panel's width (ink), that nothing is written here */
+.decide-bar { display: grid; gap: var(--space-3); }
+.decide-tally { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.decide-bar .drafted { color: var(--color-ink); font-size: var(--text-h3-size); font-weight: 600; }
 .decide-bar .by-verb { font-family: var(--font-mono); font-size: var(--text-caption-size); color: var(--color-muted); }
-.decide-bar .said, .decide-bar #decisions-said { color: var(--color-muted); font-size: var(--text-caption-size); }
-.decide-bar .said { margin-left: auto; }
-.decisions-copy { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-left: auto; }
+.decide-bar .said, .decide-bar #decisions-said { margin: 0; color: var(--color-muted); font-size: var(--text-caption-size); }
+.decide-bar .note { min-height: 0; }
+.decisions-copy { display: grid; gap: 6px; }
+.decisions-copy .copy { width: 100%; }
 #memory-rules-panel > section { margin-bottom: var(--space-3); }
 /* the learn inbox: one compact card per waiting point, ready ones edged with the success ink */
 .points { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
@@ -685,7 +686,7 @@ pre.file-view {
 .triage label { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .triage .note-box { flex: 1 1 100%; }
 /* a rule's tag: one column of a set width, its other rule and note stacked under it, never widening the table */
-td.tag { width: 13em; }
+td.tag { width: 11em; }
 td.tag .triage { flex-direction: column; align-items: stretch; gap: 4px; }
 td.tag label { flex-direction: column; align-items: stretch; }
 td.tag select, td.tag .note-field { width: 100%; min-width: 0; }
@@ -697,12 +698,14 @@ td.tag select, td.tag .note-field { width: 100%; min-width: 0; }
 .decide-bar :disabled:not(.btn) { cursor: default; opacity: 0.55; }
 .problem { margin: 0; color: var(--color-error-ink); font-weight: 600; }
 .problem:empty { position: absolute; } /* rendered, so its live region stays in the tree; out of the flow: no flex gap */
-.draft-entries { margin: 0; padding: 0; list-style: none; }
-.draft-entries li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 4px 0; }
+.draft-entries { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.draft-entries li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 10px; border-radius: var(--radius-control);
+  background: var(--color-surface-card); }
+.draft-entries li > .icon { color: var(--color-muted); }
 .draft-entries code { overflow-wrap: anywhere; }
 #memory-preview { display: block; color: var(--color-muted); font-size: var(--text-caption-size); font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
-.decisions { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 8px; resize: vertical; color: var(--color-ink);
-  background: var(--color-surface); border: var(--rule) solid var(--edge); border-radius: var(--radius-control);
+.decisions { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; padding: 10px 12px; resize: vertical; color: var(--color-ink);
+  background: var(--color-surface-card); border: var(--rule) solid var(--edge); border-radius: var(--radius-control);
   font-family: var(--font-mono); font-size: var(--text-caption-size); }
 /* rule health: one square per rule, its state told by its shape (filled, outlined, dashed), never by colour alone */
 .tally { margin: 0 0 8px; font-weight: 600; }
@@ -763,7 +766,7 @@ button.sq:hover { border-color: var(--color-ink); }
   .side-head, .side-duo, .side-list, .side-foot { display: none; }
   .flag { white-space: normal; }
   .listing th, .listing td { padding-right: 6px; }
-  body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: 0; padding-bottom: 45vh; }
+  body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])):not(:has(#panel.docked:not([hidden]))) { padding-right: 0; padding-bottom: 45vh; }
   body.with-panel .playback { bottom: 45vh; } /* held above the inspector, never under it */
   #panel:not(.docked), #rule-panel { top: auto; bottom: 0; left: 0; width: auto; height: 45vh; border-left: 0; border-top: var(--rule) solid var(--color-hairline); }
   .runs thead { display: none; }

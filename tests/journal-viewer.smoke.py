@@ -1751,6 +1751,7 @@ def main(argv):
         print("the memory, keyboard only")
         memory = api(base, "/api/memory")
         view = page.locator("#memory")
+        drafts = page.locator("#panel")   # the right panel: the memory's draft
         page.goto(base + "/")
         page.wait_for_selector("#runs .day")
         page.focus("#to-memory")
@@ -1761,8 +1762,10 @@ def main(argv):
               and page.locator("#to-runs").get_attribute("aria-current") is None
               and page.locator("#to-memory").get_attribute("aria-current") == "page"
               and page.evaluate("document.activeElement.matches('#memory h2')"))
-        check("... the title bar reads 'Memory / Inbox', the status bar its rules and points and where the draft is kept",
-              page.evaluate(CRUMBS) == [["crumb", "Memory"], ["crumb", "/"], ["crumb-title", "Inbox"]] and page.locator("#run-tools").is_hidden()
+        check("... the title bar reads 'Memory / Inbox', of the run's tools only the panel's toggle; the status bar its rules and points and where"
+              " the draft is kept",
+              page.evaluate(CRUMBS) == [["crumb", "Memory"], ["crumb", "/"], ["crumb-title", "Inbox"]]
+              and page.locator("#run-tools > button:not([hidden])").evaluate_all("(bs) => bs.map((b) => b.id)") == ["panel-toggle"]
               and page.evaluate(STATUS) == [[f'{len(memory["rules"])} rules · {len(memory["candidates"]["items"])} points'], ["Draft kept in this browser"]],
               f"{page.evaluate(CRUMBS)} {page.evaluate(STATUS)}")
         print("the memory's sidebar and its tabs")
@@ -1859,29 +1862,42 @@ def main(argv):
             " : n.matches('button.chip') ? 'chip' : n.matches('button.copy') ? 'copy' : n.matches('textarea.decisions[readonly]') ? 'block'"
             " : n.matches('button.show-more') ? 'more' : n.closest('li.point .triage') ? 'triage' : n.closest('td.tag .triage') ? 'tag' : n.tagName)")
         check("... and nothing in the view acts: a rule's square or row only opens its panel, the inbox is only narrowed or drawn"
-              " further, its command copied, a card's choice or a rule's tag put in the draft; the decisions block is read-only",
-              set(controls) == {"pick", "square", "chip", "copy", "triage", "tag", "block", "more"}
+              " further, its command copied, a card's choice or a rule's tag put in the draft (the decisions block is in the right panel)",
+              set(controls) == {"pick", "square", "chip", "copy", "triage", "tag", "more"}
               and controls.count("pick") == controls.count("square") == len(memory["rules"])
               and view.locator("td.tag select.tag").count() == len(memory["rules"]) - len(repo_rules)
               and view.locator("li.point .triage").count() == len(memory["candidates"]["items"]),
               str(sorted(set(controls))))
-        bar = view.locator(".decide-bar")
-        check("a bar above the two columns, before the inbox: '0 decisions drafted', the tally by verb and rule tags, that nothing is"
-              " written here, and Copy decisions",
-              bar.evaluate("(b) => b.nextElementSibling.id === 'memory-inbox-panel' && b.compareDocumentPosition(document.getElementById('memory-inbox')) === 4")
-              and bar.get_attribute("role") == "region" and bar.locator(".drafted").text_content() == "0 decisions drafted"
+        bar = drafts.locator(".decide-bar")
+        docked = page.evaluate("""() => { const p = document.getElementById('panel'), t = document.getElementById('panel-toggle');
+            return [p.checkVisibility(), p.classList.contains('docked'), Math.round(p.getBoundingClientRect().width), p.dataset.shows,
+                    t.getAttribute('aria-expanded'), t.getAttribute('aria-label'), [...document.querySelectorAll('#run-tools > button')].filter((b) => !b.hidden).map((b) => b.id)]; }""")
+        check("from 1100 px the right panel holds the draft, docked, 340 px; the title bar's toggle, alone in its tools, names it and says it is shown",
+              docked == [True, True, 340, "draft", "true", "Draft", ["panel-toggle"]], str(docked))
+        head = drafts.locator(".panel-header")
+        check("... under its PanelHeader: 'Draft', the count of decisions, its close button",
+              head.locator("h2").text_content() == "Draft" and head.locator(".panel-header-count").text_content() == "0 decisions"
+              and head.locator("button.panel-action").get_attribute("aria-label") == "Close the draft", head.text_content())
+        order = bar.evaluate("(b) => [...b.children].map((c) => c.className)")
+        check("... in order: the tally, the choices, the block, Copy decisions, the line that nothing is written here",
+              order == ["decide-tally", "draft", "preview", "decisions-copy", "said"], str(order))
+        ink = bar.locator("button.copy").evaluate(f"""(b) => [getComputedStyle(b).backgroundColor === ({TOKEN})('--color-ink', 'backgroundColor'),
+            Math.round(b.getBoundingClientRect().width) === Math.round(b.parentElement.getBoundingClientRect().width), b.matches('.btn:not([class*=btn-])')]""")
+        check("... Copy decisions ink-filled (the default button), on the panel's width", ink == [True, True, True], str(ink))
+        check("'0 decisions drafted', the tally by verb and rule tags, that nothing is written here, and Copy decisions",
+              bar.get_attribute("role") == "region" and bar.locator(".drafted").text_content() == "0 decisions drafted"
               and bar.locator(".by-verb").text_content() == "0 accept · 0 reject · 0 later · 0 rephrase · 0 rule tags"
               and bar.locator(".said").text_content() == "Nothing is written here: the command shows each diff, then applies."
               and bar.locator("button.copy").text_content() == "Copy decisions", bar.text_content())
         cols = page.evaluate("""() => { const m = document.getElementById('memory').getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect();
-            return [Math.round(m.width), Math.round(m.left - main.left - (main.right - m.right))]; }""")
-        check("the memory in the content column: 820 px, centred in the main area", cols[0] == 820 and abs(cols[1]) <= 1, str(cols))
+            const room = main.width - parseFloat(getComputedStyle(document.querySelector('main')).paddingLeft) * 2;
+            return [Math.round(m.width), Math.round(Math.min(820, room)), Math.round(m.left - main.left - (main.right - m.right))]; }""")
+        check("the memory in the content column: 820 px at most, the main area's room beside the panel, centred", cols[0] == cols[1] and abs(cols[2]) <= 1, str(cols))
         panels = page.evaluate("""() => ['memory-inbox-panel', 'memory-rules-panel'].map((id) =>
             [...document.getElementById(id).children].map((s) => s.getAttribute('aria-labelledby')))""")
         check("... the tabs' panels: Inbox holds the inbox; Rule health the health, the rules by use, the memory files",
               panels == [["memory-inbox"], ["memory-health", "memory-rules", "memory-files"]], str(panels))
-        right = view.locator(".memory-draft > section").evaluate_all("(ss) => ss.map((s) => s.getAttribute('aria-labelledby'))")
-        check("... under both: the preview, then the draft", right == ["memory-preview", "memory-draft"], str(right))
+        check("... the draft is not in the memory's column", view.locator(".decide-bar, .draft, .preview").count() == 0)
 
         print("the learn inbox")
         waiting = memory["candidates"]["items"]
@@ -2202,8 +2218,8 @@ def main(argv):
               stored()["points"]["no-any"] == {"verb": "rephrase"} and said.text_content() == "rephrase needs a note"
               and note.get_attribute("aria-invalid") == "true" and note.evaluate("(n) => [n.required, n.labels[0].textContent.trim()]") == [True, "your wording"]
               and note.get_attribute("aria-describedby") == said.get_attribute("id")
-              and view.locator('.draft-entries li[data-id="no-any"]').text_content() == "point no-any rephrase rephrase needs a note",
-              str([stored(), said.text_content(), view.locator(".draft-entries").all_text_contents()]))
+              and drafts.locator('.draft-entries li[data-id="no-any"]').text_content() == "point no-any rephrase rephrase needs a note",
+              str([stored(), said.text_content(), drafts.locator(".draft-entries").all_text_contents()]))
         page.keyboard.type("Batch the reads of a loop in one query, then a map.")
         check("... a note typed: nothing more to say",
               stored()["points"]["no-any"] == {"verb": "rephrase", "note": "Batch the reads of a loop in one query, then a map."}
@@ -2273,34 +2289,39 @@ def main(argv):
             d.rules[{target!r}] = {{ verb: 'contradicts', of: 'nowhere#gone' }};
             localStorage.setItem({DRAFT!r}, JSON.stringify(d)); }}""")
         page.reload()
-        page.wait_for_selector("#memory .draft", state="attached")
+        page.wait_for_selector("#panel .draft", state="attached")
         check("after a reload the draft is back: the card's choice and its note, the rule's tag and its note",
               pressed(tri) == ["reject"] and note.input_value() == "too strict for generated code"
               and rtag.input_value() == "obsolete" and rnote.input_value() == "said twice", str(stored()))
         page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-memory-triage.png"), full_page=True)
-        drafted = view.locator(".draft-entries li").evaluate_all(
+        drafted = drafts.locator(".draft-entries li").evaluate_all(
             "(ls) => ls.map((l) => [l.dataset.kind, l.dataset.id, l.classList.contains('stale'), l.textContent])")
         check("the draft lists every choice, points then rules, each by key; one no longer waiting, or naming a rule no longer in the"
               " profile, is marked stale with why, with its own clear (A25)",
-              view.locator("#memory-draft").text_content() == "Your draft: 5 choices" and "null" not in view.locator(".draft").text_content()
+              drafts.locator("#memory-draft").text_content() == "Your draft: 5 choices" and "null" not in drafts.locator(".draft").text_content()
               and drafted == [["point", "gone-point", True, "point gone-point acceptstale no longer waiting clear"],
                               ["point", "no-any", False, "point no-any reject: too strict for generated code"],
                               *sorted([["rule", chosen, False, f"rule {chosen} obsolete: said twice"],
                                        ["rule", "nowhere#gone", True, "rule nowhere#gone obsoletestale no longer in the profile clear"],
                                        ["rule", target, True, f"rule {target} contradicts nowhere#gonestale nowhere#gone is no longer in the profile clear"]],
                                       key=lambda e: e[1])], str(drafted))
-        view.locator('.draft-entries li[data-id="gone-point"] .clear').focus()
+        marks = drafts.locator(".draft-entries li").evaluate_all("(ls) => ls.map((l) => l.firstElementChild.matches('svg.icon[aria-hidden=true]'))")
+        stored_keys = page.evaluate("Object.keys(localStorage)")
+        check("... each choice a card with its mark first; the whole draft one localStorage entry under its key, nothing else stored"
+              " but the theme", marks == [True] * 5 and DRAFT in stored_keys and set(stored_keys) <= {DRAFT, "adorno-viewer-theme"},
+              f"{marks} {stored_keys}")
+        drafts.locator('.draft-entries li[data-id="gone-point"] .clear').focus()
         page.keyboard.press("Enter")
         check("Enter on a stale entry's clear takes it out of the draft and the list, the focus on the draft's title",
-              "gone-point" not in stored()["points"] and view.locator('.draft-entries li[data-id="gone-point"]').count() == 0
-              and focused("#memory-draft") and view.locator("#memory-draft").text_content() == "Your draft: 4 choices", str(stored()))
+              "gone-point" not in stored()["points"] and drafts.locator('.draft-entries li[data-id="gone-point"]').count() == 0
+              and focused("#memory-draft") and drafts.locator("#memory-draft").text_content() == "Your draft: 4 choices", str(stored()))
         page.evaluate(f"localStorage.setItem({DRAFT!r}, '{{not json')")
         page.reload()
-        page.wait_for_selector("#memory .draft", state="attached")
+        page.wait_for_selector("#panel .draft", state="attached")
         check("an unreadable draft: said, the page starts with none chosen, never a silent reset",
-              "could not be read" in view.locator(".draft .problem").text_content() and view.locator('button.verb[aria-pressed="true"]').count() == 0
+              "could not be read" in drafts.locator(".draft .problem").text_content() and view.locator('button.verb[aria-pressed="true"]').count() == 0
               and set(view.locator("select.tag").evaluate_all("(ss) => ss.map((s) => s.value)")) == {""}
-              and view.locator("#memory-draft").text_content() == "Your draft: 0 choices" and "null" not in view.locator(".draft").text_content())
+              and drafts.locator("#memory-draft").text_content() == "Your draft: 0 choices" and "null" not in drafts.locator(".draft").text_content())
         helpers = page.evaluate("""async () => {
             const t = await import('/triage.js');
             const p = (e) => t.problem(e);
@@ -2332,25 +2353,25 @@ def main(argv):
         print("the decisions block")
         page.evaluate(f"localStorage.removeItem({DRAFT!r})")
         page.reload()
-        page.wait_for_selector("#memory .decide-bar .copy", state="attached")
-        copy, copy_said = view.locator(".decide-bar .copy"), view.locator("#decisions-said")
-        block, drafted_n, by_verb = view.locator(".preview textarea.decisions"), view.locator(".decide-bar .drafted"), view.locator(".decide-bar .by-verb")
+        page.wait_for_selector("#panel .decide-bar .copy", state="attached")
+        copy, copy_said = drafts.locator(".decide-bar .copy"), drafts.locator("#decisions-said")
+        block, drafted_n, by_verb = drafts.locator(".preview textarea.decisions"), drafts.locator(".decide-bar .drafted"), drafts.locator(".decide-bar .by-verb")
         check("an empty draft: Copy decisions is disabled, and why is said next to it",
               copy.text_content() == "Copy decisions" and copy.is_disabled() and copy.get_attribute("aria-describedby") == "decisions-said"
               and copy_said.text_content() == "Nothing to copy: no valid choice yet.")
         check("... and the preview, 'Copied for the command', says what to do instead of an empty block",
-              view.locator("#memory-preview").text_content() == "Copied for the command" and block.is_hidden()
-              and view.locator(".preview .empty").text_content() == "Nothing yet: choose for a point, or tag a rule in the table.")
+              drafts.locator("#memory-preview").text_content() == "Copied for the command" and block.is_hidden()
+              and drafts.locator(".preview .empty").text_content() == "Nothing yet: choose for a point, or tag a rule in the table.")
         check("... the draft says where it is kept, and that with two tabs open the last change wins",
-              view.locator(".draft p.note").text_content()
+              drafts.locator(".draft p.note").text_content()
               == "Kept in this browser only, never sent: /adorno-profile-learn decides. With two tabs open, the last change wins.",
-              view.locator(".draft p.note").text_content())
-        copy_result = view.locator(".decide-bar .copy-result")
+              drafts.locator(".draft p.note").text_content())
+        copy_result = drafts.locator(".decide-bar .copy-result")
         check("... and a status region next to the button, there before any copy, empty",
               copy_result.get_attribute("role") == "status" and copy_result.text_content() == "")
         page.evaluate(f"localStorage.setItem({DRAFT!r}, JSON.stringify({{ points: {{ 'gone-point': {{ verb: 'accept' }} }}, rules: {{}} }}))")
         page.reload()
-        page.wait_for_selector("#memory .decide-bar .copy", state="attached")
+        page.wait_for_selector("#panel .decide-bar .copy", state="attached")
         check("... a stale choice alone: still nothing to copy", copy.is_disabled() and copy_said.text_content() == "Nothing to copy: no valid choice yet.")
 
         def tag(rule, verb, of=None, text=None):   # the keyboard on the tag is proven once, above
@@ -2388,11 +2409,11 @@ def main(argv):
             d.rules[{spare[1]!r}] = {{ verb: 'duplicate-of' }};
             localStorage.setItem({DRAFT!r}, JSON.stringify(d)); }}""")
         page.reload()
-        page.wait_for_selector("#memory .decide-bar .copy", state="attached")
+        page.wait_for_selector("#panel .decide-bar .copy", state="attached")
         expected = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "memory", "decisions.txt"), "rb").read()
         check("the seven choices of the block, three stale (a point, a rule, a tag naming a gone rule) and two with a problem (a"
               " rephrase without its note, a duplicate-of naming no rule): said next to the button, with their counts",
-              view.locator("#memory-draft").text_content() == "Your draft: 12 choices" and copy.is_enabled()
+              drafts.locator("#memory-draft").text_content() == "Your draft: 12 choices" and copy.is_enabled()
               and copy_said.text_content() == "Left out of the copy: 2 with a problem, 3 stale.", str([stored(), copy_said.text_content()]))
         check("... the bar counts the seven, by verb and rule tags, and the preview already shows the block",
               drafted_n.text_content() == "7 decisions drafted" and by_verb.text_content() == "1 accept · 1 reject · 1 later · 1 rephrase · 3 rule tags"
@@ -2421,11 +2442,11 @@ def main(argv):
         }}""")
         check("the same choices in another order give the same text", reordered == copied and list(stored()["points"])[1] == "page-size",
               repr(reordered))
-        page.locator("#memory .preview").screenshot(path=os.path.join(os.path.dirname(shot), "viewer-memory-decisions.png"))
+        page.locator("#panel .preview").screenshot(path=os.path.join(os.path.dirname(shot), "viewer-memory-decisions.png"))
         for case, stub in (("refused", "navigator.clipboard.writeText = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))"),
                            ("missing", "Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })")):
-            page.evaluate(f"{stub}; document.querySelector('#memory .decide-bar .copy').textContent = 'Copy decisions';"
-                          " document.querySelector('#memory .decide-bar .copy-result').textContent = ''")
+            page.evaluate(f"{stub}; document.querySelector('#panel .decide-bar .copy').textContent = 'Copy decisions';"
+                          " document.querySelector('#panel .decide-bar .copy-result').textContent = ''")
             copy.focus()
             page.keyboard.press("Enter")
             check(f"a clipboard {case}: said on the button and in the status region, the preview's block read-only and focused,"
@@ -2463,15 +2484,55 @@ def main(argv):
         for rule in (*sorted(tagged), spare[1]):
             untag(rule)
         for stale in ("gone-point", "nowhere#gone", spare[0]):
-            view.locator(f'.draft-entries li[data-id="{stale}"] .clear').focus()
+            drafts.locator(f'.draft-entries li[data-id="{stale}"] .clear').focus()
             page.keyboard.press("Enter")
         check("every choice cleared: the draft empty, Copy decisions disabled again, and why is said",
-              stored() == {"points": {}, "rules": {}} and view.locator("#memory-draft").text_content() == "Your draft: 0 choices"
+              stored() == {"points": {}, "rules": {}} and drafts.locator("#memory-draft").text_content() == "Your draft: 0 choices"
               and copy.is_disabled() and copy_said.text_content() == "Nothing to copy: no valid choice yet." and block.is_hidden()
               and drafted_n.text_content() == "0 decisions drafted", str(stored()))
         check("... a stale tag cleared from the draft leaves its rule's row on none",
               view.locator(f'tr[data-rule="{spare[0]}"] select.tag').input_value() == "")
         page.evaluate(f"localStorage.removeItem({DRAFT!r})")
+
+        print("the draft's panel")
+        toggle_d = page.locator("#panel-toggle")
+        page.click("#tab-inbox")
+        drafts.locator(".panel-header button.panel-action").focus()
+        page.keyboard.press("Enter")
+        closed = [drafts.is_hidden(), toggle_d.get_attribute("aria-expanded"), page.evaluate("document.activeElement.id")]
+        toggle_d.click()
+        check("its close button hides the draft, the focus on the title bar's toggle, which shows it again",
+              closed == [True, "false", "panel-toggle"] and drafts.is_visible() and toggle_d.get_attribute("aria-expanded") == "true", str(closed))
+        view.locator("> h2").focus()
+        page.keyboard.press("Escape")
+        check("... Escape hides it too, the focus on the toggle", drafts.is_hidden() and page.evaluate("document.activeElement.id") == "panel-toggle"
+              and toggle_d.get_attribute("aria-expanded") == "false")
+        main_before = page.evaluate("Math.round(document.querySelector('main').getBoundingClientRect().width)")
+        toggle_d.click()
+        page.click("#tab-rules")
+        square.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#rule-panel:not([hidden])")
+        over = page.evaluate("""() => { const r = document.getElementById('rule-panel').getBoundingClientRect(), d = document.getElementById('panel').getBoundingClientRect();
+            return [Math.round(r.left) === Math.round(d.left), Math.round(r.right) === innerWidth, Math.round(document.querySelector('main').getBoundingClientRect().width),
+                    document.elementFromPoint(Math.round(d.left + d.width / 2), 300)?.closest('#rule-panel') !== null]; }""")
+        page.keyboard.press("Escape")
+        check("a rule's panel lies over the docked draft, the main column's width kept; Escape closes the rule's panel first, the draft stays",
+              over == [True, True, main_before - 340, True] and page.locator("#rule-panel").is_hidden() and drafts.is_visible(), f"{over} {main_before}")
+        page.set_viewport_size({"width": 1000, "height": 800})
+        page.goto(base + "/")
+        page.wait_for_selector("#runs .day")
+        page.goto(base + "/#memory")
+        page.wait_for_selector("#memory li.point")
+        rest = [drafts.is_hidden(), toggle_d.get_attribute("aria-expanded")]
+        toggle_d.click()
+        narrow_draft = page.evaluate("""() => { const p = document.getElementById('panel'), r = p.getBoundingClientRect();
+            return [p.classList.contains('docked'), getComputedStyle(p).position, Math.round(r.width), Math.round(r.right) === innerWidth]; }""")
+        page.keyboard.press("Escape")
+        check("under 1100 px the draft is closed at rest; the toggle opens it over the content, 340 px at the right, Escape closes it",
+              rest == [True, "false"] and narrow_draft == [False, "fixed", 340, True] and drafts.is_hidden(), f"{rest} {narrow_draft}")
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.click("#tab-rules")
 
         print("from the memory to a run, and a finding's rules")
         square.focus()
@@ -3225,16 +3286,17 @@ def volume_memory(page, base):
           page.locator("#memory-inbox").inner_text())
     check("the 'Rule health' tab is inside the viewport", *in_viewport(page.get_by_role("tab", name="Rule health")))
     copy = page.get_by_role("button", name="Copy decisions")
-    check("the sticky bar's Copy decisions button is inside the viewport", *in_viewport(copy))
-    cols = page.evaluate("""() => [document.querySelector('#memory .inbox'), document.getElementById('memory-rules-panel')].map((s) =>
-        [Math.round(s.getBoundingClientRect().width), s.checkVisibility()])""")
-    check("the inbox on the content column's width (820 px), the rules on their own tab, not beside it",
-          cols == [[820, True], [0, False]], str(cols))
+    check("the draft's Copy decisions button, in the right panel, is inside the viewport", *in_viewport(copy))
+    cols = page.evaluate("""() => { const main = document.querySelector('main'), room = main.clientWidth - 2 * parseFloat(getComputedStyle(main).paddingLeft);
+        return [...[document.querySelector('#memory .inbox'), document.getElementById('memory-rules-panel')].map((s) =>
+          [Math.round(s.getBoundingClientRect().width), s.checkVisibility()]), Math.round(Math.min(820, room))]; }""")
+    check("the inbox on the content column's width (820 px at most, beside the draft's panel), the rules on their own tab, not beside it",
+          cols == [[cols[2], True], [0, False], cols[2]], str(cols))
     page.evaluate("window.scrollTo(0, 3000)")
-    held = page.evaluate("""() => { const b = document.querySelector('#memory .decide-bar').getBoundingClientRect();
-        const c = document.querySelector('#memory .decide-bar .copy').getBoundingClientRect();
+    held = page.evaluate("""() => { const b = document.querySelector('#panel .panel-in').getBoundingClientRect();
+        const c = document.querySelector('#panel .decide-bar .copy').getBoundingClientRect();
         return [Math.round(scrollY), Math.round(b.top), c.top >= 0 && c.bottom <= innerHeight]; }""")
-    check("... scrolled down, the bar is stuck to the top, Copy decisions still in the viewport", held[0] > 0 and held[1] == 0 and held[2], str(held))
+    check("... scrolled down, the draft's panel is held at the top, Copy decisions still in the viewport", held[0] > 0 and held[1] == 0 and held[2], str(held))
     page.evaluate("window.scrollTo(0, 0)")
 
     memory = api(base, "/api/memory")
@@ -3268,14 +3330,14 @@ def volume_memory(page, base):
     tagged = page.locator("#memory tr[data-rule]:has(select.tag)").first
     rule = tagged.get_attribute("data-rule")
     tagged.locator("select.tag").select_option("obsolete")
-    block = page.locator("#memory .preview textarea.decisions")
+    block = page.locator("#panel .preview textarea.decisions")
     check("the bar and the preview follow at once: two decisions, by verb and rule tag",
-          page.locator("#memory .decide-bar .drafted").text_content() == "2 decisions drafted"
-          and page.locator("#memory .decide-bar .by-verb").text_content() == "1 accept · 0 reject · 0 later · 0 rephrase · 1 rule tag"
+          page.locator("#panel .decide-bar .drafted").text_content() == "2 decisions drafted"
+          and page.locator("#panel .decide-bar .by-verb").text_content() == "1 accept · 0 reject · 0 later · 0 rephrase · 1 rule tag"
           and block.input_value() == f"adorno-decisions v1\npoint {ordered[0]} accept\nrule {rule} obsolete\n", block.input_value())
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     copy.click()
-    page.locator("#memory .decide-bar .copy", has_text="copied").wait_for()   # wait_for_function evaluates a string: the CSP refuses it
+    page.locator("#panel .decide-bar .copy", has_text="copied").wait_for()   # wait_for_function evaluates a string: the CSP refuses it
     check("Copy decisions copies the very text of the preview", page.evaluate("navigator.clipboard.readText()") == block.input_value())
 
     page.click("#tab-inbox")

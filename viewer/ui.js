@@ -103,14 +103,14 @@ function tokensTable(tokens) {
 // A run's event types that carry an icon in the inspector's list of events; the others go without.
 const EVENT_ICON = { "tool.call": "terminal", "agent.return": "check", guard: "shield-alert", finding: "circle-alert" };
 
-// The PanelHeader of the inspector: its title (the h2 that takes the focus), a count, and the close action when there
-// is one (onClose).
-function panelHeader(title, count, onClose) {
+// The PanelHeader of a right panel (the inspector, the memory's draft): its title (the h2 that takes the focus), a
+// count, and the close action when there is one (onClose, named closeName).
+export function panelHeader(title, count, onClose, closeName = "Close the inspector") {
   return el("header", { class: "panel-header" }, el("div", { class: "panel-header-row" },
     el("div", { class: "panel-header-name" }, el("h2", { class: "panel-header-title", text: title, tabindex: "-1" }),
       count ? el("span", { class: "panel-header-count", text: count }) : null),
     onClose ? el("div", { class: "panel-header-actions" }, el("button", {
-      type: "button", class: "panel-action", "aria-label": "Close the inspector", "data-tip": "Close", on: { click: onClose },
+      type: "button", class: "panel-action", "aria-label": closeName, "data-tip": "Close", on: { click: onClose },
     }, icon("x", 14))) : null));
 }
 

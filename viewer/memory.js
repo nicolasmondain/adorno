@@ -10,7 +10,7 @@ import { el } from "./dom.js";
 import { icon } from "./icons.js";
 import { formatCount } from "./model.js";
 import { NAMES_A_RULE, NOTE, VERBS, choose, decisions, entries, line, problem, read, write } from "./triage.js";
-import { copyText } from "./ui.js";
+import { copyText, panelHeader } from "./ui.js";
 
 const NEIGHBOURS = 20; // runs and candidates listed in a rule's panel, then "+N more"
 
@@ -258,9 +258,9 @@ function rulePanel(memory, r, onClose) {
   ].filter(Boolean);
 }
 
-// The sticky bar: the decisions drafted, their tally by verb and rule tags, that nothing is written here, and "Copy
-// decisions": the block for /adorno-profile-learn on the clipboard, what was left out said next to it, the button
-// disabled, with why, when no choice is valid. A refused copy selects the block in the preview, never a silent no-op.
+// The draft's head and its copy: the decisions drafted and their tally by verb and rule tags; "Copy decisions", the
+// block for /adorno-profile-learn on the clipboard, what was left out said next to it, the button disabled, with why,
+// when no choice is valid. A refused copy selects the block in the preview, never a silent no-op.
 function bar({ text, count, stale, problems, kept }, block) {
   const left = [problems && `${problems} with a problem`, stale && `${stale} stale`].filter(Boolean);
   const said = el("span", { class: "note", id: "decisions-said",
@@ -273,17 +273,19 @@ function bar({ text, count, stale, problems, kept }, block) {
     block.focus();
     block.select();
   };
-  const copy = el("button", { type: "button", class: "copy btn btn-sm", text: "Copy decisions", disabled: !count, "aria-describedby": said.id,
+  const copy = el("button", { type: "button", class: "copy btn", text: "Copy decisions", disabled: !count, "aria-describedby": said.id,
     on: { click: (e) => copyText(text, e.target, refused).then((ok) => ok && told(e.target, "copied")) } });
   const n = (verb) => kept.filter((e) => e.entry.verb === verb).length;
   const tags = kept.filter((e) => e.kind === "rule").length;
-  return [
-    el("strong", { class: "drafted", text: `${count} ${count === 1 ? "decision" : "decisions"} drafted` }),
-    el("span", { class: "by-verb", text: [...VERBS.point.map((v) => `${n(v)} ${v}`), plural(tags, "rule tag")].join(" · ") }),
-    el("span", { class: "said", text: "Nothing is written here: the command shows each diff, then applies." }),
-    el("span", { class: "decisions-copy" }, copy, " ", said, " ", result),
-  ];
+  return {
+    tally: [el("strong", { class: "drafted", text: `${count} ${count === 1 ? "decision" : "decisions"} drafted` }),
+      el("span", { class: "by-verb", text: [...VERBS.point.map((v) => `${n(v)} ${v}`), plural(tags, "rule tag")].join(" · ") })],
+    copy: [copy, " ", said, " ", result],
+  };
 }
+
+// A choice's mark in the draft's list, beside its line: what it does to the point or the rule.
+const VERB_ICON = { accept: "check", reject: "x", later: "clock" };
 
 // "Copied for the command": the block "Copy decisions" copies, read-only (a field, so the keyboard selects the block
 // alone: select-all in a <pre> takes the whole page), or what to do while there is none.
@@ -295,11 +297,13 @@ function preview(text, count, block) {
     count ? null : el("p", { class: "empty", text: "Nothing yet: choose for a point, or tag a rule in the table." })];
 }
 
-// Fills `root` from the memory, on its tab (`tab`: "inbox" or "rules"), `rule`'s panel open if the profile holds it, and
-// `side` (the sidebar's memory part) when given; onTab(tab): the sidebar's pair asking for a tab. A rule's square, row
-// or sidebar entry opens its panel and the hash names it (#memory&rule=<id>, as Story's "Rules cited" links); closing it
-// gives the focus back to its opener. Returns { close, show }: the closing, for Escape; show(tab), the tab shown.
-export function renderMemory(root, memory, rule, { side = null, tab = "inbox", onTab = () => {} } = {}) {
+// Fills `root` from the memory, on its tab (`tab`: "inbox" or "rules"), `rule`'s panel open if the profile holds it;
+// `side` (the sidebar's memory part) and `aside` (the right panel, for the draft under its PanelHeader, which onClose()
+// closes) when given, else the draft goes under the tabs. onTab(tab): the sidebar's pair asking for a tab. A rule's
+// square, row or sidebar entry opens its panel and the hash names it (#memory&rule=<id>, as Story's "Rules cited"
+// links); closing it gives the focus back to its opener. Returns { close, show }: close() closes the rule's panel, for
+// Escape, and says whether one was open; show(tab), the tab shown.
+export function renderMemory(root, memory, rule, { side = null, aside = null, onClose = null, tab = "inbox", onTab = () => {} } = {}) {
   const w = memory.window;
   const never = new Set(memory.never_cited);
   const rules = byUsage(memory.rules);
@@ -316,9 +320,14 @@ export function renderMemory(root, memory, rule, { side = null, tab = "inbox", o
   // the owner triages in two tabs at once
   let { draft, error } = read(localStorage);
   const box = el("section", { class: "draft", "aria-labelledby": "memory-draft" });
-  const decided = el("div", { class: "decide-bar", role: "region", "aria-label": "Your decisions" });
   const shown = el("section", { class: "preview", "aria-labelledby": "memory-preview" });
   const block = el("textarea", { class: "decisions", id: "decisions-block", readonly: true });
+  // the draft, as the right panel shows it: the tally, the choices, the block, its copy, that nothing is written here
+  const tally = el("div", { class: "decide-tally" });
+  const copyRow = el("div", { class: "decisions-copy" });
+  const decided = el("div", { class: "decide-bar", role: "region", "aria-label": "Your decisions" }, tally, box, shown, copyRow,
+    el("p", { class: "said", text: "Nothing is written here: the command shows each diff, then applies." }));
+  const head = panelHeader("Draft", "0 decisions", onClose, "Close the draft");
   const save = (kind, id) => (entry) => {
     draft = choose(draft, kind, id, entry);
     error = write(localStorage, draft);
@@ -331,7 +340,10 @@ export function renderMemory(root, memory, rule, { side = null, tab = "inbox", o
   };
   const showDraft = () => {
     const made = decisions(draft, profile);
-    decided.replaceChildren(...bar(made, block));
+    const parts = bar(made, block);
+    tally.replaceChildren(...parts.tally);
+    copyRow.replaceChildren(...parts.copy);
+    head.querySelector(".panel-header-count").textContent = `${made.count} ${made.count === 1 ? "decision" : "decisions"}`;
     shown.replaceChildren(...preview(made.text, made.count, block).filter(Boolean));
     const all = entries(draft, profile);
     box.replaceChildren(...[
@@ -341,7 +353,7 @@ export function renderMemory(root, memory, rule, { side = null, tab = "inbox", o
       all.length ? el("ul", { class: "draft-entries" }, ...all.map(({ kind, id, entry, stale }) => {
         const why = problem(entry, id);
         return el("li", { "data-kind": kind, "data-id": id, class: stale ? "stale" : null },
-          el("code", { text: line(kind, id, entry) }),
+          icon(VERB_ICON[entry.verb] || "file", 14), el("code", { text: line(kind, id, entry) }),
           stale ? el("span", { class: "badge badge-error", text: "stale" }) : null,
           stale ? ` ${stale} `
             : why ? el("span", { class: "problem", text: ` ${why}` }) : null,
@@ -353,11 +365,12 @@ export function renderMemory(root, memory, rule, { side = null, tab = "inbox", o
   showDraft();
 
   const close = () => {
-    if (panel.hidden) return;
+    if (panel.hidden) return false;
     panel.hidden = true;
     for (const b of openers) b.setAttribute("aria-expanded", "false");
     history.replaceState(null, "", "#memory");
     back?.focus();
+    return true;
   };
   const open = (r, from) => {
     back = from;
@@ -381,10 +394,11 @@ export function renderMemory(root, memory, rule, { side = null, tab = "inbox", o
   const tags = new Map(rules.map((r) => [r.id, el("td", { class: "tag" }, r.kind === "repository" ? "\u2013" : tagOf(r))]));
   const rows = rules.map((r) => {
     const pick = opener(el("button", { class: "pick", text: r.lead, "data-rule": r.id }));
+    // the flag under the rule's name, not beside its count: the counts' columns stay narrow, the rules keep the room
     return el("tr", { "data-rule": r.id },
-      el("td", {}, pick, ...(r.file ? [el("br"), el("code", { text: r.id }), " ", el("small", { text: `${r.file}:${r.line}` })] : [])),
-      el("td", {}, String(r.cited.count),
-        never.has(r.id) ? el("span", { class: "badge badge-attention flag", text: `never cited in ${plural(w.runs, "run")}` }) : null),
+      el("td", {}, pick, never.has(r.id) ? el("span", { class: "badge badge-attention flag", text: `never cited in ${plural(w.runs, "run")}` }) : null,
+        ...(r.file ? [el("br"), el("code", { text: r.id }), " ", el("small", { text: `${r.file}:${r.line}` })] : [])),
+      el("td", { text: String(r.cited.count) }),
       el("td", { text: String(r.loaded.count) }),
       el("td", { text: r.loaded.count ? `${Math.round((100 * r.cited.count) / r.loaded.count)}%` : "\u2013" }),
       tags.get(r.id));
@@ -429,13 +443,12 @@ export function renderMemory(root, memory, rule, { side = null, tab = "inbox", o
   };
   show(tab);
 
-  root.replaceChildren(
+  root.replaceChildren(...[
     el("h2", { text: "Memory", tabindex: "-1" }),
     el("p", { class: "note" }, `Read only. ${counted}`,
       memory.bad_lines ? ` ${memory.bad_lines} unreadable line(s) of the journals were skipped.` : ""),
-    decided, inboxPanel, rulesPanel,
-    el("div", { class: "memory-draft" }, shown, box),
-    panel);
+    aside ? null : decided, inboxPanel, rulesPanel, panel].filter(Boolean));
+  aside?.replaceChildren(head, el("div", { class: "panel-body" }, decided));
   if (byId.has(rule)) open(byId.get(rule), rows.find((row) => row.dataset.rule === rule).querySelector(".pick"));
   return { close, show };
 }

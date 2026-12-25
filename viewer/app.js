@@ -43,6 +43,7 @@ const state = {
   focusBack: null,
   memoryTab: "inbox", // the memory's tab, kept while the page is open
   memory: null,    // the memory view's { close, show } (renderMemory gives it): Escape closes its rule panel
+  draft: null,     // the memory's draft shown in the right panel or not, as the reader left it (null: shown from 1100 px)
 };
 
 async function api(path) {
@@ -101,13 +102,19 @@ function chooseSidebar(open) {
 function bars(screen, run = null, memory = null) {
   sidebar();
   sidebarFor(screen === "memory" ? "memory" : "runs");
-  $("run-tools").hidden = !run;
+  // the title bar's tools: a run's (Compare…, the keys, the inspector's toggle), or on the memory the draft's toggle
+  $("run-tools").hidden = !run && screen !== "memory";
+  $("run-tools").setAttribute("aria-label", screen === "memory" ? "Memory" : "Run");
+  for (const id of ["choose", "help-open"]) $(id).hidden = screen === "memory";
+  $("panel-toggle").setAttribute("aria-label", screen === "memory" ? "Draft" : "Inspector");
+  $("panel-toggle").dataset.tip = screen === "memory" ? "Show or hide the draft" : "Show or hide the inspector";
   $("tab-strip").hidden = !run;   // a run's tabs: Story, Lanes, Raw log
   $("memory-tabs").hidden = screen !== "memory";   // the memory's: Inbox, Rule health
   if (screen === "home") {
     titleBar(["Runs"], "Today");
     statusBar([`${splitRecent(state.runs, state.now).recent.length} runs · 7 days`], [location.host]);
   } else if (screen === "memory") {
+    $("uncompare").hidden = true;
     titleBar(["Memory"], MEMORY_TABS[state.memoryTab]);
     statusBar(memory ? [`${memory.rules.length} rules · ${memory.candidates?.items?.length ?? 0} points`] : [], ["Draft kept in this browser"]);
   } else {
@@ -198,11 +205,16 @@ async function route() {
     memoryTab(state.memoryTab);
     try {
       const memory = await (await api("/api/memory")).json();
-      state.memory = renderMemory($("memory"), memory, params.get("rule"), { side: $("side-for-memory"), tab: state.memoryTab, onTab: memoryTab });
+      state.memory = renderMemory($("memory"), memory, params.get("rule"),
+        { side: $("side-for-memory"), aside: $("panel-in"), onClose: hideDraft, tab: state.memoryTab, onTab: memoryTab });
+      $("panel").dataset.shows = "draft";
+      inspect();
       bars("memory", null, memory);
       say("");
     } catch (error) {
       $("memory").replaceChildren();
+      delete $("panel").dataset.shows;   // no draft to show either
+      inspect();
       say(`The memory could not be read (${error.message}).`);
       return;
     }
@@ -434,6 +446,11 @@ async function reload() {
 // it shows the run until something is selected, beside Story and the raw log only once something is; on a narrower
 // window it opens on a selection over the content, under the title bar (its toggle in reach), and closes with it.
 function inspect() {
+  if (!$("memory").hidden) {   // the memory's draft, once drawn in the panel
+    $("panel").hidden = $("panel").dataset.shows !== "draft" || !(state.draft ?? wide.matches);
+    place();
+    return;
+  }
   if (!state.detail) {
     for (const d of state.diagrams) d.select(null);
     const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab === "lanes" && wide.matches;
@@ -488,8 +505,21 @@ function select(indices, which = 0, lane = null) {
   $("panel").querySelector("h2").focus();
 }
 
-// The title bar's toggle: the inspector shown (the run, or what is selected) or hidden, until the view changes.
+// The memory's draft hidden, by its close button or Escape: the focus on the title bar's toggle, which shows it again.
+function hideDraft() {
+  state.draft = false;
+  inspect();
+  $("panel-toggle").focus();
+}
+
+// The title bar's toggle: the inspector shown (the run, or what is selected) or hidden, until the view changes; on the
+// memory, its draft, kept so for the page.
 function togglePanel() {
+  if (!$("memory").hidden) {
+    state.draft = $("panel").hidden;
+    inspect();
+    return;
+  }
   if ($("panel").hidden) {
     if (!state.detail) fillPanel([], 0);
     $("panel").hidden = false;
@@ -571,8 +601,9 @@ function keyboard(event) {
   }
   const typing = event.target.closest("input, select, textarea, dialog");
   if (event.key === "Escape") {
-    closePanel();
-    if (!$("memory").hidden) state.memory?.close();
+    // on the memory: the rule's panel first, then the draft
+    if ($("memory").hidden) closePanel();
+    else if (!state.memory?.close() && !$("panel").hidden) hideDraft();
     return;
   }
   if (typing || event.metaKey || event.ctrlKey || event.altKey || !state.open.length) return;
