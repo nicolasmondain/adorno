@@ -3,10 +3,10 @@
 
 import { el } from "./dom.js";
 import { Diagram } from "./diagram.js";
-import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, needsYou, shortName, tOf, tokenPrefix, uOf, visible } from "./model.js";
+import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, formatUsd, liveness, needsYou, runTitle, splitRecent, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome, todayUsage } from "./home.js";
 import { renderMemory } from "./memory.js";
-import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, startShell } from "./shell.js";
+import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, startShell, statusBar, titleBar } from "./shell.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
@@ -77,13 +77,23 @@ function go(ids) {
   else location.hash = hash;
 }
 
-// The header: on a run its breadcrumb, "Runs / <workflow> · <repos>", and its tools (spec criterion 9).
-function header(run) {
-  $("crumbs").hidden = $("run-tools").hidden = !run;
-  if (!run) return;
-  $("crumb-run").replaceChildren(el("strong", { text: shortName(run.workflow) || run.id }),
-    run.repos.length ? ` · ${run.repos.join(", ")}` : "");
-  $("uncompare").hidden = state.open.length < 2;
+// The title bar and the status bar of what the window shows: "home", "memory" (with its data, once read) or a run.
+function bars(screen, run = null, memory = null) {
+  $("run-tools").hidden = !run;
+  if (screen === "home") {
+    titleBar(["Runs"], "Today");
+    statusBar([`${splitRecent(state.runs, state.now).recent.length} runs · 7 days`], [location.host]);
+  } else if (screen === "memory") {
+    titleBar([], "Memory");
+    statusBar(memory ? [`${memory.rules.length} rules · ${memory.candidates?.items?.length ?? 0} points`] : [], ["Draft kept in this browser"]);
+  } else {
+    const delegations = run.events.filter((e) => e.type === "agent.spawn").length;
+    titleBar([run.repos.join(", ")], runTitle(run), run.branch, run.pr);
+    statusBar([run.repos.join(", "), run.branch],
+      [`${delegations} delegation${delegations === 1 ? "" : "s"} · ${run.rounds.length} round${run.rounds.length === 1 ? "" : "s"}`,
+        run.usd === null || run.usd === undefined ? null : formatUsd(run.usd)]);
+    $("uncompare").hidden = state.open.length < 2;
+  }
 }
 
 // Compare…: the list a run is compared with, shown or hidden.
@@ -127,7 +137,7 @@ async function route() {
   pause();
   side();
   state.detail = false;
-  header(null);
+  $("run-tools").hidden = true;
   railCompare(false);
   const params = new URLSearchParams(location.hash.slice(1));
   const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
@@ -145,8 +155,11 @@ async function route() {
     $("stage").hidden = true;
     $("picker").hidden = true;
     inspect();
+    bars("memory");
     try {
-      state.closeRule = renderMemory($("memory"), await (await api("/api/memory")).json(), params.get("rule"));
+      const memory = await (await api("/api/memory")).json();
+      state.closeRule = renderMemory($("memory"), memory, params.get("rule"));
+      bars("memory", null, memory);
       say("");
     } catch (error) {
       $("memory").replaceChildren();
@@ -163,6 +176,7 @@ async function route() {
     $("picker").hidden = true;
     inspect();
     $("runs").hidden = false;
+    bars("home");
     renderHome($("runs"), state.runs, state.now, state.home);
     if (state.find) $("search").focus();
     state.find = false;
@@ -192,7 +206,7 @@ function stage() {
   $("diagrams").replaceChildren();
   $("diagrams").classList.toggle("compare", Boolean(b));
   state.diagrams = state.open.map((run, i) => new Diagram($("diagrams"), run, (indices, lane) => select(indices, i, lane)));
-  header(a);
+  bars("run", a);
   railCompare(true);
   renderSummary($("summary"), a);
   renderDelta($("delta"), a, b);
@@ -390,6 +404,7 @@ function inspect() {
 // Where the inspector sits: a card in the flow beside the content, or fixed at the side of the window.
 function place() {
   const shown = !$("panel").hidden;
+  $("panel-toggle").setAttribute("aria-expanded", String(shown));
   const card = shown && wide.matches && state.tab !== "log";
   $("panel").classList.toggle("card", card);
   $("work").classList.toggle("beside", card);
@@ -429,6 +444,18 @@ function select(indices, which = 0, lane = null) {
   $("panel").hidden = false;
   place();
   $("panel").querySelector("h2").focus();
+}
+
+// The title bar's toggle: the inspector shown (the run, or what is selected) or hidden, until the view changes.
+function togglePanel() {
+  if ($("panel").hidden) {
+    if (!state.detail) fillPanel([], 0);
+    $("panel").hidden = false;
+  } else {
+    state.detail = false;
+    $("panel").hidden = true;
+  }
+  place();
 }
 
 function closePanel() {
@@ -548,7 +575,7 @@ function keyboard(event) {
 function start() {
   $("speed").replaceChildren(...SPEEDS.map((s) => el("option", { value: String(s), text: `${s}×`, selected: s === 1 || null })));
   $("keys").replaceChildren(...KEYS.flatMap(([key, does]) => [el("dt", { text: key }), el("dd", { text: does })]));
-  for (const home of [$("home"), $("to-runs"), $("crumb-runs")]) home.addEventListener("click", (event) => { event.preventDefault(); go([]); });
+  for (const home of [$("home"), $("to-runs")]) home.addEventListener("click", (event) => { event.preventDefault(); go([]); });
   $("play").addEventListener("click", () => (state.playing ? pause() : play()));
   $("back").addEventListener("click", () => step(-1));
   $("forward").addEventListener("click", () => step(1));
@@ -563,6 +590,7 @@ function start() {
   $("choose").addEventListener("click", togglePicker);
   $("uncompare").addEventListener("click", () => go([state.open[0].id]));
   $("help-open").addEventListener("click", () => $("help").showModal());
+  $("panel-toggle").addEventListener("click", togglePanel);
   for (const [id, needs] of [["side-all", false], ["side-needs", true]]) {
     $(id).addEventListener("click", () => {
       state.side.needs = needs;

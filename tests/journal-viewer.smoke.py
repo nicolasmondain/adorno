@@ -96,6 +96,12 @@ TOKEN = """(name, prop = 'color') => { const probe = document.createElement('i')
     probe.style[prop] = `var(${name})`; const out = getComputedStyle(probe)[prop]; probe.remove(); return out; }"""
 
 
+# the title bar's parts, as [class, text]; the status bar's texts, left then right
+CRUMBS = "() => [...document.getElementById('crumbs').children].map((c) => [c.className, c.textContent])"
+STATUS = """() => [[...document.querySelectorAll('#status-where > span')].map((s) => s.textContent),
+    [...document.querySelectorAll('#status-what > span')].map((s) => s.textContent)]"""
+
+
 def main(argv):
     if argv == ["--install"]:
         extra = ["--with-deps"] if os.environ.get("GITHUB_ACTIONS") and sys.platform.startswith("linux") else []
@@ -250,6 +256,18 @@ def main(argv):
         page.goto(base + "/")
         page.wait_for_selector("#runs .day")
 
+        bars = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+            const [top, home, main, foot] = ['header.top', '#runs', '.app-main > main', '#statusbar'].map(r);
+            return [top.height, foot.height, Math.round(foot.bottom), innerHeight, home.width, Math.round(home.left - main.left - (main.right - home.right))]; }""")
+        recent_n = sum(1 for r in listed if r["start"] and datetime.fromisoformat(r["start"].replace("Z", "+00:00")) >= now - timedelta(days=7))
+        check("the home's title bar reads 'Runs / Today', 40 px; no run tools",
+              page.evaluate(CRUMBS) == [["crumb", "Runs"], ["crumb", "/"], ["crumb-title", "Today"]] and bars[0] == 40 and page.locator("#run-tools").is_hidden(),
+              str(page.evaluate(CRUMBS)))
+        check("... its status bar, 30 px at the bottom of the window: 'N runs · 7 days' and the server's host, no path of the machine",
+              bars[1] == 30 and bars[2] == bars[3] and page.evaluate(STATUS) == [[f"{recent_n} runs · 7 days"], [base.split("//")[1]]],
+              f"{bars} {page.evaluate(STATUS)}")
+        check("... and the home drawn in a column of 820 px, centred in the main area", bars[4] == 820 and abs(bars[5]) <= 1, str(bars))
+
         print("the sidebar")
         page.wait_for_load_state("networkidle")   # /api/usage answered
         check("no run of the day recorded a cost: the sidebar's foot is left out, never '$0'",
@@ -347,7 +365,7 @@ def main(argv):
         check("... its columns lined up from one day to the next", len(set(lefts)) == 1, str(sorted(set(lefts))))
         # between the phone and the desk: a row still names its workflow on one line, whichever layout draws it (a run
         # with no workflow shows its id, which a table's column may wrap)
-        for width in (760, 800, 961, 1265):   # 1265: the narrowest window that still draws the table, beside the rail and the sidebar
+        for width in (760, 800, 961, 1148):   # 1148: the narrowest window that still draws the table, the home column at 820 px
             page.set_viewport_size({"width": width, "height": 800})
             rows = page.evaluate("""[...document.querySelectorAll('#runs tr[data-run]')].map((r) => {
               const cell = r.cells[0], link = cell.querySelector('a');
@@ -360,7 +378,7 @@ def main(argv):
             check(f"at {width} px a workflow's link to its run is on one line, in a cell wide enough for it, the row at most 60 px tall",
                   len(named) >= 5 and all(r["lines"] == 1 and r["cell"] >= r["link"] and r["row"] <= 60 for r in named), str(worst))
             check(f"... and at {width} px a row drawn as a table leaves its workflow 120 px, lined up from day to day",
-                  any(r["table"] for r in rows) == (width > 1264) and all(not r["table"] or r["cell"] >= 120 for r in rows) and len({r["lefts"] for r in rows if r["table"]}) <= 1, str(worst[1]))
+                  any(r["table"] for r in rows) == (width > 1147) and all(not r["table"] or r["cell"] >= 120 for r in rows) and len({r["lefts"] for r in rows if r["table"]}) <= 1, str(worst[1]))
             check(f"... and at {width} px the page never scrolls sideways",
                   page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
         page.set_viewport_size({"width": 1280, "height": 800})
@@ -1207,11 +1225,31 @@ def main(argv):
         began = datetime.fromisoformat(run["t0"].replace("Z", "+00:00")).astimezone(here)
         ended = began + timedelta(milliseconds=run["duration_ms"])
         crumbs = page.locator("header.top #crumbs")
-        check("on a run the header reads 'Runs / <workflow> · <repos>'; the rail stays, Runs marked, and the search in the sidebar",
-              crumbs.is_visible() and crumbs.inner_text() == f'Runs / {run["workflow"].removeprefix("workflow:")} · {", ".join(run["repos"])}'
+        title = "feature:build ended, reviewed twice"
+        check("on a run the title bar reads '<repo> <branch> / <title>', no PR badge for a run without one; the rail stays, Runs marked, "
+              "and the search in the sidebar",
+              page.evaluate(CRUMBS) == [["crumb", ", ".join(run["repos"])], ["branch-chip", run["branch"]], ["crumb", "/"], ["crumb-title", title]]
+              and run["branch"] == "feat/teams-pagination" and run["pr"] is None
               and page.locator(".app-rail").is_visible() and page.locator("#to-runs").get_attribute("aria-current") == "page"
               and page.locator("#sidebar .search").is_visible()
-              and page.locator("#theme-button").is_visible(), crumbs.inner_text())
+              and page.locator("#theme-button").is_visible(), str(page.evaluate(CRUMBS)))
+        chip = crumbs.locator(".branch-chip").evaluate("""(c) => [getComputedStyle(c).fontFamily.startsWith('ui-monospace'), getComputedStyle(c).fontSize,
+            c.querySelector('svg.icon')?.getAttribute('width')]""")
+        check("... the branch chip in mono 12 px with its git-branch icon", chip == [True, "12px", "12"], str(chip))
+        spawns = sum(1 for e in run["events"] if e["type"] == "agent.spawn")
+        check("... and the status bar: repo and branch, then the delegations and rounds; no cost, the run having none",
+              page.evaluate(STATUS) == [[", ".join(run["repos"]), run["branch"]],
+                                         [f"{spawns} delegation{'' if spawns == 1 else 's'} · {len(run['rounds'])} round{'' if len(run['rounds']) == 1 else 's'}"]]
+              and run["usd"] is None and spawns > 0, str(page.evaluate(STATUS)))
+        toggle = page.locator("#panel-toggle")
+        tools = [page.locator("#run-tools > button:not([hidden])").evaluate_all("(bs) => bs.map((b) => b.getAttribute('aria-label') || b.textContent)"),
+                 toggle.get_attribute("aria-controls"), toggle.get_attribute("aria-expanded"), page.locator("#panel").is_hidden()]
+        toggle.click()
+        shown = [toggle.get_attribute("aria-expanded"), page.locator("#panel").is_visible(), page.locator("#panel").get_attribute("data-shows")]
+        toggle.click()
+        check("at the right of the title bar: Compare…, the keys and the inspector's toggle, which shows the run in the panel and hides it",
+              tools == [["Compare…", "Keyboard shortcuts", "Inspector"], "panel", "false", True] and shown == ["true", True, "run"]
+              and toggle.get_attribute("aria-expanded") == "false" and page.locator("#panel").is_hidden(), f"{tools} {shown}")
         check("above the content, the run's time range and its id",
               summary.locator(".when").text_content() == f"{began:%Y-%m-%d %H:%M} → {ended:%H:%M} · {run_id}", summary.locator(".when").text_content())
         check("... then a title sentence: the workflow, how it ended, how often it was reviewed (no PR named here)",
@@ -1225,10 +1263,10 @@ def main(argv):
         signal = page.evaluate("""() => [getComputedStyle(document.querySelector('#summary .signal dd')).color,
             getComputedStyle(document.querySelector('#story .refusal-mark')).borderLeftColor]""")
         check("... its refusals above 0 in the signal colour of the refusal marks", run["guard_denied"] > 0 and signal[0] == signal[1], str(signal))
-        crumbs.get_by_role("link", name="Runs").focus()
+        page.focus("#to-runs")
         page.keyboard.press("Enter")
-        check("... and Enter on 'Runs' goes to the home, its breadcrumb and tools gone, the search still in the sidebar",
-              *retried(lambda: (expect(page.locator("#runs")).to_be_visible(), expect(crumbs).to_be_hidden(),
+        check("... and Enter on Runs in the rail goes to the home: 'Runs / Today', the run's tools gone, the search still in the sidebar",
+              *retried(lambda: (expect(page.locator("#runs")).to_be_visible(), expect(crumbs).to_have_text("Runs/Today"),
                                 expect(page.locator("#sidebar .search")).to_be_visible(), expect(page.locator("#run-tools")).to_be_hidden())))
         page.goto(f"{base}/#run={run_id}")
         page.wait_for_selector("#story .story-phase")
@@ -1534,6 +1572,10 @@ def main(argv):
               and page.locator("#to-runs").get_attribute("aria-current") is None
               and page.locator("#to-memory").get_attribute("aria-current") == "page"
               and page.evaluate("document.activeElement.matches('#memory h2')"))
+        check("... the title bar reads 'Memory', the status bar its rules and points and where the draft is kept",
+              page.evaluate(CRUMBS) == [["crumb-title", "Memory"]] and page.locator("#run-tools").is_hidden()
+              and page.evaluate(STATUS) == [[f'{len(memory["rules"])} rules · {len(memory["candidates"]["items"])} points'], ["Draft kept in this browser"]],
+              f"{page.evaluate(CRUMBS)} {page.evaluate(STATUS)}")
         rows = view.locator("tr[data-rule]")
         repo_rules = [r["id"] for r in memory["rules"] if r.get("kind") == "repository"]
         by_usage = [r["id"] for r in sorted(memory["rules"], key=lambda r: (-r["cited"]["count"], -r["loaded"]["count"]))]
@@ -2740,7 +2782,7 @@ def volume_home(page, base):
         const now = Date.parse(got.now);
         const many = got.runs.flatMap((r) => (liveness(r, now) === 'silent' ? Array.from({ length: 10 }, (_, i) => ({ ...r, id: `${r.id}-${i}` })) : [r]));
         const box = document.createElement('div');
-        document.querySelector('#runs').after(box);
+        document.querySelector('#runs').append(box);   // in the home's column, as wide as its strip
         renderHome(box, many, now, { workflow: '', query: '', days: {} });
         const tenfold = box.querySelector('.needs').getBoundingClientRect().height;
         box.remove();
@@ -2828,8 +2870,17 @@ def volume_run(page, base, big):
     page.wait_for_selector("#story .story-phase .story-lines > li")
     check("the 600-event run opens on Story, one section per marked phase",
           page.locator("#story .story-phase").count() >= 4, str(page.locator("#story .story-phase").count()))
-    check("the header's breadcrumb: Runs / feature:build · acme/app",
-          page.locator("#crumbs").inner_text() == "Runs / feature:build · acme/app", page.locator("#crumbs").inner_text())
+    badge = page.locator("#crumbs a.badge")
+    parts = page.evaluate(CRUMBS)
+    check("the title bar: acme/app, its branch when the journal names one, '/', the title sentence, then the PR badge",
+          parts == [["crumb", "acme/app"], *([["branch-chip", run["branch"]]] if run["branch"] else []), ["crumb", "/"],
+                    ["crumb-title", "feature:build done, reviewed twice, PR #77 opened"], ["badge", "#77"]], str(parts))
+    check("... the badge a link to the PR, opened apart with rel='noopener noreferrer'",
+          badge.get_attribute("href") == run["pr"]["url"] and badge.get_attribute("rel") == "noopener noreferrer"
+          and badge.get_attribute("target") == "_blank", str(badge.get_attribute("href")))
+    what = page.evaluate(STATUS)[1]
+    check("the status bar ends on the run's cost when it has one, never '$0'",
+          what[-1] == (f"${run['usd']:.2f}" if run["usd"] is not None else what[-1]) and (run["usd"] is not None or "$" not in "".join(what)), str(what))
     check("the title sentence: done, reviewed twice, the PR its open_pr event names",
           page.locator("#summary h1").text_content() == "feature:build done, reviewed twice, PR #77 opened", page.locator("#summary h1").text_content())
     figures = page.locator("#summary .figures > div").evaluate_all(

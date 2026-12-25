@@ -57,14 +57,14 @@
 
   <div class="app-main">
   <header class="top">
-    <nav id="crumbs" aria-label="Breadcrumb" hidden><a href="#" id="crumb-runs">Runs</a> / <span id="crumb-run"></span></nav>
-    <p id="status" role="status"></p>
+    <nav id="crumbs" aria-label="Breadcrumb"></nav>
     <div id="run-tools" role="toolbar" aria-label="Run" hidden>
-      <button id="choose" class="btn btn-outline btn-sm" aria-expanded="false" aria-controls="picker">Compare…</button>
+      <button id="choose" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="picker">Compare…</button>
       <button id="uncompare" class="btn btn-ghost btn-sm" hidden>stop comparing</button>
       <button id="help-open" class="btn btn-ghost btn-icon-sm" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts (?)">?</button>
+      <button id="panel-toggle" class="btn btn-ghost btn-icon-sm" type="button" aria-label="Inspector" aria-expanded="false"
+        aria-controls="panel" data-tip="Show or hide the inspector" data-icon="panel-right"></button>
     </div>
-    <p id="running" hidden></p>
   </header>
 
   <main>
@@ -119,6 +119,13 @@
       <p id="live" class="sr" aria-live="polite"></p>
     </section>
   </main>
+
+  <footer id="statusbar" class="status-bar">
+    <p id="status" role="status"></p>
+    <span id="status-where" class="status-where"></span>
+    <p id="running" hidden></p>
+    <span id="status-what" class="status-what"></span>
+  </footer>
   </div>
   </div>
 

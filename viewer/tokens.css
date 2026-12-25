@@ -178,6 +178,7 @@
   --sidebar-w: 252px;
   --folded-w: 108px;
   --rail-corner: 10px;
+  --status-h: 30px;
 }
 :root[data-color-mode="light"] {
   --focus: var(--color-muted);   /* the light --color-focus-ring (black at 40 %) gives 2.8:1 on the canvas */

@@ -170,6 +170,24 @@ export function renderUsage(runs, now, report) {
   $("side-spent").textContent = `${formatUsd(report.usd)} today`;
 }
 
+// The title bar: the crumbs before the title (muted, "/" between), the title, then on a run its branch chip after the
+// repo and its PR badge after the title, each left out when the journal does not hold it.
+export function titleBar(before, title, branch = null, pr = null) {
+  const parts = before.filter(Boolean).map((text) => el("span", { class: "crumb", text }));
+  if (branch) parts.splice(1, 0, el("span", { class: "branch-chip" }, icon("git-branch", 12), branch));
+  if (parts.length) parts.push(el("span", { class: "crumb", "aria-hidden": "true", text: "/" }));
+  parts.push(el("span", { class: "crumb-title", text: title }));
+  if (pr) parts.push(el("a", { class: "badge", href: pr.url, target: "_blank", rel: "noopener noreferrer", title: `${pr.repo}#${pr.number}` },
+    icon("git-pull-request", 12), `#${pr.number}`));
+  $("crumbs").replaceChildren(...parts);
+}
+
+// The status bar: where (left) and what (right), a part left out when unknown. Never a path of this machine.
+export function statusBar(where, what) {
+  $("status-where").replaceChildren(...where.filter(Boolean).map((text) => el("span", { text })));
+  $("status-what").replaceChildren(...what.filter(Boolean).map((text) => el("span", { text })));
+}
+
 export function startShell({ onCompare }) {
   placeIcons();
   themeMenu();
