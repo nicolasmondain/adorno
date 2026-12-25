@@ -769,7 +769,8 @@ button.sq:hover { border-color: var(--color-ink); }
   .sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 30; width: min(300px, 86vw); border-radius: 0; box-shadow: var(--shadow-md); }
   .scrim:not([hidden]) { position: fixed; inset: 0; z-index: 29; display: block; background: var(--color-overlay); }
   /* every target at least 44 x 44 (--touch); a link inside a sentence aside, and a minimap's phase, as wide as its share
-     of the run (only its height grows) */
+     of the run (only its height grows). shortcut: a short phase stays narrower than 44 px, give the minimap a mobile form
+     (a list of phases) when phases must be tapped there */
   :is(a[href], button, select, input:not([type=range]), summary):not(.phase) { min-width: var(--touch); min-height: var(--touch); }
   .wordmark { display: inline-flex; align-items: center; }
   #scrub, .phase { min-height: var(--touch); }

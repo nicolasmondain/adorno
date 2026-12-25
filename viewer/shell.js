@@ -1,7 +1,8 @@
 // The frame around the views: the window bar (the wordmark, the sidebar toggle, back and forward), the rail (Runs,
 // Memory, Compare, then the theme menu at its foot) and the sidebar (the runs: the search, Overview / Needs you, the
 // runs by repo); below 720 px, the top bar (the menu opening the sidebar as a drawer, the view's title, the search)
-// and the bottom tabs (Runs, Needs you, Memory, Theme) in their place. index.html holds their markup; this file gives them their icons, their states and the sidebar's list. The views themselves are drawn by app.js in the main column.
+// and the bottom tabs (Runs, Needs you, Memory, Theme) in their place. index.html holds their markup; this file gives
+// them their icons, their states and the sidebar's list. The views themselves are drawn by app.js in the main column.
 
 import { el } from "./dom.js";
 import { icon } from "./icons.js";

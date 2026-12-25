@@ -2862,6 +2862,24 @@ def main(argv):
         check("the top bar's search, from the memory, opens the sidebar on the runs' search field, focused",
               phone.evaluate("document.activeElement.id") == "search" and phone.locator("#search").is_visible())
         phone.keyboard.press("Escape")
+        phone.click("#search-open")
+        check("... and from the home, straight on that field", phone.evaluate("document.activeElement.id") == "search")
+        phone.keyboard.press("Escape")
+        phone.click("#mob-memory")
+        phone.wait_for_selector("#memory li.point")
+        phone.click("#menu-open")
+        phone.locator("#sidebar .side-rule").first.click()
+        phone.wait_for_selector("#rule-panel:not([hidden])")
+        check("a rule opened from the memory's drawer closes it, the focus left on the rule's panel, not on the menu button",
+              phone.locator("#sidebar").is_hidden() and phone.evaluate("document.getElementById('rule-panel').contains(document.activeElement)"))
+        phone.keyboard.press("Escape")
+        phone.click("#menu-open")
+        phone.set_viewport_size({"width": 1280, "height": 800})
+        phone.locator("#menu-open[aria-expanded=false]").wait_for(state="attached")   # the media change lands after the resize
+        wide_again = phone.evaluate("[document.querySelector('.app').classList.contains('drawer-open'), document.getElementById('menu-open').getAttribute('aria-expanded')]")
+        phone.set_viewport_size({"width": 390, "height": 800})
+        check("the drawer closes once the window is wide again: no scrim, no focus held in the desktop sidebar",
+              wide_again == [False, "false"] and phone.locator("#sidebar").is_hidden(), str(wide_again))
         # every drawn target under 44 x 44: its id or class, its size; a link laid out inline (inside a sentence) aside, and a
         # minimap's phase (as wide as its share of the run) measured on its height only
         SMALL = """() => [...document.querySelectorAll('a[href], button, input, select, textarea, summary')].filter((e) => e.checkVisibility())

@@ -293,9 +293,6 @@ function bar({ text, count, stale, problems, kept }, block) {
   };
 }
 
-// A choice's mark in the draft's list, beside its line: what it does to the point or the rule.
-const VERB_ICON = { accept: "check", reject: "x", later: "clock" };
-
 // "Copied for the command": the block "Copy decisions" copies, read-only (a field, so the keyboard selects the block
 // alone: select-all in a <pre> takes the whole page), or what to do while there is none.
 function preview(text, count, block) {
@@ -362,7 +359,7 @@ export function renderMemory(root, memory, rule, { side = null, aside = null, on
       all.length ? el("ul", { class: "draft-entries" }, ...all.map(({ kind, id, entry, stale }) => {
         const why = problem(entry, id);
         return el("li", { "data-kind": kind, "data-id": id, class: stale ? "stale" : null },
-          icon(VERB_ICON[entry.verb] || "file", 14), el("code", { text: line(kind, id, entry) }),
+          icon(VERB_LOOK[entry.verb]?.[1] || "file", 14), el("code", { text: line(kind, id, entry) }),   // the verb's mark, else a file
           stale ? el("span", { class: "badge badge-error", text: "stale" }) : null,
           stale ? ` ${stale} `
             : why ? el("span", { class: "problem", text: ` ${why}` }) : null,
