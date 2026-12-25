@@ -254,6 +254,25 @@ export function splitRecent(runs, now) {
   return { recent, older };
 }
 
+// The cost of the runs of each of the last RECENT_DAYS local days at now (ms), oldest first: the sum of their `usd`
+// (GET /api/runs; null when not measured, left out), a run counted on the day it ended.
+export function dailyCost(runs, now) {
+  const sums = new Map();
+  for (let back = RECENT_DAYS - 1; back >= 0; back--) {
+    const day = new Date(now);
+    day.setDate(day.getDate() - back);
+    sums.set(dayOf(day), 0);
+  }
+  for (const run of runs) {
+    const day = run.usd === null || run.usd === undefined ? null : dayOf(run.end || run.start);
+    if (sums.has(day)) sums.set(day, sums.get(day) + run.usd);
+  }
+  return [...sums.values()];
+}
+
+// A cost as the page writes it, never "$0.00": "< $0.01" under half a cent.
+export const formatUsd = (usd) => (usd < 0.005 ? "< $0.01" : `$${usd.toFixed(2)}`);
+
 // Runs by their first repo, in the order of each repo's newest run: [{repo, runs}], repo "" for the runs with none.
 export function byRepo(runs) {
   const groups = new Map();

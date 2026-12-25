@@ -4,7 +4,7 @@
 
 import { el } from "./dom.js";
 import { icon } from "./icons.js";
-import { RECENT_DAYS, byRepo, holds, liveness, needsYou, shortDuration, shortName, splitRecent, stateMark } from "./model.js";
+import { RECENT_DAYS, byRepo, dailyCost, formatUsd, holds, liveness, needsYou, shortDuration, shortName, splitRecent, stateMark } from "./model.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -152,6 +152,22 @@ export function renderRuns(runs, now, side, query, selected) {
     parts.push(toggle, box);
   }
   $("side-runs").replaceChildren(...parts);
+}
+
+// The sidebar's foot: "Usage", a bar per day of the last RECENT_DAYS (each day's cost against the largest one) and
+// "$X today", X the report of GET /api/usage the home's card reads. No report (the request failed, no cost today):
+// the foot is left out, never "$0".
+export function renderUsage(runs, now, report) {
+  $("side-usage").hidden = !report;
+  if (!report) return;
+  const days = dailyCost(runs, now);
+  const top = Math.max(...days);
+  $("side-bars").replaceChildren(...days.map((usd) => {
+    const bar = el("i");
+    bar.style.height = `${top ? (100 * usd) / top : 0}%`;
+    return bar;
+  }));
+  $("side-spent").textContent = `${formatUsd(report.usd)} today`;
 }
 
 export function startShell({ onCompare }) {

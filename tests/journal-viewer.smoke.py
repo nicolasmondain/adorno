@@ -251,6 +251,9 @@ def main(argv):
         page.wait_for_selector("#runs .day")
 
         print("the sidebar")
+        page.wait_for_load_state("networkidle")   # /api/usage answered
+        check("no run of the day recorded a cost: the sidebar's foot is left out, never '$0'",
+              page.locator("#side-usage").is_hidden() and api(base, "/api/usage")["usd"] == 0 and "$" not in page.locator("#sidebar").inner_text())
         side = page.locator("#sidebar")
         start_of = lambda r: datetime.fromisoformat(r["start"].replace("Z", "+00:00")) if r["start"] else None
         recent = [r for r in listed if r["start"] and start_of(r) >= now - timedelta(days=7)]
@@ -2702,6 +2705,24 @@ def volume_home(page, base):
           chips[0] == ["", sum(today_runs.values())] and dict(chips[1:]) == today_runs
           and [n for _, n in chips[1:]] == sorted(today_runs.values(), reverse=True), f"{chips} {today_runs}")
 
+    offset = 12 - datetime.now(timezone.utc).hour   # the page's zone (volume()): the bars' days are its days
+    here = timezone(timedelta(hours=offset))
+    days = [(now.astimezone(here) - timedelta(days=back)).date() for back in range(6, -1, -1)]
+    sums = [sum(r["usd"] for r in got["runs"] if r["usd"] is not None
+                and datetime.fromisoformat((r["end"] or r["start"]).replace("Z", "+00:00")).astimezone(here).date() == d) for d in days]
+    try:
+        expect(page.locator("#side-usage")).to_be_visible()
+    except AssertionError:
+        pass
+    foot = page.evaluate("""() => [document.getElementById('side-usage').checkVisibility(), document.querySelector('#side-usage .side-usage-name').textContent,
+        document.querySelector('#side-usage .side-usage-name > svg.icon') !== null, document.getElementById('side-spent').textContent,
+        [...document.querySelectorAll('#side-bars > i')].map((i) => i.getBoundingClientRect().height),
+        document.getElementById('side-bars').getBoundingClientRect().height]""")
+    want = [max(1, foot[5] * v / max(sums)) for v in sums] if max(sums) else []
+    check("the sidebar's foot: Usage, seven bars (each day's cost against the largest), and today's cost as GET /api/usage sums it",
+          foot[:4] == [True, "Usage", True, f"${usage['usd']:.2f} today"] and len(foot[4]) == 7 and len(want) == 7
+          and all(abs(a - b) <= 1 for a, b in zip(foot[4], want)), f"{foot} {sums}")
+
     print("  needs you, on the volume")
     need = lambda kind: page.locator(f'.need[data-need="{kind}"]')
     parts = page.locator(".need").evaluate_all(
@@ -2748,32 +2769,57 @@ def volume_home(page, base):
     print("  the cost card when /api/usage has no cost")
 
     def cards_with(answer):
-        """The KPI cards drawn when /api/usage answers `answer` (a route handler), and the page's errors."""
+        """The KPI cards drawn when /api/usage answers `answer` (a route handler), the page's errors, and the sidebar's
+        foot (its text, None when left out)."""
         other = page.context.browser.new_page(viewport=VOLUME_VIEWPORT)
         errors = []
         other.on("pageerror", lambda e: errors.append(str(e)))
         other.route(lambda url: "/api/usage" in url, answer)
         other.goto(base + "/", wait_until="networkidle")   # /api/usage answered, the band filled or not
         cards = other.locator("#runs .kpis > div").evaluate_all("(ds) => ds.map((d) => d.innerText)")
+        foot = other.locator("#side-usage").inner_text() if other.locator("#side-usage").is_visible() else None
         warning = other.locator("#runs .kpis details summary")
         if warning.count():   # folded: Enter on its summary unfolds it
             warning.focus()
             other.keyboard.press("Enter")
             cards = other.locator("#runs .kpis > div").evaluate_all("(ds) => ds.map((d) => d.innerText)")
         other.close()
-        return cards, errors
+        return cards, errors, foot
 
-    failed, errors = cards_with(lambda route: route.abort())
+    failed, errors, failed_foot = cards_with(lambda route: route.abort())
     check("the request fails: four cards, no price, no error thrown", len(failed) == 4 and "$" not in "".join(failed) and not errors, f"{failed} {errors}")
-    null, errors = cards_with(lambda route: route.fulfill(json={**usage, "usd": None}))
+    null, errors, null_foot = cards_with(lambda route: route.fulfill(json={**usage, "usd": None}))
     check("its usd is null (an unpriced model): four cards", len(null) == 4 and not errors, str(null))
-    no_cost, errors = cards_with(lambda route: route.fulfill(json={**usage, "runs": 0, "usd": 0}))
+    no_cost, errors, no_cost_foot = cards_with(lambda route: route.fulfill(json={**usage, "runs": 0, "usd": 0}))
     check("no run of the day recorded a usage (usd 0): four cards, never '$0'", len(no_cost) == 4 and "$" not in "".join(no_cost), str(no_cost))
-    cent, errors = cards_with(lambda route: route.fulfill(json={**usage, "usd": 0.003}))
+    cent, errors, cent_foot = cards_with(lambda route: route.fulfill(json={**usage, "usd": 0.003}))
     check("a cost under half a cent reads '< $0.01', never '$0.00'", len(cent) == 5 and "< $0.01" in cent[4] and "$0.00" not in cent[4], str(cent))
-    warned, errors = cards_with(lambda route: route.fulfill(json={**usage, "warning": "Overlapping runs may include the same messages."}))
+    warned, errors, _ = cards_with(lambda route: route.fulfill(json={**usage, "warning": "Overlapping runs may include the same messages."}))
     check("a report's warning is on the card, folded, and Enter unfolds it", len(warned) == 5
           and "Overlapping runs may include the same messages." in warned[4], str(warned))
+    check("the sidebar's foot is left out, never '$0', when the request fails, its usd is null or no run recorded a usage",
+          [failed_foot, null_foot, no_cost_foot] == [None, None, None], str([failed_foot, null_foot, no_cost_foot]))
+    check("... and under half a cent it reads '< $0.01 today'", (cent_foot or "").endswith("< $0.01 today"), str(cent_foot))
+    held = []
+    other = page.context.browser.new_page(viewport=VOLUME_VIEWPORT)
+    other.route(lambda url: "/api/usage" in url, lambda route: held.append(route))
+    other.goto(base + "/")
+    other.wait_for_selector("#sidebar .side-run")
+    for _ in range(50):
+        if held:
+            break
+        other.wait_for_timeout(100)
+    waiting = [len(held), other.locator("#runs .kpis > div").count(), other.locator("#side-usage").is_hidden()]
+    held[0].fulfill(json=usage) if held else None
+    try:
+        expect(other.locator("#side-usage")).to_be_visible()
+        expect(other.locator("#runs .kpis > div")).to_have_count(5)
+        answered = True
+    except AssertionError:
+        answered = False
+    other.close()
+    check("the first paint waits for no usage: the runs, four cards and no foot drawn, then the card and the foot once /api/usage answers",
+          waiting == [1, 4, True] and answered, f"{waiting} {answered}")
 
 
 def volume_run(page, base, big):

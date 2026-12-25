@@ -206,7 +206,15 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 .side-run .status-dot { margin: 0; }
 .side-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-time { color: var(--color-muted); font-family: var(--font-mono); font-size: var(--text-caption-size); }
+/* the foot: today's usage, a mini bar per day (a day without cost a 1 px rule) */
+.side-foot { display: flex; align-items: center; gap: 8px; flex-shrink: 0; margin: 0; padding: 10px 14px;
+  border-top: var(--rule) solid var(--color-hairline-soft); color: var(--color-ink); font-weight: 500; }
+.side-usage-name { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+.side-bars { display: flex; align-items: flex-end; gap: 2px; height: 14px; }
+.side-bars > i { width: 3px; min-height: 1px; border-radius: 1px; background: var(--color-muted); }
+.side-spent { color: var(--color-muted); font-size: var(--text-small-size); font-weight: 400; font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) {
+  .side-bars > i { forced-color-adjust: none; background: var(--forced-ink); }
   .app-rail-item[aria-current="page"], .side-duo button[aria-pressed="true"], .side-run[aria-current="page"] { outline: var(--rule-heavy) solid var(--forced-mark); }
   .app-rail-dot { forced-color-adjust: none; background: var(--forced-mark); }
 }
@@ -657,7 +665,7 @@ button.sq:hover { border-color: var(--color-ink); }
   #sidebar-toggle, #go-back, #go-forward { display: none; }   /* the browser's own back and forward stay */
   .side-frame { flex-wrap: wrap; }
   .sidebar { flex: 1 1 100%; border: 0; border-radius: 0; background: none; }   /* its search only, under the row */
-  .side-head, .side-duo, .side-list { display: none; }
+  .side-head, .side-duo, .side-list, .side-foot { display: none; }
   .flag { white-space: normal; }
   .listing th, .listing td { padding-right: 6px; }
   body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: 0; padding-bottom: 45vh; }

@@ -4,9 +4,9 @@
 import { el } from "./dom.js";
 import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, needsYou, shortName, tOf, tokenPrefix, uOf, visible } from "./model.js";
-import { renderHome } from "./home.js";
+import { renderHome, todayUsage } from "./home.js";
 import { renderMemory } from "./memory.js";
-import { railCompare, railCurrent, railNeeds, renderRuns, startShell } from "./shell.js";
+import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, startShell } from "./shell.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
@@ -107,6 +107,8 @@ async function loadRuns() {
     state.now = Date.parse(list.now);
     railNeeds(needsYou(state.runs, state.now).length);
     side();
+    const usage = todayUsage(state.now, state.home);   // the home's cost card reads the same request
+    usage.ready.then((report) => state.home.cost === usage && renderUsage(state.runs, state.now, report));
     const live = state.runs.filter((run) => liveness(run, state.now) === "live").length;
     $("running").hidden = !live;   // none live: left out, never "0 runs live"
     $("running").replaceChildren(el("span", { class: "status-dot dot-good pulse", "aria-hidden": "true" }), `${live} run${live === 1 ? "" : "s"} live`);

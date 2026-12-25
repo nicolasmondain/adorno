@@ -3,7 +3,7 @@
 // are in the page, so a list of thousands of runs stays light.
 
 import { el } from "./dom.js";
-import { SILENT_DAYS, byDay, dayLabel, dayOf, formatCount, formatDuration, holds, liveness, needsYou, shortName, stateMark, tally, todayKpis } from "./model.js";
+import { SILENT_DAYS, byDay, dayLabel, dayOf, formatCount, formatDuration, formatUsd, holds, liveness, needsYou, shortName, stateMark, tally, todayKpis } from "./model.js";
 
 const FOUND_ROWS = 200; // rows a query draws across days, so one that every run holds keeps the page light
 
@@ -85,30 +85,38 @@ function figure(label, value, ...more) {
 // The report's warning (overlapping sessions, unmatched models) folded under its card, a keyboard press away, so the
 // row of five stays one card tall.
 function costCard(report) {
-  return figure("spent today", [report.usd < 0.005 ? "< $0.01" : `$${report.usd.toFixed(2)}`],   // a cost is never read "$0.00"
+  return figure("spent today", [formatUsd(report.usd)],
     el("dd", { class: "note" }, "ended runs",
       report.warning ? el("details", {}, el("summary", { text: "a warning" }), report.warning) : null));
 }
 
 // The cost of today's ended runs as GET /api/usage reports it (run-end's usage.json; no price table here), asked once
-// per list of runs (view.cost, keyed by `now`) and put in the band when it answers: the first paint never waits for
-// it (the report reads every journal). No card when the request fails or the report has no cost (no run of the day
-// recorded one: usd 0; an unpriced model: usd null): never "$0" (spec criterion 7).
-function spent(root, now, view) {
-  if (view.cost?.now === now) return view.cost.report;
+// per list of runs (view.cost, keyed by `now`): the home's card and the sidebar's foot share the one request, and the
+// first paint never waits for it (the report reads every journal). `ready` gives the report, or null when the request
+// fails or the report has no cost (no run of the day recorded one: usd 0; an unpriced model: usd null): never "$0"
+// (spec criterion 7).
+export function todayUsage(now, view) {
+  if (view.cost?.now === now) return view.cost;
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
   const asked = { now, report: null };
-  view.cost = asked;
-  fetch(`/api/usage?since=${midnight.toISOString()}`)
+  asked.ready = fetch(`/api/usage?since=${midnight.toISOString()}`)
     .then((response) => (response.ok ? response.json() : null))
-    .then((report) => {
-      if (view.cost !== asked || !(report?.usd > 0)) return;
-      asked.report = report;
-      root.querySelector(".kpis")?.append(costCard(report));
-    })
-    .catch(() => {});   // the agreed fallback: the card is left out, the four others stand (spec criterion 7)
-  return null;
+    .then((report) => (asked.report = report?.usd > 0 ? report : null))
+    .catch(() => null);   // the agreed fallback: left out, the four other cards stand (spec criterion 7)
+  view.cost = asked;
+  return asked;
+}
+
+// The cost card once the report is in: put in the band when it answers, once, if the home drawn then is of that list.
+function spent(root, now, view) {
+  const asked = todayUsage(now, view);
+  if (!asked.report) {
+    asked.ready.then((report) => {
+      if (report && view.cost === asked && !root.querySelector('.kpis [data-kpi="spent today"]')) root.querySelector(".kpis")?.append(costCard(report));
+    });
+  }
+  return asked.report;
 }
 
 function band(runs, now, cost) {
