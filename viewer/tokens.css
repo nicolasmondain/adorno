@@ -171,7 +171,7 @@
   --rule: 1px;
   --rule-heavy: 2px;
   --head-w: 200px;
-  --panel-w: 380px;
+  --panel-w: 340px;   /* the right panel */
   /* the frame (the mockups' sizes): window bar, rail, sidebar, the window bar once the sidebar is folded, a rail button's corners */
   --bar-h: 40px;
   --tab-h: 36px;   /* the tab strip under the title bar */

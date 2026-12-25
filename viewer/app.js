@@ -412,9 +412,9 @@ async function reload() {
 
 // ── the detail ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-// The inspector (spec criterion 17). From 1100 px it is a card beside the lanes, showing the run until something is
-// selected, and beside Story only once a line is; in the raw log, or on a narrower window, it opens on a selection
-// over the side of the window and closes with it.
+// The inspector, the right panel (spec criterion 20). From 1100 px it is a column beside the content: beside the lanes
+// it shows the run until something is selected, beside Story and the raw log only once something is; on a narrower
+// window it opens on a selection over the content, under the title bar (its toggle in reach), and closes with it.
 function inspect() {
   if (!state.detail) {
     for (const d of state.diagrams) d.select(null);
@@ -425,22 +425,21 @@ function inspect() {
   place();
 }
 
-// Where the inspector sits: a card in the flow beside the content, or fixed at the side of the window.
+// Where the inspector sits: docked beside the content, or over it.
 function place() {
   const shown = !$("panel").hidden;
   $("panel-toggle").setAttribute("aria-expanded", String(shown));
-  const card = shown && wide.matches && state.tab !== "log";
-  $("panel").classList.toggle("card", card);
-  $("work").classList.toggle("beside", card);
-  document.body.classList.toggle("with-panel", shown && !card);
+  const docked = shown && wide.matches;
+  $("panel").classList.toggle("docked", docked);
+  document.body.classList.toggle("with-panel", shown && !docked);
 }
 
 function fillPanel(indices, which, lane = null) {
   const run = state.open[which];
-  renderPanel($("panel"), run, indices, {
-    onClose: closePanel,
+  renderPanel($("panel-in"), run, indices, {
+    onClose: indices.length ? closePanel : hidePanel,   // the run's summary has nothing to give back: it hides
     onPick: (picked) => select(picked, which),
-    onFile: (path) => openFile(run, path, $("panel")),
+    onFile: (path) => openFile(run, path, $("panel-in")),
     onLog: which === 0 ? atThisMoment : null,   // the raw log shows the first run only
   }, lane);
   $("panel").dataset.shows = lane ? "delegation" : indices.length ? "event" : "run";
@@ -482,6 +481,12 @@ function togglePanel() {
     for (const d of state.diagrams) d.select(null);
   }
   place();
+}
+
+// The run's summary closed by its button: hidden as by the title bar's toggle, the focus on that toggle.
+function hidePanel() {
+  togglePanel();
+  $("panel-toggle").focus();
 }
 
 function closePanel() {

@@ -292,7 +292,7 @@ def main(argv):
         page.wait_for_selector("#runs .day")
 
         bars = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
-            const [top, home, main, foot] = ['header.top', '#runs', '.app-main > main', '#statusbar'].map(r);
+            const [top, home, main, foot] = ['header.top', '#runs', '.app-body > main', '#statusbar'].map(r);
             return [top.height, foot.height, Math.round(foot.bottom), innerHeight, home.width, Math.round(home.left - main.left - (main.right - home.right))]; }""")
         recent_n = sum(1 for r in listed if r["start"] and datetime.fromisoformat(r["start"].replace("Z", "+00:00")) >= now - timedelta(days=7))
         check("the home's title bar reads 'Runs / Today', 40 px; no run tools",
@@ -817,8 +817,8 @@ def main(argv):
         check("Enter on a line of Story shows its event in the inspector beside it, still in Story",
               *retried(lambda: (expect(panel).to_have_attribute("data-shows", "event"), expect(panel.locator(".label")).to_have_text(moment["label"]),
                                 expect(story).to_be_visible(), expect(page.locator("#tab-story")).to_have_attribute("aria-selected", "true"))))
-        check("... a card beside Story, not over it",
-              panel.evaluate("(p) => p.classList.contains('card') && getComputedStyle(p).position") == "sticky"
+        check("... docked beside Story, not over it",
+              panel.evaluate("(p) => p.classList.contains('docked') && getComputedStyle(p).position") == "static"
               and page.evaluate("document.querySelector('#story').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
         check("... the hash still on Story", "view=story" in page.url, page.url)
         page.keyboard.press("Escape")
@@ -1167,11 +1167,15 @@ def main(argv):
               and panel.locator(".files button").count() == len(run["files"]) > 0, panel.text_content()[:200])
         check("... beside them, not over them",
               page.evaluate("document.querySelector('#diagrams').getBoundingClientRect().right <= document.querySelector('#panel').getBoundingClientRect().left"))
-        card = page.evaluate("""() => { const p = document.querySelector('#panel'), r = p.getBoundingClientRect();
-            return [p.classList.contains('card'), getComputedStyle(p).position, r.top >= document.querySelector('header.top').getBoundingClientRect().bottom,
-                    Math.round(r.height), document.querySelector('#diagrams').offsetHeight]; }""")
-        check("... a card under the header, as tall as what it holds, never a full-height column (spec criterion 17)",
-              card[:3] == [True, "sticky", True] and 0 < card[3] < card[4], str(card))
+        card = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), p = r('#panel');
+            return [document.getElementById('panel').classList.contains('docked'), Math.round(p.width), Math.round(p.top - r('#tab-strip').bottom),
+                    p.bottom >= r('#statusbar').top, Math.round(innerWidth - p.right), Math.round(r('#panel .panel-header-row').height)]; }""")
+        check("... the right panel: a 340 px column docked at the window's right, from the tab strip down to the status bar, under a 40 px "
+              "PanelHeader (spec criteria 11, 20)", card == [True, 340, 0, True, 0, 40], str(card))
+        check("... whose header for the run is 'This run', no count, and a close action",
+              panel.locator(".panel-header .panel-header-count").count() == 0
+              and panel.locator(".panel-header button.panel-action").get_attribute("aria-label") == "Close the inspector"
+              and panel.locator(".panel-header button.panel-action svg.icon").count() == 1)
         panel.locator(".files button", has_text="plan.md").click()
         page.wait_for_selector("#panel .file-view:not([hidden])")
         check("a file of the run opens as text from the summary", "paginate the teams list" in panel.locator(".file-view").text_content())
@@ -1213,8 +1217,51 @@ def main(argv):
         check("from the keyboard, Enter on an agent's lane head shows its delegation in the inspector, the focus on its name",
               *retried(lambda: (expect(panel).to_have_attribute("data-shows", "delegation"), expect(panel.locator("h2")).to_have_text(planner_lane["label"]),
                                 expect(panel.locator("h2")).to_be_focused())))
+        delegations = sorted((lane for lane in run["lanes"] if lane["kind"] == "agent"), key=lambda lane: lane["start"])
+        of_planner = [e for e in run["events"] if planner_lane["id"] in (e["from"], e.get("to"))
+                      or (e["d"].get("agent") and f'agent:{e["d"]["agent"]["id"]}' == planner_lane["id"])]
+        header = panel.locator(".panel-header").evaluate("""(h) => [h.querySelector('h2').textContent, h.querySelector('.panel-header-count')?.textContent,
+            h.querySelector('button.panel-action')?.getAttribute('aria-label')]""")
+        listed_events = panel.locator(".panel-events").evaluate("""(s) => [s.querySelector('h3').textContent, s.querySelector('.panel-header-count').textContent,
+            [...s.querySelectorAll('li button')].map((b) => [b.querySelector('.event-what').textContent, b.querySelector('time').textContent])]""")
+        check("the delegation under its PanelHeader: its agent, '#i / n' among the run's delegations by start, a close action (spec criterion 20)",
+              header == [planner_lane["label"], f'#{delegations.index(planner_lane) + 1} / {len(delegations)}', "Close the inspector"], str(header))
+        check("... then 'Events' with their count, each with what happened and when, after its fields",
+              listed_events == ["Events", str(len(of_planner)), [[e["label"], clock(e["t"])] for e in of_planner]] and len(of_planner) > 1
+              and panel.evaluate("(p) => p.querySelector('dl').compareDocumentPosition(p.querySelector('.panel-events')) & Node.DOCUMENT_POSITION_FOLLOWING") > 0,
+              str(listed_events))
         page.keyboard.press("Escape")
         check("... Esc gives the focus back to that head", *retried(lambda: expect(head).to_be_focused()))
+        page.keyboard.press("Enter")
+        panel.locator(".panel-events li button").nth(1).click()
+        check("... an event of that list shows it, under its own header: its type and '#i / n' among the run's events",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "event"), expect(panel.locator(".label")).to_have_text(of_planner[1]["label"]),
+                                expect(panel.locator(".panel-header-count")).to_have_text(f'#{of_planner[1]["i"] + 1} / {len(run["events"])}'))))
+        panel.locator(".panel-header button.panel-action").click()
+        check("... its close action closes it, the inspector back on the run, the focus back on the head that opened it",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "run"), expect(head).to_be_focused())))
+        head.focus()
+        page.keyboard.press("Enter")
+        page.click("#panel-toggle")
+        closed = [panel.is_hidden(), page.get_attribute("#panel-toggle", "aria-expanded"), page.locator(".diagram .delegation.selected").count()]
+        page.click("#panel-toggle")
+        check("... and the title bar's toggle hides it, its bar let go, then shows the run again",
+              closed == [True, "false", 0] and panel.get_attribute("data-shows") == "run" and panel.is_visible(), str(closed))
+        panel.locator(".panel-header button.panel-action").click()
+        check("the run's summary closed by its action hides the panel, the focus on the title bar's toggle that shows it again",
+              *retried(lambda: (expect(panel).to_be_hidden(), expect(page.locator("#panel-toggle")).to_be_focused(),
+                                expect(page.locator("#panel-toggle")).to_have_attribute("aria-expanded", "false"))))
+        page.click("#panel-toggle")
+        page.set_viewport_size({"width": 1000, "height": 800})
+        page.locator(f'.diagram .delegation[data-lane="{planner_lane["id"]}"]').click(position=bare(bar))
+        over = page.evaluate("""() => { const p = document.getElementById('panel'), r = p.getBoundingClientRect(), t = document.getElementById('panel-toggle').getBoundingClientRect();
+            return [p.classList.contains('docked'), getComputedStyle(p).position, Math.round(r.width), Math.round(innerWidth - r.right), Math.round(r.top),
+                    document.elementFromPoint(t.left + t.width / 2, t.top + t.height / 2)?.closest('#panel-toggle') !== null]; }""")
+        page.click("#panel-toggle")
+        check("under 1100 px the panel lies over the content, 340 px at the right, under the title bar, whose toggle stays in reach and closes it",
+              over == [False, "fixed", 340, 0, 40, True] and panel.is_hidden(), str(over))
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.click("#panel-toggle")
         refusal = next(e for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny")
         page.focus(".diagram .scroll")
         page.keyboard.press("Home")
@@ -2446,7 +2493,7 @@ def main(argv):
         small.locator(".diagram .delegation").first.click(position=bare(small.locator(".diagram .delegation").first))
         check("under 1100 px the lanes have no inspector at rest; a bar opens it over the bottom of the window, not as a card",
               hidden_at_rest and small.locator("#panel").get_attribute("data-shows") == "delegation"
-              and small.locator("#panel").evaluate("(p) => [p.classList.contains('card'), getComputedStyle(p).position]") == [False, "fixed"])
+              and small.locator("#panel").evaluate("(p) => [p.classList.contains('docked'), getComputedStyle(p).position]") == [False, "fixed"])
         small.keyboard.press("Escape")
         check("... and Esc closes it", small.locator("#panel").is_hidden())
         small.set_viewport_size({"width": 320, "height": 800})
@@ -3039,11 +3086,11 @@ def volume_run(page, base, big):
           labels and all(t == titles[i] or (t.endswith("…") and titles[i].startswith(t[:-1])) for i, t in labels), str(labels[:4]))
     panel = page.locator("#panel")
     card = page.evaluate("""() => { const p = document.querySelector('#panel');
-        return [p.classList.contains('card'), p.offsetHeight, document.querySelector('#diagrams').offsetHeight,
+        return [p.classList.contains('docked'), Math.round(p.getBoundingClientRect().width),
                 p.getBoundingClientRect().left >= document.querySelector('#diagrams').getBoundingClientRect().right]; }""")
     facts = dict(panel.locator("dl").evaluate("(dl) => [...dl.querySelectorAll('dt')].map((t) => [t.textContent, t.nextElementSibling.textContent])"))
-    check("... the inspector a card beside them, shorter than the lanes, showing the run: workflow, mode, level, repos",
-          panel.get_attribute("data-shows") == "run" and card[0] and 0 < card[1] < card[2] and card[3]
+    check("... the inspector the 340 px right panel docked beside them, showing the run: workflow, mode, level, repos",
+          panel.get_attribute("data-shows") == "run" and card == [True, 340, True]
           and facts == {"workflow": run["workflow"], "mode": run["mode"], "level": run["level"], "repos": ", ".join(run["repos"])}, f"{card} {facts}")
     page.click("#tab-story")
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")

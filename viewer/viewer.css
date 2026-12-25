@@ -256,7 +256,8 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 
 main { padding: var(--space-3); }
 /* the inspector is beside the page, its header included, never over it */
-body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: var(--panel-w); }
+/* a rule's panel is beside the memory, never over it */
+body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: var(--panel-w); }
 
 /* the sidebar's search: the runs, from any view */
 .search { position: relative; display: flex; align-items: center; margin: 0 10px 10px; }
@@ -554,21 +555,44 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .rules-cited code { overflow-wrap: anywhere; }
 
 /* the detail */
-#panel, #rule-panel {
+#rule-panel {
   position: fixed; top: 0; right: 0; bottom: 0; width: var(--panel-w); overflow: auto;
   background: var(--color-surface); border-left: var(--rule) solid var(--color-hairline); box-shadow: var(--shadow-md); padding: var(--space-3);
 }
-#panel header, #rule-panel header { display: flex; align-items: baseline; justify-content: space-between; }
-#panel h2, #panel h3, #rule-panel h2, #rule-panel h3, #help h2 { margin: 0 0 8px; font-size: var(--text-body-size); font-weight: 600; }
-#panel .label, #rule-panel .label { margin: 0 0 var(--space-3); border-bottom: var(--rule) solid var(--color-hairline); padding-bottom: 8px; }
+#rule-panel header { display: flex; align-items: baseline; justify-content: space-between; }
+#rule-panel h2, #rule-panel h3, #help h2 { margin: 0 0 8px; font-size: var(--text-body-size); font-weight: 600; }
+#rule-panel .label { margin: 0 0 var(--space-3); border-bottom: var(--rule) solid var(--color-hairline); padding-bottom: 8px; }
+/* The right panel (340 px): the inspector of a run. From 1100 px a column beside the main content, from the tab strip
+   to the status bar, what it holds held in view while the page scrolls; under 1100 px it lies over the content. */
+.app-body { flex: 1; display: flex; min-width: 0; }
+.app-body > main { flex: 1; min-width: 0; }
+#panel { background: var(--color-surface); border-left: var(--rule) solid var(--color-hairline-soft); }
+#panel.docked { flex: none; width: var(--panel-w); }
+#panel.docked > .panel-in { position: sticky; top: 0; max-height: calc(100vh - var(--status-h)); overflow-y: auto; }
+#panel:not(.docked) { position: fixed; top: var(--bar-h); right: 0; bottom: var(--status-h); z-index: 4; width: var(--panel-w); overflow-y: auto; box-shadow: var(--shadow-md); }
+/* under its PanelHeader, the inspector's fields, then its events */
+.panel-body { padding: var(--space-3) 14px; }
+#panel .panel-header-title { margin: 0; font-size: var(--text-small-size); }
+.panel-header-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.panel-header-actions { display: flex; flex-shrink: 0; align-items: center; gap: 2px; margin-right: -4px; }
+#panel h3 { margin: 0 0 8px; font-size: var(--text-body-size); font-weight: 600; }
+#panel .panel-events h3 { margin: 0; font-size: var(--text-small-size); }
+#panel .label { margin: 0 0 var(--space-3); padding-bottom: 8px; border-bottom: var(--rule) solid var(--color-hairline); }
 #panel .hint { margin: 0 0 var(--space-3); color: var(--color-muted); }
-/* from 1100 px, a card beside the lanes (or Story) as tall as what it holds, held in view while the page scrolls */
-#work.beside { display: grid; grid-template-columns: minmax(0, 1fr) var(--panel-w); gap: var(--space-3); align-items: start; }
-#work.beside > * { grid-area: 1 / 1; min-width: 0; }
-#panel.card {
-  grid-column: 2; position: sticky; top: var(--space-3); right: auto; bottom: auto; width: auto;
-  max-height: calc(100vh - 2 * var(--space-3)); padding: 16px 18px; border: var(--rule) solid var(--color-hairline);
+#panel code { overflow-wrap: anywhere; }
+.panel-events { border-top: var(--rule) solid var(--color-hairline-soft); }
+.panel-events > .panel-header-row { padding: 0 14px; border-bottom: var(--rule) solid var(--color-hairline-soft); }
+.panel-events ol { margin: 0; padding: 0; list-style: none; }
+.panel-events li { border-bottom: var(--rule) solid var(--color-hairline-soft); }
+.panel-events button {
+  display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; padding: 8px 14px;
+  border: 0; border-radius: 0; background: none; font-size: var(--text-small-size); text-align: left;
 }
+.panel-events button:hover { background: var(--color-floor-hover); }
+.panel-events button:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
+.panel-events button > .icon { color: var(--color-muted); }
+.panel-events .event-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-events time { grid-column: 3; color: var(--color-muted); font-size: var(--text-badge-size); }
 /* a guard refusal: its command and reason apart, edged with the error ink of its red mark */
 .refusal { margin: 0 0 var(--space-3); padding: 4px 0 4px 10px; border-left: var(--rule-heavy) solid var(--color-error-ink); }
 .refusal dl { margin: 0; }
@@ -711,7 +735,7 @@ button.sq:hover { border-color: var(--color-ink); }
   .listing th, .listing td { padding-right: 6px; }
   body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: 0; padding-bottom: 45vh; }
   body.with-panel .playback { bottom: 45vh; } /* held above the inspector, never under it */
-  #panel, #rule-panel { top: auto; left: 0; width: auto; height: 45vh; border-left: 0; border-top: var(--rule) solid var(--color-hairline); }
+  #panel:not(.docked), #rule-panel { top: auto; bottom: 0; left: 0; width: auto; height: 45vh; border-left: 0; border-top: var(--rule) solid var(--color-hairline); }
   .runs thead { display: none; }
   .runs tr { display: block; padding: 6px 0; border-bottom: var(--rule) solid var(--color-hairline); }
   .runs td { display: inline-block; border: 0; padding: 0 8px 0 0; }

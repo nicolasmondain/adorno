@@ -72,6 +72,7 @@
     <button id="tab-log" type="button" role="tab" aria-selected="false" aria-controls="log" tabindex="-1" data-icon="terminal">Raw log</button>
   </div>
 
+  <div class="app-body">
   <main>
     <section id="runs" aria-label="Runs" hidden></section>
 
@@ -95,7 +96,6 @@
         <div id="story" role="tabpanel" aria-labelledby="tab-story"></div>
         <div id="diagrams" role="tabpanel" aria-labelledby="tab-lanes"></div>
         <div id="log" role="tabpanel" aria-labelledby="tab-log" hidden></div>
-        <aside id="panel" aria-label="Inspector" hidden></aside>
       </div>
       <div id="playback" class="bar playback" role="toolbar" aria-label="Playback">
         <button id="back" class="btn btn-outline btn-icon-sm" aria-label="Previous event" data-tip="Previous event (←)" data-icon="chevron-left"></button>
@@ -119,6 +119,8 @@
       <p id="live" class="sr" aria-live="polite"></p>
     </section>
   </main>
+  <aside id="panel" aria-label="Inspector" hidden><div id="panel-in" class="panel-in"></div></aside>
+  </div>
 
   <footer id="statusbar" class="status-bar">
     <p id="status" role="status"></p>
