@@ -80,6 +80,7 @@ function go(ids) {
 // The title bar and the status bar of what the window shows: "home", "memory" (with its data, once read) or a run.
 function bars(screen, run = null, memory = null) {
   $("run-tools").hidden = !run;
+  $("tab-strip").hidden = !run;   // a run's tabs: Story, Lanes, Raw log
   if (screen === "home") {
     titleBar(["Runs"], "Today");
     statusBar([`${splitRecent(state.runs, state.now).recent.length} runs · 7 days`], [location.host]);
@@ -138,6 +139,7 @@ async function route() {
   side();
   state.detail = false;
   $("run-tools").hidden = true;
+  $("tab-strip").hidden = true;
   railCompare(false);
   const params = new URLSearchParams(location.hash.slice(1));
   const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
@@ -226,6 +228,7 @@ function stage() {
 // Shows a mode and writes it in the hash, without a hashchange (that would read the run again): a reload reopens it.
 function tab(name) {
   state.tab = name;
+  $("stage").dataset.tab = name;   // Story in the content column, Lanes and the raw log on the main's width (viewer.css)
   for (const mode of MODES) {
     $(`tab-${mode}`).setAttribute("aria-selected", String(mode === name));
     $(`tab-${mode}`).tabIndex = mode === name ? 0 : -1;   // one tab in the Tab order; the arrows move along the others

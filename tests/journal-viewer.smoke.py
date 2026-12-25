@@ -53,6 +53,11 @@ def clock(ms):   # model.js formatClock
     return f"{s // 3600}:{rest}" if s >= 3600 else rest
 
 
+def duration(ms):   # model.js formatDuration
+    s = round(ms / 1000)
+    return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s" if s < 3600 else f"{s // 3600} h {(s % 3600) // 60:02d} min"
+
+
 def key_moment(e):   # story.js › key: what a phase of Story tells
     return (e["type"] in ("agent.spawn", "agent.return", "run.end") or (e["type"] == "guard" and e["d"].get("decision") == "deny")
             or (e["type"] == "github" and e["d"].get("action") == "open_pr"))
@@ -1082,6 +1087,9 @@ def main(argv):
         page.goto(f"{base}/#run={run_id}&b={other_id}")
         expect(page.locator(".diagram")).to_have_count(2)
         check("two runs are drawn one next to the other, with what differs", page.locator(".delta tbody tr").count() == 8)
+        check("... a hash comparing two runs, without a view, opens on Lanes",   # retried: the last comparison's diagrams are still in the page
+              *retried(lambda: (expect(page).to_have_url(re.compile(r"&view=lanes$")), expect(page.locator("#tab-lanes")).to_have_attribute("aria-selected", "true"),
+                                expect(page.locator("#tab-strip")).to_be_visible(), expect(page.locator("#story")).to_be_hidden())))
         page.locator(f'.diagram[data-run="{other_id}"] .t-agent-return').first.click()
         check("the detail of the run compared with offers no 'Text log at this moment': the raw log shows the first run only",
               *retried(lambda: (expect(page.locator('#panel[data-shows="event"]')).to_have_count(1),
@@ -1277,13 +1285,38 @@ def main(argv):
         check("... and Enter on Runs in the rail goes to the home: 'Runs / Today', the run's tools gone, the search still in the sidebar",
               *retried(lambda: (expect(page.locator("#runs")).to_be_visible(), expect(crumbs).to_have_text("Runs/Today"),
                                 expect(page.locator("#sidebar .search")).to_be_visible(), expect(page.locator("#run-tools")).to_be_hidden())))
+        check("... and the home has no tab strip", page.locator("#tab-strip").is_hidden())
         page.goto(f"{base}/#run={run_id}")
         page.wait_for_selector("#story .story-phase")
-        switch = page.locator("#stage [role=tablist] [role=tab]")
+        switch = page.locator("#tab-strip[role=tablist] [role=tab]")
         check("the switch is a tablist, Story, Lanes then Raw log, Story chosen, only the chosen tab in the Tab order",
               switch.all_text_contents() == ["Story", "Lanes", "Raw log"]
               and switch.evaluate_all("(ts) => ts.map((t) => [t.getAttribute('aria-selected'), t.tabIndex])") == [["true", 0], ["false", -1], ["false", -1]],
               str(switch.all_text_contents()))
+        strip = page.evaluate("""() => { const s = document.getElementById('tab-strip').getBoundingClientRect();
+            const top = document.querySelector('header.top').getBoundingClientRect(), main = document.querySelector('.app-main').getBoundingClientRect();
+            return [Math.round(s.height), Math.round(s.top - top.bottom), Math.round(s.left - main.left), Math.round(main.right - s.right),
+                    [...document.querySelectorAll('#tab-strip [role=tab]')].map((t) => t.querySelector(':scope > svg.icon')?.getAttribute('width'))]; }""")
+        check("... a 36 px strip right under the title bar, across the main column, each tab with its 16 px icon (spec criteria 11, 17)",
+              strip == [36, 0, 0, 0, ["16", "16", "16"]], str(strip))
+        column = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+            const [story, summary, main] = [r('#story'), r('#summary'), r('main')];
+            return [Math.round(story.width), Math.round(story.left - main.left - (main.right - story.right)), Math.round(summary.width), Math.round(summary.left - story.left)]; }""")
+        check("Story and the run's head above it in the 820 px content column, centred in the main area (spec criterion 18)",
+              column == [820, 0, 820, 0], str(column))
+        worked = page.locator("#story > details.worked")
+        opening = worked.evaluate("""(d) => { const s = d.querySelector(':scope > summary');
+            return [d.parentElement.firstElementChild === d, d.open, s.firstChild.textContent, s.querySelector('svg.icon')?.getAttribute('width'),
+                    s.querySelector('.worked-cost') !== null]; }""")
+        check("Story opens on 'Worked for <duration>' with its chevron, open; no cost for a run that has none, never '$0' nor null",
+              opening == [True, True, f'Worked for {duration(run["duration_ms"])}', "12", False] and run["usd"] is None
+              and "$" not in worked.locator("summary").text_content(), str(opening))
+        worked.locator("summary").focus()
+        page.keyboard.press("Enter")
+        folded = [worked.evaluate("(d) => d.open"), page.locator("#story .story-main").is_visible(), page.locator("#tab-story").get_attribute("aria-selected")]
+        page.keyboard.press("Enter")
+        check("... Enter on it folds the story under that line, and again opens it, still in Story",
+              folded == [False, False, "true"] and worked.evaluate("(d) => d.open") and page.locator("#story .story-main").is_visible(), str(folded))
         check("... Story offers no replay controls: they drive the lanes and the raw log",
               page.locator("#stage [role=toolbar][aria-label=Playback]").is_hidden() and page.locator("#zoom-in").is_hidden()
               and page.locator("#reload").is_visible())
@@ -2473,7 +2506,7 @@ def main(argv):
         parts.goto(f"{base}/#run={run_id}")
         parts.wait_for_selector("#story .story-lines > li")
         pink["story"] = parts.evaluate(PINK)
-        tabs = parts.locator("#stage [role=tab]").evaluate_all(f"""(ts) => ts.map((t) => {{ const a = getComputedStyle(t, '::after');
+        tabs = parts.locator("#tab-strip [role=tab]").evaluate_all(f"""(ts) => ts.map((t) => {{ const a = getComputedStyle(t, '::after');
             return [t.getAttribute('aria-selected'), a.height, a.opacity, a.backgroundColor === ({TOKEN})('--color-ink', 'backgroundColor'),
                     getComputedStyle(t).backgroundColor]; }})""")
         check("the tabs are labels, the selected one over a 2 px ink underline, none filled",
@@ -2874,8 +2907,16 @@ def volume_home(page, base):
 
 
 def volume_run(page, base, big):
+    priced = next(r for r in api(base, "/api/runs")["runs"] if r["usd"] is not None)
+    page.goto(f"{base}/#run={priced['id']}")
+    page.wait_for_selector("#story .worked .worked-cost")
+    cost = page.locator("#story .worked-cost").evaluate("""(c) => { const line = c.closest('summary').getBoundingClientRect();
+        return [c.textContent, getComputedStyle(c).fontFamily.startsWith('ui-monospace'), Math.round(line.right - c.getBoundingClientRect().right)]; }""")
+    check("a run with a cost: its 'Worked for …' line ends on it, in mono, at the right (spec criterion 18)",
+          cost == [f"${priced['usd']:.2f}", True, 0] and priced["usd"] >= 0.01, str(cost))
     run = api(base, f"/api/runs/{big}")
     page.goto(f"{base}/#run={big}")
+    page.wait_for_selector(f'#summary .when code:text-is("{big}")')   # the run opened before stays until this one is drawn
     page.wait_for_selector("#story .story-phase .story-lines > li")
     check("the 600-event run opens on Story, one section per marked phase",
           page.locator("#story .story-phase").count() >= 4, str(page.locator("#story .story-phase").count()))

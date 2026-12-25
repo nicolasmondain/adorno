@@ -66,6 +66,11 @@
         aria-controls="panel" data-tip="Show or hide the inspector" data-icon="panel-right"></button>
     </div>
   </header>
+  <div id="tab-strip" class="tab-strip" role="tablist" aria-label="Mode" hidden>
+    <button id="tab-story" type="button" role="tab" aria-selected="true" aria-controls="story" data-icon="book-open">Story</button>
+    <button id="tab-lanes" type="button" role="tab" aria-selected="false" aria-controls="diagrams" tabindex="-1" data-icon="chart-gantt">Lanes</button>
+    <button id="tab-log" type="button" role="tab" aria-selected="false" aria-controls="log" tabindex="-1" data-icon="terminal">Raw log</button>
+  </div>
 
   <main>
     <section id="runs" aria-label="Runs" hidden></section>
@@ -77,11 +82,6 @@
     <section id="stage" aria-label="Replay" data-state="paused" hidden>
       <header id="summary" class="summary"></header>
       <div class="modes">
-        <div class="tabs" role="tablist" aria-label="Mode">
-          <button id="tab-story" role="tab" aria-selected="true" aria-controls="story">Story</button>
-          <button id="tab-lanes" role="tab" aria-selected="false" aria-controls="diagrams" tabindex="-1">Lanes</button>
-          <button id="tab-log" role="tab" aria-selected="false" aria-controls="log" tabindex="-1">Raw log</button>
-        </div>
         <div class="bar" role="toolbar" aria-label="View">
           <button id="zoom-out" class="btn btn-outline btn-icon-xs" aria-label="Zoom out" data-tip="Zoom out (−)">−</button>
           <button id="zoom-fit" class="btn btn-outline btn-xs" data-tip="Fit the whole run (0)">fit</button>

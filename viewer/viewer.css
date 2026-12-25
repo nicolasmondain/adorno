@@ -346,23 +346,31 @@ thead th { border-bottom: var(--rule) solid var(--color-hairline-strong); font-w
 .summary .figures dt { font-size: var(--text-caption-size); color: var(--color-muted); }
 .summary .figures dd { margin: 0; font-size: var(--text-h2-size); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .summary .figures .signal dd { color: var(--color-error-ink); }
-.modes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
-.modes .bar { margin: 0 0 0 auto; }
+.modes { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.modes .bar { margin: 0; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 /* under the content, held at the bottom of the window while a long run or log scrolls past */
 .playback { position: sticky; bottom: var(--status-h); margin: 8px 0 0; padding: 8px 0; background: var(--color-canvas); border-top: var(--rule) solid var(--color-hairline); }
 #scrub { flex: 1 1 160px; min-width: 120px; accent-color: var(--color-ink); }
-/* Tabs (line): muted labels, the selected one in ink over a 2 px ink underline */
-.tabs { display: inline-flex; align-items: center; gap: 4px; height: var(--control-height); }
-.tabs [role=tab] {
-  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: calc(100% - 1px);
-  padding: 2px 6px; border: var(--rule) solid transparent; border-radius: var(--radius-control); background: transparent;
-  color: var(--color-muted); font-size: var(--text-body-size); font-weight: 500; white-space: nowrap;
+/* Tabs (line), in the strip under the title bar (36 px): icon and label, muted; the selected one in ink over a 2 px ink
+   underline, never filled */
+.tab-strip {
+  display: flex; flex-shrink: 0; align-items: stretch; height: var(--tab-h); padding-left: 4px; overflow-x: auto;
+  border-bottom: var(--rule) solid var(--color-hairline-soft); background: var(--color-canvas);
 }
-.tabs [role=tab]:hover { background: transparent; color: var(--color-ink); }
-.tabs [role=tab][aria-selected="true"] { border-color: transparent; background: transparent; color: var(--color-ink); font-weight: 500; }
-.tabs [role=tab]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 2px; border-radius: var(--radius-pill); background: var(--color-ink); opacity: 0; }
-.tabs [role=tab][aria-selected="true"]::after { opacity: 1; }
+.tab-strip [role=tab] {
+  position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px; border: 0;
+  border-right: var(--rule) solid var(--color-hairline-soft); border-radius: 0; background: transparent;
+  color: var(--color-muted); font-size: var(--text-small-size); font-weight: 500; white-space: nowrap;
+}
+.tab-strip [role=tab]:hover { background: var(--color-floor-hover); color: var(--color-ink); }
+.tab-strip [role=tab][aria-selected="true"] { border-color: var(--color-hairline-soft); background: transparent; color: var(--color-ink); font-weight: 500; }
+.tab-strip [role=tab]::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: var(--radius-pill);
+  background: var(--color-ink); opacity: 0; transition: opacity var(--duration-fast) var(--ease-out);
+}
+.tab-strip [role=tab][aria-selected="true"]::after { opacity: 1; }
+.tab-strip [role=tab]:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .note { margin: 0 0 8px; color: var(--color-muted); min-height: 1.4em; }
 .delta { width: auto; margin-bottom: var(--space-3); }
 .delta td, .delta th { padding-right: 24px; }
@@ -469,6 +477,18 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
   .log-rows li[aria-current] > button { outline: var(--rule-heavy) solid var(--forced-mark); outline-offset: calc(-1 * var(--rule-heavy)); }
 }
 
+/* Story, in the content column (820 px, centred, as the home), the run's head above it in the same column */
+#stage[data-tab="story"] > :is(#summary, .modes, #note), #stage[data-tab="story"] #story { width: 100%; max-width: var(--content-width); margin-inline: auto; }
+/* "Worked for <duration> ›" and the run's cost at its right: the line Story opens on, which folds it */
+.worked > summary {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 14px; padding: 0 0 10px; list-style: none; cursor: pointer;
+  border-bottom: var(--rule) solid var(--color-hairline-soft); color: var(--color-muted); font-size: var(--text-small-size);
+}
+.worked > summary::-webkit-details-marker { display: none; }
+.worked > summary:hover { color: var(--color-ink); }
+.worked > summary > .icon { transition: rotate var(--duration-fast) var(--ease-out); }
+.worked[open] > summary > .icon { rotate: 90deg; }
+.worked-cost { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-caption-size); font-variant-numeric: tabular-nums; }
 /* Story: the minimap of the phases (held at the top while the story scrolls), then one section per phase */
 .minimap {
   position: sticky; top: 0; z-index: 1; height: 30px; margin: 0 0 var(--space-3);
@@ -638,12 +658,6 @@ button.sq:hover { border-color: var(--color-ink); }
 .rule-file h4 small, .file-kind h4 .count { color: var(--color-muted); font-weight: 400; }
 .file-kind + .file-kind { margin-top: var(--space-3); }
 .file-kind th:first-child { width: 50%; } /* the same file column in each kind, so their tables line up */
-/* Story in two columns once the inspector beside it still leaves the lines their room; above the phases before that */
-@media (min-width: 1400px) {
-  #story { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--space-5); align-items: start; }
-  .story-main { grid-column: 1; grid-row: 1; min-width: 0; }
-  .story-side { grid-column: 2; grid-row: 1; position: sticky; top: var(--space-3); margin: 0; }
-}
 @media (forced-colors: active) {
   .pick[aria-expanded="true"], .sq[aria-expanded="true"], .chip[aria-pressed="true"], .triage .verb[aria-pressed="true"], .chip[aria-current="page"], [role=tab][aria-selected="true"] { outline: var(--rule-heavy) solid var(--forced-mark); }
   .meter > span { background: var(--forced-mark); }
@@ -697,6 +711,6 @@ button.sq:hover { border-color: var(--color-ink); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mark, .shaft, .btn, .input { transition: none; }
+  .mark, .shaft, .btn, .input, .tab-strip [role=tab]::after, .worked > summary > .icon { transition: none; }
   .status-dot.pulse { animation: none; }
 }
