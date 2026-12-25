@@ -7,10 +7,10 @@ serves a file outside a run's own folders. It does every computation a reader co
 lanes, totals, the compression of idle time); the viewer only draws.
 
   GET /api/runs                  every journal under the runs folder, newest first (its last event before run.end, guard
-                                 refusals, agent names, PR), and the server's `now`
+                                 refusals, agent names, PR, branch, cost), and the server's `now`
   GET /api/runs/<id>             one run, normalized: lanes with their group and recorded facts, events with from/to
                                  and a label and the step it falls in, rounds, steps (marked, or phases derived from
-                                 the agents' families), totals, PR, guard refusals, and its story: reviews (round,
+                                 the agents' families), totals, PR, branch, cost, guard refusals, and its story: reviews (round,
                                  verdict, findings by severity), outcome, time share per agent, rule ids cited
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
   GET /api/memory                the owner's memory: profile and repository rules with their usage, the waiting
@@ -135,6 +135,7 @@ def head(events):
 REPO = r"([A-Za-z0-9-]+/[A-Za-z0-9._-]+)"   # owner/repo in the characters GitHub allows
 PR_URL = re.compile(rf"^https://github\.com/{REPO}/pull/(\d+)(?!\d)")
 PR_TARGET = re.compile(rf"^{REPO}#(\d+)(?!\d)")
+BRANCH_TARGET = re.compile(rf"^{REPO}@([A-Za-z0-9._/-]+)$")   # owner/repo@branch, as git-push and pr-push record it
 
 
 def pr_of(events):
@@ -146,6 +147,16 @@ def pr_of(events):
             if m:   # shortcut: one PR per run, the last one named; a list when a run handling several (review:requested) needs it
                 found = {"repo": m.group(1), "number": int(m.group(2)),
                          "url": f"https://github.com/{m.group(1)}/pull/{m.group(2)}"}
+    return found
+
+
+def branch_of(events):
+    """The branch a run's `github` events name last (an `owner/repo@branch` target), or None."""
+    found = None
+    for e in events:
+        m = e["type"] == "github" and BRANCH_TARGET.match(str(e.get("target") or ""))
+        if m:
+            found = m.group(2)
     return found
 
 
@@ -177,7 +188,8 @@ def summarize(name, folder):
             "bad_lines": bad, "tokens": tokens, "size": size,
             # what happened last, run.end aside: what a stopped run was doing when it stopped
             "last": next(({"t": e["t"], "label": label_of(e, names)} for e in reversed(events) if e["type"] != "run.end"), None),
-            "guard_denied": guard_denied(events), "agent_names": sorted({short(t) for t in types.values()}), "pr": pr_of(events)}
+            "guard_denied": guard_denied(events), "agent_names": sorted({short(t) for t in types.values()}), "pr": pr_of(events),
+            "branch": branch_of(events)}
 
 
 # ── one run, normalized ───────────────────────────────────────────────────────────────────────────────────────────
@@ -541,7 +553,7 @@ def normalize(name, folder):
     begin, end, t0, last = head(events)
     if not events:
         return {"id": name, "run": None, "bad_lines": bad, "open": True, "outcome": "open", "t0": None, "duration_ms": 0,
-                "lanes": [], "events": [], "steps": [], "rounds": [], "files": [], "pr": None, "guard_denied": 0, "story": {},
+                "lanes": [], "events": [], "steps": [], "rounds": [], "files": [], "pr": None, "branch": None, "guard_denied": 0, "story": {},
                 "time": {"gap_ms": GAP_MS, "width": 0, "segments": time_map([], 0)},
                 "totals": {"tokens": {k: 0 for k in TOKEN_KEYS}, "by_lane": {}, "by_model": {}, "counts": {}}}
     roots = file_roots(folder, begin.get("dir"))
@@ -587,7 +599,7 @@ def normalize(name, folder):
             "outcome": (end.get("outcome") or "ended") if end else "open", "open": end is None, "bad_lines": bad,
             "t0": t0, "duration_ms": last, "lanes": lanes, "events": out, "steps": steps, "rounds": rounds,
             "time": {"gap_ms": GAP_MS, "width": segments[-1]["u1"], "segments": segments}, "totals": totals,
-            "files": listed_files(roots), "pr": pr, "guard_denied": guard_denied(events),
+            "files": listed_files(roots), "pr": pr, "branch": branch_of(events), "guard_denied": guard_denied(events),
             "story": story_of(events, lanes, totals, pr, folder)}
 
 
@@ -749,7 +761,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not folder:
                     return self.refuse(404, "no such run")
                 if rest == "":
-                    return self.reply(200, normalize(name, folder))
+                    return self.reply(200, dict(normalize(name, folder), usd=self.costs().get(name)))
                 if rest == "file":
                     return self.file(folder, (parse_qs(url.query).get("path") or [""])[0])
                 return self.refuse(404, "not found")
@@ -763,13 +775,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.refuse(500, "could not read")
 
     def summaries(self):
-        out = []
+        out, costs = [], self.costs()
         for name, folder in mem.run_folders(self.runs).items():
             now = stamp(folder)
             if self.cache.get(folder, (None,))[0] != now:
                 self.cache[folder] = (now, summarize(name, folder))
-            out.append(self.cache[folder][1])
+            out.append(dict(self.cache[folder][1], usd=costs.get(name)))   # outside the cache: usage.json lands after the journal
         return sorted(out, key=lambda r: r["start"] or "", reverse=True)
+
+    def costs(self):
+        """{run: usd} as run-usage report prices it. A usage.json that does not read leaves every cost unknown, its cause
+        in the server's log: the runs are still served, and /api/usage says it failed."""
+        try:   # shortcut: every journal and usage.json read again on each request; cache on their stamps when the list gets slow
+            return usage.costs(self.runs)
+        except (OSError, ValueError) as e:
+            print(f"kit serve: usage: {e}", file=sys.stderr)
+            return {}
 
     def file(self, folder, rel):
         events, _bad = read_journal(folder)

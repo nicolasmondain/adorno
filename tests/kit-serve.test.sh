@@ -132,6 +132,46 @@ print(json.dumps([kit_serve.pr_of(e) for e in (
     [gh(action="review", url="https://github.com/ac\"me/app/pull/6"), gh(action="review", url="https://github.com/acme/a?p=1/pull/6"), gh(action="ready_pr", target="acme/<b>#8")])]))' "$ROOT/bin")"
 [ "$got" = '[{"repo": "acme/app", "number": 12, "url": "https://github.com/acme/app/pull/12"}, {"repo": "acme/lib", "number": 40, "url": "https://github.com/acme/lib/pull/40"}, null, null]' ] \
   && ok "a PR from its URL or its target, the last one named; a branch push, a CI rerun, another event or an owner/repo GitHub could not name names none" || ko "the PR of a run" "$got"
+got="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+gh = lambda **f: dict(type="github", **f)
+print(json.dumps([kit_serve.branch_of(e) for e in (
+    [gh(action="push", target="acme/app@feat/x"), gh(action="open_pr", target="acme/app@fix/y-2", url="https://github.com/acme/app/pull/12"), gh(action="ready_pr", target="acme/app#12")],
+    [gh(action="review", target="acme/app#3"), gh(action="ci_rerun", target="acme/app run 77"), {"type": "tool.call", "target": "acme/app@feat/z"}],
+    [gh(action="push", target="acme/app@feat/a b"), gh(action="push", target="acme/<b>@feat/c"), gh(action="push", target="acme/app@")])]))' "$ROOT/bin")"
+[ "$got" = '["fix/y-2", null, null]' ] \
+  && ok "a branch from an owner/repo@branch target, the last one named; a PR, a CI rerun, another event or a target git could not name names none" || ko "the branch of a run" "$got"
+
+echo "a run's branch and cost"
+status 200 /api/runs
+expect_jq "the branch its GitHub events name; none without an owner/repo@branch target" \
+  '[.runs[].branch] == [null, null, "feat/teams-pagination"]'
+expect_jq "no usage.json: no cost, never 0" '[.runs[].usd] == [null, null, null]'
+status 200 "/api/runs/$F1"
+expect_jq "... one run has them too" '.branch == "feat/teams-pagination" and .usd == null'
+status 200 "/api/runs/$F2"
+expect_jq "... and a run without a branch" '.branch == null and .usd == null'
+priced='{"source":"claude-code","session":"sess-fixture","started":"2026-01-01T10:00:00Z","ended":"2026-01-01T10:17:10Z",
+  "session_usage":{"messages":2,"models":{"claude-sonnet-5-5":{"input":10,"cache_write":0,"cache_read":0,"output":5,"total":15,"usd":0.75}}},
+  "agents":[],"totals":{"agents":0,"messages":2,"usd":0.75,"models":{}},"unpriced":[]}'
+echo "$priced" >"$RUNS/$F1/usage.json"   # after the journal's last write: the list's cached summary must not hide it
+status 200 /api/runs
+expect_jq "a usage.json that lands after the journal: its cost, priced as /api/usage prices it" '[.runs[].usd] == [null, null, 0.75]'
+listed="$out"; status 200 /api/usage
+jq -en --argjson runs "$listed" --argjson usage "$out" '($runs.runs | map(.usd // 0) | add) == $usage.usd and $usage.runs == 1' >/dev/null \
+  && ok "... the runs' costs add up to the usage report's" || ko "a run's cost differs from the usage report" "$(head -c 300 <<<"$out")"
+status 200 "/api/runs/$F1"
+expect_jq "... one run has it too" '.usd == 0.75'
+jq '.unpriced = ["acme-model"]' <<<"$priced" >"$RUNS/$F1/usage.json"
+status 200 /api/runs
+expect_jq "an unpriced model: no cost, never 0" '.runs[2].usd == null'
+echo '{"source":"unavailable","session":"sess-fixture","started":"2026-01-01T10:00:00Z"}' >"$RUNS/$F1/usage.json"
+status 200 /api/runs
+expect_jq "usage not measured: no cost" '.runs[2].usd == null'
+echo '{"totals":{"usd":1}}' >"$RUNS/$F1/usage.json"
+status 200 /api/runs
+expect_jq "a usage.json that does not read: the runs still served, no cost" '[.runs[].usd] == [null, null, null] and .runs[2].branch == "feat/teams-pagination"'
+grep -q 'kit serve: usage: invalid usage.json' "$TMP/serve.err" && ok "... and the cause in the server's log" || ko "a usage.json that does not read is not logged" "$(cat "$TMP/serve.err")"
+rm "$RUNS/$F1/usage.json"
 
 echo "read"
 status 200 "/api/runs/$F1"
@@ -581,7 +621,8 @@ expect_jq "one of them, with its story: each event in its step, where the time w
 [ "${got%% *}" = 200 ] && python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... read in ${took}s" || ko "a large run is slow to read" "${took}s"
 
 echo "read-only"
-[ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3")" ] \
+# what the test itself wrote: F2's and F3's events, F1's usage.json (added then removed, its folder's time with it)
+[ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3" ! -path "$RUNS/$F1")" ] \
   && ok "the server wrote nothing in the runs folder" || ko "the server wrote in the runs folder" "$(find "$RUNS" -newer "$TMP/stamp" | head -5)"
 grep -q 'ThreadingHTTPServer(("127.0.0.1", port)' "$ROOT/bin/kit_serve.py" && ! grep -q '0\.0\.0\.0' "$ROOT/bin/kit_serve.py" \
   && ok "the address it binds is written once, and it is 127.0.0.1" || ko "bind address"

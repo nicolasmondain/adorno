@@ -131,6 +131,9 @@ jq -e --argjson want "$VOL" '(.candidates.items | length) == $want.points and $w
   && ok "... $(jq .points <<<"$VOL") learn points waiting, $(jq .ready <<<"$VOL") of them ready" || ko "the volume's learn points are not served" "$VOL"
 jq -e --argjson want "$VOL" '.runs == $want.usage_runs and .usd == $want.usd_today' <(curl -s "$VURL/api/usage") >/dev/null \
   && ok "... and the usage of $(jq .usage_runs <<<"$VOL") ended runs of today" || ko "the volume's usage is not summed" "$VOL"
+jq -e --argjson want "$VOL" '[.runs[] | select(.usd != null)] | length == $want.usage_runs and all(.end != null)
+  and (map(.usd) | add) == $want.usd_today' "$TMP/vruns.json" >/dev/null \
+  && ok "... the same sum from the cost of each of these runs" || ko "the runs' costs do not add up to the usage report" "$VOL"
 [ "$(sed -n 's/^# dependencies = //p' "$ROOT/tests/journal-viewer.smoke.py")" = "$(sed -n 's/^# dependencies = //p' "$ROOT/tests/journal-viewer.capture.py")" ] \
   && ok "the capture script pins the smoke test's Playwright" || ko "the capture script's Playwright pin differs from the smoke test's"
 
