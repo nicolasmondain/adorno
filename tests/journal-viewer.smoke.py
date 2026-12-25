@@ -2814,15 +2814,61 @@ def main(argv):
         check("the menu button opens the sidebar over the page and says so (aria-expanded)",
               phone.locator("#sidebar").is_visible() and phone.locator("#menu-open").get_attribute("aria-expanded") == "true"
               and phone.locator("#sidebar").evaluate("(s) => getComputedStyle(s).position") == "fixed")
+        opened = phone.evaluate("""() => { const s = document.getElementById('sidebar').getBoundingClientRect(), scrim = document.getElementById('scrim');
+            const r = scrim.getBoundingClientRect();
+            return [Math.round(s.left), Math.round(s.top), Math.round(s.bottom) === innerHeight, scrim.checkVisibility(), [r.left, r.top, r.right, r.bottom].map(Math.round),
+                    document.elementFromPoint(innerWidth - 10, innerHeight / 2) === scrim, document.activeElement.id]; }""")
+        check("... as a drawer down the whole window's left, over a scrim covering the rest, the focus on its first target (the search)",
+              opened == [0, 0, True, True, [0, 0, 390, 800], True, "search"], str(opened))
+        held = []
+        for _ in range(12):
+            phone.keyboard.press("Tab")
+            held.append(phone.evaluate("document.getElementById('sidebar').contains(document.activeElement)"))
+        phone.keyboard.press("Shift+Tab")
+        phone.locator("#search").focus()
+        phone.keyboard.press("Shift+Tab")
+        last = phone.evaluate("document.getElementById('sidebar').contains(document.activeElement) && document.activeElement !== document.getElementById('search')")
+        check("... the focus held in it: Tab goes round its targets, Shift+Tab from the first lands on its last", all(held) and last, str(held))
+        phone.keyboard.press("Escape")
+        check("... Escape closes it, the scrim gone, the focus back on the menu button",
+              phone.locator("#sidebar").is_hidden() and phone.locator("#scrim").is_hidden()
+              and phone.evaluate("document.activeElement.id") == "menu-open" and phone.locator("#menu-open").get_attribute("aria-expanded") == "false")
         phone.click("#menu-open")
+        phone.mouse.click(370, 400)
+        check("... and so does a tap on the scrim", phone.locator("#sidebar").is_hidden() and phone.evaluate("document.activeElement.id") == "menu-open")
+        phone.click("#menu-open")
+        chosen = phone.locator("#sidebar a.side-run").first
+        chosen_id = chosen.get_attribute("href")
+        chosen.click()
+        phone.wait_for_selector("#stage:not([hidden])")
+        check("... and choosing a run in it: the run shown, the drawer closed, the focus back on the menu button",
+              phone.evaluate("location.hash").startswith(chosen_id + "&") and phone.locator("#sidebar").is_hidden() and phone.evaluate("document.activeElement.id") == "menu-open",
+              f"{phone.evaluate("location.hash")} {chosen_id}")
+        phone.goto(f"{base}/#run={run_id}&view=log")
+        phone.wait_for_selector("#log li")
+        room = phone.evaluate("document.querySelector('.app-body > main').getBoundingClientRect().width")
+        phone.locator("#log li button").first.click()
+        phone.wait_for_selector("#panel:not([hidden])")
+        over = phone.evaluate("""() => { const p = document.getElementById('panel'), r = p.getBoundingClientRect();
+            return [getComputedStyle(p).position, Math.round(r.left), Math.round(r.right), Math.round(r.bottom), innerHeight,
+                    document.querySelector('.app-body > main').getBoundingClientRect().width]; }""")
+        check("the right panel lies over the content, across the window above the bottom tabs, the content keeping its width",
+              over[:4] == ["fixed", 0, 390, over[4] - 56] and over[5] == room, f"{over} {room}")
+        phone.keyboard.press("Escape")
         phone.click("#mob-memory")
         phone.wait_for_selector("#memory li.point")
         phone.click("#search-open")
         phone.wait_for_selector("#runs tr[data-run]")
         check("the top bar's search, from the memory, opens the sidebar on the runs' search field, focused",
               phone.evaluate("document.activeElement.id") == "search" and phone.locator("#search").is_visible())
-        phone.click("#menu-open")
-        widths = {}
+        phone.keyboard.press("Escape")
+        # every drawn target under 44 x 44: its id or class, its size; a link laid out inline (inside a sentence) aside, and a
+        # minimap's phase (as wide as its share of the run) measured on its height only
+        SMALL = """() => [...document.querySelectorAll('a[href], button, input, select, textarea, summary')].filter((e) => e.checkVisibility())
+            .filter((e) => getComputedStyle(e).display !== 'inline').map((e) => { const r = e.getBoundingClientRect();
+              return [e.id || e.className || e.tagName, Math.round(r.width), Math.round(r.height), e.matches('.phase')]; })
+            .filter(([, w, h, phase]) => (w || h) && (h < 44 || (!phase && w < 44)))"""   # 0 x 0: inside a closed <details>, not drawn
+        widths, small = {}, {}
         for name, url, ready in (("home", "/", "#runs tr[data-run]"), ("Story", f"/#run={run_id}", "#story .story-lines > li"),
                                  ("Lanes", f"/#run={run_id}&view=lanes", ".diagram .delegation"), ("Raw log", f"/#run={run_id}&view=log", "#log li"),
                                  ("Memory Inbox", "/#memory", "#memory li.point"), ("Memory Rules", "/#memory", "#memory li.point")):
@@ -2831,8 +2877,30 @@ def main(argv):
             if name == "Memory Rules":
                 phone.click("#tab-rules")
             widths[name] = phone.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+            small[name] = phone.evaluate(SMALL)
+            if name == "home":
+                phone.click("#menu-open")
+                small["drawer"] = phone.evaluate(SMALL)
+                phone.keyboard.press("Escape")
+                phone.click("#mob-theme")
+                small["theme menu"] = phone.evaluate(SMALL)
+                phone.keyboard.press("Escape")
+            if name == "Memory Inbox":
+                rows = {}
+                for scheme in ("dark", "light"):
+                    phone.evaluate(f"document.documentElement.dataset.colorMode = {scheme!r}")
+                    rows[scheme] = phone.evaluate(TRIAGE_ROW)
+                phone.evaluate("document.documentElement.dataset.colorMode = 'dark'")
         check("at 390 px none of the six screens scrolls sideways (home, Story, Lanes, Raw log, Memory Inbox and Rules)",
               all(w <= c for w, c in widths.values()), str(widths))
+        check("... and every target on them, the drawer and the theme menu is at least 44 x 44 (a link inside a sentence aside;"
+              " a minimap's phase, as wide as its share of the run, at least 44 high)",
+              all(not found for found in small.values()), str({k: v for k, v in small.items() if v}))
+        every = rows["dark"] + rows["light"]
+        check("at 390 px, dark and light, every Inbox card's Accept, Reject, Later and Rephrase still share one height (44 px), top and bottom",
+              *triage_aligned(every))
+        check("... that height 44 px in every card, on cards whose meta line wraps", {b[3] for _, _, bs in every for b in bs} == {44}
+              and any(w for _, w, _ in every), str(sorted({(k, w) for k, w, _ in every})))
 
         print("the components")
         parts = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}))

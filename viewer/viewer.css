@@ -764,11 +764,16 @@ button.sq:hover { border-color: var(--color-ink); }
   .side-frame, .app-rail, .theme-picker { display: contents; }
   .window-bar, .app-rail-item { display: none; }
   .menu { position: fixed; left: auto; right: 8px; top: auto; bottom: calc(var(--mobile-tabs-h) + 4px); }
+  /* the sidebar, a drawer over the whole window, the scrim under it */
   .app:not(.drawer-open) .sidebar { display: none; }
-  .sidebar {
-    position: fixed; top: var(--mobile-bar-h); bottom: var(--mobile-tabs-h); left: 0; z-index: 30; width: min(300px, 86vw);
-    border-radius: 0; box-shadow: var(--shadow-md);
-  }
+  .sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 30; width: min(300px, 86vw); border-radius: 0; box-shadow: var(--shadow-md); }
+  .scrim:not([hidden]) { position: fixed; inset: 0; z-index: 29; display: block; background: var(--color-overlay); }
+  /* every target at least 44 x 44 (--touch); a link inside a sentence aside, and a minimap's phase, as wide as its share
+     of the run (only its height grows) */
+  :is(a[href], button, select, input:not([type=range]), summary):not(.phase) { min-width: var(--touch); min-height: var(--touch); }
+  .wordmark { display: inline-flex; align-items: center; }
+  #scrub, .phase { min-height: var(--touch); }
+  .tab-strip { height: auto; }
   .top:not(:has(#run-tools:not([hidden]))), #crumbs { display: none; }   /* the view's title is the top bar's */
   .mobile-tabs {
     position: fixed; right: 0; bottom: 0; left: 0; z-index: 7; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));

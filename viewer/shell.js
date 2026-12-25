@@ -1,6 +1,6 @@
 // The frame around the views: the window bar (the wordmark, the sidebar toggle, back and forward), the rail (Runs,
 // Memory, Compare, then the theme menu at its foot) and the sidebar (the runs: the search, Overview / Needs you, the
-// runs by repo); below 720 px, the top bar (the menu opening the sidebar over the page, the view's title, the search)
+// runs by repo); below 720 px, the top bar (the menu opening the sidebar as a drawer, the view's title, the search)
 // and the bottom tabs (Runs, Needs you, Memory, Theme) in their place. index.html holds their markup; this file gives them their icons, their states and the sidebar's list. The views themselves are drawn by app.js in the main column.
 
 import { el } from "./dom.js";
@@ -215,16 +215,49 @@ export function setSidebar(open) {
   document.querySelector(".app").classList.toggle("folded", !open);
 }
 
-// Below 720 px, the sidebar over the page (open) or out of it, the menu button saying which.
-export function setDrawer(open) {
+const narrow = matchMedia("(max-width: 720px)");
+const drawerTargets = () => [...$("sidebar").querySelectorAll("a[href], button, input, select, summary")].filter((e) => e.checkVisibility());
+
+// Below 720 px, the sidebar as a drawer over a scrim (open) or out of the page, the menu button saying which. Opened,
+// the focus goes to its first target and stays in it; closed, back on the menu button (refocus false: what was chosen
+// in it takes the focus).
+export function setDrawer(open, refocus = true) {
+  const app = document.querySelector(".app"), was = app.classList.contains("drawer-open");
   $("menu-open").setAttribute("aria-expanded", String(open));
-  document.querySelector(".app").classList.toggle("drawer-open", open);
+  app.classList.toggle("drawer-open", open);
+  $("scrim").hidden = !open;
+  if (open && !was) drawerTargets()[0]?.focus();
+  if (!open && was && refocus) $("menu-open").focus();
+}
+
+// The drawer's keys: Tab and Shift+Tab go round its targets, Escape closes it; it closes too on the scrim, on a run
+// chosen in it (a link), on a rule opened from it (whose panel takes the focus), and once the window is wide again.
+function drawer() {
+  $("scrim").addEventListener("click", () => setDrawer(false));
+  $("sidebar").addEventListener("keydown", (event) => {
+    if (!document.querySelector(".app.drawer-open")) return;
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      setDrawer(false);
+    } else if (event.key === "Tab") {
+      const targets = drawerTargets(), edge = event.shiftKey ? targets[0] : targets.at(-1);
+      if (document.activeElement !== edge) return;
+      event.preventDefault();
+      (event.shiftKey ? targets.at(-1) : targets[0]).focus();
+    }
+  });
+  $("sidebar").addEventListener("click", (event) => {
+    if (event.target.closest("a[href]")) setDrawer(false);
+    else if (event.target.closest(".side-rule")) setDrawer(false, false);
+  });
+  narrow.addEventListener("change", () => narrow.matches || setDrawer(false, false));
 }
 
 // onCompare(): the rail's Compare, on a run; onSidebar(open): the window bar's toggle, asking for the sidebar shown or not.
 export function startShell({ onCompare, onSidebar }) {
   placeIcons();
   themeMenu();
+  drawer();
   const toggle = $("sidebar-toggle");
   toggle.addEventListener("click", () => onSidebar(toggle.getAttribute("aria-expanded") !== "true"));
   $("menu-open").addEventListener("click", () => setDrawer($("menu-open").getAttribute("aria-expanded") !== "true"));
