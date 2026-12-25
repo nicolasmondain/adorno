@@ -212,8 +212,9 @@ def main(argv):
         page.route(f"{base}/api/runs", lambda route: route.fulfill(json={**route.fetch().json(), "runs": []}))
         page.reload()
         page.wait_for_selector("#runs .empty")
-        check("... and with nothing waiting, no dot, the name 'Runs'",
-              page.locator("#to-runs .app-rail-dot").is_hidden() and page.locator("#to-runs").get_attribute("aria-label") == "Runs")
+        check("... and with nothing waiting, no dot, the name 'Runs'; the sidebar says there is no run yet",
+              page.locator("#to-runs .app-rail-dot").is_hidden() and page.locator("#to-runs").get_attribute("aria-label") == "Runs"
+              and page.locator("#side-runs .empty").text_content() == "No run yet.")
         page.unroute(f"{base}/api/runs")
         page.reload()
         page.wait_for_selector("#runs .day")
@@ -1250,6 +1251,14 @@ def main(argv):
         check("at the right of the title bar: Compare…, the keys and the inspector's toggle, which shows the run in the panel and hides it",
               tools == [["Compare…", "Keyboard shortcuts", "Inspector"], "panel", "false", True] and shown == ["true", True, "run"]
               and toggle.get_attribute("aria-expanded") == "false" and page.locator("#panel").is_hidden(), f"{tools} {shown}")
+        page.locator("#story .story-lines .line").first.click()
+        picked = [page.locator("#panel").get_attribute("data-shows"), toggle.get_attribute("aria-expanded")]
+        toggle.click()
+        hidden = [page.locator("#panel").is_hidden(), toggle.get_attribute("aria-expanded")]
+        toggle.click()
+        check("... with a line selected, the toggle hides its detail, and shows the run again, not that line",
+              picked == ["event", "true"] and hidden == [True, "false"] and page.locator("#panel").get_attribute("data-shows") == "run", f"{picked} {hidden}")
+        toggle.click()
         check("above the content, the run's time range and its id",
               summary.locator(".when").text_content() == f"{began:%Y-%m-%d %H:%M} → {ended:%H:%M} · {run_id}", summary.locator(".when").text_content())
         check("... then a title sentence: the workflow, how it ended, how often it was reviewed (no PR named here)",
