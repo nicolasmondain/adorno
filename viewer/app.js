@@ -6,6 +6,7 @@ import { Diagram } from "./diagram.js";
 import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, shortName, tOf, tokenPrefix, uOf, visible } from "./model.js";
 import { renderHome } from "./home.js";
 import { renderMemory } from "./memory.js";
+import { renderSkills } from "./skills.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile } from "./ui.js";
 
@@ -20,7 +21,7 @@ const state = {
   now: 0,          // its `now`, in ms: what live, silent and today are told against
   home: { workflow: "", query: "", days: {} }, // the home's chip, its search and the days the reader opened or closed
   find: false,     // ⌘K away from the home: focus the search once the home is drawn
-  screen: "",      // what the window shows: "home", "memory" or the open runs' ids; another one opens at the top
+  screen: "",      // what the window shows: "home", "memory", "skills" or the open runs' ids; another one opens at the top
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
   diagrams: [],
   prefix: null,    // token prefix sums of the first run
@@ -123,10 +124,12 @@ async function route() {
   const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
   // a hash change keeps the window's scroll: the scroll a run left would open the memory or the home part way down
   const ids = hashRuns();
-  const screen = onMemory ? "memory" : ids.join("&") || "home";
+  const onSkills = !onMemory && params.has("skills");
+  const screen = onMemory ? "memory" : onSkills ? "skills" : ids.join("&") || "home";
   if (screen !== state.screen) window.scrollTo(0, 0);
   state.screen = screen;
   $("memory").hidden = !onMemory;
+  $("skills").hidden = !onSkills;
   $("runs").hidden = true;
   if (onMemory) {
     // the owner's memory, read only (validated in /adorno-profile-learn); no run is open there
@@ -144,6 +147,23 @@ async function route() {
       return;
     }
     if ($("rule-panel").hidden) $("memory").querySelector("h2").focus();   // else the rule's panel holds the focus
+    return;
+  }
+  if (onSkills) {
+    nav("to-skills");
+    state.open = [];
+    $("stage").hidden = true;
+    $("picker").hidden = true;
+    inspect();
+    try {
+      renderSkills($("skills"), await (await api("/api/skills")).json());
+      say("");
+    } catch (error) {
+      $("skills").replaceChildren();
+      say(`The skills could not be read (${error.message}).`);
+      return;
+    }
+    $("skills").querySelector("h2").focus();
     return;
   }
   nav(ids.length ? null : "to-runs");

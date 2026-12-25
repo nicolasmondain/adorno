@@ -363,6 +363,17 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; border-top:
 #help { padding: var(--gap) calc(2 * var(--gap)); border: var(--rule) solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); background: var(--surface); color: var(--ink); }
 #help::backdrop { background: var(--bg); opacity: 0.6; }
 
+/* the imported skills */
+#skills h2 { margin: 0 0 4px; font-size: var(--size); font-weight: 600; }
+#skills h3 { margin: 0 0 4px; font-size: var(--size); font-weight: 600; }
+#skills section { margin: calc(2 * var(--gap)) 0; }
+#skills p { margin: 0 0 8px; overflow-wrap: anywhere; }
+#skills .listing { width: 100%; table-layout: fixed; }
+#skills .listing th { text-align: left; }
+#skills .listing td { overflow-wrap: anywhere; }
+#skills .state { color: var(--ink-soft); }
+#skills [data-state="outdated"] .state, #skills [data-state="removed"] .state { color: var(--signal); font-weight: 600; }
+
 /* the memory */
 #memory h2 { margin: 0 0 4px; font-size: var(--size); font-weight: 600; }
 #memory h3 { margin: 0 0 8px; padding-bottom: 4px; border-bottom: var(--rule) solid var(--line); font-size: var(--size); font-weight: 600; }

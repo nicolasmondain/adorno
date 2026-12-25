@@ -447,7 +447,8 @@ HOME="$TMP/memory-home" "$L/learn-note" --kind repo --target example/app --key r
   --observation observed --proposal "Keep repo proposals out of the profile." --evidence https://example.org/1 >/dev/null
 cp -R "$MEMFIX/projects" "$MM"; ln -s "$MM/-synthetic-app/memory/feedback.md" "$MM/-synthetic-lib/memory/linked.md"
 touch "$TMP/stamp-memory"; sleep 1
-"${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
+mkdir -p "$TMP/no-check"   # a home where no `kit import --check` ran
+env HOME="$TMP/no-check" "${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url5")"
 status 200 /api/memory
 expect_jq "the rules: where they are, how they are used" \
@@ -498,6 +499,11 @@ out="$memory"
 status 403 /api/memory -H "Host: evil.test"
 for verb in POST PUT DELETE PATCH; do status 405 /api/memory -X "$verb"; done
 status 404 /api/memory/x
+status 200 /api/skills
+expect_jq "the imports of kit.lock and their skills, unknown while no check ran in this home" \
+  '(.imports | length) > 0 and all(.imports[]; .why == "never checked" and (.items | length) > 0 and all(.items[]; .state == "unknown"))'
+status 403 /api/skills -H "Host: evil.test"
+status 405 /api/skills -X POST
 get "/api/memory?q=zq-probe"
 [ "$code" = 200 ] && ! grep -q "zq-probe" "$TMP/body" && [ "$(header cache-control)" = "no-store" ] && [ "$(header x-content-type-options)" = "nosniff" ] \
   && header content-security-policy | grep -q "default-src 'self'" && ok "the usual headers, and nothing asked is echoed" || ko "memory headers"

@@ -50,7 +50,8 @@ def main(doc: str) -> None:
     g = p.add_mutually_exclusive_group()
     g.add_argument("--update", action="store_true", help="move past the commits pinned in kit.lock")
     g.add_argument("--check", action="store_true",
-                   help="show how far each import is behind its ref and which items would change; writes nothing. "
+                   help="show how far each import is behind its ref and which items would change; changes nothing in the repo, "
+                        "records the result in ~/.adorno for the Skills view of `kit serve`. "
                         "Exits 0 when nothing to import, 1 when an imported item changed, the pin left its ref or an "
                         "import must be (re)imported, 3 when a check failed (git error, unreadable upstream content or an "
                         "unknown NAME; the other imports are still checked)")
