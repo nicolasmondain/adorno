@@ -194,8 +194,9 @@ def main(argv):
               all(abs(got - want) <= 1 for got, want in zip(frame, [40, 52, 252, 304, 0, 0, 0])), str(frame))
         rail = page.locator(".app-rail .app-rail-item").evaluate_all("""(is) => is.map((i) => [i.id, i.getAttribute('aria-label').split(',')[0],
             i.getAttribute('aria-current'), getComputedStyle(i, '::before').width, i.querySelector(':scope > svg.icon')?.getAttribute('width')])""")
-        check("the rail: Runs, Memory and Compare, 18 px icons, the current view with aria-current and its 3 px marker",
-              rail == [["to-runs", "Runs", "page", "3px", "18"], ["to-memory", "Memory", None, "auto", "18"], ["rail-compare", "Compare", None, "auto", "18"]],
+        check("the rail: Runs, Memory and Compare, the theme at its foot, 18 px icons, the current view with aria-current and its 3 px marker",
+              rail == [["to-runs", "Runs", "page", "3px", "18"], ["to-memory", "Memory", None, "auto", "18"], ["rail-compare", "Compare", None, "auto", "18"],
+                       ["theme-button", "Theme", None, "auto", "18"]],
               str(rail))
         cards = page.locator("#runs .need").count()
         dot = page.locator("#to-runs .app-rail-dot").evaluate(f"""(d) => [d.checkVisibility(), getComputedStyle(d).backgroundColor === ({TOKEN})('--color-primary', 'backgroundColor'),
@@ -1142,7 +1143,7 @@ def main(argv):
               crumbs.is_visible() and crumbs.inner_text() == f'Runs / {run["workflow"].removeprefix("workflow:")} · {", ".join(run["repos"])}'
               and page.locator(".app-rail").is_visible() and page.locator("#to-runs").get_attribute("aria-current") == "page"
               and page.locator("header.top .search").is_hidden()
-              and page.locator("#theme").is_visible(), crumbs.inner_text())
+              and page.locator("#theme-button").is_visible(), crumbs.inner_text())
         check("above the content, the run's time range and its id",
               summary.locator(".when").text_content() == f"{began:%Y-%m-%d %H:%M} → {ended:%H:%M} · {run_id}", summary.locator(".when").text_content())
         check("... then a title sentence: the workflow, how it ended, how often it was reviewed (no PR named here)",
@@ -2402,7 +2403,8 @@ def main(argv):
             .observe(document, { childList: true, subtree: true })""")
         themed.goto(base + "/")
         themed.wait_for_selector("#runs .need")
-        toggle = themed.locator("#theme")
+        button, menu = themed.locator("#theme-button"), themed.locator("#theme-menu")
+        checked = lambda: menu.locator("[role=menuitemradio][aria-checked=true]").evaluate_all("(is) => is.map((i) => i.dataset.choice)")
 
         def colours():
             """The computed colours the reader reads: page, card, body text, soft text, accent, signal; and what marks a
@@ -2460,8 +2462,7 @@ def main(argv):
 
         dark = colours()
         check("with nothing stored the page is dark from its first paint, even when the system asks for light",
-              mode() == ["dark", "dark", False] and page_is(dark, "dark")
-              and toggle.get_attribute("aria-pressed") == "false", f'{mode()} {dark["css"]}')
+              mode() == ["dark", "dark", False] and page_is(dark, "dark") and checked() == ["dark"], f'{mode()} {dark["css"]}')
         themed.emulate_media(color_scheme="dark")
         reload()
         check("... and when it asks for dark", mode() == ["dark", "dark", False] and page_is(colours(), "dark"), str(mode()))
@@ -2474,30 +2475,69 @@ def main(argv):
               and themed.locator("img").count() == 0)
         check("... and the page's icon is empty data, so the browser asks for none", themed.evaluate(
             "[...document.querySelectorAll('link[rel=icon]')].map((l) => l.getAttribute('href'))") == ["data:,"])
-        toggle.focus()
+        check("the old two-state theme button is gone", themed.locator("#theme, [aria-pressed]#theme-button").count() == 0)
+        foot = themed.evaluate("""() => { const b = document.getElementById('theme-button'), rail = document.querySelector('.app-rail');
+            return [b.getAttribute('aria-label'), b.getAttribute('aria-haspopup'), b.getAttribute('aria-expanded'), b.getAttribute('aria-controls'),
+                    b.closest('.app-rail') === rail, Math.round(rail.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom),
+                    b.querySelector(':scope > svg.icon')?.getAttribute('width')]; }""")
+        check("the theme is the rail's last button, at its foot: a menu button named Theme, closed, its icon 18 px",
+              foot == ["Theme", "menu", "false", "theme-menu", True, 12, "18"], str(foot))
+        button.focus()
         themed.keyboard.press("Enter")
+        opened = themed.evaluate("""() => { const m = document.getElementById('theme-menu');
+            return [m.checkVisibility(), m.getAttribute('role'), document.getElementById('theme-button').getAttribute('aria-expanded'),
+                    [...m.children].map((i) => [i.getAttribute('role'), i.textContent, i.querySelector('svg.icon')?.getAttribute('width'),
+                                                i.getAttribute('aria-checked')]),
+                    document.activeElement.dataset.choice]; }""")
+        check("Enter opens its menu: System, Light, Dark as menuitemradio with their 16 px icons, the current one checked and focused",
+              opened == [True, "menu", "true", [["menuitemradio", "System", "16", "false"], ["menuitemradio", "Light", "16", "false"],
+                                                ["menuitemradio", "Dark", "16", "true"]], "dark"], str(opened))
+        moved = []
+        for key in ("ArrowDown", "ArrowDown", "ArrowUp", "End", "Home"):
+            themed.keyboard.press(key)
+            moved.append(themed.evaluate("document.activeElement.dataset.choice"))
+        check("... ↓ ↑ Home End move along it, round from the last to the first", moved == ["system", "light", "system", "dark", "system"], str(moved))
+        themed.keyboard.press("Escape")
+        check("... Escape closes it, the choice unchanged and the focus back on the button",
+              menu.is_hidden() and button.get_attribute("aria-expanded") == "false" and checked() == ["dark"]
+              and themed.evaluate("document.activeElement.id") == "theme-button", str(checked()))
+        button.click()
+        themed.locator("#runs h2").first.click()
+        check("... and a click elsewhere closes it", menu.is_hidden() and button.get_attribute("aria-expanded") == "false")
+        button.focus()
+        themed.keyboard.press("Enter")
+        themed.keyboard.press("ArrowUp")
+        themed.keyboard.press("Enter")
+        back = themed.evaluate("document.activeElement.id")   # before colours(), which focuses the search
         light = colours()
-        check("the theme button turns the page light by keyboard, and says it is pressed",
-              mode()[0] == "light" and not mode()[2] and page_is(light, "light")
-              and toggle.get_attribute("aria-pressed") == "true", str(light["css"]))
+        check("Light chosen from the menu by keyboard turns the page light: Light checked, the menu closed, the focus back on the button",
+              mode()[0] == "light" and not mode()[2] and page_is(light, "light") and checked() == ["light"] and menu.is_hidden()
+              and back == "theme-button", f'{back} {light["css"]}')
         check("light: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(light))
         check("light: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(light))
         themed.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home-light.png"), full_page=True)
         reload()
         check("the choice survives a reload, light from the first paint",
-              mode() == ["light", "light", False] and page_is(colours(), "light") and toggle.get_attribute("aria-pressed") == "true", str(mode()))
-        toggle.focus()
+              mode() == ["light", "light", False] and page_is(colours(), "light") and checked() == ["light"], str(mode()))
+        button.focus()
+        themed.keyboard.press("Space")
+        themed.keyboard.press("ArrowDown")
         themed.keyboard.press("Space")
         reload()
         check("... and so does going back to dark, under a light system",
               themed.evaluate("localStorage.getItem('adorno-viewer-theme')") == "dark" and mode() == ["dark", "dark", False]
-              and page_is(colours(), "dark") and toggle.get_attribute("aria-pressed") == "false", str(mode()))
+              and page_is(colours(), "dark") and checked() == ["dark"], str(mode()))
         themed.evaluate("localStorage.setItem('adorno-viewer-theme', 'light')")   # what the previous viewer stored
         themed.emulate_media(color_scheme="dark")
         reload()
         check("a 'light' stored by the previous viewer is honoured, under a dark system",
               mode() == ["light", "light", False] and page_is(colours(), "light"), str(mode()))
-        themed.evaluate("localStorage.setItem('adorno-viewer-theme', 'system')")
+        button.focus()
+        themed.keyboard.press("Enter")
+        themed.keyboard.press("Home")
+        themed.keyboard.press("Enter")
+        check("System chosen from the menu is stored as 'system', and checked",
+              themed.evaluate("localStorage.getItem('adorno-viewer-theme')") == "system" and checked() == ["system"], str(checked()))
         reload()
         followed = [mode()[:2]]
         themed.emulate_media(color_scheme="light")
@@ -2513,9 +2553,8 @@ def main(argv):
         check("... and from the first paint under light", mode() == ["light", "light", False], str(mode()))
         themed.evaluate("localStorage.setItem('adorno-viewer-theme', 'banana')")
         reload()
-        check("any other stored value gives the dark mode, the button not pressed",
-              mode() == ["dark", "dark", False] and page_is(colours(), "dark")
-              and toggle.get_attribute("aria-pressed") == "false", f'{mode()} {colours()["css"]}')
+        check("any other stored value gives the dark mode, Dark checked in the menu",
+              mode() == ["dark", "dark", False] and page_is(colours(), "dark") and checked() == ["dark"], f'{mode()} {colours()["css"]}')
 
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))

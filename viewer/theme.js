@@ -13,21 +13,19 @@ function chosen() {
 
 function applyMode() {
   const choice = chosen();
-  const mode = choice === "system" ? (systemLight.matches ? "light" : "dark") : choice;
-  root.dataset.colorMode = mode;
-  const button = document.getElementById("theme");
-  if (button) button.setAttribute("aria-pressed", String(mode === "light"));
+  root.dataset.colorMode = choice === "system" ? (systemLight.matches ? "light" : "dark") : choice;
 }
 
-// shortcut: no fallback when the browser denies storage (getItem throws, the page stays dark and the button inert),
+// shortcut: no fallback when the browser denies storage (getItem throws, the page stays dark and the menu inert),
 // upgrade if the viewer is ever opened where storage is blocked
 applyMode();
 systemLight.addEventListener("change", applyMode);   // changes the page only when the choice is system
 
-document.addEventListener("DOMContentLoaded", () => {
-  applyMode(); // the button exists now: give it the state set above
-  document.getElementById("theme").addEventListener("click", () => {
-    localStorage.setItem(THEME_KEY, root.dataset.colorMode === "light" ? "dark" : "light");
+// The rail's theme menu (shell.js) reads and sets the choice here, the one place that knows its key and its values.
+window.viewerTheme = {
+  chosen,
+  choose(choice) {
+    localStorage.setItem(THEME_KEY, choice);
     applyMode();
-  });
-});
+  },
+};

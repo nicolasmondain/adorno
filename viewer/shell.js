@@ -1,14 +1,73 @@
 // The frame around the views: the window bar (the wordmark, the sidebar toggle, back and forward), the rail (Runs,
-// Memory, Compare) and the sidebar's column. index.html holds their markup; this file gives them their icons and
+// Memory, Compare, then the theme menu at its foot) and the sidebar's column. index.html holds their markup; this file gives them their icons and
 // their states. The views themselves are drawn by app.js in the main column.
 
 import { icon } from "./icons.js";
 
 const $ = (id) => document.getElementById(id);
 
-// Each [data-icon] gets its icon first: 18 px in the rail, 16 px elsewhere.
+// Each [data-icon] gets its icon first: 18 px on a rail button, 16 px elsewhere.
 export function placeIcons(root = document) {
-  for (const host of root.querySelectorAll("[data-icon]")) host.prepend(icon(host.dataset.icon, host.closest(".app-rail") ? 18 : 16));
+  for (const host of root.querySelectorAll("[data-icon]")) host.prepend(icon(host.dataset.icon, host.matches(".app-rail-item") ? 18 : 16));
+}
+
+const MODE_ICON = { system: "monitor", light: "sun", dark: "moon" };
+
+// The theme menu (a menu button): three menuitemradio, the current choice checked and its icon on the button. Enter,
+// Space or ↓ opens it on the current choice; ↑ ↓ Home End move; Enter or Space chooses; Escape closes; the focus goes
+// back to the button. The choice itself is theme.js's (window.viewerTheme).
+function themeMenu() {
+  const button = $("theme-button"), menu = $("theme-menu");
+  const items = [...menu.querySelectorAll("[role=menuitemradio]")];
+  for (const item of items) {
+    const check = icon("check", 16);
+    check.classList.add("menu-check");
+    item.append(check);
+  }
+  const sync = () => {
+    const choice = window.viewerTheme.chosen();
+    for (const item of items) item.setAttribute("aria-checked", String(item.dataset.choice === choice));
+    button.replaceChildren(icon(MODE_ICON[choice], 18));
+  };
+  const close = (back) => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    if (back) button.focus();
+  };
+  const open = () => {
+    menu.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    items.find((item) => item.getAttribute("aria-checked") === "true").focus();
+  };
+  sync();
+  button.addEventListener("click", () => (menu.hidden ? open() : close(true)));
+  button.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    open();
+  });
+  for (const item of items) {
+    item.addEventListener("click", () => {
+      window.viewerTheme.choose(item.dataset.choice);
+      sync();
+      close(true);
+    });
+  }
+  // the menu's keys stay in it: the page's own (← → Home End on a run, Escape on the inspector) never see them
+  menu.addEventListener("keydown", (event) => {
+    const at = items.indexOf(document.activeElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[event.key];
+    if (to !== undefined) items[(to + items.length) % items.length].focus();
+    else if (event.key === "Escape") close(true);
+    else if (event.key === "Tab") return close(false);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".theme-picker")) close(false);
+  });
 }
 
 // The view the reader is on, marked in the rail: "to-runs", "to-memory".
@@ -34,6 +93,7 @@ export function railCompare(enabled) {
 
 export function startShell({ onCompare }) {
   placeIcons();
+  themeMenu();
   const toggle = $("sidebar-toggle");
   toggle.addEventListener("click", () => {
     const open = toggle.getAttribute("aria-expanded") !== "true";

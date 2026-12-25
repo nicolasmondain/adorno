@@ -52,7 +52,7 @@ def main(argv):
             return NO_BROWSER
         for theme in ("dark", "light"):
             context = browser.new_context(timezone_id=f"Etc/GMT{-offset:+d}", viewport=SIZE)
-            if theme == "light":   # what the theme button stores (viewer/theme.js); nothing stored is dark
+            if theme == "light":   # what the theme menu stores (viewer/theme.js); nothing stored is dark
                 context.add_init_script("localStorage.setItem('adorno-viewer-theme', 'light')")
             page = context.new_page()
             for screen, (route, drawn, mock) in SCREENS.items():

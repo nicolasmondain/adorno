@@ -25,6 +25,15 @@
       <a href="#memory" id="to-memory" class="app-rail-item" aria-label="Memory" data-tip="Memory" data-icon="library"></a>
       <button id="rail-compare" type="button" class="app-rail-item" aria-label="Compare" aria-disabled="true" data-tip="Compare (open a run first)"
         data-icon="git-compare"></button>
+      <div class="theme-picker">
+        <button id="theme-button" type="button" class="app-rail-item" aria-label="Theme" aria-haspopup="menu" aria-expanded="false"
+          aria-controls="theme-menu" data-tip="Theme"></button>
+        <div id="theme-menu" class="menu" role="menu" aria-label="Theme" hidden>
+          <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-choice="system" data-icon="monitor">System</button>
+          <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-choice="light" data-icon="sun">Light</button>
+          <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-choice="dark" data-icon="moon">Dark</button>
+        </div>
+      </div>
     </nav>
     <aside id="sidebar" class="sidebar" aria-label="Sidebar"></aside>
   </div>
@@ -44,7 +53,6 @@
       <button id="help-open" class="btn btn-ghost btn-icon-sm" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts (?)">?</button>
     </div>
     <p id="running" hidden></p>
-    <button id="theme" class="btn btn-ghost btn-sm" type="button" aria-pressed="false">Light theme</button>
   </header>
 
   <main>

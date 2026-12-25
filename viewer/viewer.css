@@ -155,6 +155,23 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 .app-rail-item[aria-disabled="true"]:hover { background: transparent; color: var(--color-muted); }
 /* attention: a pink dot, ringed with the rail's floor; the link's name says it too */
 .app-rail-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--color-primary); box-shadow: 0 0 0 2px var(--color-floor); }
+/* the theme: the rail's last button, its menu beside it */
+.theme-picker { position: relative; margin-top: auto; }
+.menu {
+  position: absolute; z-index: 40; left: calc(100% + 8px); bottom: 0; display: flex; flex-direction: column; gap: 2px; min-width: 160px;
+  padding: 4px; border: var(--rule) solid var(--color-hairline); border-radius: var(--radius-control); background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+.menu [role^=menuitem] {
+  display: flex; align-items: center; gap: 8px; height: var(--control-height); padding: 0 8px; border: 0; border-radius: var(--radius-xs);
+  background: transparent; color: var(--color-body); text-align: left;
+}
+.menu [role^=menuitem]:hover, .menu [role^=menuitem]:focus-visible { background: var(--color-floor-hover); }
+.menu [role^=menuitem] > .icon { color: var(--color-muted); }
+/* the current choice: a check at the row's end, and a weight that does not depend on colour */
+.menu [aria-checked="true"] { font-weight: 600; }
+.menu .menu-check { margin-left: auto; }
+.menu [aria-checked="false"] > .menu-check { visibility: hidden; }
 .sidebar { display: flex; flex-direction: column; overflow: hidden; border-right: var(--rule) solid var(--color-hairline-soft);
   border-radius: var(--radius-card) 0 0 0; background: var(--color-surface-soft); }
 @media (forced-colors: active) {
@@ -170,7 +187,6 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 #status:empty { position: absolute; }   /* rendered, so its live region stays in the tree; out of the flow: no gap in the header */
 /* the open runs whose last event is under an hour old: a dot, then their count */
 #running { display: flex; align-items: center; gap: 8px; margin: 0 0 0 auto; font-family: var(--font-mono); font-size: var(--text-caption-size); white-space: nowrap; }
-#running[hidden] + #theme { margin-left: auto; }
 
 main { padding: var(--space-3); }
 /* the inspector is beside the page, its header included, never over it */
@@ -277,7 +293,6 @@ thead th { border-bottom: var(--rule) solid var(--color-hairline-strong); font-w
 #crumbs strong { color: var(--color-ink); font-weight: 600; }
 #run-tools { display: flex; gap: 8px; margin-left: auto; }
 #run-tools:not([hidden]) + #running { margin-left: 0; }
-#run-tools:not([hidden]) + #running[hidden] + #theme { margin-left: 0; }
 .modes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .modes .bar { margin: 0 0 0 auto; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -598,13 +613,15 @@ button.sq:hover { border-color: var(--color-ink); }
 }
 @media (max-width: 720px) {
   :root { --head-w: 110px; }
-  /* one column: the window bar and the rail in one row above the page, the sidebar left out (the drawer is to come) */
+  /* one column: the wordmark and the rail in one row above the page, the sidebar left out (the drawer is to come) */
   .app { display: block; min-height: 0; }
   .side-frame { position: static; height: auto; display: flex; align-items: center; border-bottom: var(--rule) solid var(--color-hairline-soft); }
   .window-bar { border: 0; }
   .app-rail { flex-direction: row; padding: 0 8px; }
+  .theme-picker { margin: 0; }
+  .menu { left: auto; right: 0; bottom: auto; top: calc(100% + 4px); }
   .app-rail-item[aria-current="page"]::before { left: 8px; right: 8px; top: auto; bottom: -2px; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
-  .sidebar, #sidebar-toggle { display: none; }
+  .sidebar, #sidebar-toggle, #go-back, #go-forward { display: none; }   /* the browser's own back and forward stay */
   .flag { white-space: normal; }
   .listing th, .listing td { padding-right: 6px; }
   body.with-panel, body:has(#memory:not([hidden]) > #rule-panel:not([hidden])) { padding-right: 0; padding-bottom: 45vh; }
