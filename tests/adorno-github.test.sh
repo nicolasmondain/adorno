@@ -1190,6 +1190,18 @@ for st in '{ half' '{}' '{"seen":[]}' '{"seen":{},"failed":[]}'; do
   grep -qF "$AF" "$TMP/err" && ok "... naming the file" || ko "... naming the file" "$(cat "$TMP/err")"
 done
 rm -f "$AF"
+expect_exit 0 "no --author-team" -- "$S/pr-review-requested"
+expect_jq "... no authorTeam field" 'all(.[]; has("authorTeam") | not)'
+expect_exit 0 "--author-team: the author is a member of the requested team" -- "$S/pr-review-requested" --author-team acme/backend
+expect_jq "... #11 (bob, via backend) is the team's own code, the others are not" \
+  '(.[] | select(.number==11) | .authorTeam) and ([.[] | select(.number!=11) | .authorTeam] == [false, false])'
+FAKE_TEAM_MEMBERS=carol expect_exit 0 "--author-team: the author is not a member" -- "$S/pr-review-requested" --author-team acme/backend
+expect_jq "... #11 is not the team's code" '(.[] | select(.number==11) | .authorTeam) == false'
+expect_exit 0 "--author-team: a team of another org" -- "$S/pr-review-requested" --author-team other/backend
+expect_jq "... never matches" '[.[] | .authorTeam] | unique == [false]'
+FAKE_TEAM_FAIL=1 expect_exit 1 "--author-team: unreadable members stop the list" -- "$S/pr-review-requested" --author-team acme/backend
+FAKE_TEAM_MEMBERS="" expect_exit 1 "--author-team: an empty members list stops the list" -- "$S/pr-review-requested" --author-team acme/backend
+expect_exit 2 "--author-team without org/team" -- "$S/pr-review-requested" --author-team backend
 
 echo "pr-areas (public default rules from repos.yaml)"
 REAL="$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"
