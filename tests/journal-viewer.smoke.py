@@ -7,6 +7,7 @@
 Usage: uv run --script tests/journal-viewer.smoke.py URL RUN OTHER_RUN LARGE_RUN LIVE_RUN SILENT_RUN STOPPED_RUN SCREENSHOT.png
        uv run --script tests/journal-viewer.smoke.py --install     (downloads the pinned Chromium, once)
        uv run --script tests/journal-viewer.smoke.py --volume URL BIG_RUN   (the big volume at 1440x1000: volume())
+       uv run --script tests/journal-viewer.smoke.py --states URL EMPTY_URL BROKEN_RUN   (the empty and error states: states())
 LIVE_RUN and SILENT_RUN are open runs dated from now, STOPPED_RUN a run stopped today (tests/fixtures/journal/gen-recent.py).
 Six more screenshots go next to the first: the home as viewer-home.png (dark, the default) and
 viewer-home-light.png, the text log with a focused row as viewer-log-focus.png, the lanes at 320 px as viewer-lanes-320.png,
@@ -92,7 +93,7 @@ def story_lines(r):
 
 
 # Story as drawn: per section, its name, its lines (["e", i] or ["r", a review card's time]) and its "+ N more" text.
-DRAWN_STORY = """(ss) => ss.map((s) => [s.querySelector('h3 span').textContent,
+DRAWN_STORY = """(ss) => ss.map((s) => [s.querySelector('h2 span').textContent,
     [...s.querySelectorAll('.story-lines > li:not(.more)')].map((l) => l.dataset.i !== undefined ? ['e', +l.dataset.i] : ['r', l.querySelector('time').textContent]),
     s.querySelector('.story-lines > .more')?.textContent ?? null])"""
 
@@ -161,6 +162,8 @@ def main(argv):
         return subprocess.run([sys.executable, "-m", "playwright", "install", *extra, "chromium"]).returncode
     if argv[:1] == ["--volume"]:
         return volume(argv[1:])
+    if argv[:1] == ["--states"]:
+        return states(argv[1:])
     if len(argv) != 8:
         print(__doc__, file=sys.stderr)
         return 2
@@ -790,7 +793,7 @@ def main(argv):
               and page.get_attribute("#tab-story", "aria-selected") == "true" and "view=story" in page.url, page.url)
         phases = sorted(run["steps"], key=lambda s: (s["start"], s["index"]))
         sections = [[h.locator("span").text_content(), h.locator(".range").text_content()]
-                    for h in story.locator(".story-phase h3").all() if h.locator("span").text_content() != "Outside the phases"]
+                    for h in story.locator(".story-phase h2").all() if h.locator("span").text_content() != "Outside the phases"]
         check("one section per phase, in order, each with its time range",
               sections == [[s["name"], f'{clock(s["start"])}–{clock(s["end"])}'] for s in phases] and len(sections) == 3, str(sections))
         drawn = story.locator(".story-phase").evaluate_all(DRAWN_STORY)
@@ -838,7 +841,7 @@ def main(argv):
         minimap.locator(".phase").nth(1).focus()
         page.keyboard.press("Enter")
         check("Enter on a phase of the minimap moves to its section",
-              page.evaluate("document.activeElement.matches('.story-phase h3')")
+              page.evaluate("document.activeElement.matches('.story-phase h2')")
               and page.evaluate("document.activeElement.querySelector('span').textContent") == run["steps"][1]["name"])
         panel = page.locator("#panel")
         check("in Story, no inspector before a line is selected (spec criterion 17)", panel.is_hidden())
@@ -1763,7 +1766,7 @@ def main(argv):
         page.goto(f"{base}/#run={broken_id}")
         # the previous run's Story is still in the page until this one is read: wait for this run's, not for any
         told = retried(lambda: (expect(page.locator("#summary .when code")).to_have_text(broken_id),
-                                expect(page.locator("#story .story-phase h3 span")).to_have_text(["The run"])))
+                                expect(page.locator("#story .story-phase h2 span")).to_have_text(["The run"])))
         check("a run with no phase is told in one section, 'The run', with no minimap",
               told[0] and page.locator("#story .minimap").count() == 0, told[1])
 
@@ -3523,7 +3526,7 @@ def volume_run(page, base, big):
     build = page.locator("#story .story-phase").nth(1)
     more = build.locator(".story-lines > .more button")
     check("Build, with its 10 refusals, ends on '+ N more (M tool calls)', named as it reads and where it goes",
-          build.locator("h3 span").text_content() == "Build" and re.fullmatch(r"\+ \d+ more \(108 tool calls\)", more.text_content()) is not None
+          build.locator("h2 span").text_content() == "Build" and re.fullmatch(r"\+ \d+ more \(108 tool calls\)", more.text_content()) is not None
           and more.get_attribute("aria-label") == f"{more.text_content()}, in Lanes",
           more.text_content())
     more.focus()
@@ -3659,6 +3662,93 @@ def volume(argv):
         print("the memory, on the volume")
         volume_memory(page, base)
         check("no error in the console on the volume", not problems, "; ".join(problems[:3]))
+        browser.close()
+    print(f"\n{passed} passed, {failed} failed")
+    return 1 if failed else 0
+
+
+# --states URL EMPTY_URL BROKEN_RUN: the empty and error states (spec criterion 37). EMPTY_URL is a kit serve of an empty
+# runs folder with no profile; URL the main fixtures, BROKEN_RUN their run with an unreadable line. Each state, in dark
+# and in light: what the frame says, then axe, no exception thrown and no refusal of the content policy. The browser's
+# own "Failed to load resource" line for a request made to fail is expected; any other console error is not.
+USAGE_UNREAD = r"(usage|cost)[^.]*could not be read|could not be read[^.]*(usage|cost)"
+STATES = [
+    ("an empty runs folder: the home", "{empty}/", None, None, "#runs .empty",
+     r"No journal yet: a run opened with run-begin writes one under ~/\.adorno/runs\."),
+    ("... the sidebar", "{empty}/", None, None, "#side-runs .empty", r"No run yet\."),
+    ("... the memory's Inbox", "{empty}/#memory", None, None, "#memory .empty", r"No point waits"),
+    ("no profile: Rule health", "{empty}/#memory", None, "#tab-rules", "#memory .empty", r"No profile found where kit serve reads it"),
+    ("an unknown run id", "{base}/#run=nope-20260101T000000-1-1", None, None, "#status",
+     r"That run could not be read \(404 on /api/runs/nope-20260101T000000-1-1\)"),
+    ("a run with an unreadable line: Story with no side box", "{base}/#run={broken}", None, None, "main",
+     r"1 unreadable line\(s\) of the journal were skipped"),
+    ("/api/runs failing", "{base}/", "/api/runs", None, "#status", r"The runs could not be read"),
+    ("/api/memory failing", "{base}/#memory", "/api/memory", None, "#status", r"The memory could not be read"),
+    ("/api/usage failing: the home says the cost could not be read", "{base}/", "/api/usage", None, ".app", USAGE_UNREAD),
+]
+
+
+def states(argv):
+    if len(argv) != 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    base, empty, broken = argv
+    try:
+        from playwright.sync_api import Error, expect, sync_playwright
+    except ImportError:
+        return NO_BROWSER
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Error as e:
+            print(f"no browser: {str(e).splitlines()[0]}", file=sys.stderr)
+            return NO_BROWSER
+        for mode in ("dark", "light"):
+            print(f"the empty and error states, {mode}")
+            context = browser.new_context(viewport={"width": 1280, "height": 800})
+            if mode == "light":   # what the theme menu stores (viewer/theme.js); nothing stored is dark
+                context.add_init_script("localStorage.setItem('adorno-viewer-theme', 'light')")
+            for name, url, failing, then, where, said in STATES:
+                page, problems = context.new_page(), []
+                page.on("pageerror", lambda e: problems.append(str(e)))
+                page.on("console", lambda m: problems.append(m.text)
+                        if m.type == "error" and not m.text.startswith("Failed to load resource") else None)
+                if failing:
+                    page.route(lambda url, f=failing: url.split("?")[0].endswith(f), lambda route: route.abort())
+                page.goto(url.format(base=base, empty=empty, broken=broken))
+                if then:
+                    page.click(then)
+                try:
+                    expect(page.locator(where).filter(has_text=re.compile(said)).first).to_be_visible()
+                    told = ""
+                except AssertionError as e:
+                    told = str(e).strip().splitlines()[0]
+                check(f"{name}: says so in the frame", not told, told)
+                if failing == "/api/runs":   # a failed read, never drawn as an empty folder
+                    said_empty = page.locator(".app").filter(has_text=re.compile(r"No journal yet|No run yet")).count()
+                    check(f"{name}: not drawn as an empty folder (no 'No journal yet', no 'No run yet.')",
+                          not said_empty and page.locator("#side-runs .empty").filter(has_text="could not be read").is_visible(),
+                          page.locator("#runs").inner_text()[:200])
+                drawn_in = page.evaluate("document.documentElement.dataset.colorMode")
+                found = axe_violations(page)
+                check(f"{name}: axe finds no violation, nothing thrown, the content policy kept",
+                      drawn_in == mode and not found and not problems,
+                      f"drawn in {drawn_in}; " + "\n       ".join(found[:8] + problems[:3]))
+                page.close()
+            for usd in (0, None):   # no cost today, an unpriced model: the card left out, and nothing failed to say
+                page = context.new_page()
+                answer = {"usd": usd}   # a handler of two parameters would get the request as the second one
+                page.route(lambda url: url.split("?")[0].endswith("/api/usage"),
+                           lambda route: route.fulfill(json={**route.fetch().json(), **answer}))
+                with page.expect_response(lambda r: "/api/usage" in r.url):
+                    page.goto(base + "/")
+                page.wait_for_selector("#runs .kpis")
+                page.evaluate("() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))")
+                check(f"a usage report with usd {json.dumps(usd)}: no cost card and no 'could not be read'",
+                      page.locator('#runs .kpis [data-kpi="spent today"]').count() == 0
+                      and page.locator(".app").filter(has_text=re.compile(USAGE_UNREAD)).count() == 0, page.locator("#status").inner_text())
+                page.close()
+            context.close()
         browser.close()
     print(f"\n{passed} passed, {failed} failed")
     return 1 if failed else 0

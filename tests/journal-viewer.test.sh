@@ -7,8 +7,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TMP="$(mktemp -d)"; SERVER=""; VSERVER=""
-stop_server() { for s in $SERVER $VSERVER; do kill "$s" 2>/dev/null; wait "$s" 2>/dev/null; done; }
+TMP="$(mktemp -d)"; SERVER=""; VSERVER=""; ESERVER=""
+stop_server() { for s in $SERVER $VSERVER $ESERVER; do kill "$s" 2>/dev/null; wait "$s" 2>/dev/null; done; }
 trap 'stop_server; rm -rf "$TMP"' EXIT
 if python3 -c 'import yaml' 2>/dev/null; then KIT=(python3 "$ROOT/bin/kit")
 elif command -v uv >/dev/null 2>&1; then KIT=("$ROOT/bin/kit")
@@ -167,6 +167,16 @@ esac
 if [ "$rc" = 0 ]; then   # a browser is here: the volume at 1440x1000, then its captures
   uv run --offline --script "$ROOT/tests/journal-viewer.smoke.py" --volume "$VURL" "$BIG" >"$TMP/volume.out" 2>"$TMP/volume.err" \
     && ok "the volume smoke test passed ($(tail -n 1 "$TMP/volume.out"))" || ko "the volume smoke test failed" "$(grep FAIL "$TMP/volume.out"; tail -n 5 "$TMP/volume.err")"
+  # the empty and error states: an empty runs folder and no profile on their own server, the failing requests and the
+  # unknown or broken run on the first one
+  mkdir -p "$TMP/empty/runs"
+  "${KIT[@]}" serve --port 0 --runs "$TMP/empty/runs" --profile "$TMP/empty/no-profile" --memory "$TMP/empty/no-memory" \
+    >"$TMP/eurl" 2>"$TMP/eserve.err" & ESERVER=$!
+  tries=0; until [ -s "$TMP/eurl" ] || [ "$tries" -ge 300 ]; do tries=$((tries + 1)); sleep 0.1; done
+  EURL="$(head -n 1 "$TMP/eurl" | sed 's|/$||')"
+  uv run --offline --script "$ROOT/tests/journal-viewer.smoke.py" --states "$URL" "$EURL" "$F3" >"$TMP/states.out" 2>"$TMP/states.err" \
+    && ok "the empty and error states, in dark and light ($(tail -n 1 "$TMP/states.out"))" \
+    || ko "the empty and error states" "$(grep -A1 FAIL "$TMP/states.out"; tail -n 5 "$TMP/states.err")"
   # a mockup for the home only: the home gets its side-by-side twin, the other screens none
   mkdir -p "$TMP/mocks" && cp "$SHOT" "$TMP/mocks/mock-T-Home.png"
   uv run --offline --script "$ROOT/tests/journal-viewer.capture.py" "$VURL" "$BIG" "$TMP/mocks" "$TMP/captures" >"$TMP/capture.out" 2>"$TMP/capture.err"
