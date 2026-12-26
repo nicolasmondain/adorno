@@ -127,10 +127,26 @@ bin/kit serve            # http://127.0.0.1:8765 — or --port N, --runs DIR, --
 `--profile` is the profile's references folder (default `~/.claude/skills/adorno-profile/references`), `--memory`
 Claude Code's projects folder, where each project's `memory/` holds its auto-memory (default `~/.claude/projects`).
 
-- **The header**: the adorno icon (served at `/icon.svg`, also the favicon), the `Runs` and `Memory` links, the search
-  (below) and a theme switch. On a run, the links and the search give way to a breadcrumb, `Runs / <workflow> ·
-  <repos>`, with `Compare…` (`stop comparing` while two runs are open) and `?` (the keys). The viewer is dark by default, whatever the OS says; the switch picks light, and the choice stays in the
-  browser's local storage on this machine, never sent.
+- **The frame**: no icon, the name is a text wordmark, `adorno`. Four parts, the same on every screen:
+  - the **window bar**, at the top left: the wordmark (a link home), the sidebar's toggle, back and forward. With the
+    sidebar folded it shrinks to its buttons;
+  - the **rail**, a narrow column under it: `Runs` (a dot says that "Needs you" holds something), `Memory`,
+    `Compare` (it acts on an open run only, and says so in its tooltip otherwise) and, at its foot, the **theme
+    menu**;
+  - the **sidebar**: on the home and on a run, the search (below), the pair `Overview` / `Needs you · N`, the runs of
+    the last 7 days by repo (older ones folded under "Older · N") and, at its foot, the day's cost with a bar per day
+    when `GET /api/usage` has one; on the memory, its own (below);
+  - the **title bar** and, under it, the tabs of the view; the **status bar** at the bottom (where on the left, what
+    on the right, "N runs live" when some are open).
+  On a run, the title bar reads `<repos> / <branch> / <title>` and holds the PR as a badge, each part left out when the
+  journal does not hold it, then `Compare…` (`stop comparing` while two runs are open), `?` (the keys) and the
+  inspector's toggle. Below 720 px the window bar and the rail give way to a top bar (the menu that opens the
+  sidebar, the wordmark, the view's title, the search) and, at the bottom, tabs: Runs, Needs you, Memory, Theme.
+  The sidebar is then a drawer over a scrim: Esc, the scrim or a run chosen in it close it, and the focus stays in it
+  while it is open.
+  The theme menu has three modes: System (follows the OS, live), Light and Dark. Dark is the default, also when
+  nothing is stored and whatever the OS says; the choice stays in the browser's local storage on this machine, never
+  sent.
 - **The home** (`Runs`), top to bottom:
   - **Needs you**: up to three summary cards, one per kind of run that waits for you, none shown when nothing does:
     runs stopped or failed that started today or yesterday; open runs silent (no event for over an hour and no token
@@ -162,12 +178,14 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   Pick a run to open it. Above it, a head: when it ran and its id, a title sentence built from the run's fields only
   (`<workflow> <how it ended>`, then how often it was reviewed, then its PR; a part the journal does not hold is left
   out), and five figures: duration, agents, tokens out, the guard's refusals and, when the run has one, a link to its PR.
-  A switch under it, `Story` | `Lanes` | `Raw log` (arrow keys move along it), is kept in the hash (`view=story`,
-  `view=lanes`, `view=log`), so a reload reopens the same mode. Story is the default, on a narrow window too; a hash
-  that compares two runs opens Lanes, the only mode that draws a comparison. `Compare…` draws a second run next to the
-  first, with a table of what differs; the button is in the header in every mode. At the right of the header, "N runs
-  live" counts the open runs whose last event is under an hour old; it is left out when there are none.
-- **Story**: the run told phase by phase, one section per step of the run plan or phase derived from the agents
+  The tab strip of the title bar, `Story` | `Lanes` | `Raw log` (arrow keys, Home and End move along it), is kept in
+  the hash (`view=story`, `view=lanes`, `view=log`), so a reload reopens the same mode. Story is the default, on a
+  narrow window too; a hash that compares two runs opens Lanes, the only mode that draws a comparison. `Compare…`
+  (also the rail's button) draws a second run next to the first, with a table of what differs; it is in the title bar
+  in every mode. In the status bar, "N runs live" counts the open runs whose last event is under an hour old; it is
+  left out when there are none.
+- **Story**: the run told phase by phase, under one "Worked for <duration>" line (the run's cost at its right when
+  the journal has one) that folds it, one section per step of the run plan or phase derived from the agents
   (the same as the rail of Lanes below), each with its time range; events that fall in no phase go in a section of their
   own. A section tells its key moments only: a delegation, an agent's return, a guard refusal, a PR opening, the run's
   end, and the review rounds. At most 10 lines are drawn; the rest (checkpoints, tool calls, model turns) is one
@@ -199,20 +217,26 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   zooms the lanes to it.
 - **Replay**: under the lanes, play, pause, speed (0.5× to 8×), step, the view (below), a scrubber and the clock.
   Elapsed time and tokens add up as it plays.
-- **Inspector**: from 1100 px wide, a card beside the lanes, showing the run (workflow, mode, level, repos, files) at
+- **Inspector**: the right panel, from 1100 px wide docked beside the content (340 px, a header with its title, the
+  position "#i / n" in the events and a close button; its toggle is in the title bar), showing the run (workflow, mode, level, repos, files) at
   rest and the selected event otherwise. Beside Story it shows only once a line is selected. Click a mark (or press Enter on the current event) for its prompt
   excerpt, model, tokens, tool call, exit code, and the run's files (reviews, plan, status), opened as text; a refusal
   shows its command and reason in a box of their own. The return of an agent also lists the files it wrote, read from
   its own Write, Edit and NotebookEdit calls that did not fail. "Text log at this moment" opens the Raw log on that
-  event. The transcript's path is there to copy. Under 1100 px the inspector opens only while an event is
-  selected, as a panel on the right (over the bottom of the window under 720 px), and closes with Esc.
+  event. The transcript's path is there to copy. Under 1100 px it lies over the content, under the
+  title bar, opens only while an event is selected and closes with Esc; the focus goes back to where it was.
 - **Views**: everything; agents only; tokens (a lane is as tall as in the other views, plus what it spent); workflow (the steps of the run plan, or phases derived from the delegations when the run did not mark them).
   Tool calls show only in `everything`: the other views hide them from the lanes, the Raw log and the ←/→ stepping.
 - **Memory** (the `Memory` link of the header, `#memory`): what the profile does, read only. From top to bottom:
+  - **The sidebar** holds the pair Inbox / Rules, then the profile files (each with its rule count and a strip of its
+    rules' health; one narrows the inbox, the health and the table) and the three most cited rules, which open the
+    rule's side panel.
+  - **The tabs** of the title bar, `Inbox` and `Rule health`, split the page in two.
   - **The decisions bar**, held at the top while you scroll: how many decisions are drafted, by verb, with the
     rule tags counted, a reminder that nothing is written here, and **Copy decisions** (below).
-  - **The page** has two columns from 1100 px wide: the inbox on the left; on the right, rule health, the rules, the
-    block as it will be copied, the draft and the memory files.
+  - **The draft panel**: the right panel, from 1100 px wide docked beside the page, holds the draft (the choices, the
+    block as it will be copied, its copy); its toggle is in the title bar, and Esc or its close button hide it. Under
+    1100 px it is hidden until opened.
   - **The inbox**: "N points waiting", every point `adorno-learn` noted and `/adorno-profile-learn` has not decided,
     with one chip per kind to narrow the cards. The ready ones come first; 20 compact cards are drawn, then a
     "Show N more" button for the rest (a chip narrows before that cut). A card shows the point's key, where it would land (`kind → target`),
@@ -222,7 +246,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
     that copies it. A point is validated in `/adorno-profile-learn`, never here.
     Each card also takes a choice: `accept`, `reject`, `later` or `rephrase` (a note is required on `rephrase`,
     optional on `reject` and `later`, none on `accept`).
-  - **Rule health**: the tally (rules, how many cited) and, while some counted runs recorded no citation, a "measure
+  - **Rule health** (its tab): the tally (rules, how many cited) and, while some counted runs recorded no citation, a "measure
     still filling" box: for most rules, "never cited" then means "not measured yet". One square per rule, grouped by
     profile file, in three states: cited, loaded but not cited, not loaded. A square opens the rule's side panel.
   - **Most cited**: the rules, most cited first, each with how many runs and agents cited it, how many loaded it (its
@@ -245,7 +269,8 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
     grammar and what the command does with each line: `src/workflows/profile/learn.md`, "Decisions block"). A rule
     flagged "never cited" is never proposed for removal by this; `obsolete` is the owner's own call.
   With no profile found, the page says so.
-- **Raw log**: the same events, one per row, for a screen reader or a narrow window; it shows the first run only.
+- **Raw log**: the same events, one per row, for a screen reader or a narrow window; it shows the first run only. Below
+  720 px every screen fits the width, with touch targets of at least 44 px.
 
 | Key | Does |
 | --- | --- |
@@ -267,6 +292,11 @@ nothing animates: Space advances one event, from the start when the run is at it
 
 The server is read-only and listens on `127.0.0.1` only. It serves a run's files from its journal folder, and from
 the run's own folder only when that is an `.agent-run/` folder; never a transcript: the viewer shows its path, to copy.
+
+`GET /api/runs` and `GET /api/runs/<id>` both carry two read-only keys: `branch`, the branch the run's last
+`owner/repo@branch` GitHub event names (the ones `git-push` and `pr-push` record), and `usd`, the run's cost as
+`run-usage report` prices it from its `usage.json`. Each is `null` when the journal or the usage file does not hold
+it, never 0; the sum of the `usd` equals what `GET /api/usage` reports.
 
 `GET /api/runs/<id>` carries what the lanes draw: each lane's `group` and, for an agent, the `facts` its journal records;
 each step's `source` (`journal` when marked, `derived` otherwise); the run's `pr` and `guard_denied`.
@@ -310,7 +340,8 @@ journal of an open run. By hand: remove `events.jsonl`, `enriched.jsonl` and `en
 - Not recorded: an agent's tier (the hooks give the model it resolved to, not the tier it was declared with), a
   consult between agents, and a handoff through a file. An agent's written files are not recorded as such: the viewer
   derives them from its Write, Edit and NotebookEdit calls.
-- The viewer's colours are `viewer/tokens.css`'s: a dark soft tool theme by default, a light one on demand, the
-  adorno icon's orange as its one accent; its fonts fall back to the
-  system's until Inter and JetBrains Mono are added next to `viewer/tokens.css`, the one file to change.
-- The theme switch needs the browser's local storage: where it is blocked the page stays dark and the switch does nothing.
+- The viewer's colours, type scale and measures are `viewer/tokens.css`'s: three modes (system, light, dark), dark by
+  default. Its values are those of the design system of n8n-io/werk, pinned at commit `210d832` (Apache-2.0) with no
+  automatic sync; Inter is served locally from `viewer/fonts/`, so the page asks nothing of the network. The
+  attributions (that design system, the Lucide icons, Inter) are in `viewer/THIRD_PARTY_NOTICES.md`.
+- The theme menu needs the browser's local storage: where it is blocked the page stays dark and the menu does nothing.
