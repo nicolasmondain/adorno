@@ -156,6 +156,7 @@
   --focus: var(--color-focus-ring);   /* the focus ring: 8:1 on the dark canvas */
   --edge: var(--color-muted-soft);    /* a control's edge (WCAG 1.4.11): --color-input-border gives 1.9:1 */
   --attention-mark: var(--color-primary);   /* the pink marks of attention: the playhead, the current step, the rail's dot */
+  --mark-halo: var(--color-surface);   /* around a pink mark of the lanes, the card's own fill: no pink gives 3:1 on both the light card and a delegation's bar */
   --ink-hover: color-mix(in srgb, var(--color-ink) 85%, transparent);   /* the default button, hovered */
   --input-fill: color-mix(in srgb, var(--color-input-border) 30%, transparent);   /* an input, an outline button */
   --outline-fill: var(--input-fill);

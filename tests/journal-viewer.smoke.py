@@ -16,6 +16,7 @@ Exit: 0 every check passed, 1 a check failed, 77 no browser to run them in (test
 The one place where the Playwright and axe versions are pinned; the test runs it with `uv run --offline`, so nothing is
 downloaded behind your back.
 """
+import base64
 import json
 import os
 import re
@@ -2753,6 +2754,8 @@ def main(argv):
               "a bar edged and labelled in CanvasText",
               bands and labels and edged and set(bands) == {system[0]} and set(labels) == {system[1]} and {tuple(e) for e in edged} == {tuple(system)},
               f"{system} {bands} {labels} {edged[:2]}")
+        halos = contrast.locator(".diagram .halo").evaluate_all("(hs) => hs.map((h) => getComputedStyle(h).stroke)")
+        check("... and the halo of the pink marks is the forced Canvas too", len(halos) > 2 and set(halos) == {system[0]}, f"{system[0]} {set(halos)}")
         contrast.evaluate("document.activeElement && document.activeElement.blur()")
         selected = contrast.locator('#tab-strip [role=tab][aria-selected="true"]')
         check("in forced colours, the selected view tab keeps a mark",
@@ -3327,7 +3330,7 @@ def main(argv):
 
         print("the pink marks: 3:1 on what they are drawn over, in dark and in light (WCAG 1.4.11, spec criterion 36)")
         for mode in ("dark", "light"):
-            marks = browser.new_context(timezone_id=zone, viewport={"width": 1280, "height": 800})
+            marks = browser.new_context(timezone_id=zone, viewport={"width": 1280, "height": 800}, device_scale_factor=4)
             if mode == "light":
                 marks.add_init_script("localStorage.setItem('adorno-viewer-theme', 'light')")
             p = watch(marks.new_page())
@@ -3355,6 +3358,59 @@ def main(argv):
             got = {name: round(ratio(*pair), 2) if pair else None for name, pair in painted[1].items()}
             check(f"{mode}: the playhead, the last round, a guard's (or checkpoint's, answer's) shaft and tip, a checkpoint, the current mark and the rail's dot pass 3:1",
                   painted[0] == mode and all(v is not None and v >= 3 for v in got.values()), f"drawn in {painted[0]}; {got}")
+            # over a delegation's bar: one bar stretched under the whole drawing, the labels, the gaps and the other
+            # marks hidden, then each part as the browser paints it, 4 device px for one: its colour against what
+            # touches it (the pixels 3 device px away from it; a colour counts from a tenth of them), read from a
+            # screenshot decoded on a blank page
+            over, reader = {}, marks.new_page()
+            # [name, selector, the property that paints it, where it is read in its box: its middle, the playhead in the
+            # ruler, the round on its top edge]
+            middle = [0.5, 0, 0.5, 0]
+            for name, sel, prop, at in (("playhead", ".playhead", "stroke", [0.5, 0, 0, 8]), ("last round", ".round.last", "stroke", [0.5, 0, 0, 0]),
+                                        ("arrow shaft", ":is(.t-guard, .t-checkpoint, .t-answer):not(.refused) .shaft", "stroke", middle),
+                                        ("arrow tip", ":is(.t-checkpoint, .t-answer) .tip", "fill", middle), ("checkpoint disc", ".disc", "fill", middle),
+                                        ("current mark", ".mark .tool", "stroke", middle)):
+                spot = p.evaluate("""async ([sel, prop, at, current]) => {
+                    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+                    const find = () => document.querySelector(`.diagram ${sel}`);
+                    if (!find()) return null;
+                    find().scrollIntoView({ block: 'center', inline: 'center' });
+                    await frame();   // the scroll draws the marks again
+                    const bar = document.querySelector('.diagram .delegation');
+                    for (const [k, v] of Object.entries({ x: 0, y: 0, width: 100000, height: 100000 })) bar.querySelector('.agent-bar').setAttribute(k, v);
+                    bar.parentNode.append(bar);   // over the lanes' rules and lifelines
+                    const e = find();
+                    for (const other of document.querySelectorAll('.diagram :is(.gaps, .labels, .round-label, .round:not(.last), .mark)')) {
+                        other.style.visibility = other.contains(e) ? '' : 'hidden'; }
+                    if (current) e.closest('.mark').classList.add('current');
+                    await new Promise((done) => setTimeout(done, 400));   // the marks' fade and the shafts' draw-in (viewer.css)
+                    const x = document.createElement('canvas').getContext('2d');
+                    x.canvas.width = x.canvas.height = 1; x.fillStyle = getComputedStyle(e)[prop]; x.fillRect(0, 0, 1, 1);
+                    const r = e.getBoundingClientRect();
+                    return { rgb: [...x.getImageData(0, 0, 1, 1).data.slice(0, 3)], x: r.left + at[0] * r.width + at[1], y: r.top + at[2] * r.height + at[3] }; }""",
+                                  [sel, prop, at, name == "current mark"])
+                if not spot:
+                    over[name] = None
+                    continue
+                p.mouse.move(0, 0)
+                shot_png = p.screenshot(clip={"x": spot["x"] - 7, "y": spot["y"] - 7, "width": 14, "height": 14})
+                near = reader.evaluate("""async ([png, rgb]) => {
+                    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+                    const x = document.createElement('canvas').getContext('2d', { colorSpace: 'srgb' }), w = image.width, h = image.height;
+                    x.canvas.width = w; x.canvas.height = h; x.drawImage(image, 0, 0);
+                    const d = x.getImageData(0, 0, w, h).data;
+                    const mark = (i, j) => i >= 0 && j >= 0 && i < w && j < h && rgb.every((v, k) => Math.abs(d[4 * (j * w + i) + k] - v) <= 2);
+                    const within = (i, j, n) => { for (let a = -n; a <= n; a++) for (let b = -n; b <= n; b++) if (mark(i + a, j + b)) return true; return false; };
+                    const seen = {}; let total = 0;
+                    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+                        if (!within(i, j, 3) || within(i, j, 2)) continue;
+                        const key = [...d.slice(4 * (j * w + i), 4 * (j * w + i) + 3)].join(',');
+                        seen[key] = (seen[key] || 0) + 1; total++; }
+                    return Object.entries(seen).filter(([, n]) => n >= total / 10).map(([key]) => key.split(',').map(Number)); }""",
+                                       [base64.b64encode(shot_png).decode(), spot["rgb"]])
+                over[name] = round(min(ratio(spot["rgb"], c) for c in near), 2) if near else None
+            check(f"{mode}: ... and 3:1 too against what touches them where they cross a delegation's bar",
+                  all(v is not None and v >= 3 for v in over.values()), str(over))
             marks.close()
 
         print("accessibility: axe on every screen, in dark and in light (spec criterion 36)")

@@ -9,6 +9,7 @@ const RAIL = 26;  // px, the phase rail above the ruler: the run's marked steps,
 const RULER = 24; // px above the lanes: the steps of the plan, the labels of the gaps
 const GROUP_H = 20; // px, the row that names a group of lanes
 const PAD = 12;   // px left and right of the drawing
+const PINK = new Set(["guard", "checkpoint", "answer"]);   // the arrows drawn in the attention colour (viewer.css › .halo)
 
 export class Diagram {
   // onSelect(indices, lane): the events of the mark the reader clicked, or the first event of a delegation and its lane
@@ -35,8 +36,8 @@ export class Diagram {
     const derived = run.steps.some((s) => s.source === "derived");
     this.rail = this.phases.length ? el("div", { class: `rail${derived ? " derived" : ""}`, role: "group", "aria-label": "Phases" }, ...this.phases) : null;
     this.layers = Object.fromEntries(["bands", "lanes", "gaps", "rounds", "marks", "labels"].map((name) => [name, svg("g", { class: name })]));
-    this.playhead = svg("line", { class: "playhead", y1: 0 });
-    this.canvas = svg("svg", { class: "canvas", "aria-hidden": "true" }, ...Object.values(this.layers), this.playhead);
+    this.playhead = [svg("line", { class: "halo", y1: 0 }), svg("line", { class: "playhead", y1: 0 })];   // its halo under it
+    this.canvas = svg("svg", { class: "canvas", "aria-hidden": "true" }, ...Object.values(this.layers), ...this.playhead);
     this.scroll = el("div", {
       class: "scroll", tabindex: "0", role: "group",
       "aria-label": `Sequence diagram of ${run.workflow || run.id}. Arrow keys step through its events; L shows them as a text log.`,
@@ -142,7 +143,7 @@ export class Diagram {
     this.height = y;
     this.canvas.setAttribute("width", width);
     this.canvas.setAttribute("height", y);
-    this.playhead.setAttribute("y2", y);
+    for (const line of this.playhead) line.setAttribute("y2", y);
 
     // the ruler's labels, steps then gaps, as [start, end] in px: a gap label that would cross one is left out
     const taken = [];
@@ -178,10 +179,13 @@ export class Diagram {
       const top = Math.min(...lanes.map((id) => this.top[id]));
       const bottom = Math.max(...lanes.map((id) => 2 * this.mid[id] - this.top[id]));
       const x0 = this.x(uOf(run, round.start));
+      const box = { x: x0, y: top + 2, width: Math.max(2, this.x(uOf(run, round.end)) - x0), height: bottom - top - 4 };
+      const last = round.round >= round.cap;   // drawn in the attention colour, over its halo
       return [
-        svg("rect", { class: `round${round.round >= round.cap ? " last" : ""}`, x: x0, y: top + 2, width: Math.max(2, this.x(uOf(run, round.end)) - x0), height: bottom - top - 4 }),
+        last ? svg("rect", { class: "halo", ...box }) : null,
+        svg("rect", { class: `round${last ? " last" : ""}`, ...box }),
         svg("text", { class: "round-label", x: x0 + 4, y: top - 3, text: `round ${round.round} / ${round.cap}` }),
-      ];
+      ].filter(Boolean);
     }));
   }
 
@@ -246,8 +250,10 @@ export class Diagram {
     if (mark.kind === "arrow") {
       const y2 = this.mid[mark.to];
       const dir = y2 > y1 ? 1 : -1;
+      const line = { x1: x, x2: x, y1, y2: y2 - dir * 6 };
+      if (PINK.has(mark.type)) shapes.push(svg("line", { class: "halo", ...line }));
       shapes.push(
-        svg("line", { class: "shaft", x1: x, x2: x, y1, y2: y2 - dir * 6, pathLength: 1 }),
+        svg("line", { class: "shaft", ...line, pathLength: 1 }),
         svg("polygon", { class: "tip", points: `${x},${y2} ${x - 4},${y2 - dir * 7} ${x + 4},${y2 - dir * 7}` }));
       if (mark.type === "checkpoint") shapes.push(svg("circle", { class: "disc", cx: x, cy: y2, r: 5 }));
       if (mark.type === "guard") {
@@ -280,8 +286,10 @@ export class Diagram {
   paint() {
     const { run } = this;
     const x = this.x(this.u);
-    this.playhead.setAttribute("x1", x);
-    this.playhead.setAttribute("x2", x);
+    for (const line of this.playhead) {
+      line.setAttribute("x1", x);
+      line.setAttribute("x2", x);
+    }
     for (const mark of this.marks) {
       mark.node.classList.toggle("drawn", mark.events[0] <= this.current);
       mark.node.classList.toggle("current", mark.events.includes(this.current));
