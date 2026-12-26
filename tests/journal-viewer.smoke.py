@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["playwright==1.64.0"]
+# dependencies = ["playwright==1.64.0", "axe-playwright-python==0.1.10"]
 # ///
 """Browser smoke test of the journal viewer (viewer/), driven by the keyboard, against a running `kit serve`.
 
@@ -12,7 +12,7 @@ Six more screenshots go next to the first: the home as viewer-home.png (dark, th
 viewer-home-light.png, the text log with a focused row as viewer-log-focus.png, the lanes at 320 px as viewer-lanes-320.png,
 the memory with a triage draft as viewer-memory-triage.png, its decisions block ready to copy as viewer-memory-decisions.png.
 Exit: 0 every check passed, 1 a check failed, 77 no browser to run them in (tests/journal-viewer.test.sh says so).
-The one place where the Playwright version is pinned; the test runs it with `uv run --offline`, so nothing is
+The one place where the Playwright and axe versions are pinned; the test runs it with `uv run --offline`, so nothing is
 downloaded behind your back.
 """
 import json
@@ -1802,7 +1802,8 @@ def main(argv):
               and pair_of() == [[f"Inbox · {len(m_items)}", "true", True], [f"Rules · {len(memory['rules'])}", "false", True]], str(pair_of()))
         side_files = page.locator("#side-for-memory .side-file").evaluate_all("""(bs) => bs.map((b) => [b.dataset.file,
             b.querySelector('.side-time').textContent, [...b.querySelectorAll('.health-strip > i')].map((i) => i.className),
-            b.getAttribute('aria-label'), b.getAttribute('aria-pressed'), b.querySelector('.health-strip').getAttribute('aria-hidden')])""")
+            b.querySelector('.side-label').textContent + b.querySelector('.sr').textContent, b.getAttribute('aria-pressed'),
+            b.querySelector('.health-strip').getAttribute('aria-hidden')])""")
         check("... 'Profile files': each profile file with its rule count and a strip of one cell per rule in its state, said in the button's name",
               side_files == [[f, str(len(of)), [m_state(r) for r in of],
                               f"{f}, {len(of)} rule{'' if len(of) == 1 else 's'}, {sum(1 for r in of if r['cited']['count'])} cited", "false", "true"]
@@ -3200,6 +3201,78 @@ def main(argv):
         check("any other stored value gives the dark mode, Dark checked in the menu",
               mode() == ["dark", "dark", False] and page_is(colours(), "dark") and checked() == ["dark"], f'{mode()} {colours()["css"]}')
 
+        print("accessibility: axe on every screen, in dark and in light (spec criterion 36)")
+
+        def lanes_inspector(p):
+            p.goto(f"{base}/#run={run_id}&view=lanes")
+            bar = p.locator(".diagram .delegation").first
+            bar.click(position=bare(bar))
+            p.wait_for_selector("#panel:not([hidden]) .panel-header")
+
+        def picker(p):
+            p.goto(f"{base}/#run={run_id}")
+            p.wait_for_selector("#story .story-phase")
+            p.click("#rail-compare")
+            p.wait_for_selector("#picker:not([hidden])")
+
+        def inbox_draft(p):
+            p.goto(base + "/#memory")
+            p.wait_for_selector("#memory li.point")
+            if p.locator("#panel").is_hidden():
+                p.click("#panel-toggle")
+            p.wait_for_selector("#panel:not([hidden]) .decide-bar")
+
+        def rule_panel(p):
+            inbox_draft(p)
+            p.click("#tab-rules")
+            p.locator("#memory button.sq").first.click()
+            p.wait_for_selector("#rule-panel:not([hidden])")
+
+        def phone_home(p, then=None):
+            p.goto(base + "/")
+            p.wait_for_selector("#runs tr[data-run]")
+            if then:
+                p.click(then[0])
+                p.wait_for_selector(then[1])
+
+        def shown(route, drawn):
+            def go(p):
+                p.goto(base + route)
+                p.wait_for_selector(drawn)
+            return go
+
+        screens = [("the home", 1280, shown("/", "#runs .day")),
+                   ("Story", 1280, shown(f"/#run={run_id}", "#story .story-phase")),
+                   ("Lanes, a delegation in the inspector", 1280, lanes_inspector),
+                   ("the raw log", 1280, shown(f"/#run={run_id}&view=log", "#log li")),
+                   ("Compare's picker", 1280, picker),
+                   ("Compare, two runs", 1280, shown(f"/#run={run_id}&b={other_id}", ".delta tbody tr")),
+                   ("the memory's Inbox, the draft docked", 1280, inbox_draft),
+                   ("Rule health, a rule's panel open", 1280, rule_panel),
+                   ("390 px: the top bar and the bottom tabs", 390, phone_home),
+                   ("390 px: Needs you", 390, lambda p: phone_home(p, ("#mob-needs", "#needs-title"))),
+                   ("390 px: the drawer open", 390, lambda p: phone_home(p, ("#menu-open", "#sidebar:not([hidden])"))),
+                   ("390 px: the memory", 390, shown("/#memory", "#memory li.point"))]
+        for mode in ("dark", "light"):
+            seen = browser.new_context(timezone_id=zone)
+            if mode == "light":   # what the theme menu stores (viewer/theme.js); nothing stored is dark
+                seen.add_init_script("localStorage.setItem('adorno-viewer-theme', 'light')")
+            for name, width, reach in screens:
+                p = watch(seen.new_page())
+                p.set_viewport_size({"width": width, "height": 800})
+                reach(p)
+                p.mouse.move(0, 0)
+                drawn_in = p.evaluate("document.documentElement.dataset.colorMode")
+                found = axe_violations(p)
+                check(f"axe: no violation on {name}, {mode}", drawn_in == mode and not found,
+                      f"drawn in {drawn_in}; " + "\n       ".join(found[:12]))
+                if name == "the home" and mode == "dark":   # the check sees a violation when there is one
+                    p.evaluate("document.body.append(Object.assign(document.createElement('button'), { className: 'axe-probe' }))")
+                    check("... and axe names a violation put in the page (a button without a name)",
+                          any(f.startswith("button-name .axe-probe") for f in axe_violations(p)))
+                p.close()
+            seen.close()
+
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))
         check("nothing was asked from another origin", not elsewhere, "; ".join(elsewhere[:3]))
@@ -3224,6 +3297,15 @@ def bare(bar):
         for (let x = 4; x < r.width - 2; x += 2) for (const y of [4, r.height - 4])
           if (document.elementFromPoint(r.left + x, r.top + y) === rect) return { x, y };
         return null; }""")
+
+
+def axe_violations(page):
+    """What axe-core (axe-playwright-python, pinned above; every rule axe runs by default) finds in the page as drawn,
+    one line per element: "rule-id selector: what failed", the measured values included (a contrast's ratio and colours)."""
+    from axe_playwright_python.sync_playwright import Axe
+    found = Axe().run(page).response["violations"]
+    return [f'{v["id"]} {" ".join(map(str, n["target"]))}: {" ".join(n.get("failureSummary", "").split())}'
+            for v in found for n in v["nodes"]]
 
 
 def in_viewport(locator):
