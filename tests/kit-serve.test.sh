@@ -30,6 +30,8 @@ get() {
 }
 status() { get "$2" "${@:3}"; if [ "$code" = "$1" ]; then ok "$1 · $2"; else ko "$1 · $2" "got $code: $(head -c 200 <<<"$out")"; fi; }
 header() { grep -i "^$1:" "$TMP/head" | tr -d '\r' | sed 's/^[^:]*: *//'; }
+# the content policy every answer carries, word for word (bin/kit_serve.py › CSP): loosened, it fails here
+CSP="default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 # wait_url FILE — the URL a server printed when it started listening
 wait_url() {
   local tries=0
@@ -365,7 +367,7 @@ for verb in POST PUT DELETE PATCH OPTIONS; do
 done
 get /api/runs -H "Origin: http://evil.test"
 [ -z "$(header access-control-allow-origin)" ] && ok "no CORS header, whoever asks" || ko "CORS header sent"
-[ "$(header cache-control)" = "no-store" ] && [ "$(header referrer-policy)" = "no-referrer" ] && header content-security-policy | grep -q "default-src 'self'" \
+[ "$(header cache-control)" = "no-store" ] && [ "$(header referrer-policy)" = "no-referrer" ] && [ "$(header content-security-policy)" = "$CSP" ] \
   && ok "nothing is cached, nothing leaks through a referrer, nothing loads from elsewhere" || ko "response headers"
 got="$(curl -s --head -o /dev/null -w '%{http_code} %{size_download}' "$URL/api/runs")"
 [ "$got" = "200 0" ] && ok "HEAD answers without a body" || ko "HEAD" "$got"
@@ -381,7 +383,7 @@ ln -s "$TMP/elsewhere/secret.md" "$TMP/viewer/linked.txt"
 python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import kit_serve; sys.exit(kit_serve.serve(0, sys.argv[2], sys.argv[3]))' \
   "$ROOT/bin" "$RUNS" "$TMP/viewer" >"$TMP/url2" 2>"$TMP/serve2.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url2")"
-status 200 /; [ "$(header content-type)" = "text/html; charset=utf-8" ] && header content-security-policy | grep -q "default-src 'self'" \
+status 200 /; [ "$(header content-type)" = "text/html; charset=utf-8" ] && [ "$(header content-security-policy)" = "$CSP" ] \
   && ok "the page, with a policy that loads nothing from elsewhere" || ko "index headers"
 status 200 /index.html
 status 200 /a.css; [ "$(header content-type)" = "text/css; charset=utf-8" ] && ok "css" || ko "css type"
@@ -547,7 +549,7 @@ status 403 /api/skills -H "Host: evil.test"
 status 405 /api/skills -X POST
 get "/api/memory?q=zq-probe"
 [ "$code" = 200 ] && ! grep -q "zq-probe" "$TMP/body" && [ "$(header cache-control)" = "no-store" ] && [ "$(header x-content-type-options)" = "nosniff" ] \
-  && header content-security-policy | grep -q "default-src 'self'" && ok "the usual headers, and nothing asked is echoed" || ko "memory headers"
+  && [ "$(header content-security-policy)" = "$CSP" ] && ok "the usual headers, and nothing asked is echoed" || ko "memory headers"
 written="$(find "$MH" "$MEMFIX" "$MM" -newer "$TMP/stamp-memory")"
 [ -z "$written" ] && ok "it wrote nothing: runs, candidates, profile, memory" || ko "the server wrote" "$written"
 M3="memory-20260301T090000-4002-1"
