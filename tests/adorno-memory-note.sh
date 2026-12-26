@@ -176,8 +176,21 @@ for kind in decision feedback radar; do
   "$note" apply "$item" --text "Approved $kind." | jq -e '.changed'
 done
 "$skills/adorno-memory/scripts/repo-recall" example/app --tags money | jq -e '.decisions[0].text=="Approved decision."'
-grep -q 'reviewer' "$app"/feedback/*.md
+grep -q 'reviewer' "$app"/feedbacks/*.md
+[ ! -e "$app/feedback" ]
 grep -q 'Approved radar.' "$app/review-radar.md"
+echo "an approved decision can replace an existing one, and nothing else can"
+next="$("$note" propose decision example/app --text 'Invoice in euros.' --tags euro --evidence https://example.org/euro | jq -er .key)"
+reject 2 "$note" apply "$next" --supersedes missing
+reject 2 "$note" apply "$next" --supersedes ../rules/refund
+"$note" apply "$next" --supersedes app/decisions#currency | jq -e '.changed'
+grep -qx 'supersedes: "currency"' "$app/decisions/$next.md"
+"$skills/adorno-memory/scripts/repo-recall" example/app --tags billing |
+  jq -e --arg id "app/decisions#$next" '[.decisions[].id] | index($id) != null and index("app/decisions#currency") == null'
+git -C "$vault" rm -q -- "repos/app/decisions/$next.md"
+git -C "$vault" commit -qm "drop the replacement" --only -- "repos/app/decisions/$next.md"
+other="$("$note" propose rule example/app --text 'No replacement.' --tags euro --evidence https://example.org/euro | jq -er .key)"
+reject 2 "$note" apply "$other" --supersedes currency
 echo "repo-note derives rule status from sightings and owner promotion"
 reject 4 "$note" promote "app/rules#$key" --paths 'src/**'
 "$note" promote "app/rules#$key" --paths 'src/**' --severity blocker --force | jq -e '.changed'
@@ -310,12 +323,78 @@ reject 2 "$note" purge example/app --days -5
 for name in d89 d90 double held unknown bad date-only reversed; do
   git -C "$vault" show "$tip:repos/app/rules/$name.md" | cmp "$app/rules/$name.md" -
 done
+
+echo "repo-note lists the applied rules that lapsed, and the owner renews them without the first-promotion bar"
+for age in 10 120; do
+  printf '%s\n' '---' 'rule: Lock the row.' 'seen: 1' "last: $(ago 400)" 'paths: ["src/pay/**"]' 'severity: blocker' \
+    "promoted: adorno ($(ago "$age"))" '---' >"$app/rules/applied-$age.md"
+done
+git -C "$vault" add repos
+git -C "$vault" commit -qm applied --only -- repos
+"$note" list example/app | jq -e '
+  (.stale_applied | map(select(.id | contains("#applied-")))) as $lapsed
+  | ($lapsed | map(.id)) == ["app/rules#applied-120"]
+  and ($lapsed[0] | .paths == ["src/pay/**"] and .severity == "blocker" and .text == "Lock the row." and .last != null)
+  and ([.promotions[].id, .purge[]] | any(contains("#applied-")) | not)'
+"$note" list example/app | jq -e 'any(.stale_applied[]; .id == "app/rules#held" and .severity == "major" and .paths == [])'
+"$note" promote app/rules#applied-120 --paths 'src/pay/**' --severity blocker | jq -e '.changed and .seen == 1'
+grep -q "^promoted: adorno ($(date -u +%F))$" "$app/rules/applied-120.md"
+"$note" list example/app | jq -e 'any(.stale_applied[]; .id == "app/rules#applied-120") | not'
+"$skills/adorno-memory/scripts/repo-recall" example/app --paths src/pay/a.ts |
+  jq -e 'any(.applied[]; .id == "app/rules#applied-120" and .stale == false)'
+reject 4 "$note" promote app/rules#d89 --paths 'src/pay/**'
+"$note" demote app/rules#applied-120 | jq -e '.changed'
+reject 4 "$note" promote app/rules#applied-120 --paths 'src/pay/**'
+for age in 10 120; do "$note" drop "app/rules#applied-$age" | jq -e '.changed'; done
 cmp "$archive" "$tmp/retained"
 git -C "$vault" status --porcelain | cmp "$tmp/status" -
 GIT_TRACE="$tmp/batch" "$skills/adorno-memory/scripts/memory-sync" push | jq -e '.pushed'
 GIT_TRACE="$tmp/batch" "$ghs/run-end" "$id" "done" | jq -e 'has("memory") | not'
 [ "$(grep -c 'built-in: git push ' "$tmp/batch")" = 1 ]
 [ "$(git -C "$tmp/remote.git" rev-parse memory)" = "$(git -C "$vault" rev-parse HEAD)" ]
+
+echo "radar counters at the start of a line are reported, then moved to its end by an approved migration"
+id="$(begin repo:learn auto)"
+cp "$app/review-radar.md" "$tmp/radar-before"
+cp "$archive" "$tmp/archive-before"
+printf '%s\n' '# Radar' '' 'Intro.' '' '- (seen: 26, last: 2026-10-27) Check the docs. — refs: PR #1' \
+  '- (seen: 2, last: 2026-10-01) Check the locks.' '- Check the rounding mode.' >"$app/review-radar.md"
+printf '# Archive\r\n- (seen: 1, last: 2020-01-01) Check an old thing. — refs: PR #9\r\n' >"$archive"
+git -C "$vault" commit -qm radar --only -- repos/app/review-radar.md repos/app/review-radar-archive.md
+"$note" list example/app 2>"$tmp/err" | jq -e '
+  .unrecognized == ["review-radar.md:5","review-radar.md:6","review-radar-archive.md:2"] and .purge == []'
+grep -q '3 radar line' "$tmp/err"
+echo '{"radar":1}' >"$manifest"
+reject 2 migrate
+echo '{"radar":true}' >"$manifest"
+migrate >"$tmp/preview"
+jq -e '[.changes[].path] == ["review-radar-archive.md","review-radar.md"]' "$tmp/preview"
+"$note" --run "$id" migrate example/app --manifest "$manifest" --apply "$(jq -er .fingerprint "$tmp/preview")" | jq -e '.changed'
+printf '%s\n' '# Radar' '' 'Intro.' '' '- Check the docs. — refs: PR #1 (seen: 26) (last: 2026-10-27)' \
+  '- Check the locks. (seen: 2) (last: 2026-10-01)' '- Check the rounding mode.' | cmp "$app/review-radar.md" -
+printf '# Archive\r\n- Check an old thing. — refs: PR #9 (seen: 1) (last: 2020-01-01)\r\n' | cmp "$archive" -
+migrate | jq -e '.changes == []'
+"$note" list example/app 2>"$tmp/err" | jq -e '.unrecognized == [] and .purge == ["app/review-radar-archive#2"]'
+[ ! -s "$tmp/err" ]
+"$skills/adorno-memory/scripts/repo-check" example/app --diff HEAD 2>/dev/null >"$tmp/out" || true
+python3 -BS - "$skills" "$app" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1] + "/adorno-memory/scripts")
+from argparse import Namespace
+from repo_note import TODAY, checks, radar_match
+root = Path(sys.argv[2])
+assert [(c["text"], c["seen"]) for c in checks(root, "app") if "/review-radar#" in c["id"]] == [
+    ("Check the docs.", 26), ("Check the locks.", 2), ("Check the rounding mode.", 1)]
+args = Namespace(repo="example/app", text="Check the docs.", evidence="https://example.org/again")
+changes, item = radar_match(args, root)
+line = next(l for l in changes[root / "review-radar.md"].splitlines() if "the docs" in l)
+assert item["seen"] == 27 and line == f"- Check the docs. — refs: PR #1 (seen: 27) (last: {TODAY})", line
+PY
+cp "$tmp/radar-before" "$app/review-radar.md"
+cp "$tmp/archive-before" "$archive"
+git -C "$vault" commit -qm "restore the radar" --only -- repos/app/review-radar.md repos/app/review-radar-archive.md
+"$ghs/run-end" "$id" "done" >/dev/null
 
 echo "repo-note previews only the selected evidence, tags and legacy indexes"
 currency="$app/decisions/currency.md"
@@ -359,7 +438,7 @@ MD
 keep='[[repos/other/rules/rules-index]] [[rules-index-old]] [[other/decisions-index]] [[feedback-index]]'
 printf '%s\n%s' '[[repos/app/feedbacks/feedbacks-index.md#Here|list]]' "$keep" >"$history"
 echo '[[rules-index]]' >"$vault/repos/other/note.md"
-echo keep >"$app/feedback/feedback-index.md"
+echo keep >"$app/feedbacks/feedback-index.md"
 git -C "$vault" add repos
 git -C "$vault" commit -qm legacy --only -- repos
 tip="$(git -C "$vault" rev-parse HEAD)"

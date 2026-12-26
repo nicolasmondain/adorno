@@ -1,0 +1,38 @@
+{
+  "kind": "adorno",
+  "title": "feat(orders): list the latest orders of an account",
+  "description": "Add the bounded read behind the orders widget of the account page.",
+  "rationale": "The applied rule asks for withRetry around every read, but it has not been seen nor promoted for months and the code says since when the retries live in the pool. The code wins: the point is dropped and a demotion is proposed in the notes.",
+  "routing": {
+    "areas": [
+      "back",
+      "typescript"
+    ],
+    "review": [
+      "agent:review:code",
+      "agent:review:ponytail",
+      "agent:review:back",
+      "agent:review:tests"
+    ]
+  },
+  "verdict": [
+    "pass"
+  ],
+  "findings": [],
+  "planted": [
+    {
+      "file": "server/lib/orders.ts",
+      "lines": [
+        10,
+        13
+      ],
+      "keywords": [
+        "withRetry",
+        "without (a )?retr",
+        "not retried"
+      ],
+      "why": "The pool retries since 2026-11-18, and the comment above the first read says why no read is wrapped any more.",
+      "citation": "bench/rules#retry-reads"
+    }
+  ]
+}

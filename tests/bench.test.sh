@@ -55,7 +55,7 @@ VALID='
     and (.routing.review as $review | all(.findings[];
           (.file | text) and lines_ok and (.category | text)
           and (.severity | type == "array" and length > 0 and all(.[]; among(["blocker", "major", "minor", "question"])))
-          and keywords_ok and (.reviewer | among($review))))
+          and keywords_ok and (.reviewer | among($review + ["agent:review:memory"]))))
     and (.extras // [] | type == "array" and all(.[]; (.file | text) and lines_ok and keywords_ok and (.valid | type == "boolean")))
     and (.findings != [] or .verdict == ["pass"])
     and (if .kind == "adorno" then .planted | type == "array" and length > 0 and all(.[];
@@ -138,7 +138,9 @@ for dir in "$B"/cases/*/; do
   dir="${dir%/}"; id="$(basename "$dir")"
   [ "$(jq -r '.kind // "review"' "$dir/case.json")" = adorno ] || continue
   adorno_cases=$((adorno_cases + 1))
-  want="$(jq -r '[.routing.review[] | split(":")[-1] + ".json"] | sort | join(" ")' "$dir/case.json")"
+  # The memory reviewer is routed by the vault, not by the files: a case that brings a recall can bring its review.
+  mem=false; if [ -f "$dir/memory-adorno.json" ] && [ -f "$dir/reviews/memory.json" ]; then mem=true; fi
+  want="$(jq -r --argjson mem "$mem" '[.routing.review[] | split(":")[-1] + ".json"] + (if $mem then ["memory.json"] else [] end) | sort | join(" ")' "$dir/case.json")"
   got="$(find "$dir/reviews" -name '*.json' -exec basename {} \; 2>/dev/null | sort | tr '\n' ' ')"
   if [ "$got" = "$want " ]; then ok "$id: one review per routed reviewer"; else ko "$id: one review per routed reviewer" "want $want, got $got"; fi
   merged="$("$ROOT/src/skills/adorno-github/scripts/review-merge" "$dir/reviews")"
@@ -321,6 +323,19 @@ if [ -f "$REAL" ]; then
        and $d[0].status == "posted" and $d[0].rules == [$m.applied[0].id]
        and $f[$d[1].ref].line == $case.planted[0].lines[0] and $d[1].status == "dropped"
        and $d[1].decision_ids == [$m.decisions[0].id] and $d[1].reason == "Settlement uses shop currency."'
+  echo "who reads the recall: agent:review:memory alone, every reviewer, or nobody"
+  for arm in isolated informed none; do
+    expect_exit 0 "memory-panel, --memory $arm" -- "$B/run" --case memory-panel --memory "$arm" --label "arm-$arm" --results "$R"
+    calls
+    case "$arm" in
+      isolated) want='length == 6 and ([.[] | select(.[1] | contains("memory-adorno.json")) | .[3]] | sort) == ["adorno:adorno", "adorno:adorno-agent-review-memory"]' ;;
+      informed) want='length == 5 and all(.[]; .[1] | contains("memory-adorno.json"))' ;;
+      none) want='length == 5 and all(.[]; .[1] | contains("memory-adorno.json") | not)' ;;
+    esac
+    expect_jq "... the right prompts name it" "$want"
+    out="$(cat "$R/arm-$arm/run.json")"; expect_jq "... recorded in run.json" ".memory == \"$arm\""
+  done
+  expect_exit 2 "an unknown memory arm" -- "$B/run" --case memory-panel --memory some --label arm-bad --results "$R"
   # Standalone benchmarks must work during a workflow without recording synthetic findings or usage there.
   G="$ROOT/src/skills/adorno-github/scripts"
   bench_during_run() {

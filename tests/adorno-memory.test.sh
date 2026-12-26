@@ -42,15 +42,19 @@ PY
 
 snapshot >"$TMP/before"
 "$S/repo-recall" example/app --diff HEAD^ >"$TMP/diff"
-"$S/repo-recall" example/app --paths src/billing/x.ts --for review >"$TMP/paths"
+"$S/repo-recall" example/app --paths src/billing/x.ts >"$TMP/paths"
 cmp "$TMP/diff" "$TMP/paths"
+"$S/repo-recall" example/app --paths src/billing/x.ts --for review |
+  jq -e --slurpfile build "$TMP/diff" --arg dir "$app" '.always == [$dir+"/principles.md"]
+    and del(.always) == ($build[0]|del(.always))'
 jq -e --arg dir "$app" '
   .memory == $dir and .always == [$dir+"/principles.md", $dir+"/architecture.md"]
   and .applied[0].id == "app/rules#amount" and .applied[0].status == "applied"
   and .applied[0].text == "Keep invoice amounts in cents."
   and .confirmed == [{id:"app/rules#refund",file:($dir+"/rules/refund.md"),
     text:"Refund once.\n\nCheck that retrying a refund cannot issue it twice.",status:"confirmed",
-    seen:2,last:"2026-06-05",links:["https://example.org/refunds"]}]
+    seen:2,last:"2026-06-05",links:["https://example.org/refunds"],stale:.confirmed[0].stale,why:{tags:["billing"]}}]
+  and .applied[0].why == {paths:["src/billing/**"]} and .applied[0].stale and .ignored_tags == []
   and .observed == [] and [.decisions[].id] == ["app/decisions#currency"]
   and .revisit_due == .decisions and .bad_notes == 0 and (.truncated|not)' "$TMP/diff"
 "$S/repo-recall" example/shop --tags auth,irrelevant --for plan |
@@ -96,7 +100,7 @@ printf '%s\n' '---' 'rule: Only top level' 'paths: ["src/*.ts"]' '---' >"$app/ru
 "$S/repo-recall" example/app --paths src/billing/x.ts |
   jq -e '(.confirmed|length)==10 and (.observed|length)==5 and (.decisions|length)==5
     and .truncated and .bad_notes == 5 and .confirmed[0].seen == 31
-    and .observed[0].id=="app/rules#o1"
+    and .observed[0].id=="app/rules#o1" and .applied[0].id=="app/rules#amount"
     and [.revisit_due[].id] == ["app/decisions#currency"]'
 "$S/repo-recall" example/app --paths src/file.ts |
   jq -e '[.observed[].id] == ["app/rules#direct"] and .applied == [] and .confirmed == []'
@@ -112,6 +116,70 @@ sed 's/^date:.*/date: 2026-W01-1/' "$app/decisions/currency.md" >"$app/decisions
 "$S/repo-recall" example/app --tags refunds --limit 1 |
   jq -e '.bad_notes == 9 and [.confirmed[].id] == ["app/rules#refund"]'
 echo "ok limits, ranking, matching decisions and malformed notes"
+
+echo "a path first, then the rarest tag, then sightings"
+mkdir -p "$vault/repos/rank/rules" "$vault/repos/rank/decisions"
+rank="$vault/repos/rank"
+today="$(date -u +%F)"
+jq '.repos["example/rank"]={}' "$HOME/.adorno/registry.json" >"$TMP/registry"
+mv "$TMP/registry" "$HOME/.adorno/registry.json"
+rule() {  # NAME SEEN LAST TAGS [FIELD…]
+  local name="$1" seen="$2" last="$3" tags="$4"
+  shift 4
+  printf '%s\n' '---' "rule: $name." "tags: [$tags]" "seen: $seen" "last: $last" "$@" '---' >"$rank/rules/$name.md"
+}
+ago() { jq -nr --argjson days "$1" 'now - $days * 86400 | strftime("%Y-%m-%d")'; }
+rule path 2 "$today" other 'paths: ["src/server/elastic/**"]'
+rule rare 2 "$today" "elastic, server"
+rule common 9 "$today" server
+rule usual 5 "$today" server
+"$S/repo-recall" example/rank --paths src/server/elastic/a.ts | jq -e '
+  [.confirmed[].id] == ["rank/rules#path","rank/rules#rare","rank/rules#common","rank/rules#usual"]
+  and .confirmed[1].why == {tags:["elastic","server"]}'
+
+echo "a folder that covers the repo selects nothing alone, unless it is asked for"
+mkdir -p "$TMP/large/src/server/elastic" "$TMP/large/docs"
+cd "$TMP/large"
+git init -q
+for n in {1..120}; do : >"src/server/f$n.ts"; done
+touch src/server/elastic/a.ts docs/a.md
+git add .
+"$S/repo-recall" example/rank --paths src/server/elastic/a.ts | jq -e '
+  [.confirmed[].id] == ["rank/rules#path","rank/rules#rare"] and .confirmed[1].why == {tags:["elastic"]}
+  and .ignored_tags == ["server"]'
+(cd docs && "$S/repo-recall" example/rank --paths src/server/f1.ts) |
+  jq -e '.confirmed == [] and .ignored_tags == ["server"] and .bad_notes == 0'
+"$S/repo-recall" example/rank --paths src/server/f1.ts --tags server |
+  jq -e '(.confirmed|length) == 3 and .ignored_tags == []'
+
+echo "a rule is stale without a recent sighting or promotion"
+rule fresh 2 "$(ago 90)" age
+rule old 2 "$(ago 91)" age
+rule kept 2 "$(ago 400)" age "promoted: adorno ($(ago 10))"
+rule expired 2 "$(ago 400)" age "promoted: adorno ($(ago 120))"
+printf '%s\n' '---' 'rule: undated.' 'tags: [age]' 'seen: 2' '---' >"$rank/rules/undated.md"
+"$S/repo-recall" example/rank --tags age | jq -e '
+  ([.applied[],.confirmed[]] | map({(.id|sub(".*#";"")):.stale}) | add)
+  == {fresh:false,old:true,kept:false,expired:true,undated:true}'
+
+echo "the decision that replaces another one is returned in its place"
+decision() {  # NAME STATUS TAGS [FIELD…]
+  local name="$1" status="$2" tags="$3"
+  shift 3
+  printf '%s\n' '---' 'date: 2026-01-03' "status: $status" "tags: [$tags]" "$@" '---' "Decision $name." >"$rank/decisions/$name.md"
+}
+decision first accepted queue
+decision second validated broker 'supersedes: first' 'revisit: Next year.'
+decision third accepted stream 'supersedes: second.md'
+decision idea proposed stream 'supersedes: third'
+decision loop-a accepted cycle 'supersedes: loop-b'
+decision loop-b accepted cycle 'supersedes: loop-a'
+"$S/repo-recall" example/rank --tags queue,broker | jq -e '
+  [.decisions[].id] == ["rank/decisions#third"] and .revisit_due == []'
+"$S/repo-recall" example/rank --tags stream | jq -e '[.decisions[].id]|sort == ["rank/decisions#idea","rank/decisions#third"]'
+"$S/repo-recall" example/rank --tags cycle | jq -e '.decisions|length == 2'
+cd "$TMP/work"
+echo "ok specificity, broad folders, stale rules and superseded decisions"
 
 snapshot >"$TMP/before-checks"
 "$S/repo-check" example/app --diff HEAD^ >"$TMP/checks"

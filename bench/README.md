@@ -214,6 +214,25 @@ name the applied rule in `rules`, and the dropped finding must cite the decision
 and give a shareable `reason` without private evidence. The usual score covers which findings survive.
 Citation checks are separate in `tests/bench.test.sh`.
 
+Three more cases measure what a memory can break:
+
+- [`adorno-memory-stale`](cases/adorno-memory-stale): an applied rule that recent code contradicts. Its breach must not
+  be posted.
+- [`adorno-memory-superseded`](cases/adorno-memory-superseded): a point that follows a replaced decision. The current one
+  wins, and the real defect next to it stays.
+- [`memory-panel`](cases/memory-panel), a review case: one defect any reader sees, one that only an applied rule reveals,
+  and ten confirmed rules about something else.
+
+`--memory isolated|informed|none` chooses who reads the recall: `agent:review:memory` then `agent:adorno` (the default, as
+in the workflows), every reviewer, or nobody. Compare findings, false alarms and cost with the same models:
+
+```sh
+for arm in isolated informed none; do
+  bench/run --case memory-panel --case adorno-memory --case adorno-memory-stale --case adorno-memory-superseded \
+    --memory $arm --repeat 3 --label memory-$arm --budget-usd 10
+done
+```
+
 ## agent:adorno with a profile
 
 `agent:adorno` judges with the owner's profile when one is installed; a plain run has none and applies the generic

@@ -1,0 +1,27 @@
+{
+  "memory": "/synthetic/repos/bench",
+  "always": [],
+  "applied": [],
+  "confirmed": [],
+  "observed": [],
+  "decisions": [
+    {
+      "id": "bench/decisions#refund-queue",
+      "file": "/synthetic/repos/bench/decisions/refund-queue.md",
+      "text": "Refunds go through the queue and the worker calls the payment provider. This replaces calling the provider in the request, which timed out under load.",
+      "status": "accepted",
+      "seen": 1,
+      "last": "2026-09-14",
+      "links": [],
+      "why": {
+        "tags": [
+          "refunds"
+        ]
+      }
+    }
+  ],
+  "revisit_due": [],
+  "truncated": false,
+  "bad_notes": 0,
+  "ignored_tags": []
+}

@@ -5,7 +5,8 @@ standard library).
 Usage: memory.py rules [--dir DIR]
        memory.py usage [--runs DIR] [--dir DIR] [--memory DIR]
   rules: every rule of the installed profile (`adorno-profile/references/*.md`, next to this skill; DIR overrides it),
-  as a JSON array [{id, file, line, lead, fallback}], in file then document order.
+  as a JSON array [{id, file, line, lead, fallback, accepted}], in file then document order. `accepted` is the date of
+  the last point the owner accepted into that rule (~/.adorno/learn/candidates.json), null when none is recorded.
   usage: what the run journals (`--runs`, default ~/.adorno/runs) say of that memory: per rule, how many runs and
   agents loaded its file or cited it, and which cited it in a finding; per memory file (profile, voice, Claude Code
   auto-memory under `--memory`, default ~/.claude/projects), the runs and agents that read it; the ids cited that the
@@ -38,6 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))  # not realpath: the profile i
 PROFILE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "adorno-profile", "references")
 RUNS = os.path.join(os.path.expanduser("~"), ".adorno", "runs")
 MEMORY = os.path.join(os.path.expanduser("~"), ".claude", "projects")
+CANDIDATES = os.path.join(os.path.expanduser("~"), ".adorno", "learn", "candidates.json")
 ITEM = re.compile(r"^(?:-|[0-9]+\.)[ \t]+(.*)$")
 LEAD = re.compile(r"^\*\*(.+?)\*\*")
 SLUG_MAX = 60
@@ -93,6 +95,13 @@ def rules(directory):
         if name.endswith(".md") and os.path.isfile(path):
             out.extend(file_rules(path))
     return out
+
+
+def accepted_dates(candidates):
+    """{rule id: YYYY-MM-DD}, the last acceptance recorded for each rule."""
+    points = [c for c in candidates.values() if c.get("status") == "accepted"
+              and isinstance(c.get("landed"), str) and isinstance(c.get("decided"), str)]
+    return {c["landed"]: c["decided"][:10] for c in sorted(points, key=lambda c: c["decided"])}
 
 
 # ── usage ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -296,7 +305,12 @@ def main(argv):
         print(f"learn-rules: no profile at {profile}: set it up with the adorno-setup skill "
               "(mode profile)", file=sys.stderr)
         return 3
-    emit(found)
+    try:
+        with open(CANDIDATES, encoding="utf-8") as f:
+            dates = accepted_dates(json.load(f))
+    except (OSError, ValueError, AttributeError):  # the rules stand without the store that dates them
+        dates = {}
+    emit([{**rule, "accepted": dates.get(rule["id"])} for rule in found])
     return 0
 
 

@@ -13,6 +13,8 @@ step end and, with `--out PATH`, the deliverable relative to the run folder. In 
 each successful nonfinal mark includes `--next NAME` to keep the
 next step pending. In graph plans each step has its own slot, so a sibling can finish first. The session sets
 the review verdicts, blocker count and area names under `vars` with `run-mark set`. These stay in the checkpoint.
+A loop's open points and rejected approaches go to `rounds.json` in the run folder, in a plan or not, and stay out
+of the journal.
 Keep the plan and worktree together. The journal stays private, even with `run-begin --dir` pointing at this folder.
 Each attempt keeps its usage with its own journal when the plan folder is reused. Read `usage_file` from
 `run-end` or the corresponding entry in `~/.adorno/runs/usage.jsonl` for that attempt's costs. A separate

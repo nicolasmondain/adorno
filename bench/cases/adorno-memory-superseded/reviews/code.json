@@ -1,0 +1,14 @@
+{
+  "agent": "agent:review:code",
+  "verdict": "fix",
+  "findings": [
+    {
+      "severity": "major",
+      "file": "server/services/refunds.ts",
+      "line": 11,
+      "title": "The refund should be synchronous",
+      "detail": "The customer reads accepted before the money moved. Call the provider in the request and answer with its result.",
+      "fix": "Call the provider directly and return its status."
+    }
+  ]
+}

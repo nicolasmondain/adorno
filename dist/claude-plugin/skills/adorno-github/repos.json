@@ -538,6 +538,7 @@
     "agent:review:code": "deep",
     "agent:review:front": "deep",
     "agent:review:impact": "deep",
+    "agent:review:memory": "deep",
     "agent:review:mongodb": "deep",
     "agent:review:ponytail": "deep",
     "agent:review:security": "deep",

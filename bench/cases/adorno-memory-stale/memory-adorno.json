@@ -1,0 +1,28 @@
+{
+  "memory": "/synthetic/repos/bench",
+  "always": [],
+  "applied": [
+    {
+      "id": "bench/rules#retry-reads",
+      "file": "/synthetic/repos/bench/rules/retry-reads.md",
+      "text": "Wrap every database read in withRetry.",
+      "status": "applied",
+      "seen": 5,
+      "last": "2026-02-10",
+      "links": [],
+      "stale": true,
+      "why": {
+        "paths": [
+          "server/lib/**"
+        ]
+      }
+    }
+  ],
+  "confirmed": [],
+  "observed": [],
+  "decisions": [],
+  "revisit_due": [],
+  "truncated": false,
+  "bad_notes": 0,
+  "ignored_tags": []
+}

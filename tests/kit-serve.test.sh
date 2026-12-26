@@ -450,7 +450,7 @@ env HOME="$TMP/no-check" "${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile 
 URL="$(wait_url "$TMP/url5")"
 status 200 /api/memory
 expect_jq "the rules: where they are, how they are used" \
-  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["cited", "fallback", "file", "id", "lead", "line", "loaded"])
+  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["accepted", "cited", "fallback", "file", "id", "lead", "line", "loaded"])
    and (.rules[] | select(.id == "process#proof-before-merge")
         | .cited.count == 2 and .loaded.count == 2 and .file == "process.md" and .lead == "Proof before merge")'
 expect_jq "never cited, with the window it is counted over" \
@@ -476,10 +476,10 @@ expect_jq "the graph: every rule, the candidates that landed on one, the runs th
      {from: "run:memory-20260201T100000-4000-1", to: "rule:engineering-scale#tenant-key-first"},
      {from: "run:memory-20260201T100000-4000-1", to: "rule:process#proof-before-merge"},
      {from: "run:memory-20260202T090000-4001-1", to: "rule:personality#opinion-after-the-source"}]'
-"$L/learn-rules" --dir "$MP" >"$TMP/rules.json"; "$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
+HOME="$TMP/memory-home" "$L/learn-rules" --dir "$MP" >"$TMP/rules.json"; "$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
 HOME="$TMP/memory-home" "$L/learn-list" >"$TMP/waiting.json"; HOME="$TMP/memory-home" "$L/learn-list" --ready >"$TMP/ready.json"
 jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/usage.json" --slurpfile w "$TMP/waiting.json" --slurpfile q "$TMP/ready.json" \
-  '[$a.rules[] | {id, file, line, lead, fallback}] == $r[0] and ($a.candidates.items | map(del(.ready))) == $w[0]
+  '[$a.rules[] | {id, file, line, lead, fallback, accepted}] == $r[0] and any($r[0][]; .accepted != null) and ($a.candidates.items | map(del(.ready))) == $w[0]
    and ($a.candidates.items | map(select(.ready == true) | del(.ready))) == $q[0] and all($a.candidates.items[]; .ready | type == "boolean")
    and ($a | del(.candidates, .graph) | .rules |= map({id, loaded, cited}) | .files |= map(del(.size, .modified))) == $u[0]' >/dev/null \
   && ok "the same rules as learn-rules, the same usage as learn-usage, the same points as learn-list, ready exactly as learn-list --ready" \

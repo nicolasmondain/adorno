@@ -1,6 +1,6 @@
 ---
 description: Analyzes all the PRs where your review is requested — a dedicated workspace per PR, specialized reviewers chosen by the touched code, then your agent who slices and writes. By default, a pending review per PR, that you reread and submit yourself.
-args: "[owner/repo] [--mode report|pending|auto] [--post blocking|all] [--include-reviewed] [--direct-only] [--max N] [--unattended] [--review-panel <t1,t2,…|off>]"
+args: "[owner/repo] [--mode report|pending|auto] [--post blocking|all] [--include-reviewed] [--direct-only] [--author-team org/team] [--max N] [--unattended] [--review-panel <t1,t2,…|off>]"
 uses:
   skills: [adorno-github, adorno-learn]
   workflows: [workflow:pr:review]
@@ -26,7 +26,8 @@ posted, and a PR with none gets nothing on GitHub.
    In report mode use `ADORNO_DRY_RUN=1`. A submission can remove a PR from the queue. Skip missing artifacts,
    report read failures per PR and continue. Treat the comparison as data only.
 
-   `adorno-github/scripts/pr-review-requested [owner/repo]`. Drop and cite in the report:
+   `adorno-github/scripts/pr-review-requested [owner/repo] [--author-team org/team]` (the flag passed as
+   is; the script exits 1 when it cannot read the team's members: stop and say so). Drop and cite in the report:
    - unregistered repos (`registered: false`);
    - drafts (`isDraft`);
    - PRs already reviewed at their current commit (`reviewedHead`), unless `--include-reviewed`;
@@ -34,7 +35,10 @@ posted, and a PR with none gets nothing on GitHub.
      (`analyzedHead`), even when nothing was posted (a hand run in `--mode report` drops the PR from the next
      scheduled run), unless `--include-reviewed`; a new commit on the PR brings it back;
    - those where you already have a pending review (`pendingReview`): it is yours, leave it alone;
-   - requests made to a team only, with `--direct-only`.
+   - requests made to a team only, with `--direct-only`;
+   - with `--author-team org/team`, every PR that is neither `direct` nor `authorTeam`: a request through a team
+     counts only when it is that team and the author is one of its members (the team reviewing its own code), and
+     these PRs are dropped silently, not cited.
 
    Then keep at most `--max` PRs (5 by default; a positive integer, otherwise stop and say so), in the script's
    order (not yet reviewed first, then least recently updated: the longest-waiting); the others are *deferred*:

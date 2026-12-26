@@ -22,6 +22,8 @@ LEARN = "workflow:repo:learn"
 CANDIDATES = SKILLS / "adorno-learn/scripts"
 LINK = re.compile(r"https?://[^\s<>\x00-\x1f\x7f]+")
 INDEXES = {folder: folder + "-index" for folder in ("rules", "decisions", "feedbacks")}
+RADARS = ("review-radar.md", "review-radar-archive.md")
+LEADING = re.compile(r"(?m)^([-*+] )\(seen: (\d+), last: (\d{4}-\d\d-\d\d)\) (.*\S)[^\S\r\n]*(\r?)$")
 
 
 def refuse(reason, code=4):
@@ -186,10 +188,10 @@ def manifest(filename):
         json.dumps(batch, ensure_ascii=False).encode("utf-8")  # Reject unpaired Unicode escapes before writing.
     except (ValueError, RecursionError):
         refuse("expected a UTF-8 JSON manifest", 2)
-    if not isinstance(batch, dict) or batch.keys() - {"rules", "decisions", "remove_indexes"}:
-        refuse("expected a manifest with rules, decisions or remove_indexes", 2)
-    if not isinstance(batch.get("remove_indexes", False), bool) or not any(batch.values()):
-        refuse("expected a nonempty selection and a boolean remove_indexes", 2)
+    if not isinstance(batch, dict) or batch.keys() - {"rules", "decisions", "radar", "remove_indexes"}:
+        refuse("expected a manifest with rules, decisions, radar or remove_indexes", 2)
+    if not all(isinstance(batch.get(key, False), bool) for key in ("radar", "remove_indexes")) or not any(batch.values()):
+        refuse("expected a nonempty selection, a boolean radar and a boolean remove_indexes", 2)
     for folder, kind in (("rules", list), ("decisions", dict)):
         if folder not in batch:
             continue
@@ -313,7 +315,8 @@ def migrate(args, vault, root, branch):
     decisions = batch.get("decisions", {})
     selected = {root / "decisions" / (slug + ".md") for slug in decisions}
     selected.update(root / "rules" / (slug + ".md") for slug in batch.get("rules", []))
-    paths = selected.copy()
+    radars = {root / name for name in RADARS if os.path.lexists(root / name)} if batch.get("radar") else set()
+    paths = selected | radars
     indexes = set()
     if batch.get("remove_indexes"):
         indexes = {root / folder / (slug + ".md") for folder, slug in INDEXES.items()}
@@ -348,6 +351,8 @@ def migrate(args, vault, root, branch):
                 if additions:
                     after = update(path, {key: current + additions}, before)
                     after.encode("utf-8")
+            elif path in radars:
+                after = LEADING.sub(r"\1\4 (seen: \2) (last: \3)\5", before)
         except ValueError:
             refuse(f"malformed migration target: {name}")
         if indexes and after is not None:
@@ -361,7 +366,7 @@ def migrate(args, vault, root, branch):
                             diff=migration_diff(name, before, after)))
 
     # Check even absent indexes and unchanged selections, including local removals or staged edits.
-    targets = selected | indexes | edits.keys()
+    targets = selected | radars | indexes | edits.keys()
     if indexes:
         targets.update(tracked_links(vault, root, repair))
     clean_targets(vault, [str(p.relative_to(vault)) for p in targets])
@@ -405,16 +410,17 @@ def radar_match(args, root):
     text = path.read_text()
     if any(line.endswith(" " + args.evidence) for line in text.splitlines()):
         return {}, item
-    before = re.compile(r"(?m)^([^\S\n]*(?:(?:[-*+] |\d+\. )[^\S\n]*(?:\[[ xX]\][^\S\n]*)?)?"
-                        + re.escape(args.text) + r")(?:[^\S\n]+\(seen:[^\S\n]*\d+\))?[^\S\n]*$")
+    before = re.compile(r"(?m)^([^\S\n]*(?:[-*+] |\d+\. )[^\S\n]*(?:\[[ xX]\][^\S\n]*)?" + re.escape(args.text)
+                        + r"(?: — refs: [^\n]+?)?)(?:[^\S\n]+\(seen:[^\S\n]*\d+\))?"
+                        + r"([^\S\n]+\(last:[^\S\n]*[\d-]+\))?[^\S\n]*$")
     item["seen"] += 1
-    text, count = before.subn(lambda m: f"{m[1]} (seen: {item['seen']})", text)
+    text, count = before.subn(lambda m: f"{m[1]} (seen: {item['seen']})" + (f" (last: {TODAY})" if m[2] else ""), text)
     if count != 1:
         return None
     return {path: radar_text(text, "", [args.evidence])}, item
 
 
-def candidate_text(point, text, previous, day):
+def candidate_text(point, text, previous, day, supersedes=None):
     kind = point["repo_kind"]
     if kind == "radar":
         line = f"\n- {text} (seen: {point['seen']})"
@@ -427,6 +433,8 @@ def candidate_text(point, text, previous, day):
         fields["rule"] = text
     elif kind == "decision":
         fields.update(date=day, status="accepted")
+        if supersedes:
+            fields["supersedes"] = supersedes
     else:
         fields.update(feedback=text)
         fields["from"] = point["from"] or "unknown"
@@ -449,7 +457,12 @@ def apply(args, root):
     if not isinstance(point["evidence"], list) or not point["evidence"] or not all(
             isinstance(link, str) and LINK.fullmatch(link) for link in point["evidence"]):
         refuse("expected one link per item of repository evidence")
-    folder = {"rule": "rules", "decision": "decisions", "feedback": "feedback", "radar": ""}[kind]
+    supersedes = None
+    if args.supersedes:
+        supersedes = args.supersedes.removeprefix(root.name + "/decisions#")
+        if kind != "decision" or not valid_slug(supersedes) or not regular(root / "decisions" / (supersedes + ".md")):
+            refuse("--supersedes expects an existing decision of this repository, for a decision", 2)
+    folder = {"rule": "rules", "decision": "decisions", "feedback": "feedbacks", "radar": ""}[kind]
     path = root / folder / (args.key + ".md") if folder else root / "review-radar.md"
     if path.parent.is_symlink() or path.is_symlink() or path.exists() and (not regular(path) or path.stat().st_nlink != 1):
         refuse("unsafe candidate file")
@@ -466,7 +479,7 @@ def apply(args, root):
         day = datetime.fromtimestamp(int(stamp), timezone.utc).date().isoformat()
         if kind == "radar" and parents and git(vault, "ls-tree", f"{sha}^", "--", name):
             previous = git(vault, "cat-file", "blob", f"{sha}^:{name}", raw=True)
-        expected = candidate_text(point, text, previous, day).encode("utf-8")
+        expected = candidate_text(point, text, previous, day, supersedes).encode("utf-8")
         if (message != subject or not path.exists() or path.read_bytes() != expected
                 or git(vault, "cat-file", "blob", f"{sha}:{name}", raw=True) != expected
                 or git(vault, "cat-file", "blob", f"HEAD:{name}", raw=True) != expected):
@@ -477,13 +490,13 @@ def apply(args, root):
                                   for c in checks(root, args.repo.split("/")[1])):
             refuse("note or radar line already exists")
         previous = path.read_bytes()
-    return {path: candidate_text(point, text, previous, TODAY)}, {"id": args.key}
+    return {path: candidate_text(point, text, previous, TODAY, supersedes)}, {"id": args.key}
 
 
 def inventory(args, root, repo):
     cutoff = date.fromisoformat(TODAY) - timedelta(days=args.days)
     since = date.fromisoformat(args.since) if args.since else date.min
-    promotions, purged, changes = [], [], {}
+    promotions, lapsed, purged, changes = [], [], [], {}
     rules = root / "rules"
     if rules.is_symlink():
         refuse("unsafe rules folder")
@@ -494,10 +507,13 @@ def inventory(args, root, repo):
             fields, entry = note(path, repo, "rules")
         except ValueError:
             continue
+        paths = fields.get("paths", [])
         if "promoted" in fields:
+            if entry["status"] == "applied" and entry["stale"]:
+                lapsed.append(dict(entry, paths=paths, severity=entry.get("severity", "major")))
             continue
         if entry["seen"] >= 3:
-            promotions.append(dict(entry, paths=fields.get("paths", []), severity="major"))
+            promotions.append(dict(entry, paths=paths, severity="major"))
         last = fields.get("last")
         if (fields.get("seen") == "1" and last and fields.get("first", last) <= last
                 and max(date.fromisoformat(last), since) < cutoff):
@@ -520,7 +536,14 @@ def inventory(args, root, repo):
         if retained != lines:
             changes[archive] = "".join(retained)
     if args.verb == "list":
-        return {}, {"promotions": promotions, "purge": purged}
+        # Counters at the start of a line are invisible to the readers and the purge.
+        unrecognized = [f"{name}:{n}" for name in RADARS if regular(root / name)
+                        for n, line in enumerate((root / name).read_text(encoding="utf-8").splitlines(), 1)
+                        if re.match(r"[-*+] \(seen\b", line)]
+        if unrecognized:
+            print(f"repo-note: {len(unrecognized)} radar line(s) not recognized, preview migrate with radar: true",
+                  file=sys.stderr)
+        return {}, {"promotions": promotions, "stale_applied": lapsed, "purge": purged, "unrecognized": unrecognized}
     return changes, {"id": args.repo, "purged": purged}
 
 
@@ -536,7 +559,8 @@ def mutation(args, root):
     if args.verb == "drop":
         return {path: None}, result
     if args.verb == "promote":
-        if entry["seen"] < 3 and not args.force:
+        # The owner already accepted an applied rule: promoting it again only renews its date.
+        if entry["status"] != "applied" and entry["seen"] < 3 and not args.force:
             refuse("promotion requires three sightings or --force")
         if not all(p.strip() and not p.startswith("/") and ".." not in p.split("/") for p in args.paths):
             refuse("expected repository-relative globs", 2)
@@ -579,6 +603,7 @@ def main():
     writer = verbs.add_parser("apply", allow_abbrev=False)
     writer.add_argument("key")
     writer.add_argument("--text")
+    writer.add_argument("--supersedes", metavar="DECISION")
     migration = verbs.add_parser("migrate", allow_abbrev=False)
     migration.add_argument("repo")
     migration.add_argument("--manifest", type=manifest, required=True)
