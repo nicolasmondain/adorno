@@ -163,7 +163,7 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 .app-rail-item[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .app-rail-item[aria-disabled="true"]:hover { background: transparent; color: var(--color-muted); }
 /* attention: a pink dot, ringed with the rail's floor; the link's name says it too */
-.app-rail-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--color-primary); box-shadow: 0 0 0 2px var(--color-floor); }
+.app-rail-dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: var(--radius-pill); background: var(--attention-mark); box-shadow: 0 0 0 2px var(--color-floor); }
 /* the theme: the rail's last button, its menu beside it */
 .theme-picker { position: relative; margin-top: auto; }
 .menu {
@@ -484,11 +484,11 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 /* a halo of the bar's own fill around each letter: readable over the tool calls drawn on the bar */
 .bar-label { fill: var(--color-on-accent-1); stroke: var(--color-accent-1); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; pointer-events: none; }
 .round { fill: none; stroke: var(--color-ink); stroke-width: var(--rule); stroke-dasharray: 6 3; }
-.round.last { stroke: var(--color-primary); }
+.round.last { stroke: var(--attention-mark); }
 .round.last + .round-label { fill: var(--color-attention-ink); }
 .step { fill: none; stroke: var(--color-ink); stroke-width: 1; }
 .step-label { fill: var(--color-ink); }
-.playhead { stroke: var(--color-primary); stroke-width: var(--rule); pointer-events: none; }
+.playhead { stroke: var(--attention-mark); stroke-width: var(--rule); pointer-events: none; }
 
 .mark { cursor: pointer; opacity: 0; transition: opacity 120ms linear; }
 .mark.drawn { opacity: 1; }
@@ -500,14 +500,14 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .tick-line { stroke: var(--color-ink); stroke-width: var(--rule); }
 .finding { fill: var(--color-surface); stroke: var(--color-ink); stroke-width: var(--rule); }
 .finding.blocker, .finding.major { fill: var(--color-error-ink); stroke: var(--color-error-ink); }
-.disc { fill: var(--color-primary); }
+.disc { fill: var(--attention-mark); }
 .cross { stroke: var(--color-error-ink); stroke-width: var(--rule-heavy); fill: none; }
-.t-guard .shaft, .t-checkpoint .shaft, .t-answer .shaft { stroke: var(--color-primary); }
-.t-guard .tip, .t-checkpoint .tip, .t-answer .tip { fill: var(--color-primary); }
+.t-guard .shaft, .t-checkpoint .shaft, .t-answer .shaft { stroke: var(--attention-mark); }
+.t-guard .tip, .t-checkpoint .tip, .t-answer .tip { fill: var(--attention-mark); }
 .mark.refused .shaft { stroke: var(--color-error-ink); }
 .mark.refused .tip { fill: var(--color-error-ink); }
 .mark.current .shaft, .mark.current .tick-line { stroke-width: var(--rule-heavy); }
-.mark.current .tool, .mark.current .said, .mark.current .turn, .mark.current .many, .mark.current .finding { stroke: var(--color-primary); stroke-width: var(--rule-heavy); }
+.mark.current .tool, .mark.current .said, .mark.current .turn, .mark.current .many, .mark.current .finding { stroke: var(--attention-mark); stroke-width: var(--rule-heavy); }
 
 /* the text log */
 .log-rows { list-style: none; margin: 0; padding: 0; border-top: var(--rule) solid var(--color-hairline); }

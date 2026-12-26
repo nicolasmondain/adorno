@@ -139,7 +139,7 @@ DIAGRAM_PAINT = """() => { const probe = document.createElement('i'); document.b
         css('.diagram .delegation:not(.selected) .agent-bar', 'fill') === token('--color-accent-1', 'fill'),
         css('.diagram .bar-label', 'fill') === token('--color-on-accent-1', 'fill'),
         css('.diagram .rail .phase', 'backgroundColor') === token('--color-surface-strong', 'backgroundColor'),
-        css('.diagram .playhead', 'stroke') === token('--color-primary', 'stroke'),
+        css('.diagram .playhead', 'stroke') === token('--attention-mark', 'stroke'),
         css('.diagram .tick-line', 'stroke') === token('--color-ink', 'stroke'),
         css('#playback', 'backgroundColor') === token('--color-surface-card', 'backgroundColor')
             && css('#scrub', 'accentColor') === token('--color-ink', 'accentColor')];
@@ -264,7 +264,7 @@ def main(argv):
                        ["theme-button", "Theme", None, "auto", "18"]],
               str(rail))
         cards = page.locator("#runs .need").count()
-        dot = page.locator("#to-runs .app-rail-dot").evaluate(f"""(d) => [d.checkVisibility(), getComputedStyle(d).backgroundColor === ({TOKEN})('--color-primary', 'backgroundColor'),
+        dot = page.locator("#to-runs .app-rail-dot").evaluate(f"""(d) => [d.checkVisibility(), getComputedStyle(d).backgroundColor === ({TOKEN})('--attention-mark', 'backgroundColor'),
             d.closest('a').getAttribute('aria-label')]""")
         check("while 'Needs you' holds cards, a pink dot on Runs, and the link's name says how many",
               cards > 0 and dot == [True, True, f"Runs, {cards} need{'s' if cards == 1 else ''} you"], f"{cards} {dot}")
@@ -3294,6 +3294,38 @@ def main(argv):
         reload()
         check("any other stored value gives the dark mode, Dark checked in the menu",
               mode() == ["dark", "dark", False] and page_is(colours(), "dark") and checked() == ["dark"], f'{mode()} {colours()["css"]}')
+
+        print("the pink marks: 3:1 on what they are drawn over, in dark and in light (WCAG 1.4.11, spec criterion 36)")
+        for mode in ("dark", "light"):
+            marks = browser.new_context(timezone_id=zone, viewport={"width": 1280, "height": 800})
+            if mode == "light":
+                marks.add_init_script("localStorage.setItem('adorno-viewer-theme', 'light')")
+            p = watch(marks.new_page())
+            p.goto(f"{base}/#run={run_id}&view=lanes")
+            p.wait_for_selector(".diagram .mark .tool", state="attached")
+            # each pink part as [its colour, the backgrounds under it from the page down], painted on a 1 px canvas
+            # (the current mark's stroke read on a tool call made current for the measure)
+            painted = p.evaluate("""() => { const paint = (...cs) => { const x = document.createElement('canvas').getContext('2d');
+                    x.canvas.width = x.canvas.height = 1;
+                    for (const c of cs) { x.fillStyle = c; x.fillRect(0, 0, 1, 1); }
+                    return [...x.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
+                const under = (e) => { const bs = []; for (let a = e.parentElement; a; a = a.parentElement) bs.unshift(getComputedStyle(a).backgroundColor); return bs; };
+                const tool = document.querySelector('.diagram .mark .tool'); tool.closest('.mark').classList.add('current');
+                const parts = { playhead: ['.diagram .playhead', 'stroke'], 'last round': ['.diagram .round.last', 'stroke'],
+                    'guard shaft': ['.diagram :is(.t-guard, .t-checkpoint, .t-answer):not(.refused) .shaft', 'stroke'],
+                    'guard tip': ['.diagram :is(.t-guard, .t-checkpoint, .t-answer):not(.refused) .tip', 'fill'],
+                    'checkpoint disc': ['.diagram .disc', 'fill'], 'current mark': ['.diagram .mark.current .tool', 'stroke'],
+                    'rail dot': ['#to-runs .app-rail-dot', 'backgroundColor'] };
+                const out = {};
+                for (const [name, [sel, prop]] of Object.entries(parts)) {
+                    const e = document.querySelector(sel);
+                    out[name] = e ? [paint(...under(e), getComputedStyle(e)[prop]), paint(...under(e))] : null; }
+                tool.closest('.mark').classList.remove('current');
+                return [document.documentElement.dataset.colorMode, out]; }""")
+            got = {name: round(ratio(*pair), 2) if pair else None for name, pair in painted[1].items()}
+            check(f"{mode}: the playhead, the last round, a guard's (or checkpoint's, answer's) shaft and tip, a checkpoint, the current mark and the rail's dot pass 3:1",
+                  painted[0] == mode and all(v is not None and v >= 3 for v in got.values()), f"drawn in {painted[0]}; {got}")
+            marks.close()
 
         print("accessibility: axe on every screen, in dark and in light (spec criterion 36)")
 

@@ -155,6 +155,7 @@
 :root {
   --focus: var(--color-focus-ring);   /* the focus ring: 8:1 on the dark canvas */
   --edge: var(--color-muted-soft);    /* a control's edge (WCAG 1.4.11): --color-input-border gives 1.9:1 */
+  --attention-mark: var(--color-primary);   /* the pink marks of attention: the playhead, the current step, the rail's dot */
   --ink-hover: color-mix(in srgb, var(--color-ink) 85%, transparent);   /* the default button, hovered */
   --input-fill: color-mix(in srgb, var(--color-input-border) 30%, transparent);   /* an input, an outline button */
   --outline-fill: var(--input-fill);
@@ -186,6 +187,7 @@
 }
 :root[data-color-mode="light"] {
   --focus: var(--color-muted);   /* the light --color-focus-ring (black at 40 %) gives 2.8:1 on the canvas */
+  --attention-mark: var(--color-attention-ink);   /* the light --color-primary gives 2.1:1 on the canvas (WCAG 1.4.11) */
   --input-fill: transparent;
   --outline-fill: var(--color-canvas);
   --outline-edge: var(--color-hairline);
