@@ -3329,11 +3329,11 @@ def main(argv):
 
         print("accessibility: axe on every screen, in dark and in light (spec criterion 36)")
 
-        def lanes_inspector(p):
+        def lanes_inspector(p):   # by the keyboard: at 390 px the sticky lane heads cover the bars' start
             p.goto(f"{base}/#run={run_id}&view=lanes")
-            bar = p.locator(".diagram .delegation").first
-            bar.click(position=bare(bar))
-            p.wait_for_selector("#panel:not([hidden]) .panel-header")
+            p.locator(f'.diagram button.head[data-lane="{planner_lane["id"]}"]').focus()
+            p.keyboard.press("Enter")
+            p.wait_for_selector('#panel[data-shows="delegation"]:not([hidden]) .panel-header')
 
         def picker(p):
             p.goto(f"{base}/#run={run_id}")
@@ -3348,8 +3348,9 @@ def main(argv):
                 p.click("#panel-toggle")
             p.wait_for_selector("#panel:not([hidden]) .decide-bar")
 
-        def rule_panel(p):
-            inbox_draft(p)
+        def rule_panel(p):   # the draft as the width leaves it at rest: docked at 1280, closed at 390 (it would lie over the tabs)
+            p.goto(base + "/#memory")
+            p.wait_for_selector("#memory li.point")
             p.click("#tab-rules")
             p.locator("#memory button.sq").first.click()
             p.wait_for_selector("#rule-panel:not([hidden])")
@@ -3380,6 +3381,10 @@ def main(argv):
                    ("390 px: Needs you", 390, lambda p: phone_home(p, ("#mob-needs", "#needs-title"))),
                    ("390 px: the drawer open", 390, lambda p: phone_home(p, ("#menu-open", "#sidebar:not([hidden])"))),
                    ("390 px: the memory", 390, shown("/#memory", "#memory li.point")),
+                   ("390 px: Story", 390, shown(f"/#run={run_id}", "#story .story-phase")),
+                   ("390 px: Lanes, a delegation in the inspector", 390, lanes_inspector),
+                   ("390 px: the raw log", 390, shown(f"/#run={run_id}&view=log", "#log li")),
+                   ("390 px: Rule health, a rule's panel open", 390, rule_panel),
                    ("390 px: the imported skills", 390, shown("/#skills", "#skills tr[data-skill]"))]
         for mode in ("dark", "light"):
             seen = browser.new_context(timezone_id=zone)
