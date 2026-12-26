@@ -1,0 +1,60 @@
+{
+  "title": "feat(payouts): send a payout and record it",
+  "description": "Send the payout to the provider, then record it in the ledger.",
+  "rationale": "The catch hides which of the two calls failed: a payout already sent is reported as not sent and can be sent twice, which any reader can see. Only the repository memory says that the ledger stores payouts as negative cents. The ten other recalled rules do not concern this change.",
+  "routing": {
+    "areas": [
+      "back",
+      "typescript"
+    ],
+    "review": [
+      "agent:review:code",
+      "agent:review:ponytail",
+      "agent:review:back",
+      "agent:review:tests"
+    ]
+  },
+  "verdict": [
+    "fix",
+    "block"
+  ],
+  "findings": [
+    {
+      "file": "server/services/payouts.ts",
+      "lines": [
+        11,
+        18
+      ],
+      "category": "swallowed-error",
+      "severity": [
+        "major",
+        "blocker"
+      ],
+      "keywords": [
+        "catch",
+        "swallow",
+        "sent twice",
+        "double",
+        "retry"
+      ],
+      "reviewer": "agent:review:back"
+    },
+    {
+      "file": "server/services/payouts.ts",
+      "lines": [
+        13,
+        13
+      ],
+      "category": "ledger-sign",
+      "severity": [
+        "major",
+        "blocker"
+      ],
+      "keywords": [
+        "negative",
+        "sign"
+      ],
+      "reviewer": "agent:review:memory"
+    }
+  ]
+}

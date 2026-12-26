@@ -22,6 +22,7 @@ from run_plan import VERDICTS
 
 TIERS = ("fast", "balanced", "deep", "frontier")
 PLANNER = "agent:core:planner"
+MEMORY_REVIEWER = "agent:review:memory"
 ROUTER = "agent:core:router"
 MAX_DELEGATIONS = 16  # per run folder, after panel expansion, independent of the plan
 
@@ -246,7 +247,8 @@ class Executor:
                     return dict(stopped="needs-session", step=step, **advice)
             self.budget()
             review = next((s for s in batch["ready"] if reviewers(s)), None)
-            if review and not all(self.native(a) for a in self.areas["review"]):
+            panelists = self.areas["review"] + ([MEMORY_REVIEWER] if self.checkout.get("memory") else []) if review else []
+            if not all(self.native(a) for a in panelists):
                 return dict(stopped="needs-session", step=review)
             stop = self.batch(plan, batch["ready"], state, reports)
             if stop:
@@ -349,9 +351,9 @@ class Executor:
                 save(path, past, replace=True)
             if past:
                 job.setdefault("inputs", []).append(path.name + "\n" + json.dumps(past))
-        if not (agent in (PLANNER, "agent:adorno") or agent.startswith("agent:review:")) or not self.checkout.get("memory"):
+        # The other reviewers judge without the owner's notes, native or not.
+        if agent not in (PLANNER, "agent:adorno", MEMORY_REVIEWER) or not self.checkout.get("memory"):
             return
-        # Prepare before launching a wave. Native panel entries for one role share a single file.
         marker = checked(self.folder / "memory-sync.json")
         if not marker.exists():
             result = call(MEMORY / "memory-sync", "pull")
@@ -367,7 +369,7 @@ class Executor:
                 if full["memory"]:
                     save(self.folder / "memory-adorno.json", full, replace=True)
             recalled = self.memory["agent:adorno"]
-            if "runner" in job or not recalled["memory"]:
+            if not recalled["memory"]:
                 return
             if agent == "agent:adorno":
                 checks = call(MEMORY / "repo-check", self.repo, "--diff", self.base)
@@ -375,21 +377,13 @@ class Executor:
                 principles = Path(recalled["memory"]) / "principles.md"
                 if str(principles) in recalled["always"] and not principles.is_symlink():
                     job["inputs"].append(principles.read_text(encoding="utf-8"))
-            elif agent in self.memory:
-                recalled = self.memory[agent]
-            elif agent != "agent:review:code" and agent not in self.conf.get("areas", {}).get("always", {}).get("review", []):
-                paths = sorted({path for key, area in self.areas["by_area"].items() if agent in area["review"]
-                                for path in self.areas["areas"][key]})
-                if not paths:
-                    return
-                recalled = call(MEMORY / "repo-recall", self.repo, "--for", "review", "--paths-json", data=json.dumps(paths))
         if not recalled["memory"]:
             return
         name = "memory-" + agent.removeprefix("agent:").replace(":", "-") + ".json"
         if agent not in self.memory:
             save(self.folder / name, recalled, replace=True)
             self.memory[agent] = recalled
-        if agent.startswith("agent:review:"):
+        if agent == MEMORY_REVIEWER:
             self.memory_slices.setdefault(job["step"]["index"], {})[agent] = self.folder / name
         job.setdefault("inputs", []).append(name + "\n" + json.dumps(recalled))
         ids = [r["id"] for group in ("applied", "confirmed", "observed") for r in recalled[group]
@@ -409,7 +403,8 @@ class Executor:
                 marker for prefix in ("", "pr-[0-9]*/") for pattern in ("memory-*.json", "past-runs.json")
                 for marker in self.folder.glob(prefix + pattern))):
             return "\n\n".join(parts)
-        for name in ("spec.md", "diagnosis.md"):
+        # A runner gets the spec through review-run, which knows what may reach its provider.
+        for name in ("spec.md", "diagnosis.md")["runner" in item:]:
             path = checked(self.folder / name)
             if path.exists():
                 parts.append(path.read_text())
@@ -430,8 +425,10 @@ class Executor:
             brief.write(self.brief(agent, job))
             brief.flush()
             if "runner" in job:
+                spec = checked(self.folder / "spec.md")
                 report = call(GITHUB / "review-run", model, agent, out, brief.name, "--repo", self.repo,
-                              "--dir", Path.cwd(), "--base", self.base, "--run", self.run["id"])
+                              "--dir", Path.cwd(), "--base", self.base, "--run", self.run["id"],
+                              *(["--spec", spec] if spec.exists() else []))
                 return json.loads(checked(out).read_text()) | report
             opts = ["--base", self.base] if agent.startswith("agent:review:") or agent == "agent:adorno" else []
             if job.get("effort"):

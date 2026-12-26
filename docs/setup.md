@@ -735,17 +735,25 @@ that is neither a tier nor a runner. The review of a runner is `reviews/<agent>@
 
 - **What leaves the machine.** `review-run` sends the runner's provider (OpenAI for a `codex` runner, the host of
   `base_url` for a `claude` runner) the diff of the change, the `spec.md` of the run, the agent's instructions, the
-  session's brief, and whatever the CLI reads while it reviews: a `claude` runner, the worktree and adorno's skills
-  folder only (your profile included when the agent reads it); a `codex` runner, any file your user can read. The
-  report says it once. `models.external: false` on a repo drops its runners from the panel (one line on stderr) and
+  session's brief, and whatever the CLI reads while it reviews: the worktree and adorno's skills folder only. Your
+  profile and voice, the memory vault, the run's folder and `.agent-run/` are denied to it. On a repo with memory the
+  brief stays here and the spec is cut to its acceptance criteria. The report says it once. `models.external: false` on a repo drops its runners from the panel (one line on stderr) and
   `review-run` refuses to run (exit 4), as for routes: nothing leaves it. On a PR from a fork (`untrusted`), a `codex`
   runner does not start (it cannot be made tool-less: `untrusted` marker). Every `claude` runner runs `--restricted`:
   `Read`, `Grep` and `Glob` only, no `Bash`, none of your settings nor the worktree's (so none of its hooks).
 - **Never asks for approval.** A runner never stops on a prompt, so a run unattended is not blocked by one:
-  `codex -a never exec -s read-only --ignore-user-config --ignore-rules` (a command the sandbox refuses fails back to
-  the model; none of your `config.toml`: its MCP servers, plugins and trusted projects stay off) and
+  `codex exec` under a permission profile of its own with `--ignore-user-config --ignore-rules` (a command the sandbox
+  refuses fails back to the model; none of your `config.toml`: its MCP servers, plugins and trusted projects stay off,
+  nor your global `AGENTS.md`) and
   `claude -p --permission-mode dontAsk`. Both are read-only on your code and offline: the `codex` sandbox cuts the
   network, and a `claude` runner has no tool that reaches it.
+- **Checked before each start.** Codex permission profiles are in beta. `review-run` first asks `codex sandbox` to read a
+  witness file outside the worktree and each denied path: one that opens, or a codex without profiles, gives the
+  `isolation unavailable` marker and nothing is sent. In a Git worktree the repository's own `.git` folder lies outside, so
+  a runner reads the files and the diff it is given, not the history.
+- **Memory.** The panel judges without your notes, on every repo. A repo with memory gets one more reviewer,
+  `agent:review:memory`, on a native model: it compares the diff with the recalled rules. `agent:adorno` then decides
+  with the notes and drops a finding that a decision refutes.
 - **The token** stays in the shell profile (`export EXAMPLE_API_KEY=…`), reaches the CLI through its environment only
   (never argv, a file, a log or the journal), and a `claude` runner with a `base_url` does not receive your own
   `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. A declared and unset variable is a `token_env not set` marker.

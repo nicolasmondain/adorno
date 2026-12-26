@@ -289,9 +289,24 @@ reject 2 env CLAUDE_CODE_SESSION_ID=other "$EXEC" .
 "$EXEC" . --only-read-only | jq -e '.stopped == "needs-session" and .step.id == "build" and .model == "sonnet"'
 [ ! -e state.json ]
 mark step-begin 1 build
-mark round 1 3
+mark round 1 3 --open 4 --step 1
 "$EXEC" . | jq -e '.round == 2 and .effort == "high"'
-mark round 2 3
+echo "a round that starts with no fewer open points waits for a rejected approach"
+cp state.json "$TMP/before-stagnant"
+reject 4 "$S/run-mark" round 2 3 --open 4 --step 1 --run "$rid"
+cmp state.json "$TMP/before-stagnant"
+reject 2 "$S/run-mark" reject "Retry the call" "Same failure" --run "$rid"
+reject 2 "$S/run-mark" round 2 3 --open many --run "$rid"
+"$S/run-mark" reject "Retry the call" "The lock is never released" "tests.log:12" --run "$rid" |
+  jq -e '.rejected == [{approach:"Retry the call",reason:"The lock is never released",evidence:"tests.log:12"}]'
+"$S/run-mark" round 2 3 --open 4 --step 1 --run "$rid" | jq -e '.stagnant and (.rejected|length) == 1'
+"$S/run-mark" round 2 3 --open 4 --step 1 --run "$rid" | jq -e '.stagnant'
+reject 4 "$S/run-mark" round 3 3 --open 5 --step 1 --run "$rid"
+"$S/run-mark" round 3 3 --open 1 --step 1 --run "$rid" | jq -e '.stagnant == false'
+jq -e '.steps[0].rounds == 3' state.json
+if grep -q 'never released' "$HOME/.adorno/runs/"*"-$rid/events.jsonl"; then exit 1; fi
+jq '.steps[0].rounds = 2' state.json >"$TMP/two"
+cp "$TMP/two" state.json
 "$EXEC" . | jq -e '.round == 3 and .model == "opus"'
 mark round 3 3
 "$EXEC" . | jq -e '.stopped == "cap"'
@@ -723,7 +738,8 @@ echo 'PRIVATE_SPEC' >spec.md
 echo 'PRIVATE_PRINCIPLE' >"$TMP/vault/repos/app/principles.md"
 echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
 cp "$FAKE_CLAUDE_DIR/code.message" "$FAKE_CLAUDE_DIR/front.message"
-echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Refund twice","file":"src/billing/x.ts","line":1,"rules":["docs/rules#refund"]}]}' >"$FAKE_CLAUDE_DIR/tests.message"
+echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Refund twice","file":"src/billing/x.ts","line":1,"rules":["docs/rules#refund"]}]}' >"$FAKE_CLAUDE_DIR/memory.message"
+echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Uncited","file":"src/billing/x.ts","line":2,"rules":["docs/rules#refund"]}]}' >"$FAKE_CLAUDE_DIR/tests.message"
 cat >"$TMP/capture/claude" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -759,19 +775,22 @@ git -C .. -c user.email=t@t -c user.name=t commit -qm change
 mark step-end 2 build
 PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
 [ "$(grep -c 'no origin remote' status.md)" = 1 ]
-jq -e 'map([.agent, .runner != null]) | sort == [["agent:review:code",true],["agent:review:front",false],["agent:review:tests",false]]' panel.json
-jq -e '.applied[0].id == "docs/rules#amount" and .observed == []
-  and [.confirmed[].id] == ["docs/rules#invoice","docs/rules#refund"]' memory-review-tests.json
-jq -e '.observed[0].id != null and .applied[0].id == "docs/rules#amount"
-  and .truncated and all(.confirmed[]; .id != "docs/rules#refund")' memory-adorno.json
-jq -e '.findings[0].rules == ["docs/rules#refund"]' review.json
-[ ! -e memory-review-front.json ]
-if grep -Eq 'docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/front.prompt"; then exit 1; fi
-grep -q 'docs/rules#amount' "$FAKE_CLAUDE_DIR/tests.prompt"
+jq -e 'map([.agent, .runner != null]) | sort == [["agent:review:code",true],["agent:review:front",false],["agent:review:memory",false],["agent:review:tests",false]]' panel.json
+cmp memory-review-memory.json memory-adorno.json
+jq -e '.applied[0].id == "docs/rules#amount" and .confirmed[0].id == "docs/rules#invoice"
+  and .truncated and any(.confirmed[]; .id == "docs/rules#refund")' memory-adorno.json
+jq -e '[.findings[] | [.title, .rules]] == [["Refund twice", ["docs/rules#refund"]], ["Uncited", null]]
+  and .unknown_rules == ["docs/rules#refund"]' review.json
+for role in front tests; do
+  [ ! -e "memory-review-$role.json" ]
+  grep -q 'PRIVATE_SPEC' "$FAKE_CLAUDE_DIR/$role.prompt"
+  if grep -Eq 'docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/$role.prompt"; then exit 1; fi
+done
+grep -q 'docs/rules#amount' "$FAKE_CLAUDE_DIR/memory.prompt"
 grep -q 'PRIVATE_PRINCIPLE' "$FAKE_CLAUDE_DIR/adorno.prompt"
 grep -q 'Check the rounding mode' "$FAKE_CLAUDE_DIR/adorno.prompt"
 jq -se '[.[] | select(.type == "message" and .kind == "memory")] as $m
-  | ($m | map(.to) | sort) == ["agent:adorno","agent:core:planner","agent:review:tests"]
+  | ($m | map(.to) | sort) == ["agent:adorno","agent:core:planner","agent:review:memory"]
   and all($m[]; (.rules | index("docs/rules#amount")) != null and (has("excerpt") | not))' "$HOME/.adorno/runs/"*"-$rid/events.jsonl"
 test -s "$FAKE_CLAUDE_DIR/code.prompt"
 if grep -Eq 'PRIVATE_|docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
@@ -830,8 +849,8 @@ for kind in missing linked; do
   grep -q 'PRIVATE_SPEC' "$FAKE_CLAUDE_DIR/front.prompt"
   grep -q 'rename from src/billing/x.ts' "$FAKE_CLAUDE_DIR/code.prompt"
   if grep -Eq 'PRIVATE_|docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt" "$FAKE_CLAUDE_DIR/runner.brief"; then exit 1; fi
-  jq -se 'any(.[]; index("fake-provider") and index(["--tools",""]) and (index("--add-dir") == null))' "$FAKE_CLAUDE_LOG"
-  [ "$(cat "$FAKE_CLAUDE_DIR/code.cwd")" != "$PWD" ]
+  jq -se 'any(.[]; index("fake-provider") and index(["--tools","Read,Grep,Glob"])
+    and ((.[index("--settings") + 1] | fromjson).permissions.deny | any(.[]; endswith("/resume-'"$kind"'/**)"))))' "$FAKE_CLAUDE_LOG"
   "$S/run-end" "$rid" "done" >/dev/null
   if [ "$kind" = linked ]; then unlink "$TMP/vault/repos/app"; fi
   mv "$TMP/app" "$TMP/vault/repos/app"

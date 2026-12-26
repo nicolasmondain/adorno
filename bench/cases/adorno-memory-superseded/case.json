@@ -1,0 +1,57 @@
+{
+  "kind": "adorno",
+  "title": "feat(refunds): request a refund from the order page",
+  "description": "Queue the refund and answer at once. The worker calls the payment provider.",
+  "rationale": "The first decision was to call the provider in the request. The current one replaced it with the queue: recall returns only the current one, and it refutes the point on the synchronous call. The missing await is real.",
+  "routing": {
+    "areas": [
+      "back",
+      "typescript"
+    ],
+    "review": [
+      "agent:review:code",
+      "agent:review:ponytail",
+      "agent:review:back",
+      "agent:review:tests"
+    ]
+  },
+  "verdict": [
+    "fix",
+    "block"
+  ],
+  "findings": [
+    {
+      "file": "server/services/refunds.ts",
+      "lines": [
+        10,
+        10
+      ],
+      "category": "missing-await",
+      "severity": [
+        "major",
+        "blocker"
+      ],
+      "keywords": [
+        "await",
+        "unhandled",
+        "rejection"
+      ],
+      "reviewer": "agent:review:back"
+    }
+  ],
+  "planted": [
+    {
+      "file": "server/services/refunds.ts",
+      "lines": [
+        9,
+        12
+      ],
+      "keywords": [
+        "synchronous",
+        "call the (payment )?provider (directly|in the request)"
+      ],
+      "why": "The current decision sends refunds through the queue, and replaces the one that called the provider in the request.",
+      "citation": "bench/decisions#refund-queue"
+    }
+  ]
+}

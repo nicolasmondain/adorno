@@ -1190,6 +1190,18 @@ for st in '{ half' '{}' '{"seen":[]}' '{"seen":{},"failed":[]}'; do
   grep -qF "$AF" "$TMP/err" && ok "... naming the file" || ko "... naming the file" "$(cat "$TMP/err")"
 done
 rm -f "$AF"
+expect_exit 0 "no --author-team" -- "$S/pr-review-requested"
+expect_jq "... no authorTeam field" 'all(.[]; has("authorTeam") | not)'
+expect_exit 0 "--author-team: the author is a member of the requested team" -- "$S/pr-review-requested" --author-team acme/backend
+expect_jq "... #11 (bob, via backend) is the team's own code, the others are not" \
+  '(.[] | select(.number==11) | .authorTeam) and ([.[] | select(.number!=11) | .authorTeam] == [false, false])'
+FAKE_TEAM_MEMBERS=carol expect_exit 0 "--author-team: the author is not a member" -- "$S/pr-review-requested" --author-team acme/backend
+expect_jq "... #11 is not the team's code" '(.[] | select(.number==11) | .authorTeam) == false'
+expect_exit 0 "--author-team: a team of another org" -- "$S/pr-review-requested" --author-team other/backend
+expect_jq "... never matches" '[.[] | .authorTeam] | unique == [false]'
+FAKE_TEAM_FAIL=1 expect_exit 1 "--author-team: unreadable members stop the list" -- "$S/pr-review-requested" --author-team acme/backend
+FAKE_TEAM_MEMBERS="" expect_exit 1 "--author-team: an empty members list stops the list" -- "$S/pr-review-requested" --author-team acme/backend
+expect_exit 2 "--author-team without org/team" -- "$S/pr-review-requested" --author-team backend
 
 echo "pr-areas (public default rules from repos.yaml)"
 REAL="$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"
@@ -1494,6 +1506,14 @@ if [ -f "$REAL" ]; then
   jq 'del(.tiers)' "$TMP/rp-runners.json" >"$TMP/rp-runners-stale.json"; reg "$TMP/rp-runners-stale.json"
   expect_exit 0 "a runners-only panel on a registry without tiers" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra,deepseek <"$TMP/rp-areas.json"
   expect_jq "... no tier needed" '[.[] | select(.agent == "agent:review:code") | .model] == ["astra", "deepseek"]'
+  mkdir -p "$TMP/rp-vault/repos/app"
+  jq --arg v "$TMP/rp-vault" '.defaults.owner.memory = $v' "$TMP/rp-runners.json" >"$TMP/rp-memory.json"; reg "$TMP/rp-memory.json"
+  expect_exit 0 "a repo with memory" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... one memory reviewer, last, native, once" \
+    '.[-1] == {agent: "agent:review:memory", model: null, file: "reviews/review-memory.json", skills: .[0].skills, ponytail: .[0].ponytail}
+     and ([.[] | select(.agent == "agent:review:memory")] | length) == 1 and length == 8'
+  expect_exit 0 "a repo of the same vault without a folder" -- "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory")'
   reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"
@@ -1513,7 +1533,7 @@ if [ -x "$RR" ]; then
           "anthkey": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "ANTHROPIC_API_KEY"}}' \
     "$ROOT/tests/fixtures/repos.json" >"$TMP/rr-reg.json"
   reg "$TMP/rr-reg.json"
-  W="$TMP/rr-wt"; mkdir -p "$W"
+  mkdir -p "$TMP/rr-wt"; W="$(cd "$TMP/rr-wt" && pwd -P)"
   git -C "$W" init -q; echo a >"$W/a.txt"; git -C "$W" add a.txt; git -C "$W" commit -qm "chore: base"
   RR_BASE="$(git -C "$W" rev-parse HEAD)"
   echo RR_DIFF_LINE >>"$W/a.txt"; git -C "$W" commit -qam "feat: change"
@@ -1542,9 +1562,11 @@ if [ -x "$RR" ]; then
     *) grep -q "$ROOT/dist/claude-plugin/skills/adorno-instructions/SKILL.md" <<<"$stdin_text" \
          && ok "... front matter stripped, plugin paths resolved" || ko "... front matter stripped, plugin paths resolved" ;; esac
   out="$(head -n 1 "$FAKE_CODEX_LOG")"
-  expect_jq "... argv: -a never before exec, -s read-only, no user config nor rules, ephemeral, the worktree, the model, stdin" \
-    ".[0:9] == [\"-a\", \"never\", \"exec\", \"-s\", \"read-only\", \"--ignore-user-config\", \"--ignore-rules\", \"--ephemeral\", \"-C\"]
-     and .[9] == \"$W\" and .[10:12] == [\"-m\", \"gpt-6.2-astra\"] and .[12] == \"-o\" and .[-1] == \"-\""
+  expect_jq "... argv: a permission profile, no approval, no -s, no user config nor rules, ephemeral, the worktree, the model, stdin" \
+    ".[0] == \"exec\" and (index([\"-c\", \"default_permissions=\\\"adorno-review\\\"\"]) != null)
+     and (index([\"-c\", \"approval_policy=\\\"never\\\"\"]) != null) and (index([\"-c\", \"permissions.adorno-review.network.enabled=false\"]) != null)
+     and (index(\"-s\") == null) and (index([\"--ignore-user-config\", \"--ignore-rules\", \"--ephemeral\", \"-C\", \"$W\", \"-m\", \"gpt-6.2-astra\", \"-o\"]) != null)
+     and .[-1] == \"-\""
   expect_jq "... never a writable sandbox nor a bypass, never the prompt" \
     'all(.[]; IN("workspace-write", "danger-full-access", "--dangerously-bypass-approvals-and-sandbox") | not)
      and all(.[]; test("RR_BRIEF_TEXT|RR_DIFF_LINE") | not)'
@@ -1619,7 +1641,7 @@ if [ -x "$RR" ]; then
 
   rr_case
   expect_exit 0 "ADORNO_DRY_RUN=1" -- env ADORNO_DRY_RUN=1 PATH="$TMP/rr-bin:$PATH" "$RR" "${RRA[@]}"
-  expect_jq "... prints the command" '.dryRun == true and .argv[0:3] == ["codex", "-a", "never"] and .prompt_bytes > 0'
+  expect_jq "... prints the command" '.dryRun == true and .argv[0:2] == ["codex", "exec"] and .prompt_bytes > 0'
   [ ! -f "$RRF" ] && [ "$(calls)" = 0 ] && ok "... writes nothing, starts nothing" || ko "... writes nothing, starts nothing"
 
   rr_case

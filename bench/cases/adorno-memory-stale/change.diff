@@ -1,0 +1,14 @@
+diff --git a/server/lib/orders.ts b/server/lib/orders.ts
+--- a/server/lib/orders.ts
++++ b/server/lib/orders.ts
+@@ -5,3 +5,10 @@ import { pool } from "./pool";
+ export async function orderById(accountId: string, id: string) {
+   return pool.query("select id, total_cents from orders where account_id = $1 and id = $2", [accountId, id]);
+ }
++
++export async function latestOrders(accountId: string) {
++  return pool.query(
++    "select id, total_cents from orders where account_id = $1 order by created_at desc limit 20",
++    [accountId],
++  );
++}
