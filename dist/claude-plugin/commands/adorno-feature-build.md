@@ -27,7 +27,12 @@ and follow the remaining steps only. On a fresh plan, start marking at its first
    nothing to do without a Notion page or without that setting).
 2. **Route** — Run `${CLAUDE_PLUGIN_ROOT}/skills/adorno-run-plan/scripts/run-exec <run folder> [--review-panel <value>]` from the worktree.
    On a fresh spec it calls `agent:core:router` for `run-plan.yaml` before advancing the read-only steps.
-3. **Plan** — Inspect `agent:core:planner`'s `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
+   Before native planning it refreshes `past-runs.json` for the grant's repository by checkpoint areas
+   and recency, or by recency alone when no areas are known.
+3. **Plan** — On `needs-session` for the planner, run `${CLAUDE_PLUGIN_ROOT}/skills/adorno-recall/scripts/run-recall --repo owner/repo`
+   with known areas and non-sensitive search terms. Follow the skill's private handoff for
+   `<run folder>/past-runs.json` before delegating.
+   Inspect `agent:core:planner`'s `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
    tests). Its § Deviations from the provided plan follow orchestration › Challenge gate. A blocking one adds its line
    to `status.md`: the deviation, the question, and the resume command once it is answered in `spec.md`.
 4. **Build and verify** — On `needs-session`, perform and mark the returned step, then call

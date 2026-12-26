@@ -230,9 +230,10 @@ def main(argv):
               "technology, its stroke 2 at 18 px, 2.25 at 16, 3 at 12",
               icons["sizes"] == [[svg_ns, str(s), "0 0 24 24", "none", "currentColor", w, "round", "round", "true"]
                                  for s, w in ((18, "2"), (16, "2.25"), (12, "3"))], str(icons["sizes"]))
-        check("... from the mockups' set of 30 Lucide icons and the three of the toolbars (minus, plus, circle-help), each of SVG "
+        check("... from the mockups' set of 30 Lucide icons, the three of the toolbars (minus, plus, circle-help) and the rail's "
+              "Skills (package), each of SVG "
               "shapes; an unknown name is an error, never a blank",
-              icons["names"] == sorted(MOCKUP_ICONS + ["circle-help", "minus", "plus"]) and all(shapes and all(shapes) for shapes in icons["all"])
+              icons["names"] == sorted(MOCKUP_ICONS + ["circle-help", "minus", "package", "plus"]) and all(shapes and all(shapes) for shapes in icons["all"])
               and icons["unknown"] == "no icon named nope", f'{icons["names"]} {icons["unknown"]}')
         page.mouse.move(0, 0)
         page.screenshot(path=os.path.join(os.path.dirname(shot), "viewer-home.png"), full_page=True)
@@ -257,8 +258,9 @@ def main(argv):
               all(abs(got - want) <= 1 for got, want in zip(frame, [40, 52, 252, 304, 0, 0, 0])), str(frame))
         rail = page.locator(".app-rail .app-rail-item").evaluate_all("""(is) => is.map((i) => [i.id, i.getAttribute('aria-label').split(',')[0],
             i.getAttribute('aria-current'), getComputedStyle(i, '::before').width, i.querySelector(':scope > svg.icon')?.getAttribute('width')])""")
-        check("the rail: Runs, Memory and Compare, the theme at its foot, 18 px icons, the current view with aria-current and its 3 px marker",
-              rail == [["to-runs", "Runs", "page", "3px", "18"], ["to-memory", "Memory", None, "auto", "18"], ["rail-compare", "Compare", None, "auto", "18"],
+        check("the rail: Runs, Memory, Skills and Compare, the theme at its foot, 18 px icons, the current view with aria-current and its 3 px marker",
+              rail == [["to-runs", "Runs", "page", "3px", "18"], ["to-memory", "Memory", None, "auto", "18"], ["to-skills", "Skills", None, "auto", "18"],
+                       ["rail-compare", "Compare", None, "auto", "18"],
                        ["theme-button", "Theme", None, "auto", "18"]],
               str(rail))
         cards = page.locator("#runs .need").count()
@@ -1769,6 +1771,31 @@ def main(argv):
                                 expect(page.locator("#story .story-phase h2 span")).to_have_text(["The run"])))
         check("a run with no phase is told in one section, 'The run', with no minimap",
               told[0] and page.locator("#story .minimap").count() == 0, told[1])
+
+        print("the imported skills")
+        fake = {"imports": [
+            {"name": "up", "source": "github:o/r", "commit": "a" * 40, "fetched": "2026-01-01T00:00:00Z", "checked": "2026-01-02T00:00:00Z",
+             "why": None, "behind": "3 commit(s) behind main", "compare": "https://github.com/o/r/compare/a...b",
+             "items": [{"id": "skill/fresh", "state": "current"}, {"id": "skill/stale", "state": "outdated"}]},
+            {"name": "never", "source": "github:o/n", "commit": "b" * 40, "fetched": None, "checked": None,
+             "why": "never checked", "behind": None, "compare": None, "items": [{"id": "skill/dunno", "state": "unknown"}]}]}
+        page.route("**/api/skills", lambda route: route.fulfill(json=fake))
+        page.goto(base + "/")
+        page.wait_for_selector("#runs .day")
+        page.focus("#to-skills")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("#skills tr[data-skill]")
+        check("Enter on the rail's Skills opens the view in place of the runs, its title focused",
+              page.locator("#runs").is_hidden() and page.locator("#to-skills").get_attribute("aria-current") == "page"
+              and page.evaluate("document.activeElement.matches('#skills h2')"))
+        told = page.locator("#skills tr[data-skill]").evaluate_all("(rows) => rows.map((r) => [...r.cells].map((c) => c.textContent))")
+        check("each skill with its status in words, the outdated ones first",
+              told == [["stale", "↑ outdated"], ["fresh", "✓ up to date"], ["dunno", "? unknown"]], str(told))
+        check("the tally, why a status is unknown, and the upstream diff",
+              page.locator("#skills .tally").text_content() == "1 up to date · 1 outdated · 1 unknown"
+              and "never checked" in page.locator("#skills [data-import=never]").text_content()
+              and page.locator("#skills [data-import=up] a").get_attribute("href") == fake["imports"][0]["compare"])
+        page.unroute("**/api/skills")
 
         print("the memory, keyboard only")
         memory = api(base, "/api/memory")

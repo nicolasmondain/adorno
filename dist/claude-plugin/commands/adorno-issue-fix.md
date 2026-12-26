@@ -33,7 +33,9 @@ Mark these three steps as in `adorno-run-plan` step 7, starting with the patch i
      § Provided plan, a pasted one stays in `request.md`;
    - an `.agent-run` folder with a validated `spec.md`: it stands in for the report, and still goes through step 2;
    - only a description: it stands in for the report, and the repo must be named in it (or be the current clone).
-2. `agent:fix:investigate` reproduces from this report and writes `diagnosis.md`. No repro possible → draft a reply
+2. Before investigation, run `${CLAUDE_PLUGIN_ROOT}/skills/adorno-recall/scripts/run-recall --repo owner/repo` with known areas and search
+   terms. Follow the skill's private handoff for `<run folder>/past-runs.json`.
+   `agent:fix:investigate` reproduces from this report and writes `diagnosis.md`. No repro possible → draft a reply
    (on the issue or the original thread, never posted) in English asking for what is missing, handed to the user;
    stop.
 3. **Checkpoint 1** — `workflow:spec:new` step 5 (`max_level` from `repo-conf owner/repo`), reading `diagnosis.md`

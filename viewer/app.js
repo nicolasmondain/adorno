@@ -7,6 +7,7 @@ import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, formatUsd, li
 import { renderHome, todayUsage } from "./home.js";
 import { renderMemory } from "./memory.js";
 import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, setDrawer, setSidebar, sidebarFor, startShell, statusBar, titleBar } from "./shell.js";
+import { renderSkills } from "./skills.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
@@ -25,7 +26,7 @@ const state = {
           shown: true, lanes: false },               // and shown or not, on Lanes and on the other views (spec criterion 19)
   find: false,     // ⌘K away from the home: focus the search once the home is drawn
   needs: false,    // the bottom tab "Needs you": bring the home's cards into view once it is drawn
-  screen: "",      // what the window shows: "home", "memory" or the open runs' ids; another one opens at the top
+  screen: "",      // what the window shows: "home", "memory", "skills" or the open runs' ids; another one opens at the top
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
   diagrams: [],
   prefix: null,    // token prefix sums of the first run
@@ -118,6 +119,10 @@ function bars(screen, run = null, memory = null) {
     $("uncompare").hidden = true;
     titleBar(["Memory"], MEMORY_TABS[state.memoryTab]);
     statusBar(memory ? [`${memory.rules.length} rules · ${memory.candidates?.items?.length ?? 0} points`] : [], ["Draft kept in this browser"]);
+  } else if (screen === "skills") {
+    $("uncompare").hidden = true;
+    titleBar(["Skills"], "Imported skills");
+    statusBar([], []);
   } else {
     const delegations = run.events.filter((e) => e.type === "agent.spawn").length;
     titleBar([run.repos.join(", ")], runTitle(run), run.branch, run.pr);
@@ -203,10 +208,12 @@ async function route() {
   const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
   // a hash change keeps the window's scroll: the scroll a run left would open the memory or the home part way down
   const ids = hashRuns();
-  const screen = onMemory ? "memory" : ids.join("&") || "home";
+  const onSkills = !onMemory && params.has("skills");
+  const screen = onMemory ? "memory" : onSkills ? "skills" : ids.join("&") || "home";
   if (screen !== state.screen) window.scrollTo(0, 0);
   state.screen = screen;
   $("memory").hidden = !onMemory;
+  $("skills").hidden = !onSkills;
   $("runs").hidden = true;
   if (onMemory) {
     // the owner's memory, read only (validated in /adorno-profile-learn); no run is open there
@@ -236,6 +243,24 @@ async function route() {
       return;
     }
     if ($("rule-panel").hidden) $("memory").querySelector("h2").focus();   // else the rule's panel holds the focus
+    return;
+  }
+  if (onSkills) {
+    railCurrent("to-skills");
+    state.open = [];
+    $("stage").hidden = true;
+    showPicker(false);
+    inspect();
+    bars("skills");
+    try {
+      renderSkills($("skills"), await (await api("/api/skills")).json());
+      say("");
+    } catch (error) {
+      $("skills").replaceChildren();
+      say(`The skills could not be read (${error.message}).`);
+      return;
+    }
+    $("skills").querySelector("h2").focus();
     return;
   }
   railCurrent("to-runs");   // a run is one of the runs: the rail keeps Runs marked

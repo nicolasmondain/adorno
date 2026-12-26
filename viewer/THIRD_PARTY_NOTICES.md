@@ -22,8 +22,8 @@ files from the works below, each under its own licence.
 
 The icons of `viewer/icons.js` are Lucide's path data (lucide.dev): book-open, bot, chart-gantt, check, chevron-down,
 chevron-left, chevron-right, circle-alert, circle-help, circle-pause, clock, copy, dollar-sign, file, folder,
-git-branch, git-compare, git-pull-request, history, library, menu, minus, monitor, moon, panel-left, panel-right,
-play, plus, search, shield-alert, sun, terminal, x.
+git-branch, git-compare, git-pull-request, history, library, menu, minus, monitor, moon, package, panel-left,
+panel-right, play, plus, search, shield-alert, sun, terminal, x.
 
 ```text
 ISC License

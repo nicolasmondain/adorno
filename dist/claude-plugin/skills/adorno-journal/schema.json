@@ -24,6 +24,8 @@
     "deny": {"type": "array", "items": {"type": "string"}},
     "dry_run": {"type": "boolean"},
     "outcome": {"type": "string"},
+    "untrusted": {"type": "boolean"},
+    "shared": {"type": "boolean"},
 
     "index": {"type": "integer", "minimum": 0},
     "name": {"type": "string"},

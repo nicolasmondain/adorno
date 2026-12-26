@@ -1,6 +1,6 @@
 ---
 name: adorno-memory
-description: Find matching repository rules and decisions, read review checks, record evidence, and sync the configured memory vault. Use during planning, review or repository learning.
+description: Find matching repository rules and decisions, read review checks, record evidence, migrate existing notes and sync the configured memory vault. Use during planning, review or repository learning.
 ---
 
 # Repo memory
@@ -110,7 +110,7 @@ The lock check precedes the merge. A later Git failure can still leave changes i
 
 ## Repository learning
 
-Only `scripts/repo-note` edits notes. Run from a trusted workspace in a matching L2 or L3 run. Supply
+Only `scripts/repo-note` edits notes. Write from a trusted workspace in a matching L2 or L3 run. Supply
 `--run ID` before the verb to disambiguate concurrent runs. Report mode, dry runs and fork workspaces
 never record sightings. The writer commits only clean target files on `owner.memory_branch`.
 
@@ -130,3 +130,38 @@ never record sightings. The writer commits only clean target files on `owner.mem
 `run-end` calls `memory-sync push` once when a run recorded sightings. Repository learning synchronizes its
 own validated batch once. Report `pushed:false` with its reason and pending count. Disable publication with
 `owner.memory_push: false`.
+
+### Migrate existing notes
+
+Keep the UTF-8 JSON manifest and all diffs private. Select at least one operation in `batch.json`.
+Omit unused keys. Use unique keys, nonempty collections and filename stems without `.md`.
+
+```json
+{"decisions":{"currency":["payments"]},"rules":["refund"],"remove_indexes":true}
+```
+
+- `decisions` appends missing tags to each selected decision. Use nonempty single-line tags.
+- `rules` fills in missing `links` from each rule's `## Occurrences` section. Same-repo GitHub pull URLs,
+  `PR #42`, `PR#42` and `pull request #42` count. Bare `#42` and issue links do not. An existing link to
+  a PR subpage or comment prevents a duplicate. Counts and dates stay unchanged.
+- `remove_indexes` defaults to `false`. Setting it to `true` deletes only `rules/rules-index.md`,
+  `decisions/decisions-index.md` and `feedbacks/feedbacks-index.md` if present. To protect notes, the writer
+  refuses the batch if any of these files starts with the front matter delimiter `---`. It replaces matching
+  wikilinks in this repo's memory with the relative folder in inline code, e.g. `[[rules-index]]` becomes `rules/`.
+
+On `owner.memory_branch`, preview with `scripts/repo-note migrate example/app --manifest batch.json`.
+Preview requires no grant and never writes or syncs. The JSON includes `changed:false`, a `fingerprint`
+(64 lowercase hex digits) and `changes` sorted by relative `path`. Each change has an `action` (`edit` or
+`delete`) and a unified `diff`.
+
+Ask the owner to approve the diffs. If `remove_indexes` is true, get a separate answer for deletion.
+Only then apply the reviewed `fingerprint` in a trusted, single-repo `workflow:repo:learn` auto run at L2 or higher.
+
+```sh
+scripts/repo-note --run ID migrate example/app --manifest batch.json --apply FINGERPRINT
+```
+
+The writer rechecks the batch under lock. A stale fingerprint with pending changes exits 4. Preview
+again and get fresh approval. A changed batch returns `changed:true` and one `commit`. Replaying it
+with nothing left to change returns `changed:false` and `changes:[]` without another commit. Dry runs,
+report mode and untrusted workspaces return `changed:false` with a `reason`. Sync separately with the batch.

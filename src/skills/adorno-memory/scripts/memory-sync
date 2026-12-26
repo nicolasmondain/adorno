@@ -95,12 +95,19 @@ fi
 # A tag can share the branch name and another fetch can replace FETCH_HEAD.
 vault_git fetch --no-tags --no-prune --no-recurse-submodules --refmap= origin "$ref:$tracking" >/dev/null \
   || local_only "could not fetch the memory branch from origin"
+# Keep repo-note's lock on the shell's open descriptor through the merge, outside fetch and push.
+{
+  mkdir -p "$HOME/.adorno/runs" &&
+    exec 9>>"$HOME/.adorno/runs/repo-note.lock" &&
+    python3 -IS -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)'
+} 2>/dev/null || local_only "repo-note lock unavailable"
 [ "$(vault_git symbolic-ref -q HEAD)" = "$ref" ] || local_only "branch changed during fetch"
 # Git can update the index and worktree before it tries to lock the branch.
 lock="$(vault_git rev-parse --path-format=absolute --git-path "$ref.lock")" || local_only "cannot locate the branch lock"
 [ ! -e "$lock" ] && [ ! -L "$lock" ] || local_only "the memory branch is locked"
 vault_git merge --ff-only --no-squash --no-autostash --no-overwrite-ignore "$tracking" >/dev/null \
   || local_only "cannot fast-forward the vault without losing local changes"
+exec 9>&-
 if [ "$action" = push ]; then
   push_branch
   local_only "origin rejected the memory branch again"

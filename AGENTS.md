@@ -23,7 +23,7 @@ adorno is a portable, reusable agent setup. Agents, workflows and skills are wri
 | a default public setting | `repos.yaml` (+ its validation in `bin/kitlib/validate.py` › `validate_registry`) |
 | a change to the kit itself | `bin/kitlib/<module>.py` (`bin/kit` only calls `kitlib.cli.main`); a module imports only from the ones below it: `paths`, `ctx` (per-command state, read as `ctx.X`), `util`, `registry`, `model`, `validate`, `render`, `build`, `commands`, `imports`, `install`, `cli` |
 | a settings resolution rule | `src/skills/adorno-github/scripts/resolve.jq` (shared by the scripts and `kit conf`) + its tests |
-| content from another repo | `imports:` in `kit.yaml`, then `bin/kit import` (`--check`: what changed upstream, writes nothing; `--update`: move the pin, in its own PR) |
+| content from another repo | `imports:` in `kit.yaml`, then `bin/kit import` (`--check`: what changed upstream, changes nothing in the repo; `--update`: move the pin, in its own PR) |
 | modifying an imported item | a local file with `extends: <import>/<name>` (never edit in `vendor/`) |
 
 `bin/kit new agent perf:redis` (or `new workflow ci:flaky`, `new skill <name>`) creates a starter file.

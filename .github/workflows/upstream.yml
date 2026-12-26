@@ -1,6 +1,6 @@
 name: upstream
 
-# Once a week, `kit import --check` (writes nothing): an import that is behind its ref opens, or refreshes, one issue.
+# Once a week, `kit import --check` (changes nothing in the repo): an import that is behind its ref opens, or refreshes, one issue.
 # Imports stay manual: the owner moves them with `bin/kit import --update`, in its own PR.
 
 on:

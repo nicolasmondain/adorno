@@ -79,6 +79,26 @@ rc=0
 ADORNO_DRY_RUN=1 local_only "dry run"
 [ ! -e "$vault/.git/FETCH_HEAD" ]
 
+echo "  a repo-note writer prevents both pull and a rejected push from advancing the vault"
+memory_lock="$HOME/.adorno/runs/repo-note.lock"
+python3 -IS - "$memory_lock" "$sync" <<'PY'
+import fcntl
+import json
+import subprocess
+import sys
+
+with open(sys.argv[1], "a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    for action, field in (("pull", "synced"), ("push", "pushed")):
+        result = json.loads(subprocess.check_output([sys.argv[2], action], timeout=10))
+        assert result[field] is False and "lock" in result["reason"], result
+PY
+[ "$(git -C "$vault" rev-parse "refs/remotes/origin/$branch")" = "$(git -C "$remote" rev-parse HEAD)" ]
+[ "$(git -C "$vault" rev-parse HEAD)" = "$tip" ]
+git -C "$vault" diff --cached --quiet HEAD
+[ "$(cat "$vault/note.md")" = first ]
+[ ! -e "$vault/new.md" ]
+
 lock="$(git -C "$vault" rev-parse --path-format=absolute --git-path "refs/heads/$branch.lock")"
 echo busy >"$lock"
 local_only "a locked branch leaves the index and working files intact"
@@ -215,7 +235,6 @@ grep -q 'Memory: 2' "$work/status.md"
 grep -q '^Cost: ' "$work/status.md"
 [ ! -e "$active/$id.json" ]
 begin_seen
-memory_lock="$HOME/.adorno/runs/repo-note.lock"
 mv "$memory_lock" "$tmp/writer-lock"
 mkdir "$memory_lock"
 : >"$work/status.md"

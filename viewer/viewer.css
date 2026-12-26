@@ -643,6 +643,17 @@ pre.file-view {
 #help { padding: var(--space-3) var(--space-5); border: var(--rule) solid var(--color-hairline); border-radius: var(--radius-dialog); box-shadow: var(--shadow-lg); background: var(--color-surface); color: var(--color-ink); }
 #help::backdrop { background: var(--color-overlay); }
 
+/* the imported skills */
+#skills h2 { margin: 0 0 4px; font-size: var(--text-body-size); font-weight: 600; }
+#skills h3 { margin: 0 0 4px; font-size: var(--text-body-size); font-weight: 600; }
+#skills section { margin: var(--space-5) 0; }
+#skills p { margin: 0 0 8px; overflow-wrap: anywhere; }
+#skills .listing { width: 100%; table-layout: fixed; }
+#skills .listing th { text-align: left; }
+#skills .listing td { overflow-wrap: anywhere; }
+#skills .state { color: var(--color-muted); }
+#skills [data-state="outdated"] .state, #skills [data-state="removed"] .state { color: var(--color-attention-ink); font-weight: 600; }
+
 /* the memory: its tabs' panels in the content column (820 px, centred, as the home) */
 #memory { max-width: var(--content-width); margin: 0 auto; }
 #memory h2 { margin: 0 0 4px; font-size: var(--text-body-size); font-weight: 600; }

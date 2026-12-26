@@ -23,6 +23,7 @@ from kitlib.validate import PROFILE_FILES
 from kitlib.render import build_target, global_path, managed_files, render_instructions
 from kitlib.build import build_all, CLAUDE_GUARD_MATCHER, CLAUDE_GUARD_TIMEOUT, GUARD_NAME, guard_command
 from kitlib.commands import cmd_check, cmd_doctor, load_valid
+from kitlib.imports import skills_status
 
 
 def load_state(dest: Path) -> dict:
@@ -800,4 +801,4 @@ def cmd_serve(args) -> None:
     claude = Path.home() / ".claude"   # the global install's folders (adapters/targets.yaml › claude)
     sys.exit(kit_serve.serve(args.port, args.runs or str(kit_home() / "runs"), str(ROOT / "viewer"),
                              profile=args.profile or str(claude / "skills" / "adorno-profile" / "references"),
-                             memory=args.memory or str(claude / "projects")))
+                             memory=args.memory or str(claude / "projects"), skills=skills_status))

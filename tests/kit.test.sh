@@ -1033,14 +1033,23 @@ mkdir -p "$IK/src/skills/ourfoo"
 printf -- '---\nextends: up/foo\ndescription: Our foo.\n---\n\nMore foo.\n' >"$IK/src/skills/ourfoo/SKILL.md"
 printf 'Use `foo` here.\n' >"$IK/src/instructions/10-probe.md"
 IKKIT=("${KIT[@]}"); IKKIT[${#IKKIT[@]}-1]="$IK/bin/kit"
+# skills — what `kit serve` answers on /api/skills for this kit, from the last check
+skills() {
+  local py=("${KIT[0]}"); [ "${#KIT[@]}" = 2 ] || py=("${KIT[0]}" run --quiet --with pyyaml python3)
+  "${py[@]}" -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from kitlib.imports import skills_status; print(json.dumps(skills_status()))' "$IK/bin"
+}
+skills_are() { skills | jq -e "[.imports[] | select(.name == \"up\")][0] | $1" >/dev/null; }
 snap() { (cd "$IK" && find vendor kit.lock -type f -exec shasum {} + | sort); }
 expect_exit 1 "check before any import: exits 1" -- "${IKKIT[@]}" import --check
 check "it says not imported yet" 'grep -q "^up: not imported yet" <<<"$out"'
 expect_exit 0 "import from a file:// source" -- "${IKKIT[@]}" import
 check "it pins the upstream commit" 'grep -q "commit: $(git -C "$UP" rev-parse HEAD)" "$IK/kit.lock"'
 check "it carries the upstream LICENSE and NOTICE into vendor/<import>/" '[ -f "$IK/vendor/up/LICENSE" ] && [ -f "$IK/vendor/up/NOTICE.md" ]'
+rm -f "$HOME/.adorno/imports-check.json"
+check "skills status: unknown while no check ran" 'skills_are ".why == \"never checked\" and ([.items[].state] | unique) == [\"unknown\"]"'
 expect_exit 0 "check right after the import: up to date" -- "${IKKIT[@]}" import --check
 check "it says up to date" 'grep -q "^up: up to date" <<<"$out"'
+check "skills status: every item current after an up-to-date check" 'skills_are ".why == null and (.items | length) == 2 and ([.items[].state] | unique) == [\"current\"]"'
 printf 'more\n' >>"$UP/README.md"; upcommit readme
 expect_exit 0 "commits outside the imported items: check passes" -- "${IKKIT[@]}" import --check
 check "it counts the commits and says no item changed" 'grep -q "1 commit(s) behind main .*no imported item changed" <<<"$out"'
@@ -1061,10 +1070,22 @@ check "it names what cites the skill, without repeating its extender" 'grep -q "
 check "it names the local skill that extends the changed skill" 'grep -q "extended by: ourfoo" <<<"$out"'
 check "it names the local agent that extends the changed agent" 'grep -q "extended by: agent:review:code" <<<"$out"'
 check "check writes nothing" 'snap | cmp -s - "$TMP/snap-before"'
+check "skills status: the changed items are outdated, with how far behind" 'skills_are "(.behind | test(\"2 commit\")) and ([.items[].state] | unique) == [\"outdated\"]"'
+cp "$IK/kit.lock" "$TMP/lock-kept"
+sed -i.bak 's/^  ref: main$/  ref: dev/' "$IK/kit.lock"; rm -f "$IK/kit.lock.bak"
+check "skills status: unknown when the ref is not the one checked" 'skills_are ".why == \"ref changed since the last check\" and ([.items[].state] | unique) == [\"unknown\"]"'
+cp "$TMP/lock-kept" "$IK/kit.lock"
+sed -i.bak 's|^  - skill/foo$|  - skill/foo\
+  - skill/later|' "$IK/kit.lock"; rm -f "$IK/kit.lock.bak"
+check "skills status: an item imported after the check is unknown, never current" 'skills_are "[.items[] | select(.id == \"skill/later\") | .state] == [\"unknown\"]"'
+printf 'up:\n' >"$IK/kit.lock"
+check "skills status: a malformed kit.lock is an error the server answers" '[[ "$(skills 2>&1)" == *"ValueError: kit.lock"* ]]'
+cp "$TMP/lock-kept" "$IK/kit.lock"
 sed -i.bak 's/^  fetched: .*/  fetched: KEEP/' "$IK/kit.lock"; rm -f "$IK/kit.lock.bak"
 expect_exit 0 "import without --update stays on the pin" -- "${IKKIT[@]}" import
 check "an import that keeps its commit keeps its fetched date" 'grep -q "fetched: KEEP" "$IK/kit.lock"'
 expect_exit 0 "update" -- "${IKKIT[@]}" import --update
+check "skills status: current once updated to what the check saw, without a new check" 'skills_are ".why == null and .behind == null and ([.items[].state] | unique) == [\"current\"]"'
 check "update prints the summary and where to read the diff" \
   'grep -q "~ agent/bar: bar.md +1 -1" <<<"$out" && grep -q "review: git diff -- vendor/up" <<<"$out"'
 check "the summary counts both scripts" 'grep -q "^up: .* — 2 script/asset file(s), review them" <<<"$out"'
@@ -1075,8 +1096,12 @@ expect_exit 1 "the pinned commit rewritten off its ref: check exits 1" -- "${IKK
 check "it says the pin left the ref, with no item changed" \
   'grep -q "^up: pinned commit is no longer on main" <<<"$out" && ! grep -q "^  [-+~] " <<<"$out"'
 expect_exit 0 "update onto the rewritten ref" -- "${IKKIT[@]}" import --update
+sed -i.bak 's/^  commit: .*/  commit: 0000000/' "$IK/kit.lock"
+check "skills status: unknown when the pin moved to a commit no check saw" 'skills_are ".why == \"pin moved since the last check\" and ([.items[].state] | unique) == [\"unknown\"]"'
+mv "$IK/kit.lock.bak" "$IK/kit.lock"
 git -C "$UP" rm -q -r skills/foo agents/bar.md; upcommit "drop foo and bar"
 expect_exit 1 "a skill removed upstream: check exits 1" -- "${IKKIT[@]}" import --check
+check "skills status: the items gone upstream are removed" 'skills_are "([.items[].state] | unique) == [\"removed\"]"'
 check "it says removed and who still cites it" \
   'grep -q -- "- skill/foo (removed upstream)" <<<"$out" && grep -q "cited by: src/instructions/10-probe.md" <<<"$out"'
 check "a removed item extended locally: it says kit check will fail on the extender" \
@@ -1096,8 +1121,12 @@ printf '%s\n' '  - name: gone' "    source: file://$TMP/gone" '  - name: loc' " 
 expect_exit 0 "import a second upstream" -- "${IKKIT[@]}" import gone
 rm -rf "$TMP/gone"
 expect_exit 3 "an upstream that cannot be fetched: check exits 3, not 1" -- "${IKKIT[@]}" import --check
+check "skills status: a failed check leaves its import unknown" 'skills | jq -e "[.imports[] | select(.name == \"gone\")][0] | .why == \"the last check failed\" and .head == null" >/dev/null'
 check "it reports the failure and still checks the imports after it" \
   'grep -q "^gone: check failed" <<<"$out" && grep -q "^loc: local source, nothing pinned" <<<"$out" && grep -q "^up: up to date" <<<"$out"'
+cp "$IK/kit.yaml" "$TMP/kit-yaml-kept"; printf '%s\n' '  - name: nosource' >>"$IK/kit.yaml"
+expect_exit 3 "an import without a source: check exits 3, not 1" -- "${IKKIT[@]}" import --check nosource
+cp "$TMP/kit-yaml-kept" "$IK/kit.yaml"
 mkdir -p "$UP/skills/foo"; printf -- '---\nname: foo\ndescription: Foo.\n---\n\nBack.\n' >"$UP/skills/foo/SKILL.md"
 upcommit back; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
 expect_exit 3 "a failed check wins over a moved import" -- "${IKKIT[@]}" import --check
