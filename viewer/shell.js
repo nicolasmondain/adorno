@@ -136,9 +136,9 @@ function repoGroups(runs, now, side, selected, prefix) {
 // The sidebar's runs (GET /api/runs's, newest first) at now (ms): Overview, or Needs you (the runs of the home's cards,
 // as many cards as it counts); the search's query narrows them too. The runs of the last RECENT_DAYS days by repo, the
 // older ones folded under "Older · N", drawn only once opened. side: {needs, folded, older}, kept by the caller;
-// selected: the open run's id.
+// selected: the open run's id; failed: the list could not be read (no run is then not an empty folder).
 // shortcut: every run of the recent days is drawn, no cap, window the list when a week holds thousands of runs
-export function renderRuns(runs, now, side, query, selected) {
+export function renderRuns(runs, now, side, query, selected, failed = false) {
   const needs = needsYou(runs, now);
   $("side-needs-n").textContent = String(needs.length);
   $("side-all").setAttribute("aria-pressed", String(!side.needs));
@@ -146,7 +146,7 @@ export function renderRuns(runs, now, side, query, selected) {
   const waiting = side.needs && new Set(needs.flatMap((need) => need.runs));
   const { recent, older } = splitRecent(runs.filter((run) => (!waiting || waiting.has(run)) && (!query || holds(run, query))), now);
   const parts = [recent.length ? repoGroups(recent, now, side, selected, "")
-    : el("p", { class: "empty", text: !runs.length ? "No run yet." : side.needs ? "Nothing needs you."
+    : el("p", { class: "empty", text: !runs.length ? (failed ? "The runs could not be read." : "No run yet.") : side.needs ? "Nothing needs you."
       : query ? "No run holds that text." : `No run in the last ${RECENT_DAYS} days.` })];
   if (older.length) {
     const box = el("div", { id: "side-older", hidden: !side.older });

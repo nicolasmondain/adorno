@@ -541,8 +541,8 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 /* a refusal: a tick across the whole minimap, a border so forced colours keep it */
 .refusal-mark { position: absolute; top: 0; bottom: 0; width: 0; border-left: var(--rule-heavy) solid var(--color-error-ink); pointer-events: none; }
 .story-phase { margin: 0 0 var(--space-5); }
-.story-phase h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0 0 4px; font-size: var(--text-body-size); font-weight: 600; scroll-margin-top: 46px; }
-.story-phase h3 .range { color: var(--color-muted); font-weight: 400; }
+.story-phase h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0 0 4px; font-size: var(--text-body-size); font-weight: 600; scroll-margin-top: 46px; }
+.story-phase h2 .range { color: var(--color-muted); font-weight: 400; }
 .story-lines { list-style: none; margin: 0; padding: 0; border-top: var(--rule) solid var(--color-hairline); }
 .story-lines > li {
   display: grid; grid-template-columns: 64px minmax(120px, 240px) minmax(0, 1fr); gap: 2px 8px; padding: 4px 0 4px 9px;

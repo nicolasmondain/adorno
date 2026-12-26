@@ -139,6 +139,14 @@ function memoryTab(name) {
   state.memory?.show(name);
 }
 
+// The memory's tabs name their panels only while the memory drew them: a failed read draws none.
+function memoryPanels(drawn) {
+  for (const tab of Object.keys(MEMORY_TABS)) {
+    if (drawn) $(`tab-${tab}`).setAttribute("aria-controls", `memory-${tab}-panel`);
+    else $(`tab-${tab}`).removeAttribute("aria-controls");
+  }
+}
+
 // The list a run is compared with, shown or hidden: the title bar's Compare… and the rail's Compare both say which.
 function showPicker(open) {
   $("picker").hidden = !open;
@@ -161,21 +169,27 @@ async function loadRuns() {
     state.runs = list.runs;
     state.now = Date.parse(list.now);
     railNeeds(needsYou(state.runs, state.now).length);
+    state.home.failed = false;
     side();
     const usage = todayUsage(state.now, state.home);   // the home's cost card reads the same request
-    usage.ready.then((report) => state.home.cost === usage && renderUsage(state.runs, state.now, report));
+    usage.ready.then((report) => {
+      if (state.home.cost !== usage) return;
+      renderUsage(state.runs, state.now, report);
+      if (usage.error) say(`The usage could not be read (${usage.error}).`);
+    });
     const live = state.runs.filter((run) => liveness(run, state.now) === "live").length;
     $("running").hidden = !live;   // none live: left out, never "0 runs live"
     $("running").replaceChildren(el("span", { class: "status-dot dot-good pulse", "aria-hidden": "true" }), `${live} run${live === 1 ? "" : "s"} live`);
     say("");
   } catch (error) {
+    state.home.failed = true;
     say(`The runs could not be read (${error.message}).`);
   }
 }
 
 // The sidebar's runs, the open one marked.
 function side() {
-  renderRuns(state.runs, state.now, state.side, state.home.query, hashRuns()[0]);
+  renderRuns(state.runs, state.now, state.side, state.home.query, hashRuns()[0], state.home.failed);
 }
 
 async function route() {
@@ -208,12 +222,14 @@ async function route() {
       const memory = await (await api("/api/memory")).json();
       state.memory = renderMemory($("memory"), memory, params.get("rule"),
         { side: $("side-for-memory"), aside: $("panel-in"), onClose: hideDraft, tab: state.memoryTab, onTab: memoryTab });
+      memoryPanels(true);
       $("panel").dataset.shows = "draft";
       inspect();
       bars("memory", null, memory);
       say("");
     } catch (error) {
       $("memory").replaceChildren();
+      memoryPanels(false);
       delete $("panel").dataset.shows;   // no draft to show either
       inspect();
       say(`The memory could not be read (${error.message}).`);

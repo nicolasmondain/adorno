@@ -94,16 +94,22 @@ function costCard(report) {
 // per list of runs (view.cost, keyed by `now`): the home's card and the sidebar's foot share the one request, and the
 // first paint never waits for it (the report reads every journal). `ready` gives the report, or null when the request
 // fails or the report has no cost (no run of the day recorded one: usd 0; an unpriced model: usd null): never "$0"
-// (spec criterion 7).
+// (spec criterion 7). A failure also sets `error`, said by the caller (spec criterion 37); no cost is not one.
 export function todayUsage(now, view) {
   if (view.cost?.now === now) return view.cost;
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
-  const asked = { now, report: null };
+  const asked = { now, report: null, error: "" };
   asked.ready = fetch(`/api/usage?since=${midnight.toISOString()}`)
-    .then((response) => (response.ok ? response.json() : null))
+    .then((response) => {
+      if (!response.ok) throw new Error(`${response.status} on /api/usage`);
+      return response.json();
+    })
     .then((report) => (asked.report = report?.usd > 0 ? report : null))
-    .catch(() => null);   // the agreed fallback: left out, the four other cards stand (spec criterion 7)
+    .catch((error) => {   // left out, the four other cards stand (spec criterion 7)
+      asked.error = error.message;
+      return null;
+    });
   view.cost = asked;
   return asked;
 }
@@ -159,7 +165,7 @@ function day({ day: key, runs }, now, view, narrowed, limit, head) {
   return el("section", { class: `day${key === dayOf(now) ? " today" : ""}` }, el("div", { class: "day-head" }, el("h2", {}, toggle), head), table);
 }
 
-// runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, query, days, need, older, cost}, kept by the
+// runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, query, days, need, older, cost, failed}, kept by the
 // caller across renders. The search field is the sidebar's (app.js): it sets view.query and draws the home again.
 export function renderHome(root, runs, now, view) {
   const needs = needsYou(runs, now);
@@ -205,8 +211,9 @@ export function renderHome(root, runs, now, view) {
   const chips = el("div", { class: "chips", role: "group", "aria-label": "Workflow" },
     chip("", "all", today.length),
     ...[...counts].filter(([w]) => w).sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, shortName(w), n)), found);
-  if (!runs.length) {
-    put(chips, el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." }));
+  if (!runs.length) {   // a failed read is not an empty folder: the status bar says why
+    put(...(view.failed ? [el("p", { class: "empty", text: "The runs could not be read: none to show." })]
+      : [chips, el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." })]));
     return;
   }
   const narrowed = Boolean(view.query || only);

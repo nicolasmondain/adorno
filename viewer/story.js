@@ -102,7 +102,7 @@ export function renderStory(root, run, onFile, onMoment, onSelect, onPhase) {
 
   const lists = sections.map((section) => {
     const s = section.step;
-    const head = el("h3", { tabindex: "-1" }, el("span", { text: s ? s.name || `step ${s.index}` : run.steps.length ? "Outside the phases" : "The run" }),
+    const head = el("h2", { tabindex: "-1" }, el("span", { text: s ? s.name || `step ${s.index}` : run.steps.length ? "Outside the phases" : "The run" }),
       " ", s ? range(s.start, s.end) : range(section.events[0].t, section.events[section.events.length - 1].t));
     if (s) heads.set(s.index, head);
     return { section, list: el("ol", { class: "story-lines" }), head };
