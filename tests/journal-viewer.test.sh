@@ -103,6 +103,8 @@ URL="$(head -n 1 "$TMP/url" | sed 's|/$||')"
   && ok "the page and its scripts are there" || ko "the viewer is not served"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/memory.js")" = 200 ] && [ "$(curl -s "$URL/api/memory" | jq '.profile and (.rules | length) > 0')" = true ] \
   && ok "the memory view and the fixture profile are served" || ko "the memory view or its data is not served"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/skills.js")" = 200 ] && [ "$(curl -s "$URL/api/skills" | jq '(.imports | length) > 0')" = true ] \
+  && ok "the skills view and the imports of kit.lock are served" || ko "the skills view or its data is not served"
 start="$(python3 -c 'import time; print(int(time.time() * 1000))')"
 curl -s "$URL/api/runs/$LARGE" -o "$TMP/large.json"
 took=$(( $(python3 -c 'import time; print(int(time.time() * 1000))') - start ))
@@ -182,8 +184,8 @@ if [ "$rc" = 0 ]; then   # a browser is here: the volume at 1440x1000, then its 
   mkdir -p "$TMP/mocks" && cp "$SHOT" "$TMP/mocks/home.png" && cp "$SHOT" "$TMP/mocks/story-light.png"
   uv run --offline --script "$ROOT/tests/journal-viewer.capture.py" "$VURL" "$BIG" "$TMP/mocks" "$TMP/captures" >"$TMP/capture.out" 2>"$TMP/capture.err"
   (cd "$TMP/captures" 2>/dev/null && LC_ALL=C ls) >"$TMP/captured"
-  [ "$(tr '\n' ' ' <"$TMP/captured")" = "home-dark-vs-mock.png home-dark.png home-light-vs-mock.png home-light.png lanes-dark.png lanes-light.png memory-dark.png memory-light.png mobile-dark.png mobile-light.png story-dark.png story-light-vs-mock.png story-light.png " ] \
-    && ok "the capture script writes home, Story, Lanes, memory and the mobile home in dark and light, each beside its mockup when given" \
+  [ "$(tr '\n' ' ' <"$TMP/captured")" = "home-dark-vs-mock.png home-dark.png home-light-vs-mock.png home-light.png lanes-dark.png lanes-light.png memory-dark.png memory-light.png mobile-dark.png mobile-light.png skills-dark.png skills-light.png story-dark.png story-light-vs-mock.png story-light.png " ] \
+    && ok "the capture script writes home, Story, Lanes, memory, the skills and the mobile home in dark and light, each beside its mockup when given" \
     || ko "the captures are not the ones expected" "$(tr '\n' ' ' <"$TMP/captured"; tail -n 3 "$TMP/capture.err")"
 fi
 

@@ -2,10 +2,10 @@
 # requires-python = ">=3.11"
 # dependencies = ["playwright==1.64.0", "axe-playwright-python==0.1.10"]
 # ///
-"""Captures the viewer's screens on the big synthetic volume for the PR (spec criterion 38): the home, the 600-event
-run in Story and in Lanes, the memory, at 1440x1000, and the home at 390x800 (mobile), each in dark and in light. Each
-capture whose mockup is in MOCKUPS, as <screen>-<theme>.png or else <screen>.png (home, story, lanes, memory, mobile),
-gets a twin with the two side by side, the viewer on the left.
+"""Captures the viewer's screens on the big synthetic volume for the PR (spec criterion 38): the home, the 600-event run
+in Story and in Lanes, the memory, the imported skills, at 1440x1000, and the home at 390x800 (mobile), each in dark
+and in light. Each capture whose mockup is in MOCKUPS, as <screen>-<theme>.png or else <screen>.png (home, story,
+lanes, memory, skills, mobile), gets a twin with the two side by side, the viewer on the left.
 
 Usage: uv run --script tests/journal-viewer.capture.py URL BIG_RUN MOCKUPS OUT
        URL a kit serve of tests/fixtures/journal/gen-volume.py's folder, BIG_RUN its big run; writes OUT/<screen>-<theme>.png
@@ -26,6 +26,7 @@ SCREENS = {
     "story": ("#run={big}", "#story .story-phase", DESKTOP),
     "lanes": ("#run={big}&view=lanes", "#diagrams:not([hidden]) .diagram", DESKTOP),   # Lanes itself, not Story's
     "memory": ("#memory", "#memory-health", DESKTOP),
+    "skills": ("#skills", "#skills tr[data-skill]", DESKTOP),
     "mobile": ("", "#runs tr[data-run]", PHONE),   # the home under the top bar, over the bottom tabs
 }
 

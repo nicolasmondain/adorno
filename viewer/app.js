@@ -7,7 +7,7 @@ import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, formatUsd, li
 import { renderHome, todayUsage } from "./home.js";
 import { renderMemory } from "./memory.js";
 import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, setDrawer, setSidebar, sidebarFor, startShell, statusBar, titleBar } from "./shell.js";
-import { renderSkills } from "./skills.js";
+import { renderSkills, skillsBar } from "./skills.js";
 import { renderStory } from "./story.js";
 import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
@@ -100,8 +100,9 @@ function chooseSidebar(open) {
   for (const d of state.diagrams) d.schedule();
 }
 
-// The title bar and the status bar of what the window shows: "home", "memory" (with its data, once read) or a run.
-function bars(screen, run = null, memory = null) {
+// The title bar and the status bar of what the window shows: "home", "memory" or "skills" (with its data, once read)
+// or a run.
+function bars(screen, run = null, data = null) {
   sidebar();
   sidebarFor(screen === "memory" ? "memory" : "runs");
   // the title bar's tools: a run's (Compare…, the keys, the inspector's toggle), or on the memory the draft's toggle
@@ -118,11 +119,10 @@ function bars(screen, run = null, memory = null) {
   } else if (screen === "memory") {
     $("uncompare").hidden = true;
     titleBar(["Memory"], MEMORY_TABS[state.memoryTab]);
-    statusBar(memory ? [`${memory.rules.length} rules · ${memory.candidates?.items?.length ?? 0} points`] : [], ["Draft kept in this browser"]);
+    statusBar(data ? [`${data.rules.length} rules · ${data.candidates?.items?.length ?? 0} points`] : [], ["Draft kept in this browser"]);
   } else if (screen === "skills") {
-    $("uncompare").hidden = true;
-    titleBar(["Skills"], "Imported skills");
-    statusBar([], []);
+    titleBar(["Skills"], "Imported");
+    statusBar(...(data ? skillsBar(data) : [[], []]));
   } else {
     const delegations = run.events.filter((e) => e.type === "agent.spawn").length;
     titleBar([run.repos.join(", ")], runTitle(run), run.branch, run.pr);
@@ -253,7 +253,9 @@ async function route() {
     inspect();
     bars("skills");
     try {
-      renderSkills($("skills"), await (await api("/api/skills")).json());
+      const skills = await (await api("/api/skills")).json();
+      renderSkills($("skills"), skills);
+      bars("skills", null, skills);
       say("");
     } catch (error) {
       $("skills").replaceChildren();

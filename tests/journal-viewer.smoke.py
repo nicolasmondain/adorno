@@ -1795,6 +1795,17 @@ def main(argv):
               page.locator("#skills .tally").text_content() == "1 up to date · 1 outdated · 1 unknown"
               and "never checked" in page.locator("#skills [data-import=never]").text_content()
               and page.locator("#skills [data-import=up] a").get_attribute("href") == fake["imports"][0]["compare"])
+        check("... the title bar 'Skills / Imported', no run tool; the status bar the count of skills and imports, the last check",
+              page.evaluate(CRUMBS) == [["crumb", "Skills"], ["crumb", "/"], ["crumb-title", "Imported"]] and page.locator("#run-tools").is_hidden()
+              and page.evaluate(STATUS) == [["3 skills · 2 imports"], ["last checked 2026-01-02 00:00 UTC"]],
+              f"{page.evaluate(CRUMBS)} {page.evaluate(STATUS)}")
+        badges = page.locator("#skills tr[data-skill] td.state > .badge").evaluate_all("(bs) => bs.map((b) => b.className)")
+        check("... each status a Badge in its tone, its words in it: outdated warning, up to date success, unknown neutral",
+              badges == ["badge badge-warning", "badge badge-success", "badge"], str(badges))
+        cols = page.evaluate("""() => { const m = document.getElementById('skills').getBoundingClientRect(), main = document.querySelector('main').getBoundingClientRect();
+            const room = main.width - parseFloat(getComputedStyle(document.querySelector('main')).paddingLeft) * 2;
+            return [Math.round(m.width), Math.round(Math.min(820, room)), Math.round(m.left - main.left - (main.right - m.right))]; }""")
+        check("... in the content column: 820 px at most, centred in the main area", cols[0] == cols[1] and abs(cols[2]) <= 1, str(cols))
         page.unroute("**/api/skills")
 
         print("the memory, keyboard only")
@@ -2868,6 +2879,20 @@ def main(argv):
         phone.mouse.click(370, 400)
         check("... and so does a tap on the scrim", phone.locator("#sidebar").is_hidden() and phone.evaluate("document.activeElement.id") == "menu-open")
         phone.click("#menu-open")
+        foot = phone.evaluate("""() => { const s = document.getElementById('sidebar').getBoundingClientRect(), v = document.querySelector('#sidebar .side-views');
+            const r = v.getBoundingClientRect();
+            return [v.getAttribute('aria-label'), [...v.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.querySelector(':scope > svg.icon') !== null]),
+                    Math.round(s.bottom - r.bottom)]; }""")
+        check("the drawer holds Skills at its foot (the bottom tabs stay Runs, Needs you, Memory, Theme), an icon before its name",
+              foot == ["More views", [["Skills", "#skills", True]], 0], str(foot))
+        phone.click("#side-skills")
+        phone.wait_for_selector("#skills tr[data-skill]")
+        tabs = phone.evaluate(TABS)
+        check("... choosing it: the skills shown, the drawer closed, Skills the current view there, the top bar naming it, the title focused",
+              phone.locator("#sidebar").is_hidden() and phone.locator("#side-skills").get_attribute("aria-current") == "page"
+              and [t[1] for t in tabs[4]] == [None, None, None, None] and phone.locator("#bar-title").inner_text() == "Imported"
+              and phone.evaluate("document.activeElement.matches('#skills h2')"), str(tabs[4]))
+        phone.click("#menu-open")
         chosen = phone.locator("#sidebar a.side-run").first
         chosen_id = chosen.get_attribute("href")
         chosen.click()
@@ -2908,9 +2933,11 @@ def main(argv):
         phone.set_viewport_size({"width": 1280, "height": 800})
         phone.locator("#menu-open[aria-expanded=false]").wait_for(state="attached")   # the media change lands after the resize
         wide_again = phone.evaluate("[document.querySelector('.app').classList.contains('drawer-open'), document.getElementById('menu-open').getAttribute('aria-expanded')]")
+        skills_wide = [phone.locator("#side-skills").is_hidden(), phone.locator("#to-skills").is_visible()]
         phone.set_viewport_size({"width": 390, "height": 800})
         check("the drawer closes once the window is wide again: no scrim, no focus held in the desktop sidebar",
               wide_again == [False, "false"] and phone.locator("#sidebar").is_hidden(), str(wide_again))
+        check("... and on a wide window the drawer's Skills is left out, the rail holding it", skills_wide == [True, True], str(skills_wide))
         # every drawn target under 44 x 44: its id or class, its size; a link laid out inline (inside a sentence) aside, and a
         # minimap's phase (as wide as its share of the run) measured on its height only
         SMALL = """() => [...document.querySelectorAll('a[href], button, input, select, textarea, summary')].filter((e) => e.checkVisibility())
@@ -2920,7 +2947,8 @@ def main(argv):
         widths, small = {}, {}
         for name, url, ready in (("home", "/", "#runs tr[data-run]"), ("Story", f"/#run={run_id}", "#story .story-lines > li"),
                                  ("Lanes", f"/#run={run_id}&view=lanes", ".diagram .delegation"), ("Raw log", f"/#run={run_id}&view=log", "#log li"),
-                                 ("Memory Inbox", "/#memory", "#memory li.point"), ("Memory Rules", "/#memory", "#memory li.point")):
+                                 ("Memory Inbox", "/#memory", "#memory li.point"), ("Memory Rules", "/#memory", "#memory li.point"),
+                                 ("Skills", "/#skills", "#skills tr[data-skill]")):
             phone.goto(base + url)
             phone.wait_for_selector(ready, state="attached")
             if name == "Memory Rules":
@@ -2940,7 +2968,7 @@ def main(argv):
                     phone.evaluate(f"document.documentElement.dataset.colorMode = {scheme!r}")
                     rows[scheme] = phone.evaluate(TRIAGE_ROW)
                 phone.evaluate("document.documentElement.dataset.colorMode = 'dark'")
-        check("at 390 px none of the six screens scrolls sideways (home, Story, Lanes, Raw log, Memory Inbox and Rules)",
+        check("at 390 px none of the seven screens scrolls sideways (home, Story, Lanes, Raw log, Memory Inbox and Rules, Skills)",
               all(w <= c for w, c in widths.values()), str(widths))
         check("... and every target on them, the drawer and the theme menu is at least 44 x 44 (a link inside a sentence aside;"
               " a minimap's phase, as wide as its share of the run, at least 44 high)",
@@ -3279,10 +3307,12 @@ def main(argv):
                    ("Compare, two runs", 1280, shown(f"/#run={run_id}&b={other_id}", ".delta tbody tr")),
                    ("the memory's Inbox, the draft docked", 1280, inbox_draft),
                    ("Rule health, a rule's panel open", 1280, rule_panel),
+                   ("the imported skills", 1280, shown("/#skills", "#skills tr[data-skill]")),
                    ("390 px: the top bar and the bottom tabs", 390, phone_home),
                    ("390 px: Needs you", 390, lambda p: phone_home(p, ("#mob-needs", "#needs-title"))),
                    ("390 px: the drawer open", 390, lambda p: phone_home(p, ("#menu-open", "#sidebar:not([hidden])"))),
-                   ("390 px: the memory", 390, shown("/#memory", "#memory li.point"))]
+                   ("390 px: the memory", 390, shown("/#memory", "#memory li.point")),
+                   ("390 px: the imported skills", 390, shown("/#skills", "#skills tr[data-skill]"))]
         for mode in ("dark", "light"):
             seen = browser.new_context(timezone_id=zone)
             if mode == "light":   # what the theme menu stores (viewer/theme.js); nothing stored is dark
@@ -3770,6 +3800,8 @@ STATES = [
      r"1 unreadable line\(s\) of the journal were skipped"),
     ("/api/runs failing", "{base}/", "/api/runs", None, "#status", r"The runs could not be read"),
     ("/api/memory failing", "{base}/#memory", "/api/memory", None, "#status", r"The memory could not be read"),
+    ("an empty kit.lock: the skills", "{base}/#skills", ("/api/skills", {"imports": []}), None, "#skills .empty", r"No import in kit\.lock"),
+    ("/api/skills failing", "{base}/#skills", "/api/skills", None, "#status", r"The skills could not be read"),
     ("/api/usage failing: the home says the cost could not be read", "{base}/", "/api/usage", None, ".app", USAGE_UNREAD),
 ]
 
@@ -3799,7 +3831,10 @@ def states(argv):
                 page.on("pageerror", lambda e: problems.append(str(e)))
                 page.on("console", lambda m: problems.append(m.text)
                         if m.type == "error" and not m.text.startswith("Failed to load resource") else None)
-                if failing:
+                if isinstance(failing, tuple):   # a request answered with this body, not made to fail
+                    body = failing[1]   # a handler of two parameters would get the request as the second one
+                    page.route(lambda url, f=failing[0]: url.split("?")[0].endswith(f), lambda route: route.fulfill(json=body))
+                elif failing:
                     page.route(lambda url, f=failing: url.split("?")[0].endswith(f), lambda route: route.abort())
                 page.goto(url.format(base=base, empty=empty, broken=broken))
                 if then:

@@ -1,7 +1,7 @@
 // The frame around the views: the window bar (the wordmark, the sidebar toggle, back and forward), the rail (Runs,
-// Memory, Compare, then the theme menu at its foot) and the sidebar (the runs: the search, Overview / Needs you, the
-// runs by repo); below 720 px, the top bar (the menu opening the sidebar as a drawer, the view's title, the search)
-// and the bottom tabs (Runs, Needs you, Memory, Theme) in their place. index.html holds their markup; this file gives
+// Memory, Skills, Compare, then the theme menu at its foot) and the sidebar (the runs: the search, Overview / Needs you,
+// the runs by repo); below 720 px, the top bar (the menu opening the sidebar as a drawer, the view's title, the search),
+// the bottom tabs (Runs, Needs you, Memory, Theme) in their place and Skills at the drawer's foot. index.html holds their markup; this file gives
 // them their icons, their states and the sidebar's list. The views themselves are drawn by app.js in the main column.
 
 import { el } from "./dom.js";
@@ -80,9 +80,9 @@ function themeMenu() {
   });
 }
 
-// The view the reader is on, marked in the rail and the bottom tabs: "to-runs", "to-memory".
+// The view the reader is on, marked in the rail, the bottom tabs and the drawer's views: "to-runs", "to-memory", "to-skills".
 export function railCurrent(id) {
-  for (const item of document.querySelectorAll(".app-rail a.app-rail-item, .mobile-tabs a")) {
+  for (const item of document.querySelectorAll(".app-rail a.app-rail-item, .mobile-tabs a, .side-views a")) {
     if (item.id === id || item.dataset.for === id) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   }

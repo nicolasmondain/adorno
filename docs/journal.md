@@ -156,7 +156,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
 - **The frame**: no icon, the name is a text wordmark, `adorno`. Four parts, the same on every screen:
   - the **window bar**, at the top left: the wordmark (a link home), the sidebar's toggle, back and forward. With the
     sidebar folded it shrinks to its buttons;
-  - the **rail**, a narrow column under it: `Runs` (a dot says that "Needs you" holds something), `Memory`,
+  - the **rail**, a narrow column under it: `Runs` (a dot says that "Needs you" holds something), `Memory`, `Skills`,
     `Compare` (it acts on an open run only, and says so in its tooltip otherwise) and, at its foot, the **theme
     menu**;
   - the **sidebar**: on the home and on a run, the search (below), the pair `Overview` / `Needs you · N`, the runs of
@@ -168,8 +168,8 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   journal does not hold it, then `Compare…` (`stop comparing` while two runs are open), `?` (the keys) and the
   inspector's toggle. Below 720 px the window bar and the rail give way to a top bar (the menu that opens the
   sidebar, the wordmark, the view's title, the search) and, at the bottom, tabs: Runs, Needs you, Memory, Theme.
-  The sidebar is then a drawer over a scrim: Esc, the scrim or a run chosen in it close it, and the focus stays in it
-  while it is open.
+  The sidebar is then a drawer over a scrim, with `Skills` at its foot: Esc, the scrim or a run or a view chosen in it
+  close it, and the focus stays in it while it is open.
   The theme menu has three modes: System (follows the OS, live), Light and Dark. Dark is the default, also when
   nothing is stored and whatever the OS says; the choice stays in the browser's local storage on this machine, never
   sent.
@@ -295,11 +295,14 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
     grammar and what the command does with each line: `src/workflows/profile/learn.md`, "Decisions block"). A rule
     flagged "never cited" is never proposed for removal by this; `obsolete` is the owner's own call.
   With no profile found, the page says so.
-- **Skills** (`#skills`): the skills imported from other repos (`kit.lock`), one table per import, what is behind first.
-  Each is up to date, outdated, removed upstream, new upstream, or unknown with the reason (never checked, the check
-  failed, the pin moved since). The status is the one of the last `bin/kit import --check` run on this machine, which
-  records it in `~/.adorno/imports-check.json`; its date is shown, and the page never asks upstream. The commands to
-  check and to update are there to copy. It tells what this repo pins, not what is installed in `~` (`bin/kit install`).
+- **Skills** (`#skills`, the rail's `Skills`): the skills imported from other repos (`kit.lock`), one table per import,
+  what is behind first, in the content column. Each is up to date, outdated, removed upstream, new upstream, or unknown
+  with the reason (never checked, the check failed, the pin moved since), a badge holding the status in words. The
+  status is the one of the last `bin/kit import --check` run on this machine, which records it in
+  `~/.adorno/imports-check.json`; its date is shown, and the page never asks upstream. The commands to check and to
+  update are there to copy. It tells what this repo pins, not what is installed in `~` (`bin/kit install`). The title
+  bar reads `Skills / Imported`, the status bar the count of skills and imports, then the last check. With no import in
+  `kit.lock` the page says so; a failed read is said in the status bar, never drawn as an empty list.
 - **Raw log**: the same events, one per row, for a screen reader or a narrow window; it shows the first run only. Below
   720 px every screen fits the width, with touch targets of at least 44 px.
 
