@@ -27,13 +27,22 @@ matches any number of segments. Use `--paths-json` for machine input, including 
 a dash. It reads a JSON array of repo-relative paths from stdin.
 
 The JSON result contains the `memory` directory and the paths of existing `principles.md` and `architecture.md`
-in `always`, even without a match. Read those first. Each match has `id`, `file` (absolute), `text`, `status`,
-`seen`, `last` and `links`. For example, `rules/amount.md` in `example/app` yields `app/rules#amount`.
+in `always`, even without a match (`principles.md` alone with `--for review`). Read those first. Each match has
+`id`, `file` (absolute), `text`, `status`, `seen`, `last`, `links` and `why`, the `paths` globs and `tags` that
+selected it. For example, `rules/amount.md` in `example/app` yields `app/rules#amount`.
 
 - `applied` includes every match whose `promoted` starts with `adorno`.
 - Of the remaining rules, `confirmed` holds up to 10 seen at least twice and `observed` up to 5 others.
 - `decisions` holds up to 5. `revisit_due` repeats the returned decisions with a `revisit` field.
-- Each group sorts by descending `seen`, then newest `last`, then ascending filename. `--for plan` puts
+- A path segment found in at least 100 files and more than 10 % of the current worktree selects nothing by itself:
+  `server` or `imports` would bring the same rules to every change. `ignored_tags` names the ones that notes carry.
+  Ask for such a tag with `--tags`.
+- A rule has `stale: true` when neither `last` nor its promotion is within 90 days, or when it has no date. It is a
+  claim to check against the current code, not an order.
+- A decision whose ID is in another one's `supersedes` is replaced by that one, unless the new one is `proposed` or
+  `rejected`.
+- Each group sorts by path match, then rarest matching tag among the notes, then descending `seen`, newest `last` and
+  ascending filename. `--for plan` puts
   decisions ahead of rules. Build (default) and review put applied rules first.
 - A positive `--limit N` overrides each capped group's limit. `truncated` indicates omitted matches.
   `bad_notes` counts skipped rules and decisions with missing or malformed front matter.
@@ -62,18 +71,18 @@ promoted: adorno (2026-06-06)
   An optional `severity` of `blocker`, `major`, `minor` or `question` accompanies the match. Missing or
   unsupported values leave the review default of `major` for a proven breach of an applied rule.
 - `decisions/*.md` requires `date`, `status` and a body explaining the decision. Add `revisit` to flag it for
-  reconsideration when it matches. The body supplies the text and `date` supplies the default `last`.
+  reconsideration when it matches, and `supersedes` with the filename stem of the decision it replaces. The body supplies the text and `date` supplies the default `last`.
 - For both, omit unused match fields. The defaults are 1 for `seen`, null for a missing rule date and an
   empty list for `links`. Use a nonnegative integer for `seen`.
-- `feedback/*.md` records `feedback` and `from` with optional body details. Readers leave feedback separate.
+- `feedbacks/*.md` records `feedback` and `from` with optional body details. Readers leave feedback separate.
 
 ## Review checks
 
 `repo-check owner/repo --diff BASE` validates the diff and returns all checks in file order as
 `[{id, text, seen}]`. Use one line per check. In `pre-pr-checklist.md` use a bullet or numbered list,
-optionally with checkboxes. In `review-radar.md` each nonempty line except headings counts. Append
-`(seen: 3)` to record a count, which otherwise defaults to 1. IDs use the repo, source filename stem and a
-digest of the text so moving a line or updating its count preserves the ID. Repeats get a numeric suffix.
+optionally with checkboxes. The same goes for `review-radar.md`, whose paragraphs are not checks. End a line with
+`— refs: PR #42 (seen: 3) (last: 2026-06-05)`, each part optional. The count defaults to 1. IDs use the repo, source
+filename stem and a digest of the text alone, so moving a line, adding a reference or updating its count preserves the ID. Repeats get a numeric suffix.
 
 Missing repo memory yields `{"memory":null}` for recall and `[]` for checks, both exit 0. Bad arguments or an
 invalid diff exit 2, an undeclared repo exits 3 and a read failure exits 1.
@@ -86,13 +95,13 @@ delegating. Reuse it across steps, retries and child workflows in this run.
 
 - Use `--for plan` with paths or tags from the request and sources before code exists. Refine the scope
   when the planner identifies files. Use `--for build` on the planned files and `--for review` on the
-  actual diff. Use `--diff BASE` for the whole diff or `--paths` with the union of a specialist's files
-  from `pr-areas.areas`. Skip unmatched specialists. Include the whole diff for always-on reviewers,
-  `agent:review:code` and Adorno.
+  actual diff, whole (`--diff BASE`), for `agent:review:memory` and Adorno. The other reviewers judge without notes:
+  three independent readings are worth more than three readings of the same notes, and a rule that became wrong cannot
+  bias them all.
 - Save each non-null result as `memory-<agent slug>.json` in the run folder (per PR in a batch).
   Refresh on scope changes. Pass native agents only a local reference to their file. Preserve `memory-adorno.json` for
-  citation checks. For external routes omit the file and any private spec or diagnosis, then apply
-  the checks locally. Keep IDs, note content, links and vault paths out of public answers.
+  citation checks. External routes get neither the file nor a brief that quotes it. `review-run` closes the vault, the
+  run's folder and `.agent-run/` to a provider's CLI and cuts the spec to its acceptance criteria. Keep IDs, note content, links and vault paths out of public answers.
   Keep the sync and handoff files for the run, including per-PR folders. They preserve provider
   isolation on resume even if the vault becomes unavailable.
 - With a run open, record each native handoff that includes rules via
@@ -120,6 +129,8 @@ never record sightings. The writer commits only clean target files on `owner.mem
   queues a candidate. Other kinds are `decision`, `feedback` (optional `--from USER`) and `radar`.
   Reuse identical text to add distinct evidence. Only the local candidate store changes.
 - `repo-note list example/app [--days 90] [--since YYYY-MM-DD]` previews promotions and purge IDs without writing.
+  `unrecognized` lists the radar lines (`file:line`) whose counters open the line, which no reader sees. Migrate them.
+- `repo-note apply KEY --supersedes app/decisions#old` records which existing decision an approved one replaces.
   Treat the later of last sighting and capture restart as the start of the retention period.
   Archive entries use `- Check rounding. (seen: 1) (last: 2026-03-10)` in `review-radar-archive.md`.
   Leave entries without a reliable date alone.
@@ -137,13 +148,15 @@ Keep the UTF-8 JSON manifest and all diffs private. Select at least one operatio
 Omit unused keys. Use unique keys, nonempty collections and filename stems without `.md`.
 
 ```json
-{"decisions":{"currency":["payments"]},"rules":["refund"],"remove_indexes":true}
+{"decisions":{"currency":["payments"]},"rules":["refund"],"radar":true,"remove_indexes":true}
 ```
 
 - `decisions` appends missing tags to each selected decision. Use nonempty single-line tags.
 - `rules` fills in missing `links` from each rule's `## Occurrences` section. Same-repo GitHub pull URLs,
   `PR #42`, `PR#42` and `pull request #42` count. Bare `#42` and issue links do not. An existing link to
   a PR subpage or comment prevents a duplicate. Counts and dates stay unchanged.
+- `radar` defaults to `false`. `true` moves the `(seen: 2, last: 2026-06-05)` that opens a line of `review-radar.md` or
+  `review-radar-archive.md` to its end, as `(seen: 2) (last: 2026-06-05)`. Text, order and references stay as they are.
 - `remove_indexes` defaults to `false`. Setting it to `true` deletes only `rules/rules-index.md`,
   `decisions/decisions-index.md` and `feedbacks/feedbacks-index.md` if present. To protect notes, the writer
   refuses the batch if any of these files starts with the front matter delimiter `---`. It replaces matching

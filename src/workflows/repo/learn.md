@@ -23,8 +23,10 @@ Only `adorno-memory/scripts/repo-note` writes repository notes.
    `adorno-memory/scripts/repo-note migrate owner/repo --manifest FILE`. Show each edit and deletion.
    Ask separately before removing legacy indexes. If the selection changes, preview the revised manifest
    and get fresh approval. Keep the approved fingerprint.
+   `unrecognized` lines in the list are radar counters the readers cannot see: propose a manifest with `radar: true`.
 3. **Promotions** are one table of unpromoted rules seen at least three times. Show ID, text, count,
-   proposed paths from evidence and a proposed severity (major by default). When paths are missing, have the
+   proposed paths from evidence and a proposed severity (major by default). Say which ones are `stale` and check them
+   against the current code first: an applied rule holds PRs in draft. Prefer a few rules with narrow paths. When paths are missing, have the
    owner supply them. Require an explicit selection. Only use `--force` when the owner requests that exception.
 4. **`--review`** also compares notes against one another and the repository's `rules_dir` from `repo-conf`.
    Show duplicates, contradictions and proposed demotions or drops, including rules now carried by the repo.
@@ -34,7 +36,8 @@ Only `adorno-memory/scripts/repo-note` writes repository notes.
    `adorno-github/scripts/run-begin --workflow workflow:repo:learn --mode auto --level L2 --repo owner/repo`.
    Respect repository limits. Use this ID with `adorno-memory/scripts/repo-note --run ID` for the following commands. Recheck each
    diff before writing, including the purge set. Stop if anything changed.
-   - `apply KEY` or `apply KEY --text "approved wording"` records acceptance after the commit.
+   - `apply KEY` or `apply KEY --text "approved wording"` records acceptance after the commit. For a decision that
+     replaces another one, add `--supersedes DECISION_ID` once the owner confirmed it: recall then returns the new one.
      If it fails with a commit SHA and `decision: pending`, include that commit in the batch sync.
      Retry the identical command to record acceptance. A different note or approval stops recovery.
    - For a listed key only, `adorno-learn/scripts/learn-decide KEY later` or `adorno-learn/scripts/learn-decide KEY rejected`.

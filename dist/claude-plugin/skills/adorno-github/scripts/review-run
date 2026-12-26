@@ -8,10 +8,12 @@
 # from an argument. The prompt goes on the CLI's stdin, never in argv: the agent's rendered body (front matter
 # stripped), the session's brief BRIEF_FILE, --spec, `git -C WORKTREE diff REF...HEAD`, then
 # references/review-prompt.md (the review format, the JSON alone).
-# With repository memory or an earlier handoff, the provider gets only fixed instructions and the diff. Claude runs tool-free in an
-# empty directory. Codex cannot enforce that boundary and returns "memory isolation unavailable" before launch.
-# cli codex: `codex -a never exec -s read-only --ignore-user-config --ignore-rules --ephemeral -C WORKTREE -m MODEL -o LAST
-# -`, the answer read from LAST: none of the user's config.toml (MCP servers, plugins, trusted projects) nor rules.
+# The provider's CLI reads the worktree and adorno's skills only. The memory vault, the run's folder, `.agent-run/`, the
+# profile and the voice are denied. With repository memory or an earlier handoff, the brief stays local and --spec is
+# reduced to its acceptance criteria.
+# cli codex: `codex exec` under a permission profile built here, --ignore-user-config --ignore-rules --ephemeral, in a
+# home holding the login only (auth.json), the answer read from -o LAST. Before it starts, `codex sandbox` must refuse a
+# witness file and every private path under that same profile, else the marker "isolation unavailable".
 # cli claude: `claude -p --output-format json --restricted --add-dir SKILLS --permission-mode dontAsk --model MODEL …`,
 # in WORKTREE, tools Read, Grep, Glob only (no Bash), no setting file of the user or the worktree (so none of its hooks),
 # whether --untrusted or not (it only matters for codex). The answer is the envelope's `result`; its `total_cost_usd`
@@ -21,8 +23,9 @@
 # The answer: the whole message as JSON, else its last fenced json block.
 # Writes OUT_JSON, always one of: the review {agent, model: RUNNER, verdict, findings, usage?, cost_usd?} (agent and
 # model set here, whatever the model answered), or the marker {agent, model: RUNNER, failed: REASON}, REASON one of
-# rate limit, tokens, timeout, invalid json, missing cli, token_env not set, untrusted, error: <one line>. A failed run
-# of the CLI is retried once; missing cli, token_env not set and untrusted are not (--untrusted on a codex runner: no
+# rate limit, tokens, timeout, invalid json, missing cli, token_env not set, untrusted, isolation unavailable,
+# error: <one line>. A failed run of the CLI is retried once; missing cli, token_env not set, isolation unavailable
+# and untrusted are not (--untrusted on a codex runner: no
 # CLI starts, it cannot be made tool-less). Past --timeout, the CLI and its children are killed. Prints {file, failed?}
 # and, after a retry, cost_usd for all priced attempts. The review file keeps the successful attempt's own cost.
 # ADORNO_DRY_RUN=1: prints {dryRun, runner, cli, argv, prompt_bytes}, starts nothing, writes nothing.
