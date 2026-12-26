@@ -651,9 +651,12 @@ function keyboard(event) {
   }
   const typing = event.target.closest("input, select, textarea, dialog");
   if (event.key === "Escape") {
-    // on the memory: the rule's panel first, then the draft
-    if ($("memory").hidden) closePanel();
-    else if (!state.memory?.close() && !$("panel").hidden) hideDraft();
+    // on a run: the selection's detail first, else the run's summary (out of the shortcuts' dialog, which closes
+    // itself); on the memory: the rule's panel first, then the draft
+    if ($("memory").hidden) {
+      if (state.detail) closePanel();
+      else if (!$("panel").hidden && !event.target.closest("dialog")) hidePanel();
+    } else if (!state.memory?.close() && !$("panel").hidden) hideDraft();
     return;
   }
   if (typing || event.metaKey || event.ctrlKey || event.altKey || !state.open.length) return;

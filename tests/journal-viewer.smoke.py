@@ -1236,7 +1236,9 @@ def main(argv):
         page.wait_for_selector("#panel .file-view:not([hidden])")
         check("a file of the run opens as text from the summary", "paginate the teams list" in panel.locator(".file-view").text_content())
         page.keyboard.press("Escape")
-        check("Esc with nothing selected leaves the summary", panel.get_attribute("data-shows") == "run" and panel.is_visible())
+        check("Esc with nothing selected hides the summary (spec criterion 20); the toggle shows it again",
+              *retried(lambda: expect(panel).to_be_hidden()))
+        page.click("#panel-toggle")
         planner_spawn = next(e for e in run["events"] if e["type"] == "agent.spawn")
         planner_lane = lanes[planner_spawn["to"]]
         planner_back = next(e for e in run["events"] if e["type"] == "agent.return" and e["from"] == planner_lane["id"])
@@ -1307,6 +1309,25 @@ def main(argv):
         check("the run's summary closed by its action hides the panel, the focus on the title bar's toggle that shows it again",
               *retried(lambda: (expect(panel).to_be_hidden(), expect(page.locator("#panel-toggle")).to_be_focused(),
                                 expect(page.locator("#panel-toggle")).to_have_attribute("aria-expanded", "false"))))
+
+        def escaped():   # the run's summary shown by the toggle, the focus in it, then Escape
+            page.click("#panel-toggle")
+            shows = [panel.get_attribute("data-shows"), panel.evaluate("(p) => p.classList.contains('docked')")]
+            panel.locator(".panel-header button.panel-action").focus()
+            page.keyboard.press("Escape")
+            return shows
+        shows = escaped()
+        hid = retried(lambda: (expect(panel).to_be_hidden(), expect(page.locator("#panel-toggle")).to_be_focused(),
+                               expect(page.locator("#panel-toggle")).to_have_attribute("aria-expanded", "false")))
+        check("Escape hides the run's summary shown by the toggle, docked, the focus on the toggle",
+              shows == ["run", True] and hid[0], f"{shows} {hid[1]}")
+        page.click("#panel-toggle")
+        page.keyboard.press("?")
+        page.wait_for_selector("#help[open]")
+        page.keyboard.press("Escape")
+        kept = retried(lambda: (expect(page.locator("#help")).to_be_hidden(), expect(panel).to_be_visible()))
+        check("... but Escape in the shortcuts' dialog closes the dialog only, the summary kept", *kept)
+        page.click("#panel-toggle")
         page.click("#panel-toggle")
         page.set_viewport_size({"width": 1000, "height": 800})
         page.locator(f'.diagram .delegation[data-lane="{planner_lane["id"]}"]').click(position=bare(bar))
@@ -1316,6 +1337,10 @@ def main(argv):
         page.click("#panel-toggle")
         check("under 1100 px the panel lies over the content, 340 px at the right, under the title bar, whose toggle stays in reach and closes it",
               over == [False, "fixed", 340, 0, 40, True] and panel.is_hidden(), str(over))
+        shows = escaped()
+        hid = retried(lambda: (expect(panel).to_be_hidden(), expect(page.locator("#panel-toggle")).to_be_focused()))
+        check("... and lying over the content under 1100 px, Escape hides it too, the focus on the toggle",
+              shows == ["run", False] and hid[0], f"{shows} {hid[1]}")
         page.set_viewport_size({"width": 1280, "height": 800})
         page.click("#panel-toggle")
         refusal = next(e for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny")
