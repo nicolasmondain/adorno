@@ -581,10 +581,12 @@ function togglePanel() {
   place();
 }
 
-// The run's summary closed by its button: hidden as by the title bar's toggle, the focus on that toggle.
+// The run's summary closed by its button or Escape: hidden as by the title bar's toggle; a focus that was in it goes to
+// that toggle, one elsewhere stays where it is.
 function hidePanel() {
+  const inside = $("panel").contains(document.activeElement);
   togglePanel();
-  $("panel-toggle").focus();
+  if (inside) $("panel-toggle").focus();
 }
 
 function closePanel() {
@@ -651,11 +653,13 @@ function keyboard(event) {
   }
   const typing = event.target.closest("input, select, textarea, dialog");
   if (event.key === "Escape") {
-    // on a run: the selection's detail first, else the run's summary (out of the shortcuts' dialog, which closes
-    // itself); on the memory: the rule's panel first, then the draft
+    // one Escape, one thing: a tooltip it dismisses (ui.js, WCAG 1.4.13) and the shortcuts' dialog it closes take it
+    // alone. Else, on a run: the selection's detail first, then the run's summary; on the memory: the rule's panel
+    // first, then the draft
+    if (!$("tooltip").hidden || event.target.closest("dialog")) return;
     if ($("memory").hidden) {
       if (state.detail) closePanel();
-      else if (!$("panel").hidden && !event.target.closest("dialog")) hidePanel();
+      else if (!$("panel").hidden) hidePanel();
     } else if (!state.memory?.close() && !$("panel").hidden) hideDraft();
     return;
   }

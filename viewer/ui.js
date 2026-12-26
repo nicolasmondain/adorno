@@ -238,13 +238,13 @@ export function renderDelta(root, a, b) {
 export const KEYS = [
   ["Space", "play or pause"], ["← →", "previous or next event"], ["Home End", "start, end"], ["< >", "slower, faster"],
   ["+ − 0", "zoom in, out, fit"], ["1 2 3 4", "views: everything, agents only, tokens, workflow"],
-  ["[ ]", "previous or next step or round"], ["Enter", "detail of the current event"], ["Esc", "close the detail"],
+  ["[ ]", "previous or next step or round"], ["Enter", "detail of the current event"], ["Esc", "close the detail, else hide the inspector"],
   ["L", "lanes or raw log"], ["R", "reload the run"], ["⌘K Ctrl+K", "find a run, on the home"], ["?", "this help"],
 ];
 
 // The Tooltip of every control with a data-tip (viewer.css › .tooltip): one element, shown above the control (below
-// when there is no room) on hover and on keyboard focus, described by it while shown; leaving, blurring or Escape
-// hides it. Escape still reaches the page's own keys.
+// when there is no room) on hover and on keyboard focus, described by it while shown; leaving, blurring, pressing the
+// control or Escape hides it, and that Escape does nothing else (app.js › keyboard).
 export function tooltips() {
   const tip = el("div", { class: "tooltip", id: "tooltip", role: "tooltip", hidden: true });
   document.body.append(tip);
@@ -272,5 +272,6 @@ export function tooltips() {
   document.addEventListener("pointerout", (event) => { if (owner && tipped(event) === owner && !owner.contains(event.relatedTarget)) hide(); });
   document.addEventListener("focusin", (event) => { const t = tipped(event); if (t && t.matches(":focus-visible")) show(t); });
   document.addEventListener("focusout", (event) => { if (tipped(event) === owner) hide(); });
+  document.addEventListener("click", hide);
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") hide(); });
 }

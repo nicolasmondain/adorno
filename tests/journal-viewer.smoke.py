@@ -1327,6 +1327,28 @@ def main(argv):
         page.keyboard.press("Escape")
         kept = retried(lambda: (expect(page.locator("#help")).to_be_hidden(), expect(panel).to_be_visible()))
         check("... but Escape in the shortcuts' dialog closes the dialog only, the summary kept", *kept)
+
+        def tip_escaped():   # a keyboard tooltip on the zoom, the summary shown, then Escape
+            page.keyboard.press("Shift")   # a key last, so the focus below is a keyboard one (:focus-visible)
+            page.focus("#zoom-in")
+            tipped = page.locator("#tooltip").is_visible()
+            page.keyboard.press("Escape")
+            kept = retried(lambda: (expect(page.locator("#tooltip")).to_be_hidden(), expect(panel).to_be_visible(),
+                                    expect(page.locator("#panel-toggle")).to_have_attribute("aria-expanded", "true"),
+                                    expect(page.locator("#zoom-in")).to_be_focused()))
+            return tipped and kept[0], f"tooltip shown: {tipped}; {kept[1]}"
+        check("Escape on a control's tooltip hides the tooltip only: the summary kept, the focus where it was (WCAG 1.4.13)", *tip_escaped())
+        head.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector('#panel[data-shows="delegation"]')
+        page.keyboard.press("?")
+        page.wait_for_selector("#help[open]")
+        page.keyboard.press("Escape")
+        check("... and with a delegation shown, Escape in the shortcuts' dialog closes the dialog only, the detail kept",
+              *retried(lambda: (expect(page.locator("#help")).to_be_hidden(), expect(panel).to_have_attribute("data-shows", "delegation"))))
+        page.keyboard.press("Escape")
+        check("... then Escape closes that detail, the focus back on its head",
+              *retried(lambda: (expect(panel).to_have_attribute("data-shows", "run"), expect(head).to_be_focused())))
         page.click("#panel-toggle")
         page.click("#panel-toggle")
         page.set_viewport_size({"width": 1000, "height": 800})
@@ -1341,6 +1363,9 @@ def main(argv):
         hid = retried(lambda: (expect(panel).to_be_hidden(), expect(page.locator("#panel-toggle")).to_be_focused()))
         check("... and lying over the content under 1100 px, Escape hides it too, the focus on the toggle",
               shows == ["run", False] and hid[0], f"{shows} {hid[1]}")
+        page.click("#panel-toggle")
+        check("... and Escape on a tooltip keeps it there too, the focus where it was", *tip_escaped())
+        page.click("#panel-toggle")
         page.set_viewport_size({"width": 1280, "height": 800})
         page.click("#panel-toggle")
         refusal = next(e for e in run["events"] if e["type"] == "guard" and e["d"].get("decision") == "deny")
@@ -3127,6 +3152,11 @@ def main(argv):
         parts.locator("#zoom-fit").blur()
         check("a tooltip shows on keyboard focus too, and goes with the focus",
               focused == [True, "Fit the whole run (0)"] and tip.is_hidden(), str(focused))
+        parts.locator("#zoom-fit").hover()
+        hovered = tip.is_visible()
+        parts.locator("#zoom-fit").click()
+        check("... and pressing its control dismisses it, so the next Escape is the page's", hovered and tip.is_hidden(), f"shown on hover: {hovered}")
+        parts.mouse.move(0, 0)
         parts.goto(base + "/#memory")
         parts.wait_for_selector("#memory li.point")
         pink["memory"] = parts.evaluate(PINK)
@@ -3351,6 +3381,8 @@ def main(argv):
         def rule_panel(p):   # the draft as the width leaves it at rest: docked at 1280, closed at 390 (it would lie over the tabs)
             p.goto(base + "/#memory")
             p.wait_for_selector("#memory li.point")
+            if p.viewport_size["width"] >= 1100:
+                p.wait_for_selector("#panel:not([hidden]) .decide-bar")
             p.click("#tab-rules")
             p.locator("#memory button.sq").first.click()
             p.wait_for_selector("#rule-panel:not([hidden])")
