@@ -229,9 +229,11 @@ function sidebar(memory, profile, opener, onTab, narrow) {
     .map(([tab, text, glyph]) => el("button", { type: "button", "data-tab": tab, "aria-pressed": "false", "aria-controls": `memory-${tab}-panel`,
       on: { click: () => onTab(tab) } }, icon(glyph, 14), text));
   const files = [...Map.groupBy(profile.rules, (r) => r.file)].map(([file, of]) => el("li", {}, el("button", {
-    type: "button", class: "side-file", "data-file": file, "aria-pressed": "false",
-    "aria-label": `${file}, ${plural(of.length, "rule")}, ${of.filter((r) => r.cited.count).length} cited`, on: { click: () => narrow(file) },
-  }, el("span", { class: "side-file-row" }, icon("file", 14), el("span", { class: "side-label", text: file }), el("span", { class: "side-time", text: String(of.length) })),
+    type: "button", class: "side-file", "data-file": file, "aria-pressed": "false", on: { click: () => narrow(file) },
+  }, el("span", { class: "side-file-row" }, icon("file", 14), el("span", { class: "side-label", text: file }),
+    // the name is the visible text, the count said in words: "<file>, N rules, M cited"
+    el("span", { class: "side-time", text: String(of.length), "aria-hidden": "true" }),
+    el("span", { class: "sr", text: `, ${plural(of.length, "rule")}, ${of.filter((r) => r.cited.count).length} cited` })),
   el("span", { class: "health-strip", "aria-hidden": "true" }, ...of.map((r) => el("i", { class: stateOf(r)[0] }))))));
   const top = byUsage(memory.rules).filter((r) => r.cited.count).slice(0, TOP);
   return [[
@@ -241,8 +243,9 @@ function sidebar(memory, profile, opener, onTab, narrow) {
       files.length ? el("ul", { class: "side-files" }, ...files) : null,
       top.length ? el("h3", { class: "side-eyebrow", text: "Most cited" }) : null,
       top.length ? el("ul", { class: "side-files" }, ...top.map((r) => el("li", {}, opener(el("button", {
-        type: "button", class: "side-rule", "data-rule": r.id, "aria-label": `${r.lead}, cited ${r.cited.count} times`,
-      }, el("span", { class: "side-label", text: r.lead }), el("span", { class: "side-time", text: `${r.cited.count}×` })))))) : null),
+        type: "button", class: "side-rule", "data-rule": r.id,
+      }, el("span", { class: "side-label", text: r.lead }), el("span", { class: "side-time", text: `${r.cited.count}×`, "aria-hidden": "true" }),
+      el("span", { class: "sr", text: `, cited ${r.cited.count} times` })))))) : null),
   ].filter(Boolean), pair];
 }
 

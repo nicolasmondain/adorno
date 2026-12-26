@@ -20,14 +20,15 @@
   </header>
   <div class="app">
   <div class="side-frame">
-    <div class="window-bar">
+    <!-- the page's banner beside the rail; below 720 px the top bar's -->
+    <header class="window-bar">
       <a href="#" id="home" class="wordmark">adorno</a>
       <button id="sidebar-toggle" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Sidebar" aria-expanded="true"
         aria-controls="sidebar" data-tip="Hide the sidebar" data-icon="panel-left"></button>
       <button id="go-back" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Back" data-tip="Back" data-icon="chevron-left"></button>
       <button id="go-forward" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Forward" data-tip="Forward" data-icon="chevron-right"></button>
-    </div>
-    <nav class="app-rail" aria-label="Views">
+    </header>
+    <nav class="app-rail" aria-label="Views and theme">
       <a href="#" id="to-runs" class="app-rail-item" aria-label="Runs" data-tip="Runs" data-icon="history"><span class="app-rail-dot" hidden></span></a>
       <a href="#memory" id="to-memory" class="app-rail-item" aria-label="Memory" data-tip="Memory" data-icon="library"></a>
       <button id="rail-compare" type="button" class="app-rail-item" aria-label="Compare" aria-disabled="true" data-tip="Compare (open a run first)"
@@ -66,6 +67,8 @@
   </div>
 
   <div class="app-main">
+  <!-- the view's title bar and its tabs, one region: the banner is the window bar's (or the top bar's) -->
+  <section class="title-bar" aria-label="Title bar">
   <header class="top">
     <nav id="crumbs" aria-label="Breadcrumb"></nav>
     <div id="run-tools" role="toolbar" aria-label="Run" hidden>
@@ -85,9 +88,11 @@
     <button id="tab-inbox" type="button" role="tab" aria-selected="true" aria-controls="memory-inbox-panel" data-icon="circle-alert">Inbox</button>
     <button id="tab-rules" type="button" role="tab" aria-selected="false" aria-controls="memory-rules-panel" tabindex="-1" data-icon="library">Rule health</button>
   </div>
+  </section>
 
   <div class="app-body">
   <main>
+    <h1 class="sr">adorno — run journal</h1>
     <section id="runs" aria-label="Runs" hidden></section>
 
     <section id="picker" class="card" aria-labelledby="picker-title" hidden></section>

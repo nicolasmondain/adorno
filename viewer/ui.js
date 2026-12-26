@@ -34,7 +34,7 @@ export function renderSummary(root, run) {
 export function renderPicker(root, runs, compareWith, handlers) {
   root.replaceChildren(el("h2", { id: "picker-title", class: "picker-title", text: "Compare with another run" }),
     el("table", { class: "runs" },
-      el("thead", {}, el("tr", {}, ...["run", "repos", "started", "lasted", "outcome", "agents", "tokens", ""].map((t) => el("th", { text: t, scope: "col" })))),
+      el("thead", {}, el("tr", {}, ...["run", "repos", "started", "lasted", "outcome", "agents", "tokens", el("span", { class: "sr", text: "compare" })].map((t) => el("th", { scope: "col" }, t)))),
       el("tbody", {}, ...runs.map((run) => el("tr", { "data-run": run.id },
         el("td", {}, el("button", { class: "open", text: run.workflow || run.id, title: run.id, on: { click: () => handlers.onOpen(run.id) } })),
         el("td", { text: run.repos.join(", ") }),
@@ -229,7 +229,7 @@ export function renderDelta(root, a, b) {
     return;
   }
   root.replaceChildren(el("div", { class: "card delta-card" }, el("table", { class: "delta" },
-    el("thead", {}, el("tr", {}, ...["", a.workflow || a.id, b.workflow || b.id, "difference"].map((t) => el("th", { text: t, scope: "col" })))),
+    el("thead", {}, el("tr", {}, ...[el("span", { class: "sr", text: "measure" }), a.workflow || a.id, b.workflow || b.id, "difference"].map((t) => el("th", { scope: "col" }, t)))),
     el("tbody", {}, ...compareRows(a, b).map(([name, x, y, format]) => el("tr", {},
       el("th", { text: name, scope: "row" }), el("td", { text: format(x) }), el("td", { text: format(y) }),
       el("td", { text: x === y ? "=" : `${y > x ? "+" : "−"}${format(Math.abs(y - x))}` })))))));

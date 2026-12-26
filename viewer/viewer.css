@@ -144,6 +144,7 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 }
 .app-main { display: flex; flex-direction: column; min-width: 0; background: var(--color-canvas); }
 .app-main > main { flex: 1; }
+.title-bar { display: contents; }
 .window-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: var(--rule) solid var(--color-hairline-soft); }
 .window-bar .btn, .window-bar .btn[aria-expanded="true"] { background: transparent; color: var(--color-muted); }
 .window-bar .btn:hover { background: var(--color-floor-hover); color: var(--color-ink); }
@@ -573,7 +574,7 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 /* beside the phases: the outcome, where the time went, the rules cited (above them on a narrower window) */
 .story-side { display: grid; gap: var(--space-3); margin: 0 0 var(--space-3); }
 .story-box { padding: 10px 12px; }
-.story-box h3 { margin: 0 0 6px; font-size: var(--text-body-size); font-weight: 600; }
+.story-box h2 { margin: 0 0 6px; font-size: var(--text-body-size); font-weight: 600; }
 .story-box ol, .story-box ul { list-style: none; margin: 0; padding: 0; }
 .outcome dl { margin: 0; }
 .outcome dl > div { display: contents; }
