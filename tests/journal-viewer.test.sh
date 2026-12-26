@@ -177,12 +177,12 @@ if [ "$rc" = 0 ]; then   # a browser is here: the volume at 1440x1000, then its 
   uv run --offline --script "$ROOT/tests/journal-viewer.smoke.py" --states "$URL" "$EURL" "$F3" >"$TMP/states.out" 2>"$TMP/states.err" \
     && ok "the empty and error states, in dark and light ($(tail -n 1 "$TMP/states.out"))" \
     || ko "the empty and error states" "$(grep -A1 FAIL "$TMP/states.out"; tail -n 5 "$TMP/states.err")"
-  # a mockup for the home only: the home gets its side-by-side twin, the other screens none
-  mkdir -p "$TMP/mocks" && cp "$SHOT" "$TMP/mocks/mock-T-Home.png"
+  # a mockup for the home in both modes and one for Story in light only: those three get their side-by-side twin
+  mkdir -p "$TMP/mocks" && cp "$SHOT" "$TMP/mocks/home.png" && cp "$SHOT" "$TMP/mocks/story-light.png"
   uv run --offline --script "$ROOT/tests/journal-viewer.capture.py" "$VURL" "$BIG" "$TMP/mocks" "$TMP/captures" >"$TMP/capture.out" 2>"$TMP/capture.err"
   (cd "$TMP/captures" 2>/dev/null && LC_ALL=C ls) >"$TMP/captured"
-  [ "$(tr '\n' ' ' <"$TMP/captured")" = "home-dark-vs-mock.png home-dark.png home-light-vs-mock.png home-light.png lanes-dark.png lanes-light.png memory-dark.png memory-light.png story-dark.png story-light.png " ] \
-    && ok "the capture script writes the four screens in dark and light, the home beside its mockup" \
+  [ "$(tr '\n' ' ' <"$TMP/captured")" = "home-dark-vs-mock.png home-dark.png home-light-vs-mock.png home-light.png lanes-dark.png lanes-light.png memory-dark.png memory-light.png mobile-dark.png mobile-light.png story-dark.png story-light-vs-mock.png story-light.png " ] \
+    && ok "the capture script writes home, Story, Lanes, memory and the mobile home in dark and light, each beside its mockup when given" \
     || ko "the captures are not the ones expected" "$(tr '\n' ' ' <"$TMP/captured"; tail -n 3 "$TMP/capture.err")"
 fi
 

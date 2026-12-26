@@ -3261,7 +3261,9 @@ def main(argv):
             if mode == "light":   # what the theme menu stores (viewer/theme.js); nothing stored is dark
                 seen.add_init_script("localStorage.setItem('adorno-viewer-theme', 'light')")
             for name, width, reach in screens:
-                p = watch(seen.new_page())
+                p, own = watch(seen.new_page()), []
+                p.on("console", lambda m: own.append(m.text) if m.type == "error" else None)
+                p.on("pageerror", lambda e: own.append(str(e)))
                 p.set_viewport_size({"width": width, "height": 800})
                 reach(p)
                 p.mouse.move(0, 0)
@@ -3269,12 +3271,25 @@ def main(argv):
                 found = axe_violations(p)
                 check(f"axe: no violation on {name}, {mode}", drawn_in == mode and not found,
                       f"drawn in {drawn_in}; " + "\n       ".join(found[:12]))
+                check(f"... no error in its console, the content policy included", not own, "; ".join(own[:3]))
+                unreached, unseen = keyboard_reach(p)
+                check(f"... the keyboard reaches each of its controls, each focus visible",
+                      not unreached and not unseen, f"not reached: {unreached[:6]}; focus not visible: {unseen[:6]}")
                 if name == "the home" and mode == "dark":   # the check sees a violation when there is one
                     p.evaluate("document.body.append(Object.assign(document.createElement('button'), { className: 'axe-probe' }))")
                     check("... and axe names a violation put in the page (a button without a name)",
                           any(f.startswith("button-name .axe-probe") for f in axe_violations(p)))
                 p.close()
             seen.close()
+        calm = browser.new_context(timezone_id=zone, reduced_motion="reduce")
+        for name, width, reach in screens:
+            p = watch(calm.new_page())
+            p.set_viewport_size({"width": width, "height": 800})
+            reach(p)
+            moving = p.evaluate(MOVING)
+            check(f"under reduced motion nothing moves on {name}: no transition, no animation, no smooth scroll",
+                  not moving, "; ".join(moving[:6]))
+        calm.close()
 
         print("hygiene")
         check("no error in the console, the content policy included", not problems, "; ".join(problems[:3]))
@@ -3309,6 +3324,50 @@ def axe_violations(page):
     found = Axe().run(page).response["violations"]
     return [f'{v["id"]} {" ".join(map(str, n["target"]))}: {" ".join(n.get("failureSummary", "").split())}'
             for v in found for n in v["nodes"]]
+
+
+# an element as a reader of a failure finds it: its tag, id or first class, and its name
+DESCRIBE = """(e) => e === document.body || !e ? 'body' : e.tagName.toLowerCase() + (e.id ? '#' + e.id : e.classList[0] ? '.' + e.classList[0] : '')
+    + ' "' + (e.getAttribute('aria-label') || e.textContent).trim().replace(/\\s+/g, ' ').slice(0, 40) + '"'"""
+
+# what still moves: each element (or its ::before, ::after) drawn with a transition, a running animation or a smooth scroll
+MOVING = f"""() => {{ const describe = {DESCRIBE}, moving = [];
+    const timed = (durations) => durations.split(',').some((d) => parseFloat(d) > 0);
+    for (const e of document.querySelectorAll('*')) {{
+      if (!e.checkVisibility()) continue;
+      for (const pseudo of [null, '::before', '::after']) {{
+        const s = getComputedStyle(e, pseudo);
+        if (s.transitionProperty !== 'none' && timed(s.transitionDuration)) moving.push(`${{describe(e)}}${{pseudo || ''}} transition ${{s.transitionProperty}} ${{s.transitionDuration}}`);
+        if (s.animationName !== 'none' && timed(s.animationDuration) && s.animationPlayState === 'running') moving.push(`${{describe(e)}}${{pseudo || ''}} animation ${{s.animationName}}`);
+      }}
+      if (getComputedStyle(e).scrollBehavior === 'smooth') moving.push(`${{describe(e)}} scroll-behavior smooth`);
+    }}
+    return moving; }}"""
+
+
+def keyboard_reach(page):
+    """Tab from where the page left the focus, round the page and back: the controls shown that Tab never reached, and the
+    ones it reached without a visible focus (an outline or a ring under :focus-visible). A control is anything focusable
+    by Tab, shown and not inert (a roving tab list's other tabs, tabindex -1, are reached by the arrows, not by Tab). The
+    open drawer holds the focus (its trap is checked at 390 px): its own controls are the ones to reach then."""
+    controls = page.evaluate(f"""() => {{ const describe = {DESCRIBE};
+        const scope = document.querySelector('.app.drawer-open #sidebar') || document;
+        window.tabbable = [...scope.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')]
+          .filter((e) => e.tabIndex >= 0 && !e.disabled && !e.closest('[inert]') && e.checkVisibility({{ visibilityProperty: true }}));
+        return window.tabbable.map(describe); }}""")
+    reached, unseen = set(), []
+    for _ in range(2 * len(controls) + 10):
+        page.keyboard.press("Tab")
+        at, shown, who = page.evaluate(f"""() => {{ const a = document.activeElement, s = getComputedStyle(a);
+            return [window.tabbable.indexOf(a), a.matches(':focus-visible') && ((s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0)
+                    || s.boxShadow !== 'none'), ({DESCRIBE})(a)]; }}""")
+        if at >= 0 and at not in reached:
+            reached.add(at)
+            if not shown:
+                unseen.append(who)
+        if len(reached) == len(controls):
+            break
+    return [c for i, c in enumerate(controls) if i not in reached], unseen
 
 
 def in_viewport(locator):

@@ -2,9 +2,10 @@
 # requires-python = ">=3.11"
 # dependencies = ["playwright==1.64.0", "axe-playwright-python==0.1.10"]
 # ///
-"""Captures the viewer's screens on the big synthetic volume for the PR (spec criterion 26): the home, the 600-event
-run in Story and in Lanes, the memory, at 1440x1000 in dark and in light. Each capture whose mockup is in MOCKUPS
-(mock-T-Home.png, mock-T-Run.png, mock-T-Memory.png) gets a twin with the two side by side, the viewer on the left.
+"""Captures the viewer's screens on the big synthetic volume for the PR (spec criterion 38): the home, the 600-event
+run in Story and in Lanes, the memory, at 1440x1000, and the home at 390x800 (mobile), each in dark and in light. Each
+capture whose mockup is in MOCKUPS, as <screen>-<theme>.png or else <screen>.png (home, story, lanes, memory, mobile),
+gets a twin with the two side by side, the viewer on the left.
 
 Usage: uv run --script tests/journal-viewer.capture.py URL BIG_RUN MOCKUPS OUT
        URL a kit serve of tests/fixtures/journal/gen-volume.py's folder, BIG_RUN its big run; writes OUT/<screen>-<theme>.png
@@ -18,13 +19,14 @@ import sys
 from datetime import datetime, timezone
 
 NO_BROWSER = 77
-SIZE = {"width": 1440, "height": 1000}
-# screen: (hash, what tells it is drawn, its mockup)
+DESKTOP, PHONE = {"width": 1440, "height": 1000}, {"width": 390, "height": 800}
+# screen: (hash, what tells it is drawn, its size)
 SCREENS = {
-    "home": ("", '#runs .kpis > [data-kpi="spent today"]', "mock-T-Home.png"),   # the fifth card: /api/usage answered
-    "story": ("#run={big}", "#story .story-phase", "mock-T-Run.png"),
-    "lanes": ("#run={big}&view=lanes", "#diagrams:not([hidden]) .diagram", "mock-T-Run.png"),   # Lanes itself, not Story's
-    "memory": ("#memory", "#memory-health", "mock-T-Memory.png"),
+    "home": ("", '#runs .kpis > [data-kpi="spent today"]', DESKTOP),   # the fifth card: /api/usage answered
+    "story": ("#run={big}", "#story .story-phase", DESKTOP),
+    "lanes": ("#run={big}&view=lanes", "#diagrams:not([hidden]) .diagram", DESKTOP),   # Lanes itself, not Story's
+    "memory": ("#memory", "#memory-health", DESKTOP),
+    "mobile": ("", "#runs tr[data-run]", PHONE),   # the home under the top bar, over the bottom tabs
 }
 
 
@@ -51,23 +53,26 @@ def main(argv):
             print(f"no browser: {str(e).splitlines()[0]}", file=sys.stderr)
             return NO_BROWSER
         for theme in ("dark", "light"):
-            context = browser.new_context(timezone_id=f"Etc/GMT{-offset:+d}", viewport=SIZE)
+            context = browser.new_context(timezone_id=f"Etc/GMT{-offset:+d}")
             if theme == "light":   # what the theme menu stores (viewer/theme.js); nothing stored is dark
                 context.add_init_script("localStorage.setItem('adorno-viewer-theme', 'light')")
             page = context.new_page()
-            for screen, (route, drawn, mock) in SCREENS.items():
+            for screen, (route, drawn, size) in SCREENS.items():
+                page.set_viewport_size(size)
                 page.goto(f"{base}/{route.format(big=big)}")
                 page.wait_for_selector(drawn, state="attached")
                 page.mouse.move(0, 0)
                 shot = os.path.join(out, f"{screen}-{theme}.png")
                 page.screenshot(path=shot)
                 print(shot)
-                if os.path.isfile(os.path.join(mockups, mock)):
+                mock = next((m for m in (os.path.join(mockups, f"{screen}-{theme}.png"), os.path.join(mockups, f"{screen}.png"))
+                             if os.path.isfile(m)), None)
+                if mock:
                     pair = context.new_page()
-                    pair.set_viewport_size({"width": 2 * SIZE["width"], "height": SIZE["height"]})
+                    pair.set_viewport_size({"width": 2 * size["width"], "height": size["height"]})
                     pair.set_content("<body style='margin:0;display:flex'>" + "".join(
-                        f"<img src='{data_uri(p)}' width='{SIZE['width']}' height='{SIZE['height']}'>"
-                        for p in (shot, os.path.join(mockups, mock))) + "</body>")
+                        f"<img src='{data_uri(p)}' width='{size['width']}' height='{size['height']}'>"
+                        for p in (shot, mock)) + "</body>")
                     twin = os.path.join(out, f"{screen}-{theme}-vs-mock.png")
                     pair.screenshot(path=twin)
                     pair.close()
