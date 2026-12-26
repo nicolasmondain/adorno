@@ -153,7 +153,7 @@ bin/kit serve            # http://127.0.0.1:8765 — or --port N, --runs DIR, --
 `--profile` is the profile's references folder (default `~/.claude/skills/adorno-profile/references`), `--memory`
 Claude Code's projects folder, where each project's `memory/` holds its auto-memory (default `~/.claude/projects`).
 
-- **The header**: the adorno icon (served at `/icon.svg`, also the favicon), the `Runs`, `Memory` and `Skills` links, the search
+- **The header**: the `Runs`, `Memory` and `Skills` links, the search
   (below) and a theme switch. On a run, the links and the search give way to a breadcrumb, `Runs / <workflow> ·
   <repos>`, with `Compare…` (`stop comparing` while two runs are open) and `?` (the keys). The viewer is dark by default, whatever the OS says; the switch picks light, and the choice stays in the
   browser's local storage on this machine, never sent.
@@ -349,7 +349,7 @@ For a clean start, remove the private `index.sqlite` with no indexer running. Ne
 - Not recorded: an agent's tier (the hooks give the model it resolved to, not the tier it was declared with), a
   consult between agents, and a handoff through a file. An agent's written files are not recorded as such: the viewer
   derives them from its Write, Edit and NotebookEdit calls.
-- The viewer's colours are `viewer/tokens.css`'s: a dark soft tool theme by default, a light one on demand, the
-  adorno icon's orange as its one accent; its fonts fall back to the
+- The viewer's colours are `viewer/tokens.css`'s: a dark soft tool theme by default, a light one on demand, a
+  terracotta as its one accent; its fonts fall back to the
   system's until Inter and JetBrains Mono are added next to `viewer/tokens.css`, the one file to change.
 - The theme switch needs the browser's local storage: where it is blocked the page stays dark and the switch does nothing.

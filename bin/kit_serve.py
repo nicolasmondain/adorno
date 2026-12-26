@@ -19,7 +19,6 @@ lanes, totals, the compression of idle time); the viewer only draws.
                                  since / until (optional, ISO UTC like run-usage's) keep the runs started in between
   GET /api/skills                the imports of kit.lock and their skills, each up to date or not as of the last
                                  `kit import --check` (the server itself never asks upstream)
-  GET /icon.svg                  the adorno icon (docs/assets/icon/adorno.svg, its one copy): the header's and the favicon
   GET /…                         the viewer's own files
 """
 import importlib.util
@@ -51,9 +50,7 @@ FILE_TYPES = (".md", ".json", ".jsonl", ".yaml", ".yml", ".txt", ".diff", ".patc
 FILE_MAX = 2 * 1024 * 1024
 FILES_LISTED, FILES_DEPTH = 200, 3
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-                 ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
-                 ".svg": "image/svg+xml"}
-ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "assets", "icon", "adorno.svg")
+                 ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
 CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 TOKEN_KEYS = ("in", "out", "cache_read", "cache_write")
 COMMON = ("v", "t", "run", "session", "actor", "parent", "type", "dur")
@@ -818,7 +815,7 @@ def serve(port, runs, viewer, profile=None, memory=None, skills=None):
         print(f"kit serve: cannot listen on 127.0.0.1:{port} ({e.strerror}): pass another --port", file=sys.stderr)
         return 1
     bound = server.server_address[1]
-    Handler.runs, Handler.static = os.path.realpath(runs), {**static_files(viewer), "/icon.svg": ICON}
+    Handler.runs, Handler.static = os.path.realpath(runs), static_files(viewer)
     Handler.profile, Handler.memory = profile, memory
     Handler.skills = staticmethod(skills) if skills else None
     Handler.hosts = (f"127.0.0.1:{bound}", f"localhost:{bound}")
