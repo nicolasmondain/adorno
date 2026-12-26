@@ -128,14 +128,16 @@ never record sightings. The writer commits only clean target files on `owner.mem
 - `repo-note propose rule example/app --text "Keep amounts in cents." --tags billing,money --evidence https://example.org/2 --path src/billing`
   queues a candidate. Other kinds are `decision`, `feedback` (optional `--from USER`) and `radar`.
   Reuse identical text to add distinct evidence. Only the local candidate store changes.
-- `repo-note list example/app [--days 90] [--since YYYY-MM-DD]` previews promotions and purge IDs without writing.
-  `unrecognized` lists the radar lines (`file:line`) whose counters open the line, which no reader sees. Migrate them.
 - `repo-note apply KEY --supersedes app/decisions#old` records which existing decision an approved one replaces.
+- `repo-note list example/app [--days 90] [--since YYYY-MM-DD]` previews promotions and purge IDs without writing.
+  `stale_applied` lists the applied rules that went `stale`, with their paths and severity: renew, demote or drop them.
+  `unrecognized` lists the radar lines (`file:line`) whose counters open the line, which no reader sees. Migrate them.
   Treat the later of last sighting and capture restart as the start of the retention period.
   Archive entries use `- Check rounding. (seen: 1) (last: 2026-03-10)` in `review-radar-archive.md`.
   Leave entries without a reliable date alone.
 - Only `/adorno-repo-learn owner/repo` after the owner's answer may apply, promote, demote, drop or purge.
-  Promotion writes paths, a severity of `major` or `blocker` and a dated marker. Demotion keeps the paths
+  Promotion writes paths, a severity of `major` or `blocker` and a dated marker. A first one requires three sightings
+  or `--force`. Promoting an applied rule again renews its date, whatever its count. Demotion keeps the paths
   and evidence and removes the marker and severity. A drop deletes the rule.
 
 `run-end` calls `memory-sync push` once when a run recorded sightings. Repository learning synchronizes its

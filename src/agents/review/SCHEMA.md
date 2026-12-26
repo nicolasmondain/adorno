@@ -105,7 +105,7 @@ flowchart TD
   E --> S
   S -->|"no"| H["Finding with its rule ID, no note text"]
   S -->|"yes, code contradicts it"| P["No finding, demotion proposed"]
-  S -->|"yes, code follows it"| Q["question: confirm the rule"]
+  S -->|"yes, code follows it"| Q["question: confirm the rule, renewed in /adorno-repo-learn"]
   H --> R["reviews/review-memory.json + Memory: list"]
   P --> R
   Q --> R

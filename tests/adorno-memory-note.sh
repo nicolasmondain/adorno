@@ -323,6 +323,29 @@ reject 2 "$note" purge example/app --days -5
 for name in d89 d90 double held unknown bad date-only reversed; do
   git -C "$vault" show "$tip:repos/app/rules/$name.md" | cmp "$app/rules/$name.md" -
 done
+
+echo "repo-note lists the applied rules that lapsed, and the owner renews them without the first-promotion bar"
+for age in 10 120; do
+  printf '%s\n' '---' 'rule: Lock the row.' 'seen: 1' "last: $(ago 400)" 'paths: ["src/pay/**"]' 'severity: blocker' \
+    "promoted: adorno ($(ago "$age"))" '---' >"$app/rules/applied-$age.md"
+done
+git -C "$vault" add repos
+git -C "$vault" commit -qm applied --only -- repos
+"$note" list example/app | jq -e '
+  (.stale_applied | map(select(.id | contains("#applied-")))) as $lapsed
+  | ($lapsed | map(.id)) == ["app/rules#applied-120"]
+  and ($lapsed[0] | .paths == ["src/pay/**"] and .severity == "blocker" and .text == "Lock the row." and .last != null)
+  and ([.promotions[].id, .purge[]] | any(contains("#applied-")) | not)'
+"$note" list example/app | jq -e 'any(.stale_applied[]; .id == "app/rules#held" and .severity == "major" and .paths == [])'
+"$note" promote app/rules#applied-120 --paths 'src/pay/**' --severity blocker | jq -e '.changed and .seen == 1'
+grep -q "^promoted: adorno ($(date -u +%F))$" "$app/rules/applied-120.md"
+"$note" list example/app | jq -e 'any(.stale_applied[]; .id == "app/rules#applied-120") | not'
+"$skills/adorno-memory/scripts/repo-recall" example/app --paths src/pay/a.ts |
+  jq -e 'any(.applied[]; .id == "app/rules#applied-120" and .stale == false)'
+reject 4 "$note" promote app/rules#d89 --paths 'src/pay/**'
+"$note" demote app/rules#applied-120 | jq -e '.changed'
+reject 4 "$note" promote app/rules#applied-120 --paths 'src/pay/**'
+for age in 10 120; do "$note" drop "app/rules#applied-$age" | jq -e '.changed'; done
 cmp "$archive" "$tmp/retained"
 git -C "$vault" status --porcelain | cmp "$tmp/status" -
 GIT_TRACE="$tmp/batch" "$skills/adorno-memory/scripts/memory-sync" push | jq -e '.pushed'

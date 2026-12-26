@@ -496,7 +496,7 @@ def apply(args, root):
 def inventory(args, root, repo):
     cutoff = date.fromisoformat(TODAY) - timedelta(days=args.days)
     since = date.fromisoformat(args.since) if args.since else date.min
-    promotions, purged, changes = [], [], {}
+    promotions, lapsed, purged, changes = [], [], [], {}
     rules = root / "rules"
     if rules.is_symlink():
         refuse("unsafe rules folder")
@@ -507,10 +507,13 @@ def inventory(args, root, repo):
             fields, entry = note(path, repo, "rules")
         except ValueError:
             continue
+        paths = fields.get("paths", [])
         if "promoted" in fields:
+            if entry["status"] == "applied" and entry["stale"]:
+                lapsed.append(dict(entry, paths=paths, severity=entry.get("severity", "major")))
             continue
         if entry["seen"] >= 3:
-            promotions.append(dict(entry, paths=fields.get("paths", []), severity="major"))
+            promotions.append(dict(entry, paths=paths, severity="major"))
         last = fields.get("last")
         if (fields.get("seen") == "1" and last and fields.get("first", last) <= last
                 and max(date.fromisoformat(last), since) < cutoff):
@@ -540,7 +543,7 @@ def inventory(args, root, repo):
         if unrecognized:
             print(f"repo-note: {len(unrecognized)} radar line(s) not recognized, preview migrate with radar: true",
                   file=sys.stderr)
-        return {}, {"promotions": promotions, "purge": purged, "unrecognized": unrecognized}
+        return {}, {"promotions": promotions, "stale_applied": lapsed, "purge": purged, "unrecognized": unrecognized}
     return changes, {"id": args.repo, "purged": purged}
 
 
@@ -556,7 +559,8 @@ def mutation(args, root):
     if args.verb == "drop":
         return {path: None}, result
     if args.verb == "promote":
-        if entry["seen"] < 3 and not args.force:
+        # The owner already accepted an applied rule: promoting it again only renews its date.
+        if entry["status"] != "applied" and entry["seen"] < 3 and not args.force:
             refuse("promotion requires three sightings or --force")
         if not all(p.strip() and not p.startswith("/") and ".." not in p.split("/") for p in args.paths):
             refuse("expected repository-relative globs", 2)

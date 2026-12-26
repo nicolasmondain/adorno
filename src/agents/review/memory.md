@@ -23,7 +23,8 @@ No file, or no rule in it → `pass` without findings.
 4. **Stale rules** (`stale: true`: neither seen nor promoted for 90 days, or undated) are claims to verify, not orders.
    Look at how the current code does it, outside the diff:
    - recent code contradicts the rule → the code wins. No finding. Write the demotion to propose in your report;
-   - the code still follows it → the breach holds, as a `question` that asks to confirm the rule, never higher;
+   - the code still follows it → the breach holds, as a `question` that asks to confirm the rule, never higher. Your report
+     says it is renewed in `/adorno-repo-learn`;
    - nothing settles it → no finding, say so in your report.
 5. **Decisions** (`decisions`): a change that contradicts one is a `question` naming what was decided. Never relitigate it.
 

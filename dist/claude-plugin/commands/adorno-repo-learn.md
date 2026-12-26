@@ -28,6 +28,10 @@ Only `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/repo-note` writes repos
    proposed paths from evidence and a proposed severity (major by default). Say which ones are `stale` and check them
    against the current code first: an applied rule holds PRs in draft. Prefer a few rules with narrow paths. When paths are missing, have the
    owner supply them. Require an explicit selection. Only use `--force` when the owner requests that exception.
+   **Renewals** are a second table: the applied rules in `stale_applied`, whose breach no longer holds a PR. Check each
+   one against the current code and show what you found with a `file:line`. The owner chooses per rule: renew
+   (`promote` with its listed paths and severity), demote or drop. When the note has no path, or a severity `promote`
+   does not take (`minor`, `question`), the owner supplies it. No answer leaves the rule stale.
 4. **`--review`** also compares notes against one another and the repository's `rules_dir` from `repo-conf`.
    Show duplicates, contradictions and proposed demotions or drops, including rules now carried by the repo.
    Show every purge ID and the archive diff. After a capture gap use the restart date with `--since YYYY-MM-DD`
@@ -41,7 +45,7 @@ Only `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/repo-note` writes repos
      If it fails with a commit SHA and `decision: pending`, include that commit in the batch sync.
      Retry the identical command to record acceptance. A different note or approval stops recovery.
    - For a listed key only, `${CLAUDE_PLUGIN_ROOT}/skills/adorno-learn/scripts/learn-decide KEY later` or `${CLAUDE_PLUGIN_ROOT}/skills/adorno-learn/scripts/learn-decide KEY rejected`.
-   - `promote RULE_ID --paths 'src/**' --severity major`, `demote RULE_ID` or `drop RULE_ID`.
+   - `promote RULE_ID --paths 'src/**' --severity major` (also renews an applied rule), `demote RULE_ID` or `drop RULE_ID`.
    - `purge owner/repo --days 90` with the same restart date if applicable.
    - `migrate owner/repo --manifest FILE --apply FINGERPRINT` with the approved fingerprint. If stale,
      stop and repeat the preview and approval before retrying. Report a skip with its `reason`.
