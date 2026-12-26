@@ -36,11 +36,11 @@ function table(imp) {
         el("td", { class: "state" }, el("span", { class: `badge${LOOK[item.state][1]}`, text: LOOK[item.state][0] })))))));
 }
 
-// The status bar's line: how many skills and imports (left), the last check of all (right).
+// The status bar's line: how many skills and imports (left), the last check of all (right; none with no import).
 export function skillsBar({ imports }) {
   const checked = imports.map((imp) => imp.checked).filter(Boolean).sort().at(-1);
   return [[`${plural(imports.flatMap((imp) => imp.items).length, "skill")} · ${plural(imports.length, "import")}`],
-    [imports.length ? `last checked ${when(checked)}` : null]];
+    [imports.length ? (checked ? `last checked ${when(checked)}` : "never checked") : null]];
 }
 
 export function renderSkills(root, { imports }) {

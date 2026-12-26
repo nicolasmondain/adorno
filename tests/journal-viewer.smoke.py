@@ -1807,6 +1807,17 @@ def main(argv):
             return [Math.round(m.width), Math.round(Math.min(820, room)), Math.round(m.left - main.left - (main.right - m.right))]; }""")
         check("... in the content column: 820 px at most, centred in the main area", cols[0] == cols[1] and abs(cols[2]) <= 1, str(cols))
         page.unroute("**/api/skills")
+        told = {}
+        for name, body in (("never", {"imports": fake["imports"][1:]}), ("none", {"imports": []})):
+            answer = (lambda b: lambda route: route.fulfill(json=b))(body)   # one parameter: a second one would get the request
+            page.route("**/api/skills", answer)
+            page.reload()   # the page is on #skills: drawn again from this answer
+            page.wait_for_selector("#skills h2")
+            told[name] = [page.evaluate(STATUS), page.locator("#skills .empty").all_text_contents()]
+            page.unroute("**/api/skills")
+        check("... no import checked yet: 'never checked'; no import at all: the page says so, the status bar no check",
+              told == {"never": [[["1 skill · 1 import"], ["never checked"]], []],
+                       "none": [[["0 skills · 0 imports"], []], ["No import in kit.lock: this repo pins no skill from another one."]]}, str(told))
 
         print("the memory, keyboard only")
         memory = api(base, "/api/memory")
