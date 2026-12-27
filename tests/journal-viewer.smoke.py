@@ -2213,7 +2213,7 @@ def main(argv):
               cells.nth(5).inner_text().endswith((" agent", " agents")) and cells.nth(6).inner_text().endswith(" out"),
               f"{cells.nth(5).inner_text()!r} {cells.nth(6).inner_text()!r}")
 
-        print("the theme, the icon")
+        print("the theme")
         themed = watch(browser.new_page(timezone_id=zone, viewport={"width": 1280, "height": 800}, color_scheme="light"))
         themed.goto(base + "/")
         themed.wait_for_selector("#runs .need")
@@ -2254,13 +2254,6 @@ def main(argv):
         check("dark: body text, soft text, accent and signal pass 4.5:1 on the page and on a card", *readable(dark))
         check("dark: the search field's edge, the chosen chip and the focus ring pass 3:1 on the page and on a card", *marked(dark))
         check("the signal is not the accent", dark["signal"] != dark["accent"])
-        logo = themed.locator("header.top > img.logo")
-        check("the header opens on the adorno icon, with a text alternative, loaded from this server",
-              themed.locator("header.top > :first-child").evaluate("(e) => e.matches('img.logo')")
-              and (logo.get_attribute("alt") or "").strip() != "" and logo.get_attribute("src") == "icon.svg"
-              and logo.evaluate("(i) => i.complete && i.naturalWidth > 0"))
-        check("... and it is the page's icon too", themed.evaluate(
-            "[...document.querySelectorAll('link[rel=icon]')].map((l) => l.href)") == [base + "/icon.svg"])
         toggle.focus()
         themed.keyboard.press("Enter")
         light = colours()

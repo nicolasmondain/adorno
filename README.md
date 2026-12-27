@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/assets/icon/adorno.svg" width="128" alt="adorno icon">
-</p>
-
 <h1 align="center">adorno</h1>
 
 <p align="center">
