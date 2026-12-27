@@ -204,8 +204,8 @@ command.
      `git diff origin/<base>...HEAD`, run `pr-shortcuts <run>/branch.diff`, never only the new commits), published
      by `pr-edit owner/repo#N "<title>" <file> [--refs <run>/refs.json [--withhold <url>]…] [--attach <new media>]…`
      (`--refs` whenever the run has one). Unchanged → nothing. A repo skill: run it in update mode (it receives
-     `#N`); it may run `gh pr edit` itself, the new proof and the new ponytail notes of `status.md` (Impact / Risks)
-     then go out with `pr-edit`;
+     `#N`); it may run `gh pr edit` itself, the run's `reviews.md` (`## Reviews`, earlier blocks kept as above), the new
+     proof and the new ponytail notes of `status.md` (Impact / Risks) then go out with `pr-edit`;
    - still a draft, the verdict on the whole branch clean (`complete: true`), no applied rule breach open and the proof complete → `pr-ready owner/repo#N`.
 8. **After the PR** — with an `.agent-run` folder (none → skip, one line in the report): the repo's `after_pr` (repo
    skills to run once a PR exists, e.g. filling the Notion ticket of a fixed bug):
