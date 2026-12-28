@@ -1141,6 +1141,9 @@ upcommit escape; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
 expect_exit 1 "an upstream name that is a path is refused" -- "${IKKIT[@]}" import --update up
 check "nothing is written outside vendor/" '[ ! -e "$IK/escaped" ] && grep -q "must be lowercase-with-hyphens" "$TMP/err"'
 printf -- '---\nname: foo\ndescription: Foo.\n---\n\nBack.\n' >"$UP/skills/foo/SKILL.md"
+printf '* -diff\n' >"$UP/skills/foo/.gitattributes"; upcommit attributes; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
+expect_exit 0 "an import with a .gitattributes" -- "${IKKIT[@]}" import --update up
+check "leaves it out: it would hide the diff to review" '[ -f "$IK/vendor/up/skills/foo/SKILL.md" ] && [ ! -e "$IK/vendor/up/skills/foo/.gitattributes" ]'
 printf 'private\n' >"$TMP/private"; ln -s "$TMP/private" "$UP/skills/foo/notes.md"
 upcommit link; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
 expect_exit 1 "an upstream link to a file of this machine is refused" -- "${IKKIT[@]}" import --update up
