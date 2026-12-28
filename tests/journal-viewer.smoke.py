@@ -1346,6 +1346,7 @@ def main(argv):
               *retried(lambda: (expect(panel).to_be_visible(), expect(page.locator("#search")).to_be_focused(),
                                 expect(page.locator("#panel-toggle")).to_have_attribute("aria-expanded", "true"))))
         page.click("#sidebar-toggle")
+        page.mouse.move(0, 0)   # off the toggle: its hover tooltip would take the next Escape
         head.focus()
         page.keyboard.press("Enter")
         page.wait_for_selector('#panel[data-shows="delegation"]')
