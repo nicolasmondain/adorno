@@ -254,7 +254,7 @@ Claude Code's projects folder, where each project's `memory/` holds its auto-mem
   event. The transcript's path is there to copy. Under 1100 px it lies over the content, under the
   title bar, opens only while an event is selected and closes with Esc; the focus goes back to where it was. With
   nothing selected, Esc hides the run's summary, as its toggle does (a focus that was in it goes to the toggle). An Esc
-  that dismisses a tooltip or closes the shortcuts does only that.
+  that dismisses a tooltip, closes the shortcuts or clears the search does only that.
 - **Views**: everything; agents only; tokens (a lane is as tall as in the other views, plus what it spent); workflow (the steps of the run plan, or phases derived from the delegations when the run did not mark them).
   Tool calls show only in `everything`: the other views hide them from the lanes, the Raw log and the ←/→ stepping.
 - **Memory** (the `Memory` link of the header, `#memory`): what the profile does, read only. From top to bottom:

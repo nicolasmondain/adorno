@@ -1342,9 +1342,9 @@ def main(argv):
         page.click("#sidebar-toggle")   # folded above: shown for its search, folded again after
         page.focus("#search")
         page.keyboard.press("Escape")
-        check("Escape in the sidebar's search is the field's only: the summary kept, the focus in the search",
-              *retried(lambda: (expect(panel).to_be_visible(), expect(page.locator("#search")).to_be_focused(),
-                                expect(page.locator("#panel-toggle")).to_have_attribute("aria-expanded", "true"))))
+        check("Escape in the sidebar's empty search hides the summary as anywhere else, the focus kept in the search",
+              *retried(lambda: (expect(panel).to_be_hidden(), expect(page.locator("#search")).to_be_focused(),
+                                expect(page.locator("#panel-toggle")).to_have_attribute("aria-expanded", "false"))))
         page.click("#sidebar-toggle")
         page.mouse.move(0, 0)   # off the toggle: its hover tooltip would take the next Escape
         head.focus()
@@ -1358,6 +1358,13 @@ def main(argv):
         page.keyboard.press("Escape")
         check("... then Escape closes that detail, the focus back on its head",
               *retried(lambda: (expect(panel).to_have_attribute("data-shows", "run"), expect(head).to_be_focused())))
+        head.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector('#panel[data-shows="delegation"]')
+        page.focus("#scrub")
+        page.keyboard.press("Escape")
+        check("... and Escape with the focus on the scrubber closes the detail too",
+              *retried(lambda: expect(panel).to_have_attribute("data-shows", "run")))
         page.click("#panel-toggle")
         page.click("#panel-toggle")
         page.set_viewport_size({"width": 1000, "height": 800})
@@ -1427,6 +1434,19 @@ def main(argv):
             check("... and no page error", len(problems) == before, str(problems[before:]))
         page.evaluate("delete navigator.clipboard; delete navigator.clipboard.writeText")  # the real clipboard back
         page.keyboard.press("Escape")
+        head.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_selector('#panel[data-shows="delegation"]')
+        page.click("#sidebar-toggle")
+        page.eval_on_selector("#search", "(s) => { s.value = 'zz'; }")   # a query kept from the home
+        page.focus("#search")
+        page.keyboard.press("Escape")
+        check("Escape in the search holding a text only clears it: the detail left alone, the focus kept in the search",
+              *retried(lambda: (expect(page.locator("#search")).to_have_value(""), expect(page.locator("#search")).to_be_focused())))
+        page.go_back()   # the cleared query showed the home: back on the lanes, whose sidebar is folded again
+        page.wait_for_selector(".diagram .delegation")
+        page.click("#sidebar-toggle")
+        page.mouse.move(0, 0)
 
         print("the summary, the switch")
         summary = page.locator("#summary")
@@ -2666,6 +2686,11 @@ def main(argv):
         page.keyboard.press("Escape")
         check("a rule's panel lies over the docked draft, the main column's width kept; Escape closes the rule's panel first, the draft stays",
               over == [True, True, main_before - 340, True] and page.locator("#rule-panel").is_hidden() and drafts.is_visible(), f"{over} {main_before}")
+        view.locator("select.tag").first.focus()
+        on_tag = page.evaluate("document.activeElement.matches('#memory select.tag')")
+        page.keyboard.press("Escape")
+        check("... and Escape from a rule's tag field closes the draft as well",
+              on_tag and retried(lambda: expect(drafts).to_be_hidden())[0], f"focus on a tag: {on_tag}")
         page.set_viewport_size({"width": 1000, "height": 800})
         page.goto(base + "/")
         page.wait_for_selector("#runs .day")

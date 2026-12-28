@@ -653,10 +653,10 @@ function keyboard(event) {
   }
   const typing = event.target.closest("input, select, textarea, dialog");
   if (event.key === "Escape") {
-    // one Escape, one thing: a tooltip it dismisses (ui.js, WCAG 1.4.13), the shortcuts' dialog it closes and a field
-    // it clears (the search) take it alone. Else, on a run: the selection's detail first, then the run's summary; on
-    // the memory: the rule's panel first, then the draft
-    if (!$("tooltip").hidden || typing) return;
+    // one Escape, one thing: a tooltip it dismisses (ui.js, WCAG 1.4.13), the shortcuts' dialog it closes and the
+    // search it clears (a text still in it at keydown) take it alone. Else, from any other field too, on a run: the
+    // selection's detail first, then the run's summary; on the memory: the rule's panel first, then the draft
+    if (!$("tooltip").hidden || event.target.closest("dialog") || (event.target.type === "search" && event.target.value)) return;
     if ($("memory").hidden) {
       if (state.detail) closePanel();
       else if (!$("panel").hidden) hidePanel();
