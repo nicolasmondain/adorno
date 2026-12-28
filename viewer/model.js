@@ -170,6 +170,12 @@ export function liveness(run, now) {
   return sumTokens(run.tokens) === 0 ? "silent" : null;
 }
 
+// A run's state (liveness, else its outcome) as its Badge and StatusDot classes (viewer.css); any other is neutral
+const STATE_MARK = { live: ["badge-success", "dot-good"], silent: ["badge-warning", "dot-warn"],
+  stopped: ["badge-error", "dot-bad"], failed: ["badge-error", "dot-bad"] };
+const NEUTRAL = ["", "dot-idle"];
+export const stateMark = (state) => STATE_MARK[state] || NEUTRAL;
+
 export const SILENT_DAYS = 7; // the silent card counts the runs whose last event is at most this old; the rest are "older"
 
 // What needs the owner at now (ms), in the strip's order, a kind with no run left out: the runs stopped or failed that
@@ -230,6 +236,52 @@ export function formatDuration(ms) {
   if (s < 60) return `${s} s`;
   if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
   return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")} min`;
+}
+
+// A duration in the sidebar's few characters: "42 s", "9m", "2h".
+export function shortDuration(ms) {
+  const s = Math.round(ms / 1000);
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
+}
+
+export const RECENT_DAYS = 7; // the sidebar draws the runs started in these last days; the older ones on demand
+
+// The sidebar's runs (GET /api/runs's, newest first) at now (ms): {recent, older}, a run with no start among the older.
+export function splitRecent(runs, now) {
+  const since = now - RECENT_DAYS * 86400000;
+  const recent = [], older = [];
+  for (const run of runs) (run.start && Date.parse(run.start) >= since ? recent : older).push(run);
+  return { recent, older };
+}
+
+// The cost of the runs of each of the last RECENT_DAYS local days at now (ms), oldest first: the sum of their `usd`
+// (GET /api/runs; null when not measured, left out), a run counted on the day it ended.
+export function dailyCost(runs, now) {
+  const sums = new Map();
+  for (let back = RECENT_DAYS - 1; back >= 0; back--) {
+    const day = new Date(now);
+    day.setDate(day.getDate() - back);
+    sums.set(dayOf(day), 0);
+  }
+  for (const run of runs) {
+    const day = run.usd === null || run.usd === undefined ? null : dayOf(run.end || run.start);
+    if (sums.has(day)) sums.set(day, sums.get(day) + run.usd);
+  }
+  return [...sums.values()];
+}
+
+// A cost as the page writes it, never "$0.00": "< $0.01" under half a cent.
+export const formatUsd = (usd) => (usd < 0.005 ? "< $0.01" : `$${usd.toFixed(2)}`);
+
+// Runs by their first repo, in the order of each repo's newest run: [{repo, runs}], repo "" for the runs with none.
+export function byRepo(runs) {
+  const groups = new Map();
+  for (const run of runs) {
+    const repo = run.repos[0] || "";
+    if (!groups.has(repo)) groups.set(repo, []);
+    groups.get(repo).push(run);
+  }
+  return [...groups].map(([repo, list]) => ({ repo, runs: list }));
 }
 
 export function formatClock(ms) {
