@@ -1136,6 +1136,18 @@ upcommit broken; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
 expect_exit 3 "upstream content Python cannot read: check exits 3, not 1" -- "${IKKIT[@]}" import --check
 check "it says why on stderr, reports the failure and still checks the imports after it" \
   'grep -q UnicodeDecodeError "$TMP/err" && grep -q "^up: check failed" <<<"$out" && grep -q "^loc: local source, nothing pinned" <<<"$out"'
+printf -- '---\nname: ../../../escaped\ndescription: Foo.\n---\n\nBack.\n' >"$UP/skills/foo/SKILL.md"
+upcommit escape; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
+expect_exit 1 "an upstream name that is a path is refused" -- "${IKKIT[@]}" import --update up
+check "nothing is written outside vendor/" '[ ! -e "$IK/escaped" ] && grep -q "must be lowercase-with-hyphens" "$TMP/err"'
+printf -- '---\nname: foo\ndescription: Foo.\n---\n\nBack.\n' >"$UP/skills/foo/SKILL.md"
+printf 'private\n' >"$TMP/private"; ln -s "$TMP/private" "$UP/skills/foo/notes.md"
+upcommit link; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
+expect_exit 1 "an upstream link to a file of this machine is refused" -- "${IKKIT[@]}" import --update up
+check "its target is not copied" '! grep -rq private "$IK/vendor/up"'
+rm "$UP/skills/foo/notes.md"; mv "$UP/LICENSE" "$TMP/license-kept"; ln -s "$TMP/private" "$UP/LICENSE"
+upcommit license; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
+expect_exit 1 "a license file that is such a link is refused" -- "${IKKIT[@]}" import --update up
 expect_exit 3 "an unknown NAME under --check exits 3, not 1" -- "${IKKIT[@]}" import --check nosuch
 expect_exit 1 "an unknown NAME without --check still exits 1" -- "${IKKIT[@]}" import nosuch
 expect_exit 0 "check NAME on a local source" -- "${IKKIT[@]}" import --check loc
