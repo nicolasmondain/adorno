@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Usage: profile-save [--check] FILE...
+# Commits the named profile files, and only them, in the configured vault, then pushes with memory-sync.
+# --check: before writing, refuses files that already carry local changes. Writes nothing.
+# Exit: 0 done (see .pushed), 2 usage, 3 wrong vault or branch, 4 refused.
+set -euo pipefail
+
+fail() { echo "profile-save: $2" >&2; exit "$1"; }
+
+check=0
+if [ "${1:-}" = --check ]; then check=1; shift; fi
+[ "$#" -gt 0 ] || fail 2 "usage: profile-save [--check] FILE..."
+files=()
+for name in "$@"; do
+  case "$name" in
+    owner.md|voice.md|engineering-types.md|engineering-scale.md|process.md|personality.md|people.md) ;;
+    *) fail 2 "not a profile file: $name" ;;
+  esac
+  files+=("profile/$name")
+done
+
+owner="$(jq -ce '.defaults.owner' "$HOME/.adorno/registry.json" 2>/dev/null)" || fail 3 "no installed owner"
+vault="$(jq -er '.memory | strings | select(startswith("/"))' <<<"$owner")" || fail 3 "no memory configured"
+branch="$(jq -er '.memory_branch | strings | select(length > 0)' <<<"$owner")" || fail 3 "no memory branch configured"
+
+# A caller's checkout must not override -C. Never run hooks from files in the vault.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+vault_git() { git -C "$vault" -c core.hooksPath=/dev/null --literal-pathspecs "$@"; }
+
+[ ! -L "$vault" ] && [ ! -L "$vault/.git" ] && root="$(vault_git rev-parse --show-toplevel 2>/dev/null)" \
+  && [ "$vault" -ef "$root" ] || fail 3 "memory is not a Git worktree root"
+[ "$(vault_git symbolic-ref -q HEAD)" = "refs/heads/$branch" ] || fail 3 "check out $branch in the vault first"
+[ -d "$vault/profile" ] && [ ! -L "$vault/profile" ] || fail 4 "missing or unsafe profile folder"
+for file in "${files[@]}"; do
+  [ ! -L "$vault/$file" ] || fail 4 "$file is a symlink"
+done
+
+changes="$(vault_git status --porcelain --untracked-files=all -- "${files[@]}")"
+if [ "$check" = 1 ]; then
+  [ -z "$changes" ] || fail 4 "local changes already there, commit them first: $changes"
+  echo '{"clean":true}'
+  exit 0
+fi
+for file in "${files[@]}"; do
+  [ -f "$vault/$file" ] || fail 4 "$file is missing"
+done
+if [ "${ADORNO_DRY_RUN:-0}" = 1 ]; then
+  echo '{"commit":null,"pushed":false,"reason":"dry run"}'
+  exit 0
+fi
+
+commit=null
+if [ -n "$changes" ]; then
+  # The lock repo-note and memory-sync take. Released before the push, which may need it to pull.
+  mkdir -p "$HOME/.adorno/runs"
+  exec 9>>"$HOME/.adorno/runs/repo-note.lock"
+  python3 -IS -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null \
+    || fail 4 "the vault is in use, try again"
+  vault_git add -- "${files[@]}"
+  if ! vault_git commit -q --only -m "adorno: update profile" -- "${files[@]}" >&2; then
+    vault_git reset -q -- "${files[@]}" || true
+    fail 4 "commit failed, the files are written but not committed"
+  fi
+  exec 9>&-
+  commit="\"$(vault_git rev-parse HEAD)\""
+fi
+# Also without a new commit: an earlier push may have failed.
+push="$("$(dirname "$0")/memory-sync" push)" || push='{"pushed":false,"reason":"memory-sync failed"}'
+jq -cn --argjson commit "$commit" --argjson push "$push" '{commit:$commit} + $push'

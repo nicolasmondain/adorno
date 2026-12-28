@@ -44,7 +44,9 @@ written, no decision recorded. With a decisions block: see "Decisions block".
      **reject**. With a decisions block, each point's choice is already filled in (see below).
 
    With a decisions block, every file's diff is shown first, then the one confirmation of "Decisions block".
-4. **Write** only accepted changes to the selected source. Include a one-line update to the summary only
+4. **Write** only accepted changes to the selected source. In memory mode, first run
+   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/profile-save --check <file>…` on the files to change: on a refusal, write nothing, say why
+   and leave the points pending. Include a one-line update to the summary only
    if the owner approved it. Record explicit `rejected` and `later` decisions with `learn-decide`.
 5. **Apply** — run `<source>/bin/kit check`, then `<source>/bin/kit install --global` and reinstall any
    separately installed repos. On a failed write, failed check or failed or skipped installation, report the
@@ -52,6 +54,9 @@ written, no decision recorded. With a decisions block: see "Decisions block".
    `learn-rules --dir <installed adorno-profile>/references` there to find its rule id. Record
    `learn-decide <key> accepted --landed <id>` only after verification. Use `--landed voice` for voice and
    `--landed 20-owner` for the summary, including `owner.md`. Report changes file by file.
+6. **Save** (memory mode only, once Apply succeeded) — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/profile-save <file>…` with the files
+   written: it commits them alone in the vault and pushes. The owner's acceptance of the diffs covers it, ask nothing
+   more. `pushed: false`: give the `reason` in one line, the commit stays local and the next save pushes it.
 
 ## Decisions block
 
@@ -102,7 +107,7 @@ How it runs:
    on both sides, shown with its proposed diff in the same confirmation. A tag is a reason, not an order: a
    rule never cited in the run journals is flagged, never removed on that ground alone.
 4. **Confirm** once, for all the files, after all the diffs and the report of what was not applied. `yes`: write and
-   record as in steps 4 and 5. Any other answer: nothing is written yet, no `learn-decide`; back to step 3's per-file
+   record as in steps 4 to 6. Any other answer: nothing is written yet, no `learn-decide`; back to step 3's per-file
    choices, the block's choices as the starting point.
 
 `--unattended` with a block: checks 1 to 3, then the report (the diffs, the lines not applied). Nothing is written,
@@ -129,7 +134,7 @@ covers everything), end.
      `references/`.
 5. **Propose**, one point at a time, with its diff and the choices accept, rephrase, later, reject. The
    stale `later` points from step 1 are proposed again the same way.
-6. **Write** as in the main flow, then **Apply** only if something was written.
+6. **Write** as in the main flow, then **Apply** and **Save** only if something was written.
 7. **Report** — purged candidates, findings and their decision, file by file; the ready points left
    (`learn-list --ready`) in one line pointing to `/adorno-profile-learn`.
 

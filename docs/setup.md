@@ -132,7 +132,9 @@ Before enabling memory, move any existing `local/src/instructions/20-owner.md` a
 references out of `local/src/`, including the templates created by `bin/kit init`. Keep a backup of any
 extra files such as `product.md`, which only the local profile uses. Unrelated local items stay in place.
 Run `bin/kit check`, then `bin/kit install --global` and reinstall any projects you installed separately.
-`/adorno-profile-learn` applies your approved edits to the selected source.
+`/adorno-profile-learn` applies your approved edits to the selected source. With a memory vault it then commits the
+profile files it changed, and only them, and pushes the branch as above (`memory_push: false` keeps the commit local).
+It refuses to write over a profile file that already has uncommitted changes.
 
 `bin/kit conf --memory` returns the resolved root or JSON null. For a registered repo, `repo-conf` and
 `bin/kit conf example/app` expose `memory` as the existing directory `repos/app/` under that root, or

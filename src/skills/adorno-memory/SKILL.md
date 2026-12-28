@@ -117,6 +117,10 @@ diverged, a branch lock already exists or a local edit blocks the update, the sc
 `{"synced":false,"reason":"…"}` and exits 0. Continue with the local notes and report the reason once.
 The lock check precedes the merge. A later Git failure can still leave changes in the index or worktree.
 
+`scripts/profile-save FILE…` is for `workflow:profile:learn` only, after the owner accepted the diffs: it commits the
+named files of `profile/`, nothing else, then runs `memory-sync push`. `--check` refuses files that already have
+local changes. It returns `{commit, pushed}`, with a `reason` when the push did not happen.
+
 ## Repository learning
 
 Only `scripts/repo-note` edits notes. Write from a trusted workspace in a matching L2 or L3 run. Supply
