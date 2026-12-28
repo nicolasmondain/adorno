@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154  # usage and recalled are shared with the calling scripts
 # Shared by review-merge (no registry or gh) and review-analysis build.
+. "$(dirname "${BASH_SOURCE[0]}")/_session.sh"  # session_id
 review_run="" recalled='{}' review_sources=()
 
 # A failed parse still records script.call in every open journal. Drop the arguments before any validation.
@@ -32,7 +33,7 @@ review_grants() {
   for f in "$active"/*.json; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     [ -z "$review_run" ] || [ "$f" = "$active/$review_run.json" ] || continue
-    jq -c --arg session "${CLAUDE_CODE_SESSION_ID:-}" --arg repo "$repo" --arg file "${f##*/}" '
+    jq -c --arg session "$(session_id)" --arg repo "$repo" --arg file "${f##*/}" '
       select(.id + ".json" == $file and (.session // "") == $session and (.expires | numbers) > now)
       | (.repos | map(ascii_downcase)) as $repos
       | select(($repos | length) > 0 and ($repo == "" or ($repos | index($repo | ascii_downcase))))
