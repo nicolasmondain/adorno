@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["playwright==1.64.0"]
+# dependencies = ["playwright==1.66.1"]
 # ///
 """Browser smoke test of the journal viewer (viewer/), driven by the keyboard, against a running `kit serve`.
 
