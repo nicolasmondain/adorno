@@ -489,7 +489,7 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .step { fill: none; stroke: var(--color-ink); stroke-width: 1; }
 .step-label { fill: var(--color-ink); }
 .playhead { stroke: var(--attention-mark); stroke-width: var(--rule); pointer-events: none; }
-/* the pink marks keep 3:1 where they cross a delegation's bar (WCAG 1.4.11) by a halo of the card's fill, 1 px around them:
+/* the marks keep 3:1 where they cross a delegation's bar (WCAG 1.4.11) by a halo of the card's fill, 1 px around them:
    a wider line drawn under a line (diagram.js), the stroke under a filled part, a shadow around the current mark */
 .halo { fill: none; stroke: var(--mark-halo); stroke-width: calc(var(--rule) + 2px); pointer-events: none; }
 
@@ -507,7 +507,7 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .cross { stroke: var(--color-error-ink); stroke-width: var(--rule-heavy); fill: none; }
 .t-guard .shaft, .t-checkpoint .shaft, .t-answer .shaft { stroke: var(--attention-mark); }
 .t-guard .tip, .t-checkpoint .tip, .t-answer .tip { fill: var(--attention-mark); }
-.t-guard .tip, .t-checkpoint .tip, .t-answer .tip, .disc { stroke: var(--mark-halo); stroke-width: 2px; paint-order: stroke; }
+.tip, .said, .turn, .many, .disc { stroke: var(--mark-halo); stroke-width: 2px; paint-order: stroke; }
 .mark.refused .shaft { stroke: var(--color-error-ink); }
 .mark.refused .tip { fill: var(--color-error-ink); }
 .mark.current .shaft, .mark.current .tick-line { stroke-width: var(--rule-heavy); }

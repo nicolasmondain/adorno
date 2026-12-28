@@ -3369,7 +3369,11 @@ def main(argv):
             for name, sel, prop, at in (("playhead", ".playhead", "stroke", [0.5, 0, 0, 8]), ("last round", ".round.last", "stroke", [0.5, 0, 0, 0]),
                                         ("arrow shaft", ":is(.t-guard, .t-checkpoint, .t-answer):not(.refused) .shaft", "stroke", middle),
                                         ("arrow tip", ":is(.t-checkpoint, .t-answer) .tip", "fill", middle), ("checkpoint disc", ".disc", "fill", middle),
-                                        ("current mark", ".mark .tool", "stroke", middle)):
+                                        ("current mark", ".mark .tool", "stroke", middle),
+                                        # the ink marks: an exchange's shaft and tip, a model turn, a tick
+                                        ("ink shaft", ".mark.arrow:not(.t-guard, .t-checkpoint, .t-answer, .refused) .shaft", "stroke", middle),
+                                        ("ink tip", ".mark.arrow:not(.t-guard, .t-checkpoint, .t-answer, .refused) .tip", "fill", middle),
+                                        ("turn", ".turn", "fill", middle), ("tick", ".tick-line", "stroke", middle)):
                 spot = p.evaluate("""async ([sel, prop, at, current]) => {
                     const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
                     const find = () => document.querySelector(`.diagram ${sel}`);

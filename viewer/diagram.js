@@ -9,7 +9,6 @@ const RAIL = 26;  // px, the phase rail above the ruler: the run's marked steps,
 const RULER = 24; // px above the lanes: the steps of the plan, the labels of the gaps
 const GROUP_H = 20; // px, the row that names a group of lanes
 const PAD = 12;   // px left and right of the drawing
-const PINK = new Set(["guard", "checkpoint", "answer"]);   // the arrows drawn in the attention colour (viewer.css › .halo)
 
 export class Diagram {
   // onSelect(indices, lane): the events of the mark the reader clicked, or the first event of a delegation and its lane
@@ -251,8 +250,8 @@ export class Diagram {
       const y2 = this.mid[mark.to];
       const dir = y2 > y1 ? 1 : -1;
       const line = { x1: x, x2: x, y1, y2: y2 - dir * 6 };
-      if (PINK.has(mark.type)) shapes.push(svg("line", { class: "halo", ...line }));
       shapes.push(
+        svg("line", { class: "halo", ...line }),
         svg("line", { class: "shaft", ...line, pathLength: 1 }),
         svg("polygon", { class: "tip", points: `${x},${y2} ${x - 4},${y2 - dir * 7} ${x + 4},${y2 - dir * 7}` }));
       if (mark.type === "checkpoint") shapes.push(svg("circle", { class: "disc", cx: x, cy: y2, r: 5 }));
@@ -274,7 +273,8 @@ export class Diagram {
     } else if (mark.type === "message") {
       shapes.push(svg("rect", { class: "said", x: x - 3, y: y1 - 3, width: 6, height: 6 }));
     } else {
-      shapes.push(svg("line", { class: "tick-line", x1: x, x2: x, y1: y1 - 7, y2: y1 + 7 }));
+      const tick = { x1: x, x2: x, y1: y1 - 7, y2: y1 + 7 };
+      shapes.push(svg("line", { class: "halo", ...tick }), svg("line", { class: "tick-line", ...tick }));
     }
     return svg("g", {
       class: `mark ${mark.kind} t-${mark.type.replace(/\./g, "-")}${refused ? " refused" : ""}`, "data-i": mark.events[0], "data-n": n,
