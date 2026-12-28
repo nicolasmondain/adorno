@@ -513,7 +513,7 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .mark.current .shaft, .mark.current .tick-line { stroke-width: var(--rule-heavy); }
 .mark.current .halo { stroke-width: calc(var(--rule-heavy) + 2px); }
 .mark.current .tool, .mark.current .said, .mark.current .turn, .mark.current .many, .mark.current .finding {
-  stroke: var(--attention-mark); stroke-width: var(--rule-heavy);
+  stroke: var(--attention-mark); stroke-width: var(--rule-heavy); paint-order: normal;   /* the ring whole, over the fill */
   filter: drop-shadow(1px 0 0 var(--mark-halo)) drop-shadow(-1px 0 0 var(--mark-halo)) drop-shadow(0 1px 0 var(--mark-halo)) drop-shadow(0 -1px 0 var(--mark-halo));
 }
 

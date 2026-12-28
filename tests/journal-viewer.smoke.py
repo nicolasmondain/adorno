@@ -3391,6 +3391,13 @@ def main(argv):
             got = {name: round(ratio(*pair), 2) if pair else None for name, pair in painted[1].items()}
             check(f"{mode}: the playhead, the last round, a guard's (or checkpoint's, answer's) shaft and tip, a checkpoint, the current mark and the rail's dot pass 3:1",
                   painted[0] == mode and all(v is not None and v >= 3 for v in got.values()), f"drawn in {painted[0]}; {got}")
+            # the current ring is its 2 px stroke whole on a model turn, a merged tick and a message, as on a tool call: no
+            # fill painted over its inner half
+            orders = p.evaluate("""() => Object.fromEntries(['.tool', '.turn', '.many', '.said'].map((sel) => {
+                const e = document.querySelector(`.diagram .mark ${sel}`); if (!e) return [sel, null];
+                e.closest('.mark').classList.add('current'); const o = getComputedStyle(e).paintOrder;
+                e.closest('.mark').classList.remove('current'); return [sel, o]; }))""")
+            check(f"{mode}: ... the current mark's ring drawn over its fill on every shape", orders[".turn"] and all(v in ("normal", None) for v in orders.values()), str(orders))
             # over a delegation's bar: one bar stretched under the whole drawing, the labels, the gaps and the other
             # marks hidden, then each part as the browser paints it, 4 device px for one: its colour against what
             # touches it (the pixels 3 device px away from it; a colour counts from a tenth of them), read from a
