@@ -3,11 +3,13 @@
 #        pr-workspace --clean             remove workspaces of closed or merged PRs
 #
 # Your own PR, run from your clone of the repo (its origin is owner/repo): the workspace is the worktree where the PR
-# branch is checked out, created under ~/.adorno/worktrees/<owner>__<repo>/<branch> when there is none. It is
-# fast-forwarded to the branch on GitHub; refused while it holds uncommitted changes or commits not on GitHub (yours or
-# a previous pass: push or drop them first). pr-push pushes from it.
+# branch is checked out, created under ~/.adorno/worktrees/<owner>__<repo>/<branch> when there is none (that folder,
+# found detached or on another branch, is put back on the PR branch). pr-push pushes from it.
 # Anyone else's PR, a fork, or no clone of the repo in the current directory: a git worktree of a dedicated clone under
-# ~/.adorno, detached at the PR head, never your own working copies. Refuses to move it while it has unpushed work.
+# ~/.adorno, detached at the PR head, never your own working copies.
+# Either way an existing workspace is fetched and moved exactly to the branch on GitHub: fast-forward, or reset when the
+# branch was rewritten there (rebase, force-push), said on stderr. Refused (exit 4) while it holds uncommitted changes or
+# commits that were never on GitHub (yours or a previous pass: push or drop them first).
 # Prints JSON: dir, worktree (branch | detached), head and base, diffBase (merge-base), the repo's commands, whether
 # the PR is yours. A PR from a fork is `untrusted`: its code is read, never run (review_checks forced to none), and its
 # worktree's git dir holds an `adorno-untrusted` marker (review-run reads it).
@@ -70,49 +72,65 @@ if [ -n "$clone" ]; then
   # Your PR: the worktree of its branch in your clone (one lock per clone: fetch and worktree changes)
   upstream="refs/remotes/origin/$head"; baseref="refs/remotes/origin/$base"; mode=branch
   sync_branch() {
-    git -C "$clone" fetch --quiet origin "+refs/heads/$head:$upstream" "+refs/heads/$base:$baseref" >&2 \
-      || { log "fetch failed: the workspace was not refreshed"; return 1; }
-    local wt
+    fetch_logged "$clone" "+refs/heads/$head:$upstream" "+refs/heads/$base:$baseref" || return 1
+    local wt was
     wt="$(branch_worktree "$clone" "$head")"
     if [ -z "$wt" ]; then
       wt="$(kit_home)/worktrees/${OWNER}__${NAME}/$head"
-      [ ! -e "$wt" ] || { log "$wt exists but is not the worktree of $head"; return 1; }
-      mkdir -p "$(dirname "$wt")" || return 1
-      if git -C "$clone" show-ref --verify --quiet "refs/heads/$head"; then
+      if [ -e "$wt" ]; then
+        [ "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$clone" ] \
+          || { log "$wt exists but is not a worktree of your clone"; return 1; }
+        # detached or on another branch: back to the PR branch, unless that loses something (a commit on any branch stays)
+        workspace_clean_state "$wt" "$upstream" refs/heads refs/remotes
+        was="$(git -C "$wt" symbolic-ref --quiet --short HEAD || echo "a detached HEAD")"
+        if git -C "$clone" show-ref --verify --quiet "refs/heads/$head"; then
+          git -C "$wt" switch --quiet "$head" >&2
+        else
+          git -C "$wt" switch --quiet --track -c "$head" "$upstream" >&2
+        fi || die "$wt is on $was and cannot go back to $head" "$E_POLICY"
+        log "$wt was on $was: back on $head"
+      elif ! mkdir -p "$(dirname "$wt")"; then
+        return 1
+      elif git -C "$clone" show-ref --verify --quiet "refs/heads/$head"; then
         git -C "$clone" worktree add --quiet "$wt" "$head" >&2 || return 1
+        log "created the worktree of $head: $wt"
       else
         git -C "$clone" worktree add --quiet --track -b "$head" "$wt" "$upstream" >&2 || return 1
+        log "created the worktree of $head: $wt"
       fi
       wt="$(branch_worktree "$clone" "$head")"  # as git lists it, so every pass prints the same path
-      log "created the worktree of $head: $wt"
     fi
     mkdir -p "$(dirname "$link")" && printf '%s\n' "$wt" >"$link"
   }
   with_lock "clone-${OWNER}__${NAME}" sync_branch
   dir="$(cat "$link")"
   exclude_agent_run "$dir"
-  [ -z "$(git -C "$dir" status --porcelain)" ] \
-    || die "the worktree of $head ($dir) has uncommitted changes: commit or stash them first" "$E_POLICY"
-  ahead="$(git -C "$dir" rev-list --count "$upstream..HEAD")"
-  [ "$ahead" = "0" ] \
-    || die "the worktree of $head ($dir) has $ahead commit(s) not on GitHub: push them (pr-push) or drop them first" "$E_POLICY"
-  git -C "$dir" merge --ff-only --quiet "$upstream" >&2 || die "cannot fast-forward $dir to $upstream"
-  fetched="$(git -C "$dir" rev-parse "$upstream")"
+  workspace_clean_state "$dir" "$upstream"
+  old="$(git -C "$dir" rev-parse HEAD)"; fetched="$(git -C "$dir" rev-parse "$upstream")"
+  if git -C "$dir" merge-base --is-ancestor "$old" "$fetched"; then
+    git -C "$dir" merge --ff-only --quiet "$fetched" >&2 || die "cannot fast-forward $dir to $upstream"
+  else
+    git -C "$dir" reset --quiet --hard "$fetched" >&2 || die "cannot reset $dir to $upstream"
+    log "$head was rewritten on GitHub: $dir reset from $old to $fetched"
+  fi
 else
   # Anyone else's PR: a dedicated clone, detached at the head (one lock per repo: clone, fetch and worktree changes)
   rm -f "$link"
   cache="$(cache_dir)"; dir="$(workspace_dir)"; ref="refs/adorno/pr-$NUM"; baseref="refs/heads/$base"; mode=detached
-  if [ -d "$dir" ]; then workspace_clean_state "$dir" "$ref"; fi
   sync_workspace() {
+    local old
     if [ ! -d "$cache" ]; then
       mkdir -p "$(dirname "$cache")" || return 1
       log "cloning $REPO into $cache (once)"
       gh repo clone "$REPO" "$cache" -- --bare --filter=blob:none --quiet >&2 || return 1
     fi
-    git -C "$cache" fetch --quiet origin "+refs/pull/$NUM/head:$ref" "+refs/heads/$base:$baseref" >&2 \
-      || { log "fetch failed: the workspace was not refreshed"; return 1; }
+    fetch_logged "$cache" "+refs/pull/$NUM/head:$ref" "+refs/heads/$base:$baseref" || return 1
     if [ -d "$dir" ]; then
-      git -C "$dir" checkout --quiet --detach "$ref" || return 1
+      workspace_clean_state "$dir" "$ref"
+      old="$(git -C "$dir" rev-parse HEAD)"
+      git -C "$dir" checkout --quiet --detach "$ref" >&2 || return 1
+      git -C "$dir" merge-base --is-ancestor "$old" HEAD \
+        || log "$head was rewritten on GitHub: $dir moved from $old to $(git -C "$dir" rev-parse HEAD)"
     else
       mkdir -p "$(dirname "$dir")" || return 1
       git -C "$cache" worktree add --quiet --detach "$dir" "$ref" >&2 || return 1

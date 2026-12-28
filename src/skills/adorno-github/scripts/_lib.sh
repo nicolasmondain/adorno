@@ -463,12 +463,40 @@ with_footer() {
   printf '%s' "$out"
 }
 
-# workspace_clean_state DIR REF -> dies if DIR has uncommitted changes or commits not in REF
+# fetch_logged GIT_DIR REFSPEC… — fetch from origin, keeping in each ref's reflog the value it had before (a bare clone
+# and refs/adorno keep none by default): after a rewrite, never_on_github needs it
+fetch_logged() {
+  local dir="$1"; shift
+  git -C "$dir" -c core.logAllRefUpdates=always fetch --quiet origin "$@" >&2 \
+    || { log "fetch failed: the workspace was not refreshed"; return 1; }
+}
+
+# never_on_github DIR REF [REF_PREFIX…] -> how many commits of DIR's HEAD are neither in REF (the branch as fetched from
+# GitHub) nor in a value REF had before (its reflog: the branch was rewritten there), nor in a ref under REF_PREFIX.
+# An expired or missing reflog only makes it count more.
+never_on_github() {
+  local dir="$1" ref="$2" log n; shift 2
+  log="$(git -C "$dir" reflog show --format=%H "$ref" 2>/dev/null || true)"
+  n="$(printf '%s' "$log" | grep -c . || true)"
+  {
+    printf 'HEAD\n^%s\n' "$ref"
+    [ -z "$log" ] || printf '%s\n' "$log" | sed 's/^/^/'
+    # the value before the oldest entry: the only trace of what a fresh clone held
+    git -C "$dir" rev-parse --quiet --verify "$ref@{$n}^{commit}" 2>/dev/null | sed 's/^/^/' || true
+    [ $# -eq 0 ] || git -C "$dir" for-each-ref --format='^%(objectname)' "$@"
+  } | git -C "$dir" rev-list --count --ignore-missing --stdin
+}
+
+# workspace_clean_state DIR REF [REF_PREFIX…] -> dies if DIR has uncommitted changes or commits that were never on
+# GitHub (never_on_github)
 workspace_clean_state() {
-  local ahead
-  [ -z "$(git -C "$1" status --porcelain)" ] || die "workspace $1 has uncommitted changes" "$E_POLICY"
-  ahead="$(git -C "$1" rev-list --count "$2..HEAD")"
-  [ "$ahead" = "0" ] || die "workspace $1 has $ahead commit(s) not pushed; run pr-push first" "$E_POLICY"
+  local ahead hint="push them (pr-push) or drop them first"
+  [ -z "$(git -C "$1" status --porcelain --untracked-files=normal)" ] \
+    || die "workspace $1 has uncommitted changes: commit or stash them first" "$E_POLICY"
+  ahead="$(never_on_github "$@")"
+  git -C "$1" merge-base --is-ancestor "$2" HEAD \
+    || hint="the branch moved there too: rebase them onto $2, then pr-push, or drop them first"
+  [ "$ahead" = "0" ] || die "workspace $1 has $ahead commit(s) not on GitHub: $hint" "$E_POLICY"
 }
 
 # work_dir -> a scratch folder private to this process (parallel runs never share files) and to you (mode 700):

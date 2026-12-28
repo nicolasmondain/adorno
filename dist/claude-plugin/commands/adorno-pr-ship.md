@@ -190,7 +190,9 @@ command.
      <run>/refs.json [--withhold <url>]…] --attach …`; opened as draft while the verdict is clean and the proof
      complete, no applied rule breach open and `complete: true` → `pr-ready owner/repo#N`.
 7. **PR already open** → push, update, ready:
-   - push: `pr-push owner/repo#N` (or the repo skill pushes itself, as above);
+   - push: `pr-push owner/repo#N` (or the repo skill pushes itself, as above). Rejected because the branch moved or was
+     rewritten on GitHub: never forced, stop and report the worktree and the SHAs to rebase (`pr-workspace` refuses to
+     move the worktree while it holds them);
    - default update: `agent:adorno` compares the title and description to `git diff origin/<base>...HEAD` and the
      proof to `qa/`, and takes the new ponytail notes of `status.md` into account. The scope moved (a new What or
      How, a new risk, a verification that no longer matches, a marker of `pr-shortcuts` added or gone), new proof or

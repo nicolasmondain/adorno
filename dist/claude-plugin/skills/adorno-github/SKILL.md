@@ -29,7 +29,7 @@ unregistered (exit 3).
 | `pr-review-requested [owner/repo] [--author-team org/team]` | PRs where your review is requested (directly or via a team), `authorTeam` with the flag (that team is requested and the author is a member; exit 1 when its members cannot be read), `reviewedHead`, `analyzedHead` (already analyzed at its head by `workflow:pr:review`, by hand or through `workflow:review:requested`, `~/.adorno/state/review-analyzed.json`; exit 1 when that file does not parse) | L0 |
 | `pr-feedback-fetch owner/repo#N` | threads, comments and review summaries to handle (`needsReply`, `bot`), CI; `pending`: their ids keyed by last activity, for `watch-seen` | L0 |
 | `pr-learn-fetch owner/repo#N review [REVIEW_URL]\|replies` | paginated reads for `learn-diff`. Returns only the signed-in user's comments on the selected submission or PR replies, with `dryRun`. `repoCapture` requires configured memory, a verified same-repo PR and, for replies, an owner-authored PR. Pending, missing or ambiguous review → `{"submitted":false}` | L0 |
-| `pr-workspace owner/repo#N` | your PR, run from your clone: its branch's worktree (created if missing); otherwise a dedicated workspace under `~/.adorno` (separate clone, detached at the head commit); a fork's carries an `adorno-untrusted` marker in its worktree's git dir, which `review-run` reads | L0 * |
+| `pr-workspace owner/repo#N` | your PR, run from your clone: its branch's worktree (created if missing); otherwise a dedicated workspace under `~/.adorno` (separate clone, detached at the head commit); an existing one is moved to the branch as it is on GitHub, even rewritten (rebase, force-push), or refused (exit 4); a fork's carries an `adorno-untrusted` marker in its worktree's git dir, which `review-run` reads | L0 * |
 | `pr-workspace --clean` | deletes the workspaces of closed PRs | L0 * |
 | `pr-areas owner/repo DIFF_FILE` or `owner/repo --files PATH…` (`--files -`: paths on stdin) | code areas touched (front, back, back.migration…) and the agents to use: `build`, `fix`, `perf`, `qa`, `review`, `skills`, and `ponytail` (the repo's level) | L0 |
 | `pr-diff owner/repo#N` | metadata + diff saved to a file | L0 |
@@ -138,11 +138,14 @@ neither, it skips the hand-off and reports the path. No other key:
 - **Working files**: each script has its own temporary folder, readable only by you (`~/.adorno/tmp/<pid>`, purged
   after a day); deliverables go in the run folder that `run-begin` returns.
 - **Workspaces**: your PR (not a fork), `pr-workspace` run from your clone of the repo → the worktree where its branch
-  is checked out, created under `~/.adorno/worktrees/<owner>__<repo>/<branch>` if there is none, fast-forwarded to the
-  branch on GitHub; `pr-push` pushes from it. Any other PR, or outside your clone → one per PR,
+  is checked out, created under `~/.adorno/worktrees/<owner>__<repo>/<branch>` if there is none (that folder,
+  found detached or on another branch, is put back on the PR branch); `pr-push` pushes from it. Any other PR, or outside your clone → one per PR,
   `~/.adorno/workspaces/<owner>__<repo>/pr-<N>`, detached at the head commit. `worktree` (`branch` | `detached`) in the
-  output says which. `.agent-run/` is excluded from git there. `pr-workspace` refuses a workspace that contains
-  uncommitted changes or commits missing from GitHub.
+  output says which. `.agent-run/` is excluded from git there. An existing workspace, in both modes, is fetched
+  then moved exactly to the branch on GitHub: fast-forward, or reset when the branch was rewritten there (rebase,
+  force-push), with the old and new SHAs on stderr. `pr-workspace` refuses (exit 4) a workspace that contains
+  uncommitted changes or commits that were never on GitHub: local work is never dropped. A commit counts as having been
+  there when the branch, or a version of it fetched or pushed earlier (the ref's reflog), contains it; in doubt, refused.
 - **Signature**: if `reply_footer` is set for the repo, it is appended to any published text.
 
 ## Exit codes

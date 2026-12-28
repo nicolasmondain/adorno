@@ -3942,6 +3942,19 @@ git -C "$ws" reset -q --hard "refs/adorno/pr-42"
 newsha="$(git -C "$O" rev-parse nm/pagination)"; git -C "$O" update-ref refs/pull/42/head "$newsha"
 FAKE_HEAD_SHA="$newsha" expect_exit 0 "refresh follows the new head" -- "$S/pr-workspace" acme/docs#42
 [ "$(git -C "$ws" rev-parse HEAD)" = "$newsha" ] && ok "workspace moved to the new head" || ko "workspace moved to the new head"
+rewrite() { git -C "$W" commit -q --amend -m "$1"; git -C "$W" push -qf "$O" nm/pagination; newsha="$(git -C "$W" rev-parse HEAD)"; git -C "$O" update-ref refs/pull/42/head "$newsha"; }  # rewrite MESSAGE: a force-push of the PR branch
+at() { [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] && ok "$3" || ko "$3" "$(git -C "$1" rev-parse HEAD), want $2"; }  # at DIR SHA NAME
+said() { grep -q "$1" "$TMP/err" && ok "$2" || ko "$2" "$(cat "$TMP/err")"; }  # said PATTERN NAME: on stderr
+oldsha="$newsha"; rewrite "feat: rewritten"
+echo dirty >>"$ws/a.txt"
+FAKE_PR_AUTHOR=alice expect_exit 4 "detached, branch rewritten: refused with uncommitted changes" -- "$S/pr-workspace" acme/docs#42
+at "$ws" "$oldsha" "... not moved"; git -C "$ws" checkout -q a.txt
+FAKE_PR_AUTHOR=alice FAKE_HEAD_SHA="$newsha" expect_exit 0 "detached, branch rewritten: moved, though a refused pass already fetched it" -- "$S/pr-workspace" acme/docs#42
+at "$ws" "$newsha" "... to the new head"; said "rewritten on GitHub.*$oldsha.*$newsha" "... and says so"
+git -C "$ws" commit -q --allow-empty -m "fix: local"; localsha="$(git -C "$ws" rev-parse HEAD)"; rewrite "feat: rewritten again"
+expect_exit 4 "detached, branch rewritten: refused with a local commit" -- "$S/pr-workspace" acme/docs#42
+at "$ws" "$localsha" "... kept"; said "1 commit(s) not on GitHub.*rebase" "... counts only the local one"
+git -C "$ws" reset -q --hard "refs/adorno/pr-42"
 FAKE_CROSS=true FAKE_HEAD_SHA="$newsha" expect_exit 0 "a fork's workspace" -- "$S/pr-workspace" acme/docs#42
 expect_jq "... untrusted" '.untrusted'
 [ -f "$(git -C "$ws" rev-parse --absolute-git-dir)/adorno-untrusted" ] \
@@ -3980,6 +3993,35 @@ git -C "$W" pull -q "$O" nm/pagination; echo seven >>"$W/a.txt"; git -C "$W" com
 git -C "$W" push -q "$O" nm/pagination
 expect_exit 0 "a push on GitHub is fast-forwarded" -- inL "$S/pr-workspace" acme/docs#42
 [ "$(git -C "$bw" rev-parse HEAD)" = "$(git -C "$O" rev-parse nm/pagination)" ] && ok "... to the new head" || ko "... to the new head"
+oldsha="$(git -C "$bw" rev-parse HEAD)"; rewrite "feat: seven, rewritten"
+expect_exit 0 "a branch rewritten on GitHub (force-push) is followed" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$newsha" "... reset to the new head"; said "rewritten on GitHub.*$oldsha.*$newsha" "... and says so"
+expect_jq "... headSha is the new head, still in branch mode" ".headSha == \"$newsha\" and .worktree == \"branch\""
+[ "$(git -C "$bw" symbolic-ref --short HEAD)" = nm/pagination ] && [ -z "$(git -C "$bw" status --porcelain)" ] \
+  && ok "... on the branch, clean" || ko "... on the branch, clean"
+rewrite "feat: seven, twice"; git -C "$L" fetch -q origin; rewrite "feat: seven, three times"
+expect_exit 0 "rewritten twice, once fetched by hand" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$newsha" "... reset to the new head"
+oldsha="$newsha"; rewrite "feat: seven, four times"; echo dirty >>"$bw/a.txt"
+expect_exit 4 "rewritten: refused with uncommitted changes" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$oldsha" "... not moved"; grep -q dirty "$bw/a.txt" && ok "... the change is kept" || ko "... the change is kept"
+git -C "$bw" checkout -q a.txt; git -C "$bw" commit -q --allow-empty -m "fix: local"; localsha="$(git -C "$bw" rev-parse HEAD)"
+expect_exit 4 "rewritten: refused with a local commit" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$localsha" "... kept"; said "1 commit(s) not on GitHub.*rebase" "... counts only the local one"
+git -C "$bw" checkout -q --detach; git -C "$bw" branch -qf nm/pagination "$oldsha"
+expect_exit 4 "detached on a local commit: refused" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$localsha" "... kept"
+git -C "$bw" checkout -q --detach "$oldsha"
+expect_exit 0 "detached on a commit GitHub had: back on the branch" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$newsha" "... at the new head"; said "was on a detached HEAD" "... and says so"
+[ "$(git -C "$bw" symbolic-ref --short HEAD)" = nm/pagination ] && ok "... attached" || ko "... attached"
+git -C "$bw" checkout -q -b side; git -C "$bw" commit -q --allow-empty -m "wip: side"; sidesha="$(git -C "$bw" rev-parse HEAD)"
+echo dirty >>"$bw/a.txt"
+expect_exit 4 "on another branch with uncommitted changes: refused" -- inL "$S/pr-workspace" acme/docs#42
+git -C "$bw" checkout -q a.txt
+expect_exit 0 "on another branch: back on the PR branch" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$newsha" "... at the head"
+[ "$(git -C "$L" rev-parse side)" = "$sidesha" ] && ok "... the other branch keeps its commit" || ko "... the other branch keeps its commit"
 expect_exit 0 "outside your clone: detached again" -- "$S/pr-workspace" acme/docs#42
 expect_jq "... detached" '.worktree == "detached"'
 [ ! -f "$KH/workspaces/acme__docs/pr-42.link" ] && ok "... and pr-push forgets the branch worktree" || ko "... and pr-push forgets the branch worktree"
