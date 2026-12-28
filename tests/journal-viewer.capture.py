@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["playwright==1.64.0"]
+# dependencies = ["playwright==1.66.1"]
 # ///
 """Captures the viewer's screens on the big synthetic volume for the PR (spec criterion 26): the home, the 600-event
 run in Story and in Lanes, the memory, at 1440x1000 in dark and in light. Each capture whose mockup is in MOCKUPS
