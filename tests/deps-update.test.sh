@@ -153,8 +153,18 @@ fresh; up imports >/dev/null; echo "$theirs" >"$TMP/race"
 expect_exit 1 "a commit pushed meanwhile" -- pub imports
 check "is not overwritten" '[ "$(tip build/update-imports)" = "$theirs" ]'
 rm "$TMP/race" "$TMP/bin/git"; hash -r
-fresh; up imports >/dev/null; echo evil >>bin/deps_update.py; git add -A; git diff --cached --binary >"$TMP/out/change.patch"
-expect_exit 1 "a change outside the group's paths is refused" -- pub imports
+while IFS='|' read -r what change; do
+  fresh; up imports >/dev/null; eval "$change"; git add -A; git diff --cached --binary >"$TMP/out/change.patch"
+  expect_exit 1 "a forged change is refused: $what" -- pub imports
+  check "as such" 'grep -q "its change may not touch" "$TMP/err"'
+done <<'CASES'
+the updater|echo evil >>bin/deps_update.py
+a workflow|echo evil >.github/workflows/evil.yml
+a name that starts like an allowed file|echo evil >kit.lockevil
+a folder that starts with a space|mkdir " vendor"; echo evil >" vendor/x"
+a link|ln -s /etc/hosts vendor/link
+a .gitattributes|echo "* -diff" >vendor/.gitattributes
+CASES
 check "nothing is pushed" '[ "$(tip build/update-imports)" = "$theirs" ] && [ ! -s "$TMP/gh.log" ]'
 pulls '[]'; touch "$TMP/pr-fails"
 fresh; up python >/dev/null; expect_exit 1 "the PR call fails after the push" -- pub python

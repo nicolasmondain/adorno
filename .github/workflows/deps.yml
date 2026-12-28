@@ -14,40 +14,54 @@ concurrency:
   group: deps
 
 jobs:
-  update:
+  # These two only read version numbers: no code from outside runs next to the token.
+  pins:
     if: github.ref == 'refs/heads/master'  # the PR branches start from the checked-out commit
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false  # a failed lookup in one group leaves the others going
-      matrix: &groups
-        group: [imports, python, actions]
+      fail-fast: false  # a failed lookup in one group leaves the other going
+      matrix:
+        group: [python, actions]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Move the group to its latest versions
+        env:
+          GH_TOKEN: ${{ github.token }}  # read-only: the API's rate limit
+        run: python3 bin/deps_update.py update ${{ matrix.group }} "$RUNNER_TEMP/deps"
+      - name: Open or refresh its PR
+        env:
+          # not github.token: the PRs it opens do not start the CI, and it cannot change a workflow file
+          GH_TOKEN: ${{ secrets.DEPS_UPDATE_TOKEN }}
+        run: git reset -q --hard && python3 bin/deps_update.py publish ${{ matrix.group }} "$RUNNER_TEMP/deps"
+
+  # bin/kit runs PyYAML from PyPI, which must never meet the token that can push: two machines, and only a patch of the
+  # imports' own paths goes from one to the other. Never pass another group this way: its patch could add a workflow.
+  imports-update:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
-      - name: Move the group to its latest versions
-        env:
-          GH_TOKEN: ${{ github.token }}  # read-only: the API's rate limit
+      - name: Move the imports to their latest upstream
         run: |
           # upstream names are printed: none of them may be read as a workflow command
           stop="$(openssl rand -hex 16)"; echo "::stop-commands::$stop"; trap 'echo "::$stop::"' EXIT
-          python3 bin/deps_update.py update ${{ matrix.group }} "$RUNNER_TEMP/deps"
+          python3 bin/deps_update.py update imports "$RUNNER_TEMP/deps"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: deps-${{ matrix.group }}
+          name: deps-imports
           path: ${{ runner.temp }}/deps
           if-no-files-found: ignore  # up to date
           retention-days: 7
 
-  # on its own machine: update runs code from PyPI, which must never meet the token that can push
-  publish:
-    needs: update
-    if: github.ref == 'refs/heads/master' && !cancelled()  # a group that failed leaves the others going
+  imports-publish:
+    needs: imports-update
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix: *groups
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
         with:
@@ -55,11 +69,10 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          pattern: deps-${{ matrix.group }}  # a pattern, not a name: no artifact is not an error
+          pattern: deps-imports  # a pattern, not a name: no artifact is not an error
           merge-multiple: true
           path: ${{ runner.temp }}/deps
-      - name: Open or refresh its PR
+      - name: Open or refresh their PR
         env:
-          # not github.token: the PRs it opens do not start the CI, and it cannot change a workflow file
           GH_TOKEN: ${{ secrets.DEPS_UPDATE_TOKEN }}
-        run: python3 bin/deps_update.py publish ${{ matrix.group }} "$RUNNER_TEMP/deps"
+        run: python3 bin/deps_update.py publish imports "$RUNNER_TEMP/deps"

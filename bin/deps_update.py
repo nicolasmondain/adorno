@@ -7,8 +7,8 @@
                                      group's branch, push it, open or refresh its PR
 
 GROUP: imports (kit.yaml, through bin/kit), python (exact pins of the PEP 723 headers), actions (GitHub Actions pinned
-by commit). They run on two machines: update runs code from PyPI (bin/kit's PyYAML), so the token that can push is only
-where publish runs, which takes the change as data and refuses a path outside the group's. publish reads GH_TOKEN and GITHUB_REPOSITORY. It never merges, and never overwrites a commit it did not make.
+by commit). For imports they run on two machines: update runs code from PyPI (bin/kit's PyYAML), so the token that can
+push is only where publish runs, which takes the change as data and refuses what an import never writes. publish reads GH_TOKEN and GITHUB_REPOSITORY. It never merges, and never overwrites a commit it did not make.
 Exit: 0 done or nothing to do, 1 a lookup or a write failed.
 """
 import json
@@ -38,7 +38,8 @@ ACTION_RE = re.compile(rf"([\w.-]+/[\w.-]+)((?:/[\w./-]+)?)@([0-9a-f]{{40}})\s+#
 
 
 def die(message):
-    sys.exit(f"deps_update: {message}")
+    # it may quote upstream text: no line of it may be a workflow command
+    sys.exit("deps_update: " + message.replace("::", ": :").replace("##[", "## ["))
 
 
 def run(*cmd, ok=(0,)):
@@ -181,9 +182,11 @@ def publish(group, out):
     branch, title, allowed = GROUPS[group]
     base = git("rev-parse", "HEAD")
     git("apply", "--index", str(out / "change.patch"))
-    for path in git("diff", "--cached", "--name-only", "--no-renames", "-z").split("\0"):
-        if path and not path.startswith(allowed):
-            die(f"{group}: its change touches {path!r}")
+    raw = run("git", "diff", "--cached", "--raw", "--no-renames", "-z").stdout.split("\0")
+    for info, path in zip(raw[::2], raw[1::2]):   # ":<old mode> <new mode> …", then the path
+        inside = any(path.startswith(a) if a.endswith("/") else path == a for a in allowed)
+        if not inside or path.endswith(".gitattributes") or info.split()[1] not in ("100644", "100755", "000000"):
+            die(f"{group}: its change may not touch {path!r} (mode {info.split()[1]})")
     git("-c", f"user.name={BOT[0]}", "-c", f"user.email={BOT[1]}", "commit", "-q", "-m", title)
     remote = git("ls-remote", "origin", f"refs/heads/{branch}").split("\t")[0]
     if remote:
