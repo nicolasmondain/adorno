@@ -126,8 +126,8 @@ covers everything), end.
 
 1. **Age** — `learn-purge`: deletes the weak signals older than 90 days, lists the stale `later` points (never
    deleted). Its JSON goes into the report: every purged entry in full.
-2. **Locate** the same profile source, with the same `memory-sync pull` in memory mode. `localExists: false` → say so, point to `adorno-setup` (mode
-   `profile`), end.
+2. **Locate** the same profile source, with the same pull in memory mode. `localExists: false` → say so, point to
+   `adorno-setup` (mode `profile`), end.
 3. **Reread the whole profile** using the mapping above. In memory mode read only the seven named files
    that exist. In local mode include every Markdown profile reference, voice and summary.
 4. **Find**, each finding anchored on `file:line` on both sides:
