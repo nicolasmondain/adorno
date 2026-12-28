@@ -487,11 +487,17 @@ never_on_github() {
   } | git -C "$dir" rev-list --count --ignore-missing --stdin
 }
 
-# workspace_clean_state DIR REF [REF_PREFIX…] -> dies if DIR has uncommitted changes or commits that were never on
-# GitHub (never_on_github)
+# workspace_clean_state DIR REF [REF_PREFIX…] -> dies if DIR has an operation in progress (rebase, merge…), uncommitted
+# changes or commits that were never on GitHub (never_on_github), or if git cannot tell
 workspace_clean_state() {
-  local ahead hint="push them (pr-push) or drop them first"
-  [ -z "$(git -C "$1" status --porcelain --untracked-files=normal)" ] \
+  local ahead gitdir op changes hint="push them (pr-push) or drop them first"
+  gitdir="$(git -C "$1" rev-parse --absolute-git-dir)" && git -C "$1" cat-file -e 'HEAD^{commit}' \
+    && changes="$(git -C "$1" status --porcelain --untracked-files=normal)" \
+    || die "cannot read the state of workspace $1: nothing moved" "$E_POLICY"
+  for op in rebase-merge rebase-apply sequencer MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
+    [ ! -e "$gitdir/$op" ] || die "workspace $1 has a git operation in progress ($op): finish or abort it first" "$E_POLICY"
+  done
+  [ -z "$changes" ] \
     || die "workspace $1 has uncommitted changes: commit or stash them first" "$E_POLICY"
   ahead="$(never_on_github "$@")"
   git -C "$1" merge-base --is-ancestor "$2" HEAD \

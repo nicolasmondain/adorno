@@ -3945,16 +3945,42 @@ FAKE_HEAD_SHA="$newsha" expect_exit 0 "refresh follows the new head" -- "$S/pr-w
 rewrite() { git -C "$W" commit -q --amend -m "$1"; git -C "$W" push -qf "$O" nm/pagination; newsha="$(git -C "$W" rev-parse HEAD)"; git -C "$O" update-ref refs/pull/42/head "$newsha"; }  # rewrite MESSAGE: a force-push of the PR branch
 at() { [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] && ok "$3" || ko "$3" "$(git -C "$1" rev-parse HEAD), want $2"; }  # at DIR SHA NAME
 said() { grep -q "$1" "$TMP/err" && ok "$2" || ko "$2" "$(cat "$TMP/err")"; }  # said PATTERN NAME: on stderr
+kept() { grep -qs "$2" "$1" && ok "$3" || ko "$3"; }  # kept FILE PATTERN NAME
+hide() {  # hide DIR: an ignored local file there, that the PR branch starts to track
+  local x; x="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/info"; mkdir -p "$x"
+  echo ignored.txt >>"$x/exclude"; echo mine >"$1/ignored.txt"; echo theirs >"$W/ignored.txt"; git -C "$W" add -f ignored.txt
+}
+unhide() { rm -f "$1/ignored.txt"; git -C "$W" rm -qf ignored.txt; rewrite "$2"; }  # unhide DIR MESSAGE
+stop_rebase() {  # stop_rebase DIR: a rebase stopped with a clean tree, on a commit GitHub has, a local commit pending
+  git -C "$1" commit -q --allow-empty -m "fix: pending"; echo break >"$TMP/todo"
+  GIT_SEQUENCE_EDITOR="cp '$TMP/todo'" git -C "$1" rebase -q -i HEAD~1 >/dev/null 2>&1
+}
+rebasing() { [ -d "$(git -C "$1" rev-parse --absolute-git-dir)/rebase-merge" ] && ok "$2" || ko "$2"; }
 oldsha="$newsha"; rewrite "feat: rewritten"
 echo dirty >>"$ws/a.txt"
 FAKE_PR_AUTHOR=alice expect_exit 4 "detached, branch rewritten: refused with uncommitted changes" -- "$S/pr-workspace" acme/docs#42
-at "$ws" "$oldsha" "... not moved"; git -C "$ws" checkout -q a.txt
+at "$ws" "$oldsha" "... not moved"; kept "$ws/a.txt" dirty "... the change is kept"; git -C "$ws" checkout -q a.txt
 FAKE_PR_AUTHOR=alice FAKE_HEAD_SHA="$newsha" expect_exit 0 "detached, branch rewritten: moved, though a refused pass already fetched it" -- "$S/pr-workspace" acme/docs#42
 at "$ws" "$newsha" "... to the new head"; said "rewritten on GitHub.*$oldsha.*$newsha" "... and says so"
 git -C "$ws" commit -q --allow-empty -m "fix: local"; localsha="$(git -C "$ws" rev-parse HEAD)"; rewrite "feat: rewritten again"
 expect_exit 4 "detached, branch rewritten: refused with a local commit" -- "$S/pr-workspace" acme/docs#42
 at "$ws" "$localsha" "... kept"; said "1 commit(s) not on GitHub.*rebase" "... counts only the local one"
 git -C "$ws" reset -q --hard "refs/adorno/pr-42"
+mv "$O" "$O.off"
+FAKE_PR_AUTHOR=alice expect_exit 1 "detached: a failed fetch is an error, never a stale workspace" -- "$S/pr-workspace" acme/docs#42
+mv "$O.off" "$O"; at "$ws" "$newsha" "... not moved"; said "fetch failed" "... and says so"
+oldsha="$newsha"; hide "$ws"; rewrite "feat: tracks ignored.txt"
+FAKE_PR_AUTHOR=alice expect_exit 4 "detached: refused when the branch would overwrite an ignored file" -- "$S/pr-workspace" acme/docs#42
+at "$ws" "$oldsha" "... not moved"; kept "$ws/ignored.txt" mine "... the file is kept"; unhide "$ws" "feat: rewritten, once more"
+stop_rebase "$ws"; at "$ws" "$oldsha" "(a rebase stopped on a commit GitHub has)"
+FAKE_PR_AUTHOR=alice expect_exit 4 "detached: refused during a rebase" -- "$S/pr-workspace" acme/docs#42
+at "$ws" "$oldsha" "... not moved"; rebasing "$ws" "... the rebase is kept"
+git -C "$ws" rebase --abort; git -C "$ws" reset -q --hard "$oldsha"
+wsgit="$(git -C "$ws" rev-parse --absolute-git-dir)"; printf '%040d\n' 1 >"$wsgit/HEAD"
+expect_exit 4 "a workspace whose HEAD cannot be read is never taken for a clean one" -- \
+  bash -c '. "$1/_lib.sh"; workspace_clean_state "$2" refs/adorno/pr-42' sh "$S" "$ws"
+said "cannot read the state" "... and says so"
+echo "$oldsha" >"$wsgit/HEAD"
 FAKE_CROSS=true FAKE_HEAD_SHA="$newsha" expect_exit 0 "a fork's workspace" -- "$S/pr-workspace" acme/docs#42
 expect_jq "... untrusted" '.untrusted'
 [ -f "$(git -C "$ws" rev-parse --absolute-git-dir)/adorno-untrusted" ] \
@@ -4018,10 +4044,43 @@ at "$bw" "$newsha" "... at the new head"; said "was on a detached HEAD" "... and
 git -C "$bw" checkout -q -b side; git -C "$bw" commit -q --allow-empty -m "wip: side"; sidesha="$(git -C "$bw" rev-parse HEAD)"
 echo dirty >>"$bw/a.txt"
 expect_exit 4 "on another branch with uncommitted changes: refused" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$sidesha" "... not moved"; kept "$bw/a.txt" dirty "... the change is kept"
+[ "$(git -C "$bw" symbolic-ref --short HEAD)" = side ] && ok "... still on its branch" || ko "... still on its branch"
 git -C "$bw" checkout -q a.txt
 expect_exit 0 "on another branch: back on the PR branch" -- inL "$S/pr-workspace" acme/docs#42
 at "$bw" "$newsha" "... at the head"
 [ "$(git -C "$L" rev-parse side)" = "$sidesha" ] && ok "... the other branch keeps its commit" || ko "... the other branch keeps its commit"
+mv "$O" "$O.off"
+expect_exit 1 "a failed fetch is an error, never a stale worktree" -- inL "$S/pr-workspace" acme/docs#42
+mv "$O.off" "$O"; at "$bw" "$newsha" "... not moved"; said "fetch failed" "... and says so"
+oldsha="$newsha"; hide "$bw"; rewrite "feat: tracks ignored.txt"
+expect_exit 4 "rewritten: refused when it would overwrite an ignored file" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$oldsha" "... not moved"; kept "$bw/ignored.txt" mine "... the file is kept"; unhide "$bw" "feat: eight"
+expect_exit 0 "... followed once it is out of the way" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$newsha" "... at the head"
+oldsha="$newsha"; hide "$bw"; git -C "$W" commit -qm "feat: nine"; rewrite "feat: nine"
+expect_exit 4 "fast-forward: refused when it would overwrite an ignored file" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$oldsha" "... not moved"; kept "$bw/ignored.txt" mine "... the file is kept"; unhide "$bw" "feat: nine, without it"
+stop_rebase "$bw"
+expect_exit 4 "refused during a rebase" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$oldsha" "... not moved"; rebasing "$bw" "... the rebase is kept"
+git -C "$bw" rebase --abort; git -C "$bw" reset -q --hard "$oldsha"
+git -C "$bw" merge -q -s ours --no-commit side >/dev/null 2>&1
+expect_exit 4 "refused during a merge" -- inL "$S/pr-workspace" acme/docs#42
+git -C "$bw" rev-parse -q --verify MERGE_HEAD >/dev/null && ok "... the merge is kept" || ko "... the merge is kept"
+git -C "$bw" merge --abort
+git -C "$bw" checkout -q --detach; git -C "$L" branch -qD nm/pagination
+expect_exit 0 "detached, its local branch deleted: back on the branch" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$newsha" "... at the head"
+[ "$(git -C "$bw" symbolic-ref --short HEAD)" = nm/pagination ] && ok "... attached" || ko "... attached"
+git -C "$L" worktree remove "$bw"; mkdir -p "$bw"; echo foreign >"$bw/note"
+expect_exit 1 "a folder that is no worktree of your clone is refused" -- inL "$S/pr-workspace" acme/docs#42
+kept "$bw/note" foreign "... and left alone"; rm -rf "$bw"
+L2="$TMP/fresh"; git clone -q "$O" "$L2"; git -C "$L2" checkout -q nm/pagination
+git -C "$L2" config "url.file://$O.insteadOf" "git@github.com:acme/docs.git"
+git -C "$L2" remote set-url origin "git@github.com:acme/docs.git"; rewrite "feat: ten"
+expect_exit 0 "rewritten right after a fresh clone: followed" -- sh -c "cd '$L2' && '$S/pr-workspace' acme/docs#42"
+at "$L2" "$newsha" "... at the head"
 expect_exit 0 "outside your clone: detached again" -- "$S/pr-workspace" acme/docs#42
 expect_jq "... detached" '.worktree == "detached"'
 [ ! -f "$KH/workspaces/acme__docs/pr-42.link" ] && ok "... and pr-push forgets the branch worktree" || ko "... and pr-push forgets the branch worktree"

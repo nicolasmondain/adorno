@@ -8,8 +8,9 @@
 # Anyone else's PR, a fork, or no clone of the repo in the current directory: a git worktree of a dedicated clone under
 # ~/.adorno, detached at the PR head, never your own working copies.
 # Either way an existing workspace is fetched and moved exactly to the branch on GitHub: fast-forward, or reset when the
-# branch was rewritten there (rebase, force-push), said on stderr. Refused (exit 4) while it holds uncommitted changes or
-# commits that were never on GitHub (yours or a previous pass: push or drop them first).
+# branch was rewritten there (rebase, force-push), said on stderr. Refused (exit 4) while it holds uncommitted changes,
+# commits that were never on GitHub (yours or a previous pass: push or drop them first), a rebase or merge in progress,
+# or an ignored file the branch would overwrite.
 # Prints JSON: dir, worktree (branch | detached), head and base, diffBase (merge-base), the repo's commands, whether
 # the PR is yours. A PR from a fork is `untrusted`: its code is read, never run (review_checks forced to none), and its
 # worktree's git dir holds an `adorno-untrusted` marker (review-run reads it).
@@ -84,18 +85,19 @@ if [ -n "$clone" ]; then
         workspace_clean_state "$wt" "$upstream" refs/heads refs/remotes
         was="$(git -C "$wt" symbolic-ref --quiet --short HEAD || echo "a detached HEAD")"
         if git -C "$clone" show-ref --verify --quiet "refs/heads/$head"; then
-          git -C "$wt" switch --quiet "$head" >&2
+          git -C "$wt" switch --quiet --no-overwrite-ignore "$head" >&2
         else
-          git -C "$wt" switch --quiet --track -c "$head" "$upstream" >&2
+          git -C "$wt" switch --quiet --no-overwrite-ignore --track -c "$head" "$upstream" >&2
         fi || die "$wt is on $was and cannot go back to $head" "$E_POLICY"
         log "$wt was on $was: back on $head"
       elif ! mkdir -p "$(dirname "$wt")"; then
         return 1
-      elif git -C "$clone" show-ref --verify --quiet "refs/heads/$head"; then
-        git -C "$clone" worktree add --quiet "$wt" "$head" >&2 || return 1
-        log "created the worktree of $head: $wt"
       else
-        git -C "$clone" worktree add --quiet --track -b "$head" "$wt" "$upstream" >&2 || return 1
+        if git -C "$clone" show-ref --verify --quiet "refs/heads/$head"; then
+          git -C "$clone" worktree add --quiet "$wt" "$head" >&2 || return 1
+        else
+          git -C "$clone" worktree add --quiet --track -b "$head" "$wt" "$upstream" >&2 || return 1
+        fi
         log "created the worktree of $head: $wt"
       fi
       wt="$(branch_worktree "$clone" "$head")"  # as git lists it, so every pass prints the same path
@@ -108,9 +110,12 @@ if [ -n "$clone" ]; then
   workspace_clean_state "$dir" "$upstream"
   old="$(git -C "$dir" rev-parse HEAD)"; fetched="$(git -C "$dir" rev-parse "$upstream")"
   if git -C "$dir" merge-base --is-ancestor "$old" "$fetched"; then
-    git -C "$dir" merge --ff-only --quiet "$fetched" >&2 || die "cannot fast-forward $dir to $upstream"
+    git -C "$dir" merge --ff-only --quiet --no-overwrite-ignore "$fetched" >&2 \
+      || die "cannot fast-forward $dir to $upstream (git says why above): nothing moved" "$E_POLICY"
   else
-    git -C "$dir" reset --quiet --hard "$fetched" >&2 || die "cannot reset $dir to $upstream"
+    # a reset --hard that keeps ignored files: the tree is clean, so only they could be lost
+    git -C "$dir" checkout --quiet --no-overwrite-ignore --no-track -B "$head" "$fetched" >&2 \
+      || die "cannot reset $dir to $upstream (git says why above): nothing moved" "$E_POLICY"
     log "$head was rewritten on GitHub: $dir reset from $old to $fetched"
   fi
 else
@@ -128,7 +133,8 @@ else
     if [ -d "$dir" ]; then
       workspace_clean_state "$dir" "$ref"
       old="$(git -C "$dir" rev-parse HEAD)"
-      git -C "$dir" checkout --quiet --detach "$ref" >&2 || return 1
+      git -C "$dir" checkout --quiet --no-overwrite-ignore --detach "$ref" >&2 \
+        || die "cannot move $dir to $head (git says why above): nothing moved" "$E_POLICY"
       git -C "$dir" merge-base --is-ancestor "$old" HEAD \
         || log "$head was rewritten on GitHub: $dir moved from $old to $(git -C "$dir" rev-parse HEAD)"
     else
