@@ -109,6 +109,7 @@ rm "$vault/.git/index.lock"
 echo "  a restricted run and a fork workspace are refused before the commit"
 mkdir "$HOME/.adorno/runs/active"
 run() {
+  # shellcheck source=../src/skills/adorno-github/scripts/_session.sh
   jq -n --arg level "$1" --argjson dry "$2" --arg session "$(. "$skills/adorno-github/scripts/_session.sh"; session_id)" \
     '{id:"r1", workflow:"w", mode:"auto", level:$level, repos:["a/b"], dry_run:$dry, session:$session, expires:(now + 3600 | floor)}' \
     >"$HOME/.adorno/runs/active/r1.json"
