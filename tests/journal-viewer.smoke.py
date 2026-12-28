@@ -3413,7 +3413,9 @@ def main(argv):
                                         # the ink marks: an exchange's shaft and tip, a model turn, a tick
                                         ("ink shaft", ".mark.arrow:not(.t-guard, .t-checkpoint, .t-answer, .refused) .shaft", "stroke", middle),
                                         ("ink tip", ".mark.arrow:not(.t-guard, .t-checkpoint, .t-answer, .refused) .tip", "fill", middle),
-                                        ("turn", ".turn", "fill", middle), ("tick", ".tick-line", "stroke", middle)):
+                                        ("turn", ".turn", "fill", middle), ("tick", ".tick-line", "stroke", middle),
+                                        # a round's box that is not the last, on its left edge
+                                        ("round", ".round:not(.last)", "stroke", [0, 0, 0.5, 0])):
                 spot = p.evaluate("""async ([sel, prop, at, current]) => {
                     const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
                     const find = () => document.querySelector(`.diagram ${sel}`);
@@ -3424,7 +3426,7 @@ def main(argv):
                     for (const [k, v] of Object.entries({ x: 0, y: 0, width: 100000, height: 100000 })) bar.querySelector('.agent-bar').setAttribute(k, v);
                     bar.parentNode.append(bar);   // over the lanes' rules and lifelines
                     const e = find();
-                    for (const other of document.querySelectorAll('.diagram :is(.gaps, .labels, .round-label, .round:not(.last), .mark)')) {
+                    for (const other of document.querySelectorAll('.diagram :is(.gaps, .labels, .round-label, .mark)')) {
                         other.style.visibility = other.contains(e) ? '' : 'hidden'; }
                     if (current) e.closest('.mark').classList.add('current');
                     await new Promise((done) => setTimeout(done, 400));   // the marks' fade and the shafts' draw-in (viewer.css)

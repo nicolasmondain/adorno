@@ -179,12 +179,12 @@ export class Diagram {
       const bottom = Math.max(...lanes.map((id) => 2 * this.mid[id] - this.top[id]));
       const x0 = this.x(uOf(run, round.start));
       const box = { x: x0, y: top + 2, width: Math.max(2, this.x(uOf(run, round.end)) - x0), height: bottom - top - 4 };
-      const last = round.round >= round.cap;   // drawn in the attention colour, over its halo
+      const last = round.round >= round.cap;   // drawn in the attention colour
       return [
-        last ? svg("rect", { class: "halo", ...box }) : null,
+        svg("rect", { class: "halo", ...box }),   // under the box, where it crosses a delegation's bar
         svg("rect", { class: `round${last ? " last" : ""}`, ...box }),
         svg("text", { class: "round-label", x: x0 + 4, y: top - 3, text: `round ${round.round} / ${round.cap}` }),
-      ].filter(Boolean);
+      ];
     }));
   }
 
