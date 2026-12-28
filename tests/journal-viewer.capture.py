@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["playwright==1.64.0", "axe-playwright-python==0.1.10"]
+# dependencies = ["playwright==1.66.1", "axe-playwright-python==0.1.10"]
 # ///
 """Captures the viewer's screens on the big synthetic volume for the PR (spec criterion 38): the home, the 600-event run
 in Story and in Lanes, the memory, the imported skills, at 1440x1000, and the home at 390x800 (mobile), each in dark
