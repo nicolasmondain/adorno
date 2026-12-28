@@ -1,0 +1,38 @@
+name: deps
+
+# Once a week: a PR per group of dependencies that is outdated (bin/deps_update.py). The merge stays the owner's.
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"  # Monday, 07:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deps
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/master'  # the PR branches start from the checked-out commit
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # a failed lookup in one group leaves the others going
+      matrix:
+        group: [imports, python, actions]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+      - name: Move the group to its latest versions
+        env:
+          GH_TOKEN: ${{ github.token }}  # read-only: the API's rate limit
+        run: python3 bin/deps_update.py update ${{ matrix.group }} "$RUNNER_TEMP/deps"
+      - name: Open or refresh its PR
+        env:
+          # not github.token: the PRs it opens do not start the CI, and it cannot change a workflow file
+          GH_TOKEN: ${{ secrets.DEPS_UPDATE_TOKEN }}
+        run: python3 bin/deps_update.py publish ${{ matrix.group }} "$RUNNER_TEMP/deps"

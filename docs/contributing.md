@@ -26,7 +26,7 @@ bin/kit list                 # everything available, with its provenance
 bin/kit conf [owner/repo]    # the settings a repo resolves
 bin/kit new agent fix:flaky  # or: new workflow ci:flaky, new skill <name>
 bin/kit import [--update]    # imported skills and agents (commits pinned in kit.lock)
-bin/kit import --check       # how far each import is behind upstream and which items changed (changes nothing in the repo; `kit serve` › Skills shows the result; CI runs it weekly and opens an issue)
+bin/kit import --check       # how far each import is behind upstream and which items changed (changes nothing in the repo; `kit serve` › Skills shows the result; CI runs it weekly and opens a PR)
 bin/kit install PATH|--global|--workspace NAME [--targets claude,codex] [--public-only] [--dry-run]
 bin/kit uninstall PATH|--global|--workspace NAME
 bin/kit serve [--port 8765]  # replay your runs in a browser, on 127.0.0.1 only (docs/journal.md)
@@ -42,9 +42,27 @@ tests/kit.test.sh            # tests of bin/kit: validation, install, uninstall
 tests/adorno-setup.test.sh   # tests of the setup (adorno source, voice samples)
 tests/adorno-learn.test.sh   # tests of the learning profile
 tests/adorno-inputs.test.sh  # tests of the reading of a request's links
+tests/deps-update.test.sh    # tests of the weekly dependency PRs, no network
 tests/bench.test.sh          # tests of the reviewer benchmark: cases, routing, runner and scoring, no model
 # CI also runs them on macOS, with /bin/bash 3.2
 ```
+
+## Dependency updates
+
+Every Monday, the `deps` workflow runs `bin/deps_update.py`, which opens or refreshes one PR per outdated group:
+
+| Group | What it covers | Branch |
+| --- | --- | --- |
+| `imports` | the skills of `kit.yaml`, with `dist/` rebuilt | `build/update-imports` |
+| `python` | the `==` pins in the headers of the Python scripts | `build/update-python` |
+| `actions` | the GitHub Actions, pinned by commit | `ci/update-actions` |
+
+Nothing is merged for you. A branch you committed to is no longer refreshed: merge the PR, or delete the branch to get
+a new one. The `package.json` files of `bench/cases/` are test cases, left out on purpose.
+
+It needs the `DEPS_UPDATE_TOKEN` repository secret: a fine-grained token limited to this repo, with read and write on
+Contents, Pull requests and Workflows. When it is missing or expired, the run is red: create a new one and replace the
+secret. To run it now: `gh workflow run deps.yml`.
 
 ## What `kit install` guarantees
 
