@@ -37,15 +37,17 @@ for file in "${files[@]}"; do
   [ ! -L "$vault/$file" ] || fail 4 "$file is a symlink"
 done
 
+# The shipped folder, even through a link: the guard trusts that path, not what sits beside the link.
+skills="$(python3 -IS -c 'from pathlib import Path
+import sys
+print(Path(sys.argv[1]).resolve(strict=True).parents[2])' "$0" 2>/dev/null)" || fail 4 "cannot resolve the installed profile-save"
 if [ "${ADORNO_DRY_RUN:-0}" != 1 ]; then
   git_dir="$(git rev-parse --absolute-git-dir 2>/dev/null || true)"
   [ -z "$git_dir" ] || { [ ! -e "$git_dir/adorno-untrusted" ] && [ ! -L "$git_dir/adorno-untrusted" ]; } \
     || fail 4 "untrusted workspace"
   if [ -d "$HOME/.adorno/runs/active" ]; then
-    library="$(python3 -IS -c 'from pathlib import Path
-import sys
-print(Path(sys.argv[1]).resolve(strict=True).parents[2] / "adorno-github/scripts/_lib.sh")' "$0" 2>/dev/null)" \
-      && [ -f "$library" ] && [ ! -L "$library" ] || fail 4 "missing installed grant library"
+    library="$skills/adorno-github/scripts/_lib.sh"
+    [ -f "$library" ] && [ ! -L "$library" ] || fail 4 "missing installed grant library"
     # shellcheck source=../../adorno-github/scripts/_lib.sh
     (. "$library"; trap - EXIT; grant "") \
       | jq -e '.dry_run == false and (.runs == 0 or (.level | IN("L2","L3")))' >/dev/null \
@@ -87,5 +89,5 @@ if [ -n "$changes" ]; then
   commit="\"$(vault_git rev-parse HEAD)\""
 fi
 # Also without a new commit: an earlier push may have failed.
-push="$("$(dirname "$0")/memory-sync" push)" || push='{"pushed":false,"reason":"memory-sync failed"}'
+push="$("$skills/adorno-memory/scripts/memory-sync" push)" || push='{"pushed":false,"reason":"memory-sync failed"}'
 jq -cn --argjson commit "$commit" --argjson push "$push" '{commit:$commit} + $push'

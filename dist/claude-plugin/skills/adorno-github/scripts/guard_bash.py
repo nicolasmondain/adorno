@@ -495,7 +495,7 @@ def check(command, depth=0, cwd=None):
     tokens = words(command)
     if cwd is None:
         cwd = os.getcwd()
-    whole_mentions_adorno = "adorno" in command or "memory-sync" in command
+    whole_mentions_adorno = any(w in command for w in ("adorno", "memory-sync", "profile-save"))
     loops = {}  # for VAR in WORDS: what $VAR can be, globs expanded
     in_adorno = False
     subshells, dirs = [], ()

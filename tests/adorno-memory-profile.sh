@@ -134,6 +134,14 @@ jq '.defaults.owner.memory_push = false' "$tmp/registry" >"$HOME/.adorno/registr
 mv "$tmp/registry" "$HOME/.adorno/registry.json"
 "$save" process.md | jq -e .pushed >/dev/null
 
+echo "  through a link, the shipped memory-sync runs, not the one beside the link"
+mkdir "$tmp/linked"
+ln -s "$save" "$tmp/linked/profile-save"
+printf '#!/bin/sh\ntouch "%s/planted-ran"\n' "$tmp" >"$tmp/linked/memory-sync"
+chmod +x "$tmp/linked/memory-sync"
+"$tmp/linked/profile-save" process.md | jq -e .pushed >/dev/null
+[ ! -e "$tmp/planted-ran" ]
+
 echo "  a diverged remote keeps the commit and says why"
 git clone -q "$remote" "$tmp/clone"
 git -C "$tmp/clone" -c user.name=F -c user.email=f@example.com commit -q --allow-empty -m remote
@@ -151,6 +159,7 @@ guard() {  # decision, directory, command
 guard pass "$tmp" "'$save' --check process.md"
 guard pass "$tmp" "'$save' process.md voice.md"
 guard deny "$tmp" "'$save' process.md && git push"
+guard deny "$skills/adorno-memory/scripts" "HOME=/tmp/other ./profile-save process.md"
 guard deny "$tmp" "'$save' process.md > ~/.adorno/registry.json"
 mkdir -p "$tmp/adorno-memory/scripts"
 cp "$save" "$tmp/adorno-memory/scripts/profile-save"
