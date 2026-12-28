@@ -154,6 +154,23 @@ expect_exit 0 "a report run in session B" -- env CLAUDE_CODE_SESSION_ID=sess-b "
 SB="$(jq -r .id <<<"$out")"
 expect_exit 0 "does not lower session A" -- env CLAUDE_CODE_SESSION_ID=sess-a ADORNO_DRY_RUN=1 "$S/pr-comment" acme/docs#42 "$TMP/norun.md"
 "$S/run-end" "$SA" >/dev/null; "$S/run-end" "$SB" >/dev/null
+# n8n Werk sets no session variable: each of its worktrees counts as a session
+WA="$HOME/Library/Application Support/n8n Werk/worktrees/ws/card-a/docs"; WB="$HOME/Library/Application Support/n8n Werk/worktrees/ws/card-b/docs"
+mkdir -p "$WA/src" "$WB"
+in_dir() { (cd "$1" && shift && "$@"); }
+expect_exit 0 "a run opened in a Werk worktree" -- in_dir "$WA" "$S/run-begin" --workflow workflow:pr:review --mode auto --level L3 --repo acme/docs
+WR="$(jq -r .id <<<"$out")"
+expect_jq "... records the worktree as its session" '.session == "werk:ws/card-a"'
+expect_exit 0 "... counts in its subfolders" -- in_dir "$WA/src" env ADORNO_DRY_RUN=1 "$S/pr-comment" acme/docs#42 "$TMP/norun.md"
+expect_exit 5 "... not in another Werk worktree" -- in_dir "$WB" "$S/pr-comment" acme/docs#42 "$TMP/norun.md"
+expect_exit 5 "... nor outside Werk" -- "$S/pr-comment" acme/docs#42 "$TMP/norun.md"
+expect_exit 5 "... nor in a Claude Code session started there" -- in_dir "$WA" env CLAUDE_CODE_SESSION_ID=sess-a "$S/pr-comment" acme/docs#42 "$TMP/norun.md"
+expect_exit 2 "... --watch still needs Claude Code, whose guard enforces it" -- in_dir "$WA" "$S/run-begin" --workflow workflow:slack:watch --watch
+for d in "$WA" "$WA/src" "$HOME"; do
+  [ "$(in_dir "$d" bash -c '. "$1/_session.sh"; session_id' _ "$S")" = "$(in_dir "$d" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import journal; print(journal.session_id())' "$S/../../adorno-journal/scripts")" ] \
+    && ok "... bash and Python agree in ${d#"$HOME"}" || ko "... bash and Python agree in ${d#"$HOME"}"
+done
+in_dir "$WA" "$S/run-end" "$WR" >/dev/null
 printf '{ half' >"$KH/runs/active/20990101T000000-1-1.json"
 expect_exit 5 "a half-written run file is ignored..." -- "$S/pr-comment" acme/docs#42 "$TMP/norun.md"
 [ -f "$KH/runs/active/20990101T000000-1-1.json" ] && ok "... and not deleted while it may be in progress" || ko "... and not deleted"

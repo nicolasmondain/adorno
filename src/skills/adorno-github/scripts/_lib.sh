@@ -79,10 +79,7 @@ active_runs() {
   printf '%s\n' "$out"
 }
 
-# The session a run belongs to: Claude Code sets CLAUDE_CODE_SESSION_ID in every shell command it runs. In a session,
-# only that session's runs count (another session's run can neither lower nor raise yours); without one (Codex,
-# Gemini, a terminal), only the runs opened outside any session do.
-session_id() { printf '%s' "${CLAUDE_CODE_SESSION_ID:-}"; }
+. "$(dirname "${BASH_SOURCE[0]}")/_session.sh"  # session_id
 
 # grant [owner/repo] -> {level, deny, dry_run, runs, workflows, ids} for that repo: this session's active runs that name it,
 # lowered (never raised) by ADORNO_LEVEL. Without a repo: those that name any repo (used for dry_run only).
