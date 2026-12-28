@@ -3,24 +3,29 @@
 
 import { el } from "./dom.js";
 import { Diagram } from "./diagram.js";
-import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, liveness, shortName, tOf, tokenPrefix, uOf, visible } from "./model.js";
-import { renderHome } from "./home.js";
+import { FULL_RUN_MS, SPEEDS, cursorAt, formatClock, formatTokens, formatUsd, liveness, needsYou, runTitle, splitRecent, tOf, tokenPrefix, uOf, visible } from "./model.js";
+import { renderHome, todayUsage } from "./home.js";
 import { renderMemory } from "./memory.js";
-import { renderSkills } from "./skills.js";
+import { railCompare, railCurrent, railNeeds, renderRuns, renderUsage, setDrawer, setSidebar, sidebarFor, startShell, statusBar, titleBar } from "./shell.js";
+import { renderSkills, skillsBar } from "./skills.js";
 import { renderStory } from "./story.js";
-import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile } from "./ui.js";
+import { KEYS, renderDelta, renderLog, renderPanel, renderPicker, renderSummary, showFile, tooltips } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const wide = matchMedia("(min-width: 1100px)");   // room for the inspector as a card beside Story and the lanes
 const LOG_SCROLL_MS = 200; // while playing, the text log follows the playhead at most this often
 const MODES = ["story", "lanes", "log"]; // the switch's tabs, in their order; the hash's `view`
+const MEMORY_TABS = { inbox: "Inbox", rules: "Rules" }; // the memory's tabs, in their order, and their name in the title bar
 
 const state = {
   runs: [],        // the list (GET /api/runs)
   now: 0,          // its `now`, in ms: what live, silent and today are told against
   home: { workflow: "", query: "", days: {} }, // the home's chip, its search and the days the reader opened or closed
+  side: { needs: false, folded: {}, older: false, // the sidebar: Needs you pressed, the groups folded, the older runs open,
+          shown: true, lanes: false },               // and shown or not, on Lanes and on the other views (spec criterion 19)
   find: false,     // ⌘K away from the home: focus the search once the home is drawn
+  needs: false,    // the bottom tab "Needs you": bring the home's cards into view once it is drawn
   screen: "",      // what the window shows: "home", "memory", "skills" or the open runs' ids; another one opens at the top
   open: [],        // one run, or two when comparing (GET /api/runs/<id>)
   diagrams: [],
@@ -38,7 +43,9 @@ const state = {
   before: 0,
   detail: false,   // the inspector shows a selection, not the run
   focusBack: null,
-  closeRule: null, // closes the memory's rule panel (renderMemory gives it), for Escape
+  memoryTab: "inbox", // the memory's tab, kept while the page is open
+  memory: null,    // the memory view's { close, show } (renderMemory gives it): Escape closes its rule panel
+  draft: null,     // the memory's draft shown in the right panel or not, as the reader left it (null: shown from 1100 px)
 };
 
 async function api(path) {
@@ -76,23 +83,82 @@ function go(ids) {
   else location.hash = hash;
 }
 
-function nav(current) {
-  for (const link of document.querySelectorAll(".top nav a")) {
-    if (link.id === current) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
+// Lanes is open: the run's lanes, which take the main's whole width.
+const onLanes = () => Boolean(state.open.length) && !$("stage").hidden && state.tab === "lanes";
+
+// The sidebar as the reader left it for what the window shows: Lanes keeps its own choice (folded until shown there),
+// the other views theirs (shown until hidden).
+function sidebar() {
+  setSidebar(onLanes() ? state.side.lanes : state.side.shown);
+}
+
+// The window bar's toggle: the choice is kept for Lanes, or for the other views, never both; the lanes take the room.
+function chooseSidebar(open) {
+  if (onLanes()) state.side.lanes = open;
+  else state.side.shown = open;
+  sidebar();
+  for (const d of state.diagrams) d.schedule();
+}
+
+// The title bar and the status bar of what the window shows: "home", "memory" or "skills" (with its data, once read)
+// or a run.
+function bars(screen, run = null, data = null) {
+  sidebar();
+  sidebarFor(screen === "memory" ? "memory" : "runs");
+  // the title bar's tools: a run's (Compare…, the keys, the inspector's toggle), or on the memory the draft's toggle
+  $("run-tools").hidden = !run && screen !== "memory";
+  $("run-tools").setAttribute("aria-label", screen === "memory" ? "Memory" : "Run");
+  for (const id of ["choose", "help-open"]) $(id).hidden = screen === "memory";
+  $("panel-toggle").setAttribute("aria-label", screen === "memory" ? "Draft" : "Inspector");
+  $("panel-toggle").dataset.tip = screen === "memory" ? "Show or hide the draft" : "Show or hide the inspector";
+  $("tab-strip").hidden = !run;   // a run's tabs: Story, Lanes, Raw log
+  $("memory-tabs").hidden = screen !== "memory";   // the memory's: Inbox, Rule health
+  if (screen === "home") {
+    titleBar(["Runs"], "Today");
+    statusBar([`${splitRecent(state.runs, state.now).recent.length} runs · 7 days`], [location.host]);
+  } else if (screen === "memory") {
+    $("uncompare").hidden = true;
+    titleBar(["Memory"], MEMORY_TABS[state.memoryTab]);
+    statusBar(data ? [`${data.rules.length} rules · ${data.candidates?.items?.length ?? 0} points`] : [], ["Draft kept in this browser"]);
+  } else if (screen === "skills") {
+    titleBar(["Skills"], "Imported");
+    statusBar(...(data ? skillsBar(data) : [[], []]));
+  } else {
+    const delegations = run.events.filter((e) => e.type === "agent.spawn").length;
+    titleBar([run.repos.join(", ")], runTitle(run), run.branch, run.pr);
+    statusBar([run.repos.join(", "), run.branch],
+      [`${delegations} delegation${delegations === 1 ? "" : "s"} · ${run.rounds.length} round${run.rounds.length === 1 ? "" : "s"}`,
+        run.usd === null || run.usd === undefined ? null : formatUsd(run.usd)]);
+    $("uncompare").hidden = state.open.length < 2;
   }
 }
 
-// The header: the views and the search, or on a run its breadcrumb, "Runs / <workflow> · <repos>", and its tools
-// (spec criterion 9).
-function header(run) {
-  for (const part of document.querySelectorAll(".top nav[aria-label=Views], .top .search")) part.hidden = Boolean(run);
-  $("crumbs").hidden = $("run-tools").hidden = !run;
-  if (!run) return;
-  $("crumb-run").replaceChildren(el("strong", { text: shortName(run.workflow) || run.id }),
-    run.repos.length ? ` · ${run.repos.join(", ")}` : "");
-  $("uncompare").hidden = state.open.length < 2;
+// The memory's tab, chosen by its tab strip or the sidebar's pair: the tab selected, the title bar naming it, its panel shown.
+function memoryTab(name) {
+  state.memoryTab = name;
+  for (const tab of Object.keys(MEMORY_TABS)) {
+    $(`tab-${tab}`).setAttribute("aria-selected", String(tab === name));
+    $(`tab-${tab}`).tabIndex = tab === name ? 0 : -1;
+  }
+  titleBar(["Memory"], MEMORY_TABS[name]);
+  state.memory?.show(name);
 }
+
+// The memory's tabs name their panels only while the memory drew them: a failed read draws none.
+function memoryPanels(drawn) {
+  for (const tab of Object.keys(MEMORY_TABS)) {
+    if (drawn) $(`tab-${tab}`).setAttribute("aria-controls", `memory-${tab}-panel`);
+    else $(`tab-${tab}`).removeAttribute("aria-controls");
+  }
+}
+
+// The list a run is compared with, shown or hidden: the title bar's Compare… and the rail's Compare both say which.
+function showPicker(open) {
+  $("picker").hidden = !open;
+  for (const id of ["choose", "rail-compare"]) $(id).setAttribute("aria-expanded", String(open));
+}
+
+const togglePicker = () => showPicker($("picker").hidden);
 
 // The list a run is compared with.
 function picker() {
@@ -107,19 +173,37 @@ async function loadRuns() {
     const list = await (await api("/api/runs")).json();
     state.runs = list.runs;
     state.now = Date.parse(list.now);
+    railNeeds(needsYou(state.runs, state.now).length);
+    state.home.failed = false;
+    side();
+    const usage = todayUsage(state.now, state.home);   // the home's cost card reads the same request
+    usage.ready.then((report) => {
+      if (state.home.cost !== usage) return;
+      renderUsage(state.runs, state.now, report);
+      if (usage.error) say(`The usage could not be read (${usage.error}).`);
+    });
     const live = state.runs.filter((run) => liveness(run, state.now) === "live").length;
     $("running").hidden = !live;   // none live: left out, never "0 runs live"
-    $("running").textContent = `${live} run${live === 1 ? "" : "s"} live`;
+    $("running").replaceChildren(el("span", { class: "status-dot dot-good pulse", "aria-hidden": "true" }), `${live} run${live === 1 ? "" : "s"} live`);
     say("");
   } catch (error) {
+    state.home.failed = true;
     say(`The runs could not be read (${error.message}).`);
   }
 }
 
+// The sidebar's runs, the open one marked.
+function side() {
+  renderRuns(state.runs, state.now, state.side, state.home.query, hashRuns()[0], state.home.failed);
+}
+
 async function route() {
   pause();
+  side();
   state.detail = false;
-  header(null);
+  $("run-tools").hidden = true;
+  $("tab-strip").hidden = true;
+  railCompare(false);
   const params = new URLSearchParams(location.hash.slice(1));
   const onMemory = params.has("memory");   // #memory, or #memory&rule=<id> with that rule's panel open
   // a hash change keeps the window's scroll: the scroll a run left would open the memory or the home part way down
@@ -133,16 +217,28 @@ async function route() {
   $("runs").hidden = true;
   if (onMemory) {
     // the owner's memory, read only (validated in /adorno-profile-learn); no run is open there
-    nav("to-memory");
+    railCurrent("to-memory");
     state.open = [];
     $("stage").hidden = true;
-    $("picker").hidden = true;
+    showPicker(false);
     inspect();
+    bars("memory");
+    if (params.has("rule")) state.memoryTab = "rules";   // the rule's row is there, to give the focus back to
+    memoryTab(state.memoryTab);
     try {
-      state.closeRule = renderMemory($("memory"), await (await api("/api/memory")).json(), params.get("rule"));
+      const memory = await (await api("/api/memory")).json();
+      state.memory = renderMemory($("memory"), memory, params.get("rule"),
+        { side: $("side-for-memory"), aside: $("panel-in"), onClose: hideDraft, tab: state.memoryTab, onTab: memoryTab });
+      memoryPanels(true);
+      $("panel").dataset.shows = "draft";
+      inspect();
+      bars("memory", null, memory);
       say("");
     } catch (error) {
       $("memory").replaceChildren();
+      memoryPanels(false);
+      delete $("panel").dataset.shows;   // no draft to show either
+      inspect();
       say(`The memory could not be read (${error.message}).`);
       return;
     }
@@ -150,13 +246,16 @@ async function route() {
     return;
   }
   if (onSkills) {
-    nav("to-skills");
+    railCurrent("to-skills");
     state.open = [];
     $("stage").hidden = true;
-    $("picker").hidden = true;
+    showPicker(false);
     inspect();
+    bars("skills");
     try {
-      renderSkills($("skills"), await (await api("/api/skills")).json());
+      const skills = await (await api("/api/skills")).json();
+      renderSkills($("skills"), skills);
+      bars("skills", null, skills);
       say("");
     } catch (error) {
       $("skills").replaceChildren();
@@ -166,16 +265,23 @@ async function route() {
     $("skills").querySelector("h2").focus();
     return;
   }
-  nav(ids.length ? null : "to-runs");
+  railCurrent("to-runs");   // a run is one of the runs: the rail keeps Runs marked
   if (!ids.length) {
     state.open = [];
     $("stage").hidden = true;
-    $("picker").hidden = true;
+    showPicker(false);
     inspect();
     $("runs").hidden = false;
+    bars("home");
     renderHome($("runs"), state.runs, state.now, state.home);
     if (state.find) $("search").focus();
-    state.find = false;
+    if (state.needs) {   // the bottom tab "Needs you": its cards in view, under the top bar, their heading focused
+      const title = $("needs-title");
+      title.tabIndex = -1;
+      title.scrollIntoView({ block: "start" });
+      title.focus({ preventScroll: true });
+    }
+    state.find = state.needs = false;
     return;
   }
   try {
@@ -196,13 +302,13 @@ async function route() {
 function stage() {
   const [a, b] = state.open;
   state.prefix = tokenPrefix(a);
-  $("picker").hidden = true;
-  $("choose").setAttribute("aria-expanded", "false");
+  showPicker(false);
   $("stage").hidden = false;
   $("diagrams").replaceChildren();
   $("diagrams").classList.toggle("compare", Boolean(b));
   state.diagrams = state.open.map((run, i) => new Diagram($("diagrams"), run, (indices, lane) => select(indices, i, lane)));
-  header(a);
+  bars("run", a);
+  railCompare(true);
   renderSummary($("summary"), a);
   renderDelta($("delta"), a, b);
   const notes = [];
@@ -221,6 +327,8 @@ function stage() {
 // Shows a mode and writes it in the hash, without a hashchange (that would read the run again): a reload reopens it.
 function tab(name) {
   state.tab = name;
+  $("stage").dataset.tab = name;   // Story in the content column, Lanes and the raw log on the main's width (viewer.css)
+  sidebar();
   for (const mode of MODES) {
     $(`tab-${mode}`).setAttribute("aria-selected", String(mode === name));
     $(`tab-${mode}`).tabIndex = mode === name ? 0 : -1;   // one tab in the Tab order; the arrows move along the others
@@ -384,11 +492,17 @@ async function reload() {
 
 // ── the detail ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-// The inspector (spec criterion 17). From 1100 px it is a card beside the lanes, showing the run until something is
-// selected, and beside Story only once a line is; in the raw log, or on a narrower window, it opens on a selection
-// over the side of the window and closes with it.
+// The inspector, the right panel (spec criterion 20). From 1100 px it is a column beside the content: beside the lanes
+// it shows the run until something is selected, beside Story and the raw log only once something is; on a narrower
+// window it opens on a selection over the content, under the title bar (its toggle in reach), and closes with it.
 function inspect() {
+  if (!$("memory").hidden) {   // the memory's draft, once drawn in the panel
+    $("panel").hidden = $("panel").dataset.shows !== "draft" || !(state.draft ?? wide.matches);
+    place();
+    return;
+  }
   if (!state.detail) {
+    for (const d of state.diagrams) d.select(null);
     const shown = Boolean(state.open.length) && !$("stage").hidden && state.tab === "lanes" && wide.matches;
     if (shown) fillPanel([], 0);
     $("panel").hidden = !shown;
@@ -396,21 +510,21 @@ function inspect() {
   place();
 }
 
-// Where the inspector sits: a card in the flow beside the content, or fixed at the side of the window.
+// Where the inspector sits: docked beside the content, or over it.
 function place() {
   const shown = !$("panel").hidden;
-  const card = shown && wide.matches && state.tab !== "log";
-  $("panel").classList.toggle("card", card);
-  $("work").classList.toggle("beside", card);
-  document.body.classList.toggle("with-panel", shown && !card);
+  $("panel-toggle").setAttribute("aria-expanded", String(shown));
+  const docked = shown && wide.matches;
+  $("panel").classList.toggle("docked", docked);
+  document.body.classList.toggle("with-panel", shown && !docked);
 }
 
 function fillPanel(indices, which, lane = null) {
   const run = state.open[which];
-  renderPanel($("panel"), run, indices, {
-    onClose: closePanel,
+  renderPanel($("panel-in"), run, indices, {
+    onClose: indices.length ? closePanel : hidePanel,   // the run's summary has nothing to give back: it hides
     onPick: (picked) => select(picked, which),
-    onFile: (path) => openFile(run, path, $("panel")),
+    onFile: (path) => openFile(run, path, $("panel-in")),
     onLog: which === 0 ? atThisMoment : null,   // the raw log shows the first run only
   }, lane);
   $("panel").dataset.shows = lane ? "delegation" : indices.length ? "event" : "run";
@@ -435,9 +549,44 @@ function select(indices, which = 0, lane = null) {
   state.detail = true;
   if (which === 0 && indices.length === 1) seek(run.events[indices[0]].u / Math.max(1, run.time.width), { index: indices[0] });
   fillPanel(indices, which, lane);
+  state.diagrams.forEach((d, i) => d.select(i === which ? lane : null));   // a delegation's bar outlined, an event's none
   $("panel").hidden = false;
   place();
   $("panel").querySelector("h2").focus();
+}
+
+// The memory's draft hidden, by its close button or Escape: the focus on the title bar's toggle, which shows it again.
+function hideDraft() {
+  state.draft = false;
+  inspect();
+  $("panel-toggle").focus();
+}
+
+// The title bar's toggle: the inspector shown (the run, or what is selected) or hidden, until the view changes; on the
+// memory, its draft, kept so for the page.
+function togglePanel() {
+  if (!$("memory").hidden) {
+    state.draft = $("panel").hidden;
+    inspect();
+    return;
+  }
+  if ($("panel").hidden) {
+    if (!state.detail) fillPanel([], 0);
+    $("panel").hidden = false;
+  } else {
+    state.detail = false;
+    $("panel").hidden = true;
+    for (const d of state.diagrams) d.select(null);
+  }
+  place();
+}
+
+// The run's summary closed by its button or Escape: hidden as by the title bar's toggle; a focus that was in it goes to
+// that toggle, one elsewhere stays where it is.
+function hidePanel() {
+  const inside = $("panel").contains(document.activeElement);
+  togglePanel();
+  if (inside) $("panel-toggle").focus();
 }
 
 function closePanel() {
@@ -493,7 +642,7 @@ function setSpeed(speed) {
 }
 
 function keyboard(event) {
-  // ⌘K / Ctrl+K: the header's search, on the home, from any view
+  // ⌘K / Ctrl+K: the sidebar's search, on the home, from any view
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
     event.preventDefault();
     if ($("runs").hidden) {
@@ -504,8 +653,14 @@ function keyboard(event) {
   }
   const typing = event.target.closest("input, select, textarea, dialog");
   if (event.key === "Escape") {
-    closePanel();
-    if (!$("memory").hidden) state.closeRule?.();
+    // one Escape, one thing: a tooltip it dismisses (ui.js, WCAG 1.4.13), the shortcuts' dialog it closes and the
+    // search it clears (a text still in it at keydown) take it alone. Else, from any other field too, on a run: the
+    // selection's detail first, then the run's summary; on the memory: the rule's panel first, then the draft
+    if (!$("tooltip").hidden || event.target.closest("dialog") || (event.target.type === "search" && event.target.value)) return;
+    if ($("memory").hidden) {
+      if (state.detail) closePanel();
+      else if (!$("panel").hidden) hidePanel();
+    } else if (!state.memory?.close() && !$("panel").hidden) hideDraft();
     return;
   }
   if (typing || event.metaKey || event.ctrlKey || event.altKey || !state.open.length) return;
@@ -557,7 +712,7 @@ function keyboard(event) {
 function start() {
   $("speed").replaceChildren(...SPEEDS.map((s) => el("option", { value: String(s), text: `${s}×`, selected: s === 1 || null })));
   $("keys").replaceChildren(...KEYS.flatMap(([key, does]) => [el("dt", { text: key }), el("dd", { text: does })]));
-  for (const home of [$("home"), $("to-runs"), $("crumb-runs")]) home.addEventListener("click", (event) => { event.preventDefault(); go([]); });
+  for (const home of [$("home"), $("to-runs")]) home.addEventListener("click", (event) => { event.preventDefault(); go([]); });
   $("play").addEventListener("click", () => (state.playing ? pause() : play()));
   $("back").addEventListener("click", () => step(-1));
   $("forward").addEventListener("click", () => step(1));
@@ -568,21 +723,52 @@ function start() {
   $("zoom-out").addEventListener("click", () => zoom(1 / 1.5));
   $("zoom-fit").addEventListener("click", () => zoom(0));
   for (const mode of MODES) $(`tab-${mode}`).addEventListener("click", () => tab(mode));
-  $("reload").addEventListener("click", reload);
-  $("choose").addEventListener("click", () => {
-    $("picker").hidden = !$("picker").hidden;
-    $("choose").setAttribute("aria-expanded", String(!$("picker").hidden));
+  for (const name of Object.keys(MEMORY_TABS)) $(`tab-${name}`).addEventListener("click", () => memoryTab(name));
+  // on the memory's tabs, the arrows, Home and End move between them and show the one they land on
+  $("memory-tabs").addEventListener("keydown", (event) => {
+    const names = Object.keys(MEMORY_TABS);
+    const at = names.indexOf(state.memoryTab);
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: names.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    const name = names[(to + names.length) % names.length];
+    memoryTab(name);
+    $(`tab-${name}`).focus();
   });
+  $("reload").addEventListener("click", reload);
+  $("choose").addEventListener("click", togglePicker);
   $("uncompare").addEventListener("click", () => go([state.open[0].id]));
   $("help-open").addEventListener("click", () => $("help").showModal());
-  // the header's search narrows the home; typed from another view, it shows the home with that query
+  $("panel-toggle").addEventListener("click", togglePanel);
+  $("mob-needs").addEventListener("click", () => {
+    state.needs = true;
+    go([]);
+  });
+  // the top bar's search: the sidebar open on its field, from the home if the view's sidebar has none
+  $("search-open").addEventListener("click", () => {
+    setDrawer(true);
+    if ($("side-for-runs").hidden) {
+      state.find = true;
+      go([]);
+    } else $("search").focus();
+  });
+  for (const [id, needs] of [["side-all", false], ["side-needs", true]]) {
+    $(id).addEventListener("click", () => {
+      state.side.needs = needs;
+      side();
+    });
+  }
+  // the sidebar's search narrows the home and the sidebar; typed from another view, it shows the home with that query
   $("search").addEventListener("input", (event) => {
     state.home.query = event.target.value.trim();
+    side();
     if ($("runs").hidden) go([]);
-    else renderHome($("runs"), state.runs, state.now, state.home);   // the field is the header's: it keeps its focus
+    else renderHome($("runs"), state.runs, state.now, state.home);   // the field is the sidebar's: it keeps its focus
   });
   $("help-close").addEventListener("click", () => $("help").close());
   document.addEventListener("keydown", keyboard);
+  startShell({ onCompare: togglePicker, onSidebar: chooseSidebar });
+  tooltips();
   window.addEventListener("hashchange", route);
   window.addEventListener("resize", () => state.diagrams.forEach((d) => d.schedule()));
   wide.addEventListener("change", inspect);
