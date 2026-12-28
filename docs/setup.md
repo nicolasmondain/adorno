@@ -330,7 +330,8 @@ file: without a run open on the repo, any write there is refused; in `report`, e
 out); in `draft`, the code goes out (commit, push, PR) and the conversation stays local (reply, comment, resolve,
 re-request, review, submit and CI rerun refused), even if a command forgets it. A run belongs to the Claude Code
 session that opened it (`CLAUDE_CODE_SESSION_ID`, set by Claude Code in each command): another
-session does not see it, and cannot lower or raise your permissions. Outside a session (Codex, Gemini, your terminal),
+session does not see it, and cannot lower or raise your permissions. In n8n Werk, which sets no such variable, each
+worktree under `n8n Werk/worktrees/` counts as a session: run the scripts from inside it. Outside a session (Codex, Gemini, your terminal),
 only runs opened outside a session count. After a `/clear`, the session changes: reopen the run.
 Two runs of the same session on the same repo: the strictest wins, and the script says so.
 `ADORNO_LEVEL` can only lower the level. No variable moves `~/.adorno`: the registry and the

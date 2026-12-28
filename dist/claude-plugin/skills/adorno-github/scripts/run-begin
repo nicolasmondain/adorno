@@ -41,7 +41,7 @@ done
 if $watch; then
   [ -z "$mode$level$deny$max_usd" ] && [ "${#repos[@]}" -eq 0 ] \
     || die "--watch: no --mode, --level, --deny, --repo or --max-usd" "$E_USAGE"
-  [ -n "$(session_id)" ] || die "--watch: only inside a Claude Code session (CLAUDE_CODE_SESSION_ID): the guard enforces it per session" "$E_USAGE"
+  [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] || die "--watch: only inside a Claude Code session (CLAUDE_CODE_SESSION_ID): the guard enforces it per session" "$E_USAGE"
   mode="report" level="L0"
 fi
 case "$mode" in report|draft|pending|comment|auto) ;; *) die "--mode report, draft, pending, comment or auto" "$E_USAGE" ;; esac

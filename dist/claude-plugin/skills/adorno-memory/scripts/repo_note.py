@@ -13,6 +13,8 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adorno-journal" / "scripts"))
+from journal import session_id  # noqa: E402
 from memory_lib import checks, note, regular
 
 HOME = Path.home() / ".adorno"
@@ -48,7 +50,7 @@ def active_run(args):
         if not regular(path) or path.name.startswith("."):
             continue
         run = json.loads(path.read_text())
-        if run["expires"] > time.time() and run["session"] == os.getenv("CLAUDE_CODE_SESSION_ID", ""):
+        if run["expires"] > time.time() and run["session"] == session_id():
             runs.append(run)
     if not args.repo:
         learning = [r for r in runs if r["workflow"] == LEARN and (not args.run or r["id"] == args.run)]
