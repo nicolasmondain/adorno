@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Weekly dependency updates (.github/workflows/deps.yml): one PR per group that is outdated. Standard library only.
 
-  deps_update.py update GROUP OUT    move GROUP to its latest versions in the working tree and write the PR body to
-                                     OUT/body.md; nothing outdated: no body.md, nothing changed
-  deps_update.py publish GROUP OUT   commit that change on the group's branch, push it, open or refresh its PR
+  deps_update.py update GROUP OUT    move GROUP to its latest versions in the working tree, write the change to
+                                     OUT/change.patch and the PR body to OUT/body.md; nothing outdated: no file
+  deps_update.py publish GROUP OUT   in a clean checkout of the same commit, apply that change, commit it on the
+                                     group's branch, push it, open or refresh its PR
 
 GROUP: imports (kit.yaml, through bin/kit), python (exact pins of the PEP 723 headers), actions (GitHub Actions pinned
-by commit). The two commands are separate so that the token that can push is absent while upstream content is read.
-publish reads GH_TOKEN and GITHUB_REPOSITORY. It never merges, and never overwrites a commit it did not make.
+by commit). They run on two machines: update runs code from PyPI (bin/kit's PyYAML), so the token that can push is only
+where publish runs, which takes the change as data and refuses a path outside the group's. publish reads GH_TOKEN and GITHUB_REPOSITORY. It never merges, and never overwrites a commit it did not make.
 Exit: 0 done or nothing to do, 1 a lookup or a write failed.
 """
 import json
@@ -22,10 +23,11 @@ ROOT = Path(__file__).resolve().parent.parent
 BASE = "master"
 BOT = ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")
 PYPI = os.environ.get("ADORNO_PYPI", "https://pypi.org/pypi")
-GROUPS = {   # group: (branch, title of the commit and of the PR)
-    "imports": ("build/update-imports", "build(kit): move the imports to their latest upstream"),
-    "python": ("build/update-python", "build(deps): update the pinned Python packages"),
-    "actions": ("ci/update-actions", "ci: update the pinned GitHub Actions"),
+GROUPS = {   # group: (branch, title of the commit and of the PR, what its change may touch)
+    "imports": ("build/update-imports", "build(kit): move the imports to their latest upstream",
+                ("vendor/", "dist/", ".claude-plugin/", "kit.lock")),
+    "python": ("build/update-python", "build(deps): update the pinned Python packages", ("bin/", "src/", "tests/")),
+    "actions": ("ci/update-actions", "ci: update the pinned GitHub Actions", (".github/workflows/",)),
 }
 REPORT_MAX = 50_000   # GitHub refuses a PR body over 65,536 characters
 VERSION = r"\d+(?:\.\d+)*"
@@ -65,6 +67,8 @@ def update_imports():
     check = run("bin/kit", "import", "--check", ok=(0, 1))
     if check.returncode == 0:
         return None
+    if not check.stdout.strip():   # Python exits 1 on a crash too
+        die(f"bin/kit import --check says nothing: {check.stderr.strip()[-2000:]}")
     run("bin/kit", "import", "--update")
     run("bin/kit", "build")
     return check.stdout
@@ -151,11 +155,13 @@ def update(group, out):
         print(f"{group}: up to date")
         return
     print(report)
-    if len(report) > REPORT_MAX:
-        report = report[:REPORT_MAX] + "\n[cut: the full list is in the log of the run]"
     # an indented code block, not a fence: upstream names cannot close it (splitlines: CR is a line end too)
     block = "\n".join("    " + line for line in report.splitlines())
+    if len(block) > REPORT_MAX:
+        block = block[:REPORT_MAX] + "\n    [cut: the full list is in the log of the run]"
     out.mkdir(parents=True, exist_ok=True)
+    git("add", "-A")
+    git("diff", "--cached", "--binary", f"--output={out / 'change.patch'}")
     (out / "body.md").write_text(
         f"## What\n\nThe weekly check found outdated dependencies (group: {group}). This moves them to their latest "
         f"version.\n\n{block}\n\n## How\n\nWritten by {chr(96)}bin/deps_update.py{chr(96)} "
@@ -172,9 +178,12 @@ def publish(group, out):
         print(f"{group}: nothing to publish")
         return
     repo = os.environ["GITHUB_REPOSITORY"]
-    branch, title = GROUPS[group]
+    branch, title, allowed = GROUPS[group]
     base = git("rev-parse", "HEAD")
-    git("add", "-A")
+    git("apply", "--index", str(out / "change.patch"))
+    for path in git("diff", "--cached", "--name-only", "--no-renames", "-z").split("\0"):
+        if path and not path.startswith(allowed):
+            die(f"{group}: its change touches {path!r}")
     git("-c", f"user.name={BOT[0]}", "-c", f"user.email={BOT[1]}", "commit", "-q", "-m", title)
     remote = git("ls-remote", "origin", f"refs/heads/{branch}").split("\t")[0]
     if remote:
@@ -183,7 +192,8 @@ def publish(group, out):
         if emails - {BOT[1]}:
             print(f"::warning::{branch} holds commits the updater did not make: left as it is")
             return
-    same = remote and git("rev-parse", f"{remote}^") == base and not git("diff", "--name-only", remote, "HEAD")
+    # kit.lock dates each update: that line alone is not a change
+    same = remote and git("rev-parse", f"{remote}^") == base and not git("diff", "-I", "^  fetched:", remote, "HEAD")
     if not same:
         # the lease: refused if the branch moved since it was read (empty: if it exists)
         git("-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push", "-q",

@@ -19,18 +19,45 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false  # a failed lookup in one group leaves the others going
-      matrix:
+      matrix: &groups
         group: [imports, python, actions]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
       - name: Move the group to its latest versions
         env:
           GH_TOKEN: ${{ github.token }}  # read-only: the API's rate limit
-        run: python3 bin/deps_update.py update ${{ matrix.group }} "$RUNNER_TEMP/deps"
+        run: |
+          # upstream names are printed: none of them may be read as a workflow command
+          stop="$(openssl rand -hex 16)"; echo "::stop-commands::$stop"; trap 'echo "::$stop::"' EXIT
+          python3 bin/deps_update.py update ${{ matrix.group }} "$RUNNER_TEMP/deps"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: deps-${{ matrix.group }}
+          path: ${{ runner.temp }}/deps
+          if-no-files-found: ignore  # up to date
+          retention-days: 7
+
+  # on its own machine: update runs code from PyPI, which must never meet the token that can push
+  publish:
+    needs: update
+    if: github.ref == 'refs/heads/master' && !cancelled()  # a group that failed leaves the others going
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: *groups
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: deps-${{ matrix.group }}  # a pattern, not a name: no artifact is not an error
+          merge-multiple: true
+          path: ${{ runner.temp }}/deps
       - name: Open or refresh its PR
         env:
           # not github.token: the PRs it opens do not start the CI, and it cannot change a workflow file

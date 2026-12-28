@@ -58,7 +58,7 @@ Every Monday, the `deps` workflow runs `bin/deps_update.py`, which opens or refr
 | `actions` | the GitHub Actions, pinned by commit | `ci/update-actions` |
 
 Nothing is merged for you. A branch you committed to is no longer refreshed: merge the PR, or delete the branch to get
-a new one. The `package.json` files of `bench/cases/` are test cases, left out on purpose.
+a new one. A PR you close comes back the next week while its group is outdated. The `package.json` files of `bench/cases/` are test cases, left out on purpose.
 
 It needs the `DEPS_UPDATE_TOKEN` repository secret: a fine-grained token limited to this repo, with read and write on
 Contents, Pull requests and Workflows. When it is missing or expired, the run is red: create a new one and replace the

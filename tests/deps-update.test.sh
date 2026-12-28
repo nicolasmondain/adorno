@@ -58,7 +58,7 @@ cat >bin/kit <<'SH'
 echo "$*" >>"$TMP/kit.log"
 case "$*" in
   "import --check") cat "$TMP/kit-report"; exit "$(cat "$TMP/kit-code")" ;;
-  "import --update") echo new >vendor/item ;;
+  "import --update") echo new >vendor/item; printf 'up:\n  fetched: %s\n' "$RANDOM$RANDOM" >kit.lock ;;
   build) mkdir -p dist; echo built >dist/item ;;
 esac
 SH
@@ -70,7 +70,8 @@ git add -A; git commit -q -m init; git clone -q --bare "$TMP/seed" "$TMP/origin.
 
 fresh() { cd "$TMP" || exit 1; rm -rf work out; git clone -q origin.git work; cd work || exit 1; : >"$TMP/gh.log"; : >"$TMP/kit.log"; }
 up() { python3 bin/deps_update.py update "$1" "$TMP/out"; }
-pub() { python3 bin/deps_update.py publish "$1" "$TMP/out"; }
+# publish runs on another machine: a clean checkout, and only OUT
+pub() { git reset -q --hard; git clean -fdq; python3 bin/deps_update.py publish "$1" "$TMP/out"; }
 tip() { git -C "$TMP/origin.git" rev-parse -q --verify "refs/heads/$1"; }
 MASTER="$(tip master)"
 
@@ -112,8 +113,14 @@ check "only the check ran" '[ "$(cat "$TMP/kit.log")" = "import --check" ] && [ 
 echo 3 >"$TMP/kit-code"; fresh; expect_exit 1 "a failed check fails" -- up imports
 check "nothing is updated after it" '[ "$(cat "$TMP/kit.log")" = "import --check" ]'
 echo 1 >"$TMP/kit-code"; fresh; expect_exit 0 "imports behind" -- up imports
+cp "$TMP/kit-report" "$TMP/report-kept"
 check "updated, then dist/ rebuilt" '[ "$(tail -2 "$TMP/kit.log" | tr "\n" ,)" = "import --update,build," ]'
 check "upstream text stays inside the block" 'grep -q "^    ## Injected" "$TMP/out/body.md" && ! grep -q "^## Injected" "$TMP/out/body.md"'
+
+: >"$TMP/kit-report"; fresh; expect_exit 1 "a check that crashed is not up to date" -- up imports
+yes x | head -40000 >"$TMP/kit-report"; fresh; up imports >/dev/null
+check "a long report is cut under GitHub's limit" '[ "$(wc -c <"$TMP/out/body.md")" -lt 65536 ]'
+cp "$TMP/report-kept" "$TMP/kit-report"; fresh; up imports >/dev/null
 
 echo "publish"
 GH_TOKEN="" expect_exit 1 "no token" -- pub imports
@@ -134,6 +141,21 @@ fresh; git checkout -q build/update-imports; echo mine >mine; git add mine; git 
 theirs="$(tip build/update-imports)"
 fresh; up imports >/dev/null; expect_exit 0 "a branch with someone's commit" -- pub imports
 check "left as it is, and said" '[ "$(tip build/update-imports)" = "$theirs" ] && grep -q "::warning::build/update-imports" <<<"$out" && [ ! -s "$TMP/gh.log" ]'
+git -C "$TMP/origin.git" update-ref refs/heads/build/update-imports "$first"
+cat >"$TMP/bin/git" <<'SH'
+#!/usr/bin/env bash
+# someone pushes between the read of the branch and our push
+case " $* " in *" push "*) [ ! -e "$TMP/race" ] || "$REAL_GIT" -C "$TMP/origin.git" update-ref refs/heads/build/update-imports "$(cat "$TMP/race")" ;; esac
+exec "$REAL_GIT" "$@"
+SH
+REAL_GIT="$(command -v git)"; export REAL_GIT; chmod +x "$TMP/bin/git"; hash -r
+fresh; up imports >/dev/null; echo "$theirs" >"$TMP/race"
+expect_exit 1 "a commit pushed meanwhile" -- pub imports
+check "is not overwritten" '[ "$(tip build/update-imports)" = "$theirs" ]'
+rm "$TMP/race" "$TMP/bin/git"; hash -r
+fresh; up imports >/dev/null; echo evil >>bin/deps_update.py; git add -A; git diff --cached --binary >"$TMP/out/change.patch"
+expect_exit 1 "a change outside the group's paths is refused" -- pub imports
+check "nothing is pushed" '[ "$(tip build/update-imports)" = "$theirs" ] && [ ! -s "$TMP/gh.log" ]'
 pulls '[]'; touch "$TMP/pr-fails"
 fresh; up python >/dev/null; expect_exit 1 "the PR call fails after the push" -- pub python
 rm "$TMP/pr-fails"
@@ -147,7 +169,7 @@ echo "branches and titles"
 pattern="$(sed -n "s/^  branch_pattern: '\(.*\)'$/\1/p" "$ROOT/repos.yaml")"
 while IFS="$(printf '\t')" read -r branch title; do
   check "$branch passes the pr-title check" '[ -n "$pattern" ] && [[ "$branch" =~ $pattern ]] && [[ "$title" =~ $CC_TITLE_RE ]]'
-done < <(python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import deps_update as d; [print(b, t, sep="\t") for b, t in d.GROUPS.values()]' "$ROOT/bin")
+done < <(python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import deps_update as d; [print(b, t, sep="\t") for b, t, _ in d.GROUPS.values()]' "$ROOT/bin")
 
 echo
 echo "$pass passed, $fail failed"
