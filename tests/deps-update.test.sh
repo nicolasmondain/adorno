@@ -163,7 +163,7 @@ a workflow|echo evil >.github/workflows/evil.yml
 a name that starts like an allowed file|echo evil >kit.lockevil
 a folder that starts with a space|mkdir " vendor"; echo evil >" vendor/x"
 a link|ln -s /etc/hosts vendor/link
-a .gitattributes|echo "* -diff" >vendor/.gitattributes
+a .gitattributes|echo "* -diff" >vendor/.GITATTRIBUTES
 CASES
 check "nothing is pushed" '[ "$(tip build/update-imports)" = "$theirs" ] && [ ! -s "$TMP/gh.log" ]'
 pulls '[]'; touch "$TMP/pr-fails"

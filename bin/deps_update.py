@@ -181,11 +181,11 @@ def publish(group, out):
     repo = os.environ["GITHUB_REPOSITORY"]
     branch, title, allowed = GROUPS[group]
     base = git("rev-parse", "HEAD")
-    git("apply", "--index", str(out / "change.patch"))
+    git("apply", "--cached", str(out / "change.patch"))   # not the files: no filter runs before the check
     raw = run("git", "diff", "--cached", "--raw", "--no-renames", "-z").stdout.split("\0")
     for info, path in zip(raw[::2], raw[1::2]):   # ":<old mode> <new mode> …", then the path
         inside = any(path.startswith(a) if a.endswith("/") else path == a for a in allowed)
-        if not inside or path.endswith(".gitattributes") or info.split()[1] not in ("100644", "100755", "000000"):
+        if not inside or path.lower().endswith(".gitattributes") or info.split()[1] not in ("100644", "100755", "000000"):
             die(f"{group}: its change may not touch {path!r} (mode {info.split()[1]})")
     git("-c", f"user.name={BOT[0]}", "-c", f"user.email={BOT[1]}", "commit", "-q", "-m", title)
     remote = git("ls-remote", "origin", f"refs/heads/{branch}").split("\t")[0]

@@ -178,7 +178,7 @@ def import_items(cfg: Config, imp: dict, repo: Path) -> dict:
         new = item_name(prefix + str(meta.get("name") or d.name))
         tree: FileMap = {}
         for f in sorted(d.rglob("*")):
-            if f.is_file() and f.name not in (".DS_Store", ".gitattributes"):  # the latter can hide a diff
+            if f.is_file() and f.name.lower() not in (".ds_store", ".gitattributes"):  # the latter can hide a diff
                 tree[f.relative_to(d).as_posix()] = (upstream_file(repo, f).read_bytes(), os.access(f, os.X_OK))
         tree["SKILL.md"] = (dump_md({**meta, "name": new}, body).encode(), False)
         pulled["skill"][new] = tree
