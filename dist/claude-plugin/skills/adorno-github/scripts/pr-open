@@ -4,6 +4,7 @@
 # Opens a PR against the repo's base branch and requests the repo's reviewers. Needs L3.
 # --attach: screenshots or videos for the description (`![alt](./file)` in it is rewritten to the upload).
 # --refs: the run's refs.json; the body must link each Notion page, doc URL and Slack thread of the request.
+# A run folder with reviews (BODY_FILE's own folder): the body must carry its reviews.md (review-report), as is.
 # --withhold: a doc link (kind url) of the refs.json not to publish (never Notion or Slack), listed in `withheld`.
 # The title must be a Conventional Commit header; the branch must match `branch_pattern` (repos.yaml).
 # Reviewers come from repos.yaml, minus the PR author (GitHub rejects the whole request otherwise).
@@ -26,6 +27,7 @@ done
 [ ${#withhold[@]} -eq 0 ] || [ -n "$refs" ] || die "--withhold needs --refs" "$E_USAGE"
 parse_attach ${rest[@]+"${rest[@]}"}
 [ -s "$body" ] || die "empty PR body: $body" "$E_USAGE"
+require_reviews "$body"
 [ -z "$refs" ] || require_sources "$body" "$refs" ${withhold[@]+"${withhold[@]}"}
 if [ ${#withhold[@]} -eq 0 ]; then withheld='[]'; else withheld="$(printf '%s\n' "${withhold[@]}" | jq -R . | jq -cs .)"; fi
 require_level "$REPO" L3 open_pr

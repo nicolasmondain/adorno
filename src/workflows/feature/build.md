@@ -42,7 +42,7 @@ and follow the remaining steps only. On a fresh plan, start marking at its first
    `adorno-run-plan/scripts/run-exec <run folder> [--review-panel <value>]` again
    (skill `adorno-run-plan`). On the branch `<type>/<slug>`, build slices (test loop, three rounds, the `qa` agent of `pr-areas` with
    screenshots and video for visible slices), then, per slice, `pr-areas` on its diff and its review runs in
-   parallel (fix loop, two rounds, each 🔴 or 🟠 to the `fix` or `perf` of its file's area): `review-panel` with
+   parallel, in `<run folder>/review-<n>/` (`panel.json`, `reviews/`, `review.json`: `review-report` reads them there) (fix loop, two rounds, each 🔴 or 🟠 to the `fix` or `perf` of its file's area): `review-panel` with
    `--workflow workflow:feature:build` and the flag's value, the runs, retry, `failed` marker and `review-merge
    --expect` as in `workflow:pr:ship` step 4 (no `review` key and no flag: one run per reviewer, as before). Each agent
    gets the `skills` of its areas from `pr-areas`. Follow Memory by area for session handoffs.

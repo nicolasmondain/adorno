@@ -64,6 +64,12 @@ command.
      then `agent:adorno` (situation 1) rechecks the findings and judges as the owner: the repo's rules and `context`, the
      profile, and **the request** — the run's `spec.md`, the issue or the plan: an acceptance criterion missed or
      half done is a 🟠 anchored on its line there; a spec with § Invariants: one of them broken is a 🟠 too.
+   - **What the reviews became**: before the PR is opened or updated, `review-report <run>/review.json --list` gives every
+     finding of every round and slice with its `ref`; `agent:adorno` writes `<run>/review-outcomes.json` (format in the
+     script's header): one outcome per `ref`, `fixed` with the commit that fixes it, `open`, or `dropped` with the
+     reason, plus its own findings, without a `ref`. Titles and reasons are published: no secret, real data, private
+     ID, path or note text (`title` rewrites one that has some). Then `review-report <run>/review-outcomes.json --run
+     <id>` writes `<run>/reviews.md`: the reviewers and their models, what each found, what was fixed.
    - A 🔴 or a 🟠 → fixed in the flow: each by `by_area.<a>.fix` (or `.perf` for a performance point; null: `fallbacks.perf`, agent and its `skills`) of its file's
      area (`pr-areas --files <file>`; nit: `fallbacks.nit`, missing test: `fallbacks.test`), with that area's `skills`, tests and lint green, committed with `commit_skill`;
      each fix agent self-reviews its fix before it returns (the rule it carries); the session copies that
@@ -174,7 +180,7 @@ command.
    - a repo skill: run it in the worktree, as it is written. It may push and run `gh pr create` itself: inside the
      run the guard lets `git push origin <branch>` and `gh pr create` through (never forced, never the base, at the
      run's level). Then `pr-status owner/repo` again: no PR for the branch → stop and report what the skill did;
-     its description has no `## Proof`, no `## Behavior preserved` (a run with `qa/refactor-gate.json`), misses a
+     its description has no `## Proof`, no `## Reviews` with the run's `reviews.md` as is, no `## Behavior preserved` (a run with `qa/refactor-gate.json`), misses a
      source of the run's `refs.json` (`## Sources`), the ponytail notes of `status.md` or, when the `## Gate` of
      `spec.md` or `diagnosis.md` reads `auto-continued`, the shareable explanations of their `## Assumptions` (both under Impact / Risks) or a
      marker of `pr-shortcuts` (`## Shortcuts`, all in `workflow:pr:open` step 3; `workflow:pr:open` step 1 does not
@@ -188,14 +194,15 @@ command.
    - default update: `agent:adorno` compares the title and description to `git diff origin/<base>...HEAD` and the
      proof to `qa/`, and takes the new ponytail notes of `status.md` into account. The scope moved (a new What or
      How, a new risk, a verification that no longer matches, a marker of `pr-shortcuts` added or gone), new proof or
-     a new ponytail note → new title and description in English, in the owner's voice (`adorno-voice`), keeping the
-     current `## Sources` and `## Behavior preserved` (its gate proof refreshed from `qa/refactor-gate.json`),
+     a new ponytail note, or a review in this run → new title and description in English, in the owner's voice (`adorno-voice`), keeping the
+     current `## Sources`, the blocks of `## Reviews` left by earlier runs (this run's `reviews.md` added after them,
+     or in place of the block with the same heading) and `## Behavior preserved` (its gate proof refreshed from `qa/refactor-gate.json`),
      `## Shortcuts` redone from the whole branch (rewrite `<run>/branch.diff` with
      `git diff origin/<base>...HEAD`, run `pr-shortcuts <run>/branch.diff`, never only the new commits), published
      by `pr-edit owner/repo#N "<title>" <file> [--refs <run>/refs.json [--withhold <url>]…] [--attach <new media>]…`
      (`--refs` whenever the run has one). Unchanged → nothing. A repo skill: run it in update mode (it receives
-     `#N`); it may run `gh pr edit` itself, the new proof and the new ponytail notes of `status.md` (Impact / Risks)
-     then go out with `pr-edit`;
+     `#N`); it may run `gh pr edit` itself, the run's `reviews.md` (`## Reviews`, earlier blocks kept as above), the new
+     proof and the new ponytail notes of `status.md` (Impact / Risks) then go out with `pr-edit`;
    - still a draft, the verdict on the whole branch clean (`complete: true`), no applied rule breach open and the proof complete → `pr-ready owner/repo#N`.
 8. **After the PR** — with an `.agent-run` folder (none → skip, one line in the report): the repo's `after_pr` (repo
    skills to run once a PR exists, e.g. filling the Notion ticket of a fixed bug):

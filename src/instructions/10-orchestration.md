@@ -230,3 +230,6 @@ raisers with a model disagree. With `review-merge --expect` (the runs `review-pa
 `runs` (`ok`, `failed`, `missing`) and `complete`: false as long as an expected agent has no valid review on any of its
 runs: a file counts only if `--expect` lists it and it declares the agent expected there; any other ok file stays in
 `runs.ok` with `expected: false` (in the verdict, never for `complete`).
+
+Whatever the workflow, a PR whose run had reviews says so in `## Reviews`: the models that reviewed, what they found and
+what was fixed (`review-report`, `workflow:pr:ship` step 4).
