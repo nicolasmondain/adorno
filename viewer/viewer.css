@@ -768,6 +768,8 @@ button.sq:hover { border-color: var(--color-ink); }
   .group-band { fill: var(--forced-bg); }
   .bar-label { fill: var(--forced-ink); stroke: var(--forced-bg); }
   .agent-bar { fill: var(--forced-bg); stroke: var(--forced-ink); }
+  .shaft, .tick-line, .tool, .ring, .finding { stroke: var(--forced-ink); }   /* the theme's ink would stay white on a white Canvas */
+  .tip, .said, .turn, .many { fill: var(--forced-ink); }
 }
 
 /* 1147 px: the home column under its 820 px (--content-width + the main's padding + --rail-w + --sidebar-w) */

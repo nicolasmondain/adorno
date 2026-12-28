@@ -2789,6 +2789,11 @@ def main(argv):
               f"{system} {bands} {labels} {edged[:2]}")
         halos = contrast.locator(".diagram .halo").evaluate_all("(hs) => hs.map((h) => getComputedStyle(h).stroke)")
         check("... and the halo of the pink marks is the forced Canvas too", len(halos) > 2 and set(halos) == {system[0]}, f"{system[0]} {set(halos)}")
+        inks = contrast.evaluate("""() => { const ink = '.mark.arrow:not(.t-guard, .t-checkpoint, .t-answer, .refused)';
+            const read = (sel, prop) => [...document.querySelectorAll(`.diagram ${sel}`)].map((e) => getComputedStyle(e)[prop]);
+            return [document.documentElement.dataset.colorMode, read(`${ink} .shaft`, 'stroke'), read(`${ink} .tip`, 'fill'), read('.turn', 'fill'), read('.tick-line', 'stroke'), read('.tool:not(.failed)', 'stroke')]; }""")
+        check("... and the ink marks (an exchange's shaft and tip, a model turn, a tick, a tool call's edge) are CanvasText, in the dark theme too",
+              inks[0] == "dark" and all(v and set(v) == {system[1]} for v in inks[1:]), f"{system[1]} {[inks[0]] + [set(v) for v in inks[1:]]}")
         contrast.evaluate("document.activeElement && document.activeElement.blur()")
         selected = contrast.locator('#tab-strip [role=tab][aria-selected="true"]')
         check("in forced colours, the selected view tab keeps a mark",
