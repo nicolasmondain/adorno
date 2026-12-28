@@ -3942,7 +3942,7 @@ git -C "$ws" reset -q --hard "refs/adorno/pr-42"
 newsha="$(git -C "$O" rev-parse nm/pagination)"; git -C "$O" update-ref refs/pull/42/head "$newsha"
 FAKE_HEAD_SHA="$newsha" expect_exit 0 "refresh follows the new head" -- "$S/pr-workspace" acme/docs#42
 [ "$(git -C "$ws" rev-parse HEAD)" = "$newsha" ] && ok "workspace moved to the new head" || ko "workspace moved to the new head"
-rewrite() { git -C "$W" commit -q --amend -m "$1"; git -C "$W" push -qf "$O" nm/pagination; newsha="$(git -C "$W" rev-parse HEAD)"; git -C "$O" update-ref refs/pull/42/head "$newsha"; }  # rewrite MESSAGE: a force-push of the PR branch
+rewrite() { git -C "$W" commit -q --amend --allow-empty -m "$1"; git -C "$W" push -qf "$O" nm/pagination; newsha="$(git -C "$W" rev-parse HEAD)"; git -C "$O" update-ref refs/pull/42/head "$newsha"; }  # rewrite MESSAGE: a force-push of the PR branch
 at() { [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] && ok "$3" || ko "$3" "$(git -C "$1" rev-parse HEAD), want $2"; }  # at DIR SHA NAME
 said() { grep -q "$1" "$TMP/err" && ok "$2" || ko "$2" "$(cat "$TMP/err")"; }  # said PATTERN NAME: on stderr
 kept() { grep -qs "$2" "$1" && ok "$3" || ko "$3"; }  # kept FILE PATTERN NAME
@@ -4063,13 +4063,25 @@ expect_exit 4 "fast-forward: refused when it would overwrite an ignored file" --
 at "$bw" "$oldsha" "... not moved"; kept "$bw/ignored.txt" mine "... the file is kept"; unhide "$bw" "feat: nine, without it"
 stop_rebase "$bw"
 expect_exit 4 "refused during a rebase" -- inL "$S/pr-workspace" acme/docs#42
-at "$bw" "$oldsha" "... not moved"; rebasing "$bw" "... the rebase is kept"
+at "$bw" "$oldsha" "... not moved"; rebasing "$bw" "... the rebase is kept"; said "in progress (rebase-merge)" "... and says so"
 git -C "$bw" rebase --abort; git -C "$bw" reset -q --hard "$oldsha"
 git -C "$bw" merge -q -s ours --no-commit side >/dev/null 2>&1
 expect_exit 4 "refused during a merge" -- inL "$S/pr-workspace" acme/docs#42
 git -C "$bw" rev-parse -q --verify MERGE_HEAD >/dev/null && ok "... the merge is kept" || ko "... the merge is kept"
-git -C "$bw" merge --abort
-git -C "$bw" checkout -q --detach; git -C "$L" branch -qD nm/pagination
+said "in progress (MERGE_HEAD)" "... and says so"; git -C "$bw" merge --abort
+git -C "$bw" bisect start >/dev/null 2>&1
+expect_exit 4 "refused during a bisect" -- inL "$S/pr-workspace" acme/docs#42
+said "in progress (BISECT_LOG)" "... and says so"; git -C "$bw" bisect reset >/dev/null 2>&1
+hook="$L/.git/hooks/post-checkout"; mkdir -p "$L/.git/hooks"; printf '#!/bin/sh\nexit 1\n' >"$hook"; chmod +x "$hook"
+expect_exit 0 "a failing post-checkout hook is no refusal" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$newsha" "... at the head"; rm -f "$hook"
+oldsha="$newsha"; git -C "$bw" checkout -q --detach; hide "$bw"; rewrite "feat: nine, tracks ignored.txt"
+git -C "$L" fetch -q origin; git -C "$L" branch -qf nm/pagination "$newsha"
+expect_exit 4 "detached: going back to the branch never overwrites an ignored file" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$oldsha" "... not moved"; kept "$bw/ignored.txt" mine "... the file is kept"
+git -C "$L" branch -qD nm/pagination
+expect_exit 4 "... nor when its local branch was deleted" -- inL "$S/pr-workspace" acme/docs#42
+at "$bw" "$oldsha" "... not moved"; kept "$bw/ignored.txt" mine "... the file is kept"; unhide "$bw" "feat: nine, again"
 expect_exit 0 "detached, its local branch deleted: back on the branch" -- inL "$S/pr-workspace" acme/docs#42
 at "$bw" "$newsha" "... at the head"
 [ "$(git -C "$bw" symbolic-ref --short HEAD)" = nm/pagination ] && ok "... attached" || ko "... attached"
@@ -4079,6 +4091,7 @@ kept "$bw/note" foreign "... and left alone"; rm -rf "$bw"
 L2="$TMP/fresh"; git clone -q "$O" "$L2"; git -C "$L2" checkout -q nm/pagination
 git -C "$L2" config "url.file://$O.insteadOf" "git@github.com:acme/docs.git"
 git -C "$L2" remote set-url origin "git@github.com:acme/docs.git"; rewrite "feat: ten"
+[ "$(git -C "$L2" rev-parse HEAD)" != "$newsha" ] && ok "(the fresh clone is behind)" || ko "(the fresh clone is behind)"
 expect_exit 0 "rewritten right after a fresh clone: followed" -- sh -c "cd '$L2' && '$S/pr-workspace' acme/docs#42"
 at "$L2" "$newsha" "... at the head"
 expect_exit 0 "outside your clone: detached again" -- "$S/pr-workspace" acme/docs#42

@@ -69,6 +69,8 @@ if [ "$author" = "$me" ] && [ "$(jq -r .isCrossRepository <<<"$info")" = "false"
   [ -n "$clone" ] || log "no clone of $REPO in the current directory: dedicated workspace under ~/.adorno, detached at the head"
 fi
 
+# a post-checkout hook that fails would pass for a refused move, though the files did move
+nohooks=(-c core.hooksPath=/dev/null)
 if [ -n "$clone" ]; then
   # Your PR: the worktree of its branch in your clone (one lock per clone: fetch and worktree changes)
   upstream="refs/remotes/origin/$head"; baseref="refs/remotes/origin/$base"; mode=branch
@@ -85,9 +87,9 @@ if [ -n "$clone" ]; then
         workspace_clean_state "$wt" "$upstream" refs/heads refs/remotes
         was="$(git -C "$wt" symbolic-ref --quiet --short HEAD || echo "a detached HEAD")"
         if git -C "$clone" show-ref --verify --quiet "refs/heads/$head"; then
-          git -C "$wt" switch --quiet --no-overwrite-ignore "$head" >&2
+          git -C "$wt" "${nohooks[@]}" switch --quiet --no-overwrite-ignore "$head" >&2
         else
-          git -C "$wt" switch --quiet --no-overwrite-ignore --track -c "$head" "$upstream" >&2
+          git -C "$wt" "${nohooks[@]}" switch --quiet --no-overwrite-ignore --track -c "$head" "$upstream" >&2
         fi || die "$wt is on $was and cannot go back to $head" "$E_POLICY"
         log "$wt was on $was: back on $head"
       elif ! mkdir -p "$(dirname "$wt")"; then
@@ -114,7 +116,7 @@ if [ -n "$clone" ]; then
       || die "cannot fast-forward $dir to $upstream (git says why above): nothing moved" "$E_POLICY"
   else
     # a reset --hard that keeps ignored files: the tree is clean, so only they could be lost
-    git -C "$dir" checkout --quiet --no-overwrite-ignore --no-track -B "$head" "$fetched" >&2 \
+    git -C "$dir" "${nohooks[@]}" checkout --quiet --no-overwrite-ignore --no-track -B "$head" "$fetched" >&2 \
       || die "cannot reset $dir to $upstream (git says why above): nothing moved" "$E_POLICY"
     log "$head was rewritten on GitHub: $dir reset from $old to $fetched"
   fi
@@ -133,7 +135,7 @@ else
     if [ -d "$dir" ]; then
       workspace_clean_state "$dir" "$ref"
       old="$(git -C "$dir" rev-parse HEAD)"
-      git -C "$dir" checkout --quiet --no-overwrite-ignore --detach "$ref" >&2 \
+      git -C "$dir" "${nohooks[@]}" checkout --quiet --no-overwrite-ignore --detach "$ref" >&2 \
         || die "cannot move $dir to $head (git says why above): nothing moved" "$E_POLICY"
       git -C "$dir" merge-base --is-ancestor "$old" HEAD \
         || log "$head was rewritten on GitHub: $dir moved from $old to $(git -C "$dir" rev-parse HEAD)"
