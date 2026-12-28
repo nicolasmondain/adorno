@@ -3415,19 +3415,29 @@ def main(argv):
                                         ("ink tip", ".mark.arrow:not(.t-guard, .t-checkpoint, .t-answer, .refused) .tip", "fill", middle),
                                         ("turn", ".turn", "fill", middle), ("tick", ".tick-line", "stroke", middle),
                                         # a round's box that is not the last, on its left edge
-                                        ("round", ".round:not(.last)", "stroke", [0, 0, 0.5, 0])):
+                                        ("round", ".round:not(.last)", "stroke", [0, 0, 0.5, 0]),
+                                        # the spawn's tip at the start of the bar drawn first, on that bar as drawn, its label shown
+                                        ("spawn tip, labelled", "labelled", "fill", middle)):
                 spot = p.evaluate("""async ([sel, prop, at, current]) => {
                     const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-                    const find = () => document.querySelector(`.diagram ${sel}`);
+                    const labelled = sel === 'labelled';
+                    // each bar's start as drawn, before a measure stretched it; the labelled measure on the bar drawn first
+                    const bars = [...document.querySelectorAll('.diagram .delegation')];
+                    for (const g of bars) g.querySelector('.agent-bar').dataset.x ??= g.querySelector('.agent-bar').getAttribute('x');
+                    const drawnAt = (g) => +g.querySelector('.agent-bar').dataset.x;
+                    const first = labelled ? bars.reduce((a, g) => (drawnAt(g) < drawnAt(a) ? g : a)) : bars[0], start = drawnAt(first);
+                    const find = () => labelled
+                        ? document.querySelector(`.diagram .bar-label[data-lane="${first.dataset.lane}"]`)
+                          && [...document.querySelectorAll('.diagram .t-agent-spawn .tip')].find((t) => Math.abs(+t.getAttribute('points').split(/[ ,]/)[0] - start) < 0.5)
+                        : document.querySelector(`.diagram ${sel}`);
                     if (!find()) return null;
                     find().scrollIntoView({ block: 'center', inline: 'center' });
                     await frame();   // the scroll draws the marks again
-                    const bar = document.querySelector('.diagram .delegation');
-                    for (const [k, v] of Object.entries({ x: 0, y: 0, width: 100000, height: 100000 })) bar.querySelector('.agent-bar').setAttribute(k, v);
-                    bar.parentNode.append(bar);   // over the lanes' rules and lifelines
+                    if (!labelled) for (const [k, v] of Object.entries({ x: 0, y: 0, width: 100000, height: 100000 })) first.querySelector('.agent-bar').setAttribute(k, v);
+                    first.parentNode.append(first);   // over the lanes' rules and lifelines
                     const e = find();
                     for (const other of document.querySelectorAll('.diagram :is(.gaps, .labels, .round-label, .mark)')) {
-                        other.style.visibility = other.contains(e) ? '' : 'hidden'; }
+                        other.style.visibility = other.contains(e) || (labelled && other.matches('.labels')) ? '' : 'hidden'; }
                     if (current) e.closest('.mark').classList.add('current');
                     await new Promise((done) => setTimeout(done, 400));   // the marks' fade and the shafts' draw-in (viewer.css)
                     const x = document.createElement('canvas').getContext('2d');

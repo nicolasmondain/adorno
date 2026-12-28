@@ -490,7 +490,10 @@ button.head:focus-visible { outline-offset: calc(-1 * var(--rule-heavy)); }
 .step-label { fill: var(--color-ink); }
 .playhead { stroke: var(--attention-mark); stroke-width: var(--rule); pointer-events: none; }
 /* the marks keep 3:1 where they cross a delegation's bar (WCAG 1.4.11) by a halo of the card's fill, 1 px around them:
-   a wider line drawn under a line (diagram.js), the stroke under a filled part, a shadow around the current mark */
+   a wider line drawn under a line (diagram.js), the stroke under a filled part, a shadow around the current mark.
+   shortcut: away from a bar's label only: the label, drawn over the marks, lays its halo in the bar's fill over theirs,
+   so a model turn under it touches the bar at 1.84:1 in light; upgrade when the label leaves the marks' band or takes
+   another halo (a design choice) */
 .halo { fill: none; stroke: var(--mark-halo); stroke-width: calc(var(--rule) + 2px); pointer-events: none; }
 
 .mark { cursor: pointer; opacity: 0; transition: opacity 120ms linear; }
