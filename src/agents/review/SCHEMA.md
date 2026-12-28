@@ -92,6 +92,25 @@ flowchart TD
   T --> J
 ```
 
+## `agent:review:memory`
+
+```mermaid
+flowchart TD
+  A["Input: diff + memory-review-memory.json, the only reviewer given the notes"] --> B["Read why: the path or tag that selected each rule"]
+  B --> C{"Rule status?"}
+  C -->|"applied"| D["Check against the diff: verified breach = major, or the note's severity"]
+  C -->|"confirmed"| E["Lead: a finding only when the code proves the harm"]
+  C -->|"observed"| F["Context, never a finding"]
+  D --> S{"Stale: 90 days without a sighting or promotion?"}
+  E --> S
+  S -->|"no"| H["Finding with its rule ID, no note text"]
+  S -->|"yes, code contradicts it"| P["No finding, demotion proposed"]
+  S -->|"yes, code follows it"| Q["question: confirm the rule, renewed in /adorno-repo-learn"]
+  H --> R["reviews/review-memory.json + Memory: list"]
+  P --> R
+  Q --> R
+```
+
 ## `agent:review:mongodb`
 
 ```mermaid

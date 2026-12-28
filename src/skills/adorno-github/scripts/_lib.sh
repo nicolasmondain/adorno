@@ -439,6 +439,23 @@ require_sources() {
       "$E_USAGE"
 }
 
+# require_reviews BODY_FILE — dies when the run folder BODY_FILE is in holds reviews and the body does not carry their
+# up to date report (reviews.md, written by review-report): models, findings and outcomes go out with every PR.
+require_reviews() {
+  local body="$1" dir f found="" report
+  dir="$(dirname "$body")"; report="$dir/reviews.md"
+  for f in "$dir"/reviews/*.json "$dir"/review-log/*.json "$dir"/review-*/review-log/*.json; do
+    [ -f "$f" ] || continue
+    found=1
+    [ -s "$report" ] || break
+    case "$f" in */review-log/*) [ ! "$f" -nt "$report" ] || die "$report is older than the last review: run review-report again" "$E_USAGE" ;; esac
+  done
+  [ -n "$found" ] || return 0
+  [ -s "$report" ] || die "this run has reviews but no $report: run review-report, then put it under ## Reviews" "$E_USAGE"
+  [[ "$(cat "$body")" == *"$(cat "$report")"* ]] \
+    || die "PR body misses the reviews of the run: copy $report as is under ## Reviews" "$E_USAGE"
+}
+
 # with_footer owner/repo FILE -> path of FILE, or of a copy with the repo's `reply_footer` appended
 with_footer() {
   local footer out

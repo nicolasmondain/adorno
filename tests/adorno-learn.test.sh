@@ -89,11 +89,11 @@ expect_jq "file then document order, accents folded, -2 on a duplicate lead, nev
   "process#challenge-the-input-2-2", "process#verifier-d-abord-la-source",
   "process#a-very-long-lead-that-goes-on-and-on-well-past-the-sixty-cha"]'
 expect_jq "a bulleted rule: file, line, lead" '.[0] == {id: "engineering-scale#tenant-key-first",
-  file: "engineering-scale.md", line: 3, lead: "Tenant key first", fallback: false}'
+  file: "engineering-scale.md", line: 3, lead: "Tenant key first", fallback: false, accepted: null}'
 expect_jq "a numbered rule with a bold lead" '.[2].line == 5 and .[2].lead == "Opinion after the source"
   and .[2].fallback == false'
 expect_jq "no bold lead: its first 6 words, marked fallback" '.[3] == {id: "personality#reproduce-then-isolate-a-bug-without",
-  file: "personality.md", line: 7, lead: "Reproduce, then isolate: a bug without", fallback: true}'
+  file: "personality.md", line: 7, lead: "Reproduce, then isolate: a bug without", fallback: true, accepted: null}'
 expect_jq "nested bullets, continuation and blockquote lines are not rules" \
   '[.[] | select(.file == "process.md") | .line] == [6, 9, 10, 11, 12, 13]'
 expect_jq "ids well formed and unique, slugs of 60 characters at most" \
@@ -173,6 +173,9 @@ expect_jq "printed with key, status, decided and landed" '(keys_unsorted == ["ke
 out="$(jq '.said' "$F")"
 expect_jq "stored: landed and the note" '.landed == "process#challenge-the-input" and .note == "kept short"
   and .status == "accepted"'
+expect_exit 0 "rules once a point landed" -- "$S/learn-rules" --dir "$FIX"
+expect_jq "the rule it landed in has its acceptance date, the others none" \
+  "[.[] | select(.accepted != null) | [.id, .accepted]] == [[\"process#challenge-the-input\", \"$(date -u +%F)\"]]"
 expect_exit 0 "landed before the note" -- "$S/learn-decide" tone accepted --landed voice "rewritten"
 expect_jq "a bare file stem is accepted" '.landed == "voice"'
 out="$(jq '.tone' "$F")"

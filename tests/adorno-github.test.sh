@@ -1197,6 +1197,18 @@ for st in '{ half' '{}' '{"seen":[]}' '{"seen":{},"failed":[]}'; do
   grep -qF "$AF" "$TMP/err" && ok "... naming the file" || ko "... naming the file" "$(cat "$TMP/err")"
 done
 rm -f "$AF"
+expect_exit 0 "no --author-team" -- "$S/pr-review-requested"
+expect_jq "... no authorTeam field" 'all(.[]; has("authorTeam") | not)'
+expect_exit 0 "--author-team: the author is a member of the requested team" -- "$S/pr-review-requested" --author-team acme/backend
+expect_jq "... #11 (bob, via backend) is the team's own code, the others are not" \
+  '(.[] | select(.number==11) | .authorTeam) and ([.[] | select(.number!=11) | .authorTeam] == [false, false])'
+FAKE_TEAM_MEMBERS=carol expect_exit 0 "--author-team: the author is not a member" -- "$S/pr-review-requested" --author-team acme/backend
+expect_jq "... #11 is not the team's code" '(.[] | select(.number==11) | .authorTeam) == false'
+expect_exit 0 "--author-team: a team of another org" -- "$S/pr-review-requested" --author-team other/backend
+expect_jq "... never matches" '[.[] | .authorTeam] | unique == [false]'
+FAKE_TEAM_FAIL=1 expect_exit 1 "--author-team: unreadable members stop the list" -- "$S/pr-review-requested" --author-team acme/backend
+FAKE_TEAM_MEMBERS="" expect_exit 1 "--author-team: an empty members list stops the list" -- "$S/pr-review-requested" --author-team acme/backend
+expect_exit 2 "--author-team without org/team" -- "$S/pr-review-requested" --author-team backend
 
 echo "pr-areas (public default rules from repos.yaml)"
 REAL="$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"
@@ -1501,6 +1513,14 @@ if [ -f "$REAL" ]; then
   jq 'del(.tiers)' "$TMP/rp-runners.json" >"$TMP/rp-runners-stale.json"; reg "$TMP/rp-runners-stale.json"
   expect_exit 0 "a runners-only panel on a registry without tiers" -- "$RP" acme/app --workflow workflow:pr:ship --panel astra,deepseek <"$TMP/rp-areas.json"
   expect_jq "... no tier needed" '[.[] | select(.agent == "agent:review:code") | .model] == ["astra", "deepseek"]'
+  mkdir -p "$TMP/rp-vault/repos/app"
+  jq --arg v "$TMP/rp-vault" '.defaults.owner.memory = $v' "$TMP/rp-runners.json" >"$TMP/rp-memory.json"; reg "$TMP/rp-memory.json"
+  expect_exit 0 "a repo with memory" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... one memory reviewer, last, native, once" \
+    '.[-1] == {agent: "agent:review:memory", model: null, file: "reviews/review-memory.json", skills: .[0].skills, ponytail: .[0].ponytail}
+     and ([.[] | select(.agent == "agent:review:memory")] | length) == 1 and length == 8'
+  expect_exit 0 "a repo of the same vault without a folder" -- "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory")'
   reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"
@@ -1520,7 +1540,7 @@ if [ -x "$RR" ]; then
           "anthkey": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api", "token_env": "ANTHROPIC_API_KEY"}}' \
     "$ROOT/tests/fixtures/repos.json" >"$TMP/rr-reg.json"
   reg "$TMP/rr-reg.json"
-  W="$TMP/rr-wt"; mkdir -p "$W"
+  mkdir -p "$TMP/rr-wt"; W="$(cd "$TMP/rr-wt" && pwd -P)"
   git -C "$W" init -q; echo a >"$W/a.txt"; git -C "$W" add a.txt; git -C "$W" commit -qm "chore: base"
   RR_BASE="$(git -C "$W" rev-parse HEAD)"
   echo RR_DIFF_LINE >>"$W/a.txt"; git -C "$W" commit -qam "feat: change"
@@ -1549,9 +1569,11 @@ if [ -x "$RR" ]; then
     *) grep -q "$ROOT/dist/claude-plugin/skills/adorno-instructions/SKILL.md" <<<"$stdin_text" \
          && ok "... front matter stripped, plugin paths resolved" || ko "... front matter stripped, plugin paths resolved" ;; esac
   out="$(head -n 1 "$FAKE_CODEX_LOG")"
-  expect_jq "... argv: -a never before exec, -s read-only, no user config nor rules, ephemeral, the worktree, the model, stdin" \
-    ".[0:9] == [\"-a\", \"never\", \"exec\", \"-s\", \"read-only\", \"--ignore-user-config\", \"--ignore-rules\", \"--ephemeral\", \"-C\"]
-     and .[9] == \"$W\" and .[10:12] == [\"-m\", \"gpt-6.2-astra\"] and .[12] == \"-o\" and .[-1] == \"-\""
+  expect_jq "... argv: a permission profile, no approval, no -s, no user config nor rules, ephemeral, the worktree, the model, stdin" \
+    ".[0] == \"exec\" and (index([\"-c\", \"default_permissions=\\\"adorno-review\\\"\"]) != null)
+     and (index([\"-c\", \"approval_policy=\\\"never\\\"\"]) != null) and (index([\"-c\", \"permissions.adorno-review.network.enabled=false\"]) != null)
+     and (index(\"-s\") == null) and (index([\"--ignore-user-config\", \"--ignore-rules\", \"--ephemeral\", \"-C\", \"$W\", \"-m\", \"gpt-6.2-astra\", \"-o\"]) != null)
+     and .[-1] == \"-\""
   expect_jq "... never a writable sandbox nor a bypass, never the prompt" \
     'all(.[]; IN("workspace-write", "danger-full-access", "--dangerously-bypass-approvals-and-sandbox") | not)
      and all(.[]; test("RR_BRIEF_TEXT|RR_DIFF_LINE") | not)'
@@ -1626,7 +1648,7 @@ if [ -x "$RR" ]; then
 
   rr_case
   expect_exit 0 "ADORNO_DRY_RUN=1" -- env ADORNO_DRY_RUN=1 PATH="$TMP/rr-bin:$PATH" "$RR" "${RRA[@]}"
-  expect_jq "... prints the command" '.dryRun == true and .argv[0:3] == ["codex", "-a", "never"] and .prompt_bytes > 0'
+  expect_jq "... prints the command" '.dryRun == true and .argv[0:2] == ["codex", "exec"] and .prompt_bytes > 0'
   [ ! -f "$RRF" ] && [ "$(calls)" = 0 ] && ok "... writes nothing, starts nothing" || ko "... writes nothing, starts nothing"
 
   rr_case
@@ -3007,6 +3029,111 @@ done
 "$S/run-end" "$(jq -r .id <<<"$other")" "done" >/dev/null
 rm -f "$AF"
 
+echo "review-report"
+RP="$TMP/report run"; mkdir -p "$RP/reviews"
+rp_review() { printf '%s\n' "$2" >"$RP/reviews/$1.json"; }
+rp_merge() { ADORNO_JOURNAL=0 "$S/review-merge" --expect "$RP/panel.json" "$RP/reviews" >"$RP/review.json"; }
+echo '[{"agent":"agent:review:code","model":"opus","file":"reviews/agent-review-code@opus.json"},{"agent":"agent:review:code","model":"sonnet","file":"reviews/agent-review-code@sonnet.json"},{"agent":"agent:review:tests","model":null,"file":"reviews/agent-review-tests.json"}]' >"$RP/panel.json"
+crash='[{"severity":"major","file":"a.ts","line":3,"title":"Null | crash","detail":"d","fix":"f"}]'
+rp_review agent-review-code@opus "{\"agent\":\"agent:review:code\",\"model\":\"opus\",\"verdict\":\"fix\",\"findings\":$crash}"
+rp_review agent-review-code@sonnet "{\"agent\":\"agent:review:code\",\"model\":\"sonnet\",\"verdict\":\"fix\",\"findings\":$crash}"
+rp_review agent-review-tests '{"agent":"agent:review:tests","model":null,"failed":"timeout"}'
+rp_merge; rp_merge
+[ "$(ls "$RP/review-log")" = 1.json ] && ok "the same merge twice is logged once" || ko "the same merge twice is logged once" "$(ls "$RP/review-log")"
+rp_review agent-review-code@opus '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[]}'
+rp_review agent-review-code@sonnet '{"agent":"agent:review:code","model":"sonnet","verdict":"pass","findings":[]}'
+rp_review agent-review-tests '{"agent":"agent:review:tests","verdict":"pass","findings":[{"severity":"minor","file":"b.ts","line":null,"title":"No test","detail":"d","fix":"f"}]}'
+rp_merge
+expect_exit 0 "lists the findings of every round" -- "$S/review-report" "$RP/review.json" --list
+expect_jq "... round 1's is kept after a clean round 2" 'map([.ref, .title]) == [[0,"Null | crash"],[1,"No test"]] and (.[0].raised_by | length) == 2'
+OUT="$RP/review-outcomes.json"
+echo '{"outcomes":[{"ref":0,"status":"fixed","commit":"abc1234"}]}' >"$OUT"
+expect_exit 1 "a finding without outcome is refused" -- "$S/review-report" "$OUT"
+echo '{"outcomes":[{"ref":0,"status":"fixed"},{"ref":1,"status":"open"}]}' >"$OUT"
+expect_exit 1 "fixed without its commit is refused" -- "$S/review-report" "$OUT"
+[ ! -e "$RP/reviews.md" ] && ok "... and nothing is written" || ko "... and nothing is written"
+printf 'What\n' >"$RP/pr-body.md"
+ADORNO_DRY_RUN=1 expect_exit 2 "pr-open refuses a run with reviews and no report" -- "$S/pr-open" acme/docs feat/lem-1-x "feat: x" "$RP/pr-body.md"
+echo '{"outcomes":[{"ref":0,"status":"fixed","commit":"abc1234"},{"ref":1,"status":"dropped","reason":"covered by e2e"},{"title":"Own point","severity":"minor","status":"open"}]}' >"$OUT"
+expect_exit 0 "writes the report" -- "$S/review-report" "$OUT"
+expect_jq "... with its counts" '.reviews == 4 and .findings == 3 and .fixed == 1 and .open == 1 and .dropped == 1'
+for line in '| review:code | opus | 1 finding |' '| review:code | sonnet | 1 finding |' '| review:tests | not recorded | 1 finding |' \
+  '| 🟠 | Null &#124; crash (a.ts:3) | review:code · opus<br>review:code · sonnet | fixed in abc1234 |' 'dropped: covered by e2e |'; do
+  grep -qF -- "$line" "$RP/reviews.md" && ok "... $line" || ko "... $line" "$(cat "$RP/reviews.md")"
+done
+ADORNO_DRY_RUN=1 expect_exit 2 "pr-open refuses a body without the report" -- "$S/pr-open" acme/docs feat/lem-1-x "feat: x" "$RP/pr-body.md"
+{ echo '## Reviews'; cat "$RP/reviews.md"; } >>"$RP/pr-body.md"
+ADORNO_DRY_RUN=1 expect_exit 0 "pr-open takes a body with the report" -- "$S/pr-open" acme/docs feat/lem-1-x "feat: x" "$RP/pr-body.md"
+printf 'What\n' >"$RP/qa.md"
+expect_exit 2 "pr-edit refuses a body without the report" -- env ADORNO_DRY_RUN=1 "$S/pr-edit" acme/docs#42 "feat: x" "$RP/qa.md"
+expect_exit 0 "pr-edit takes a body with the report" -- env ADORNO_DRY_RUN=1 "$S/pr-edit" acme/docs#42 "feat: x" "$RP/pr-body.md"
+cp "$OUT" "$TMP/rp-good.json"
+while IFS='~' read -r why edit said; do
+  jq "$edit" "$TMP/rp-good.json" >"$OUT"
+  expect_exit 1 "refused outcome: $why" -- "$S/review-report" "$OUT"
+  grep -qF -- "$said" "$TMP/err" && ok "... says so" || ko "... says so" "$(cat "$TMP/err")"
+done <<'EOF'
+a ref twice~.outcomes += [.outcomes[0]]~several outcomes
+an unknown ref~.outcomes += [{ref: 7, status: "open"}]~unknown ref 7
+dropped without a reason~del(.outcomes[1].reason)~needs its reason
+an unknown status~.outcomes[0].status = "done"~status is fixed, open or dropped
+an own finding without severity~del(.outcomes[2].severity)~title and severity needed
+EOF
+# round 3: the same point again, worse; a failed run; a slice, a runner, a run twice on one model, hostile words
+jq '.[2].file = "reviews/agent-review-tests.json" | . + [{"agent":"agent:review:api","model":"priv","runner":{"cli":"codex","model":"astra-9"},"file":"reviews/agent-review-api@priv.json"},
+  {"agent":"agent:review:code","model":"opus","file":"reviews/agent-review-code@opus-2.json"},{"agent":"agent:review:back","model":null,"file":"reviews/agent-review-back.json"},{"agent":"agent:review:front","model":null,"file":"reviews/agent-review-front.json"}]' "$RP/panel.json" >"$TMP/rp-panel" && mv "$TMP/rp-panel" "$RP/panel.json"
+rp_review agent-review-code@opus "{\"agent\":\"agent:review:code\",\"model\":\"opus\",\"verdict\":\"block\",\"findings\":$(jq -c '.[0].severity="blocker"' <<<"$crash")}"
+rp_review agent-review-code@opus-2 '{"agent":"agent:review:code","model":"opus","verdict":"pass","findings":[]}'
+rp_review agent-review-tests '{"agent":"agent:review:tests","model":null,"failed":"timeout"}'
+rp_review agent-review-back '{"agent":"agent:review:back","model":null,"failed":"timeout"}'
+jq -n --arg t "ghp_$(printf 'a%.0s' $(seq 30))" '{agent:"agent:review:api",model:"priv",verdict:"pass",findings:[
+  {severity:"minor",file:["x"],line:"1 @octocat",title:"![p](https://evil.test/p) @octocat closes #12 <b> ~/client/y, /Users/jane doe/x \($t)",detail:"d",fix:"f"}]}' >"$RP/reviews/agent-review-api@priv.json"
+rp_merge
+mkdir -p "$RP/review-2/reviews"; echo '[{"agent":"agent:review:sql","model":null,"file":"reviews/agent-review-sql.json"}]' >"$RP/review-2/panel.json"
+echo '{"agent":"agent:review:sql","verdict":"pass","findings":[{"severity":"minor","file":"../../jane/q.sql","line":1,"title":"Slice","detail":"d","fix":"f"}]}' >"$RP/review-2/reviews/agent-review-sql.json"
+ADORNO_JOURNAL=0 "$S/review-merge" --expect "$RP/review-2/panel.json" "$RP/review-2/reviews" >/dev/null
+expect_exit 0 "lists a third round and a slice" -- "$S/review-report" "$RP/review.json" --list
+expect_jq "... one entry per point, refs kept, the highest severity" 'length == 4 and .[0].severity == "blocker" and .[1].title == "No test" and any(.[]; .title == "Slice" and .file == "q.sql")'
+"$S/review-report" "$RP/review.json" --list | jq '{outcomes: map({ref, status: "open"})}' >"$OUT"
+expect_exit 0 "reports them" -- "$S/review-report" "$OUT"
+for line in '| review:tests | not recorded | 1 finding, last run failed |' '| review:back | not recorded | no review (run failed) |' '&#91;redacted:' '&#91;path&#93;' \
+  '| review:front | not recorded | no review (run failed) |' \
+  '| review:api | astra-9 | 1 finding |' '| review:code | opus (run 2) | no finding |' '| 🔴 | Null' '| review:sql | not recorded | 1 finding |'; do
+  grep -qF -- "$line" "$RP/reviews.md" && ok "... $line" || ko "... $line" "$(cat "$RP/reviews.md")"
+done
+grep -qE '@octocat|closes #12|\]\(|://|<b>|jane|doe|client|ghp|priv|^\| adorno' "$RP/reviews.md" && ko "... no live markup, mention, private path, secret or runner name" "$(cat "$RP/reviews.md")" \
+  || ok "... no live markup, mention, private path, secret or runner name"
+RPRUN=20260101T000000-4242-1; mkdir -p "$HOME/.claude/projects/-rp/sess-rp/subagents" "$KH/runs/active"
+rp_line() { jq -cn --arg m "$1" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{type:"assistant",timestamp:$t,sessionId:"sess-rp",message:{id:$m,model:$m,usage:{input_tokens:1,output_tokens:1}},requestId:$m}'; }
+rp_line claude-opus-5-5 >"$HOME/.claude/projects/-rp/sess-rp.jsonl"
+for a in code:claude-opus-5-5 sql:claude-sonnet-5-5; do
+  rp_line "${a#*:}" >"$HOME/.claude/projects/-rp/sess-rp/subagents/agent-${a%%:*}.jsonl"
+  echo "{\"agentType\":\"adorno-agent-review-${a%%:*}\"}" >"$HOME/.claude/projects/-rp/sess-rp/subagents/agent-${a%%:*}.meta.json"
+done
+jq -n --arg id "$RPRUN" '{id:$id,session:"sess-rp",started:"2026-01-01T00:00:00Z",expires:(now+3600|floor),repos:["acme/docs"],level:"L0",mode:"report",deny:[]}' >"$KH/runs/active/$RPRUN.json"
+expect_exit 0 "reads the exact models of the run" -- "$S/review-report" "$OUT" --run "$RPRUN"
+rm -f "$KH/runs/active/$RPRUN.json"
+for line in '| review:code | claude-opus-5-5 |' '| review:sql | claude-sonnet-5-5 |' '| review:back | not recorded |'; do
+  grep -qF -- "$line" "$RP/reviews.md" && ok "... $line" || ko "... $line" "$(cat "$RP/reviews.md")"
+done
+# a round is ordered by its date, not by the name of its folder: the slice merged first comes first
+jq '.at = 1' "$RP/review-2/review-log/1.json" >"$TMP/rp-log" && cp "$TMP/rp-log" "$RP/review-2/review-log/1.json"
+expect_exit 0 "lists by date" -- "$S/review-report" "$RP/review.json" --list
+expect_jq "... the earliest review first" '.[0].title == "Slice"'
+"$S/review-report" "$RP/review.json" --list | jq '{outcomes: map({ref, status: "open"})}' >"$OUT"
+"$S/review-report" "$OUT" >/dev/null; cp "$RP/reviews.md" "$RP/pr-body.md"
+ADORNO_DRY_RUN=1 expect_exit 0 "the current report is taken" -- "$S/pr-open" acme/docs feat/lem-1-x "feat: x" "$RP/pr-body.md"
+touch -t 203001010000 "$RP/review-log/2.json"
+ADORNO_DRY_RUN=1 expect_exit 2 "a report older than the last review is refused" -- "$S/pr-open" acme/docs feat/lem-1-x "feat: x" "$RP/pr-body.md"
+printf 'What\n' >"$TMP/rp-what"
+for only in reviews review-2/review-log; do  # reviews never merged, or a slice's only
+  mkdir -p "$TMP/rp-only/$only"; echo '{}' >"$TMP/rp-only/$only/1.json"; cp "$TMP/rp-what" "$TMP/rp-only/pr-body.md"
+  ADORNO_DRY_RUN=1 expect_exit 2 "no report over $only" -- "$S/pr-open" acme/docs feat/lem-1-x "feat: x" "$TMP/rp-only/pr-body.md"
+  rm -rf "$TMP/rp-only"
+done
+mkdir "$TMP/planted"; echo 'raise SystemExit("planted module run")' >"$TMP/planted/json.py"
+expect_exit 0 "never runs a module of the current folder" -- sh -c 'cd "$1" && "$2" "$3"' _ "$TMP/planted" "$S/review-report" "$OUT"
+
 echo "review-analysis models (after run-end)"
 RARUN="$ROOT/tests/fixtures/review-analysis/run" FLASH="deepseek/deepseek-v4.1-flash-1017" PRO="deepseek/deepseek-v4.1-pro-1017"
 python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RARUN/events.jsonl" >"$TMP/err" 2>&1 \
@@ -3534,6 +3661,8 @@ guard_at allow "$C" "" "$S/repo-conf acme/docs"
 guard_at allow "$C" "" "$S/repo-skill /acme-design --dir ."
 guard_at allow "$C" "" "$S/run-usage collect --session s --since 2026-11-10T10:00:00Z --until 2026-11-10T11:00:00Z"
 guard_at allow "$C" "" "$S/pr-shortcuts .agent-run/x/branch.diff"
+guard_at allow "$C" "" "$S/review-report .agent-run/x/review.json --list"
+guard_at allow "$C" "" "$S/review-report .agent-run/x/review-outcomes.json --run 20261120T000000-1-1"
 guard_at allow "$C" "" "$S/run-budget 20261120T000000-1-1"
 guard_at allow "$C" "" "$S/refactor-gate acme/docs --base abc123 --baseline .agent-run/x/baseline.xml --after .agent-run/x/after.xml"
 guard_at allow "$C" "" "$S/review-panel acme/docs --workflow workflow:pr:ship --panel deep,balanced"

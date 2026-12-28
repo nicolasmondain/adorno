@@ -632,9 +632,10 @@ def memory_of(runs, profile, memory, scans):
     for c in sorted(candidates.values(), key=lambda c: c.get("decided") or ""):
         if c.get("status") == "accepted" and isinstance(c.get("landed"), str):
             landed.setdefault(c["landed"], []).append(c)
+    dates = mem.accepted_dates(candidates)
     for i, rule in enumerate(out["rules"]):
         if found and i < len(found):
-            rule.update(found[i])
+            rule.update(found[i], accepted=dates.get(rule["id"]))
         else:
             rule.update(kind="repository", lead=rule["id"])
     on_disk = {(f["kind"], f["name"]): os.stat(f["path"]) for f in files}

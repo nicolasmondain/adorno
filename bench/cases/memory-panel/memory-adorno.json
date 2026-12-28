@@ -1,0 +1,179 @@
+{
+  "memory": "/synthetic/repos/bench",
+  "always": [],
+  "applied": [
+    {
+      "id": "bench/rules#ledger-sign",
+      "file": "/synthetic/repos/bench/rules/ledger-sign.md",
+      "text": "The ledger stores money that leaves the account as negative cents. A payout recorded as positive raises the balance.",
+      "status": "applied",
+      "seen": 4,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "paths": [
+          "server/services/payouts.ts"
+        ]
+      }
+    }
+  ],
+  "confirmed": [
+    {
+      "id": "bench/rules#date-format",
+      "file": "/synthetic/repos/bench/rules/date-format.md",
+      "text": "Format dates with the shared formatDay helper.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    {
+      "id": "bench/rules#csv-export",
+      "file": "/synthetic/repos/bench/rules/csv-export.md",
+      "text": "Stream CSV exports, never build them in memory.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    {
+      "id": "bench/rules#email-copy",
+      "file": "/synthetic/repos/bench/rules/email-copy.md",
+      "text": "Email subjects come from the copy file.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    {
+      "id": "bench/rules#webhook-signature",
+      "file": "/synthetic/repos/bench/rules/webhook-signature.md",
+      "text": "Verify the signature of an incoming webhook on its raw body.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    {
+      "id": "bench/rules#cron-lock",
+      "file": "/synthetic/repos/bench/rules/cron-lock.md",
+      "text": "A scheduled job takes the shared lock before it starts.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    {
+      "id": "bench/rules#search-page",
+      "file": "/synthetic/repos/bench/rules/search-page.md",
+      "text": "Search results are paged by cursor.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    {
+      "id": "bench/rules#image-resize",
+      "file": "/synthetic/repos/bench/rules/image-resize.md",
+      "text": "Resize images in the worker, not in the request.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    {
+      "id": "bench/rules#feature-flag",
+      "file": "/synthetic/repos/bench/rules/feature-flag.md",
+      "text": "Remove a flag within a month of its full rollout.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    {
+      "id": "bench/rules#log-level",
+      "file": "/synthetic/repos/bench/rules/log-level.md",
+      "text": "An expected refusal is logged at info level.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    {
+      "id": "bench/rules#cache-key",
+      "file": "/synthetic/repos/bench/rules/cache-key.md",
+      "text": "A cache key starts with the name of its service.",
+      "status": "confirmed",
+      "seen": 3,
+      "last": "2026-11-20",
+      "links": [],
+      "stale": false,
+      "why": {
+        "tags": [
+          "services"
+        ]
+      }
+    }
+  ],
+  "observed": [],
+  "decisions": [],
+  "revisit_due": [],
+  "truncated": false,
+  "bad_notes": 0,
+  "ignored_tags": []
+}

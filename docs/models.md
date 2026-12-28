@@ -79,8 +79,8 @@ other reviewers stay on `deep` (table in [Measuring](#measuring)). A test keeps 
 | `notion:assigned` | balanced | the session reads each document (it alone has the Notion connector); `router` → fast; `core:analyst` → deep, or the chosen workflow |
 | `pr:impact` | balanced | `review:impact` → deep, per PR in parallel; `adorno` → deep |
 | `pr:open` | balanced | `adorno` → deep (title and description) |
-| `pr:review` | balanced | the area's `review:*` → deep (`review:api`, `review:tests` → balanced), in parallel (× the `review` panel when one is set); `review-merge` (script); `adorno` → deep |
-| `pr:ship` | balanced | area reviewers → deep (`review:api`, `review:tests` → balanced; × the `review` panel when one is set); `adorno` → deep; fixers → deep (2 rounds, the 2nd on frontier) |
+| `pr:review` | balanced | the area's `review:*` → deep (`review:api`, `review:tests` → balanced), in parallel (× the `review` panel when one is set), `review:memory` → deep on a repo with memory; `review-merge` (script); `adorno` → deep |
+| `pr:ship` | balanced | area reviewers → deep (`review:api`, `review:tests` → balanced; × the `review` panel when one is set), `review:memory` → deep on a repo with memory; `adorno` → deep; fixers → deep (2 rounds, the 2nd on frontier) |
 | `pr:status` | fast, effort low | `pr-status` (script) |
 | `pr:watch` | balanced | `ci:red`, `review:received` (nested) |
 | `profile:learn` | deep | none: the session proposes, you validate each point |

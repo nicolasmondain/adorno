@@ -170,6 +170,40 @@ def mark(folder, run, workflow, action, fields, model, status, following, out=""
             Path(tmp.name).unlink(missing_ok=True)
 
 
+def progress(folder, action, fields, count):
+    """rounds.json: the open points at the start of each round, by loop, and the approaches given up in this run.
+    A round that starts with no fewer points than the previous one needs an approach rejected since then."""
+    path = folder / "rounds.json"
+    fields = json.loads(fields)
+    lock = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if path.is_symlink():
+            raise ValueError("unsafe rounds.json")
+        state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else dict(loops={}, rejected=[])
+        answer = dict(marked=action)
+        if action == "reject":
+            if fields not in state["rejected"]:
+                state["rejected"].append(fields)
+        else:
+            loop, number = str(fields.get("index", "")), fields["round"]
+            before = [r for r in state["loops"].get(loop, []) if r["round"] < number]
+            answer["stagnant"] = bool(before) and int(count) > 0 and int(count) >= before[-1]["open"]
+            if answer["stagnant"] and len(state["rejected"]) <= before[-1]["rejected"]:
+                print(f"run-mark: round {before[-1]['round']} left {count} open point(s), none fewer. Record what failed "
+                      "with run-mark reject, then start from another diagnosis, or stop as at the cap", file=sys.stderr)
+                sys.exit(4)
+            state["loops"][loop] = before + [dict(round=number, open=int(count), rejected=len(state["rejected"]))]
+        answer["rejected"] = state["rejected"]
+        with tempfile.NamedTemporaryFile(dir=folder, mode="w", encoding="utf-8", delete=False) as tmp:
+            json.dump(state, tmp, indent=2, ensure_ascii=False)
+            tmp.write("\n")
+        os.replace(tmp.name, path)
+        return answer
+    finally:
+        os.close(lock)
+
+
 def read_progress(folder):
     raw = (folder / "run-plan.yaml").read_bytes()
     # Legacy marks number each row in the planner's slice table, excluding any later risk tables.
@@ -242,12 +276,14 @@ if __name__ == "__main__":
             print(json.dumps(plan_next(sys.argv[2:])))
         elif sys.argv[1] == "mark":
             mark(Path(sys.argv[2]), *sys.argv[3:])
+        elif sys.argv[1] == "progress":
+            print(json.dumps(progress(Path(sys.argv[2]), *sys.argv[3:]), ensure_ascii=False))
         else:
             print(json.dumps(resume(Path(sys.argv[2]))))
     except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.CalledProcessError) as error:
         if sys.argv[1] == "next":
             print(f"plan-next: {error}", file=sys.stderr)
             sys.exit(2)
-        if sys.argv[1] == "mark":
+        if sys.argv[1] in ("mark", "progress"):
             sys.exit(f"run-mark: {error}")
         print(json.dumps(dict(resumable=False, next=None, done=[], reason=str(error))))
