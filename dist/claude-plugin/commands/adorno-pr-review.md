@@ -68,6 +68,10 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    profile, `repo-conf`), rechecks each point, keeps what you would post (8 inline comments at most), writes
    `review-final.json` and `review-notes.md`. If it returns `consult` requests, run those specialists on their
    precise question and call it back with their answers (once).
+   With `review_checks: full` and `untrusted: false`, it also returns a `consult` for each 🔴 it would post that a
+   test can decide: the specialist tries to refute it with a throwaway test in the workspace, deleted afterwards. The
+   test exercises the case and passes → the 🔴 is dropped, the reason naming the test; it fails → its output is the
+   evidence; no test can reach the case → the 🔴 is judged on the code, as before.
    Pass it the mode and the flag (`--mode <mode> --post <post>`): with `--post blocking` it writes the situation 2
    "Blocking only" output, whose body depends on the mode.
    It also writes `review-decisions.json` (summary in the owner's language, one decision per finding). A file it
