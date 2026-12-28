@@ -1339,6 +1339,13 @@ def main(argv):
                                     expect(page.locator("#zoom-in")).to_be_focused()))
             return tipped and kept[0], f"tooltip shown: {tipped}; {kept[1]}"
         check("Escape on a control's tooltip hides the tooltip only: the summary kept, the focus where it was (WCAG 1.4.13)", *tip_escaped())
+        page.click("#sidebar-toggle")   # folded above: shown for its search, folded again after
+        page.focus("#search")
+        page.keyboard.press("Escape")
+        check("Escape in the sidebar's search is the field's only: the summary kept, the focus in the search",
+              *retried(lambda: (expect(panel).to_be_visible(), expect(page.locator("#search")).to_be_focused(),
+                                expect(page.locator("#panel-toggle")).to_have_attribute("aria-expanded", "true"))))
+        page.click("#sidebar-toggle")
         head.focus()
         page.keyboard.press("Enter")
         page.wait_for_selector('#panel[data-shows="delegation"]')
