@@ -32,7 +32,8 @@ written, no decision recorded. With a decisions block: see "Decisions block".
    block, the list is exactly the points it names (`--key` for each, so a point seen once is found), no other.
    Without a block, nothing → say so, end. With a block, end only when no point and no valid rule line survive the
    check (report the lines not applied); a block with rule lines only goes on to its rule tags.
-2. **Locate** the profile source above. For each point, read the targeted file. Is the principle already
+2. **Locate** the profile source above. In memory mode, first run `adorno-memory/scripts/memory-sync pull`: on
+   `synced: false`, give the reason once and go on with the local files. For each point, read the targeted file. Is the principle already
    there, partly, or contradicted?
 3. **Propose**, one file at a time: **one diff per target file**, holding every point of that file:
    - each change labelled with its key, what was observed, how many times, with the links;
@@ -44,6 +45,7 @@ written, no decision recorded. With a decisions block: see "Decisions block".
      **reject**. With a decisions block, each point's choice is already filled in (see below).
 
    With a decisions block, every file's diff is shown first, then the one confirmation of "Decisions block".
+   In memory mode, say with the choices that what is accepted is then committed and pushed to the vault.
 4. **Write** only accepted changes to the selected source. In memory mode, first run
    `adorno-memory/scripts/profile-save --check <file>…` on the files to change: on a refusal, write nothing, say why
    and leave the points pending. Include a one-line update to the summary only
@@ -56,7 +58,11 @@ written, no decision recorded. With a decisions block: see "Decisions block".
    `--landed 20-owner` for the summary, including `owner.md`. Report changes file by file.
 6. **Save** (memory mode only, once Apply succeeded) — `adorno-memory/scripts/profile-save <file>…` with the files
    written: it commits them alone in the vault and pushes. The owner's acceptance of the diffs covers it, ask nothing
-   more. `pushed: false`: give the `reason` in one line, the commit stays local and the next save pushes it.
+   more. `pushed: false`: give the `reason` in one line, the commit stays local. The next save pushes it, unless the
+   branches diverged: the owner resolves that.
+
+To resume after a failed Apply or Save, fix the cause and finish steps 5 and 6 on the files already written, without
+`--check`, which would refuse them.
 
 ## Decisions block
 
@@ -115,12 +121,12 @@ no decision is recorded, no `kit install`; the report stays local, as for `--rev
 
 ## `--review`
 
-Replaces steps 1 to 5. With `--all`, `--kind`, `--key` or a decisions block: usage error in one line (`--review`
+Replaces steps 1 to 6. With `--all`, `--kind`, `--key` or a decisions block: usage error in one line (`--review`
 covers everything), end.
 
 1. **Age** — `learn-purge`: deletes the weak signals older than 90 days, lists the stale `later` points (never
    deleted). Its JSON goes into the report: every purged entry in full.
-2. **Locate** the same profile source. `localExists: false` → say so, point to `adorno-setup` (mode
+2. **Locate** the same profile source, with the same `memory-sync pull` in memory mode. `localExists: false` → say so, point to `adorno-setup` (mode
    `profile`), end.
 3. **Reread the whole profile** using the mapping above. In memory mode read only the seven named files
    that exist. In local mode include every Markdown profile reference, voice and summary.

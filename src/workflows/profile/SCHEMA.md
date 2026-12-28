@@ -8,7 +8,7 @@ flowchart TD
   LS["adorno-learn/scripts/learn-list --ready --by-file (or --key K)"]
   EM{"Pending points?"}
   END1["Say so, end"]
-  SRC["adorno-setup/scripts/adorno-source -> personal layer"]
+  SRC["adorno-setup/scripts/adorno-source -> personal layer; memory mode: memory-sync pull"]
   RD["Read target file: profile references, voice.md or 20-owner.md"]
   PR["One diff per target file: every point labelled with key, evidence, count; contradiction with both versions"]
   DB["Decisions block: bad first line refuses it (normal flow); check lines (ends only with no point and no rule line left), report malformed, unknown, doubled; pre-fill choices, rule tags as findings"]

@@ -119,7 +119,7 @@ The lock check precedes the merge. A later Git failure can still leave changes i
 
 `scripts/profile-save FILE…` is for `workflow:profile:learn` only, after the owner accepted the diffs: it commits the
 named files of `profile/`, nothing else, then runs `memory-sync push`. `--check` refuses files that already have
-local changes. It returns `{commit, pushed}`, with a `reason` when the push did not happen.
+local changes. Both refuse a fork workspace and an active run that is a dry run or below L2. It returns `{commit, pushed}`, with a `reason` when the push did not happen.
 
 ## Repository learning
 

@@ -2,6 +2,7 @@
 # Usage: profile-save [--check] FILE...
 # Commits the named profile files, and only them, in the configured vault, then pushes with memory-sync.
 # --check: before writing, refuses files that already carry local changes. Writes nothing.
+# Both refuse a fork workspace and an active run that is a dry run or below L2, as memory-sync does for the push.
 # Exit: 0 done (see .pushed), 2 usage, 3 wrong vault or branch, 4 refused.
 set -euo pipefail
 
@@ -36,9 +37,28 @@ for file in "${files[@]}"; do
   [ ! -L "$vault/$file" ] || fail 4 "$file is a symlink"
 done
 
-changes="$(vault_git status --porcelain --untracked-files=all -- "${files[@]}")"
+if [ "${ADORNO_DRY_RUN:-0}" != 1 ]; then
+  git_dir="$(git rev-parse --absolute-git-dir 2>/dev/null || true)"
+  [ -z "$git_dir" ] || { [ ! -e "$git_dir/adorno-untrusted" ] && [ ! -L "$git_dir/adorno-untrusted" ]; } \
+    || fail 4 "untrusted workspace"
+  if [ -d "$HOME/.adorno/runs/active" ]; then
+    library="$(python3 -IS -c 'from pathlib import Path
+import sys
+print(Path(sys.argv[1]).resolve(strict=True).parents[2] / "adorno-github/scripts/_lib.sh")' "$0" 2>/dev/null)" \
+      && [ -f "$library" ] && [ ! -L "$library" ] || fail 4 "missing installed grant library"
+    # shellcheck source=../../adorno-github/scripts/_lib.sh
+    (. "$library"; trap - EXIT; grant "") \
+      | jq -e '.dry_run == false and (.runs == 0 or (.level | IN("L2","L3")))' >/dev/null \
+      || fail 4 "active run restricts writes"
+  fi
+fi
+
+# status says nothing of an edit hidden by assume-unchanged or skip-worktree.
+hidden="$(vault_git ls-files -v -- "${files[@]}" | sed '/^H /d')"
+[ -z "$hidden" ] || fail 4 "Git is told to ignore changes to: $hidden"
+changes="$(vault_git status --porcelain --ignored --untracked-files=all -- "${files[@]}")"
 if [ "$check" = 1 ]; then
-  [ -z "$changes" ] || fail 4 "local changes already there, commit them first: $changes"
+  [ -z "$changes" ] || fail 4 "local changes already there, save or discard them first: $changes"
   echo '{"clean":true}'
   exit 0
 fi
@@ -57,9 +77,10 @@ if [ -n "$changes" ]; then
   exec 9>>"$HOME/.adorno/runs/repo-note.lock"
   python3 -IS -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null \
     || fail 4 "the vault is in use, try again"
-  vault_git add -- "${files[@]}"
-  if ! vault_git commit -q --only -m "adorno: update profile" -- "${files[@]}" >&2; then
-    vault_git reset -q -- "${files[@]}" || true
+  # 9>&-: a background gc started by the commit must not keep the lock.
+  if ! { vault_git add -- "${files[@]}" \
+      && vault_git commit -q --only -m "adorno: update profile" -- "${files[@]}" 9>&-; } >&2; then
+    vault_git reset -q -- "${files[@]}" >&2 || true
     fail 4 "commit failed, the files are written but not committed"
   fi
   exec 9>&-
