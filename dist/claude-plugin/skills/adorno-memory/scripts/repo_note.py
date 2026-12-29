@@ -518,7 +518,7 @@ def inventory(args, root, repo):
             promotions.append(dict(entry, paths=paths, severity="major"))
         last = fields.get("last")
         if (fields.get("seen") == "1" and last and fields.get("first", last) <= last
-                and max(date.fromisoformat(last), since) < cutoff):
+                and max(date.fromisoformat(max(last, fields.get("verified", last))), since) < cutoff):
             purged.append(entry["id"])
             changes[path] = None
     archive = root / "review-radar-archive.md"

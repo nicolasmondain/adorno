@@ -304,6 +304,9 @@ sed 's/^seen: 1/seen: 2/' "$app/rules/d91.md" >"$app/rules/double.md"
 sed 's/^rule: .*/rule: Held./' "$app/rules/d91.md" | awk 'NR==3 { print "promoted: adorno" } { print }' >"$app/rules/held.md"
 sed '/^last:/d' "$app/rules/d91.md" >"$app/rules/unknown.md"
 sed 's/^last:/date:/' "$app/rules/d91.md" >"$app/rules/date-only.md"
+for name in checked:90 lapsed:91; do
+  awk -v day="$(ago "${name#*:}")" 'NR==5 { print "verified: " day } { print }' "$app/rules/d91.md" >"$app/rules/${name%:*}.md"
+done
 sed "s/^rule: .*/first: $(ago 12)/" "$app/rules/d91.md" | awk 'NR==2 {print "rule: Reversed."} {print}' >"$app/rules/reversed.md"
 echo invalid >"$app/rules/bad.md"
 archive="$app/review-radar-archive.md"
@@ -317,25 +320,25 @@ tip="$(git -C "$vault" rev-parse HEAD)"
 reject 2 "$note" purge example/app --days -5
 "$note" purge example/app --since "$(ago 30)" | jq -e '.purged == []'
 [ "$(git -C "$vault" rev-parse HEAD)" = "$tip" ]
-"$note" list example/app | jq -e '.purge == ["app/rules#d91","app/review-radar-archive#2"]'
-"$note" purge example/app --days 90 | jq -e '.purged == ["app/rules#d91","app/review-radar-archive#2"]'
+"$note" list example/app | jq -e '.purge == ["app/rules#d91","app/rules#lapsed","app/review-radar-archive#2"]'
+"$note" purge example/app --days 90 | jq -e '.purged == ["app/rules#d91","app/rules#lapsed","app/review-radar-archive#2"]'
 [ "$(git -C "$vault" rev-list --count "$tip..HEAD")" = 1 ]
-[ ! -e "$app/rules/d91.md" ]
-for name in d89 d90 double held unknown bad date-only reversed; do
+[ ! -e "$app/rules/d91.md" ] && [ ! -e "$app/rules/lapsed.md" ]
+for name in d89 d90 double held unknown bad date-only reversed checked; do
   git -C "$vault" show "$tip:repos/app/rules/$name.md" | cmp "$app/rules/$name.md" -
 done
 
 echo "repo-note lists the applied rules that lapsed, and the owner renews them without the first-promotion bar"
 for age in 10 120; do
   printf '%s\n' '---' 'rule: Lock the row.' 'seen: 1' "last: $(ago 400)" 'paths: ["src/pay/**"]' 'severity: blocker' \
-    "promoted: adorno ($(ago "$age"))" '---' >"$app/rules/applied-$age.md"
+    "promoted: adorno ($(ago "$age"))" "verified: $(ago 0)" '---' >"$app/rules/applied-$age.md"
 done
 git -C "$vault" add repos
 git -C "$vault" commit -qm applied --only -- repos
 "$note" list example/app | jq -e '
   (.stale_applied | map(select(.id | contains("#applied-")))) as $lapsed
   | ($lapsed | map(.id)) == ["app/rules#applied-120"]
-  and ($lapsed[0] | .paths == ["src/pay/**"] and .severity == "blocker" and .text == "Lock the row." and .last != null)
+  and ($lapsed[0] | .paths == ["src/pay/**"] and .severity == "blocker" and .text == "Lock the row." and .last != null and .verified != null)
   and ([.promotions[].id, .purge[]] | any(contains("#applied-")) | not)'
 "$note" list example/app | jq -e 'any(.stale_applied[]; .id == "app/rules#held" and .severity == "major" and .paths == [])'
 "$note" promote app/rules#applied-120 --paths 'src/pay/**' --severity blocker | jq -e '.changed and .seen == 1'
