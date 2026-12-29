@@ -22,8 +22,6 @@ SKILLS = Path(__file__).resolve().parents[2]
 TODAY = datetime.now(timezone.utc).date().isoformat()
 LEARN = "workflow:repo:learn"
 CANDIDATES = SKILLS / "adorno-learn/scripts"
-# The forms repo_of_url reads (_lib.sh).
-ORIGIN = r"(?:git@github\.com:|ssh://git@github\.com(?::\d+)?/|https?://(?:[^@/]+@)?github\.com/)"
 EVIDENCE = re.compile(r"([^:]+):([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?")
 LINK = re.compile(r"https?://[^\s<>\x00-\x1f\x7f]+")
 INDEXES = {folder: folder + "-index" for folder in ("rules", "decisions", "feedbacks")}
@@ -76,11 +74,13 @@ def active_run(args):
     args.repo = next(repo for repo in run["repos"] if repo.lower() == args.repo.lower())
     if run.get("untrusted") or untrusted(".") or untrusted(run["dir"]):
         return None
-    # A check quotes code read in the current folder: it must be a checkout of this repository.
-    if args.verb == "verify" and not re.fullmatch(ORIGIN + re.escape(args.repo) + r"(?:\.git)?/?",
-                                                  git(".", "config", "--get", "remote.origin.url", check=False), re.I):
-        refuse(f"expected a checkout of {args.repo}", 2)
-    result = subprocess.run([SKILLS / "adorno-github/scripts/run-check", args.repo, "L2"], stdout=subprocess.DEVNULL)
+    run_check = SKILLS / "adorno-github/scripts/run-check"
+    if args.verb == "verify":
+        # A check quotes code read in the current folder: it must be a checkout of this repository.
+        origin = subprocess.run([run_check, "--dir", ".", "L0"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if origin.returncode or json.loads(origin.stdout)["repo"].lower() != args.repo.lower():
+            refuse(f"expected a checkout of {args.repo}", 2)
+    result = subprocess.run([run_check, args.repo, "L2"], stdout=subprocess.DEVNULL)
     if result.returncode:
         sys.exit(result.returncode)
     return run
