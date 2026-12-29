@@ -212,8 +212,6 @@ A conflict is settled at the highest level and reported.
 ```
 
 `rules` is optional. `agent:adorno` cites IDs from `learn-rules`, `agent:review:memory` the recalled repository rules (`<repo>/rules#…`).
-It may add `"verified": [{"rule": "…", "evidence": "path:line"}]`, the stale rules it checked against the current code:
-`review-merge` leaves the list out, `repo-note verify` dates the rules.
 With a run open pass `--run <id>` to `review-merge` and `review-analysis build`. When memory is enabled add
 `--memory <run>/memory-adorno.json` and `--memory-slice agent:review:memory <run>/memory-review-memory.json`.
 Never include old files. Unknown IDs are dropped and reported.
