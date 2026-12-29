@@ -131,6 +131,7 @@ for origin in https://github.com/example/other.git https://example.com/example/a
   reject 2 verify
   grep -q 'expected a checkout of example/app' "$tmp/err"
 done
+grep -q 'not a GitHub remote' "$tmp/err"
 git remote set-url origin https://github.com/example/app.git
 untouched
 

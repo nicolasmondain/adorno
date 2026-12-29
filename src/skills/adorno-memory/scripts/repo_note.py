@@ -77,7 +77,7 @@ def active_run(args):
     run_check = SKILLS / "adorno-github/scripts/run-check"
     if args.verb == "verify":
         # A check quotes code read in the current folder: it must be a checkout of this repository.
-        origin = subprocess.run([run_check, "--dir", ".", "L0"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        origin = subprocess.run([run_check, "--dir", ".", "L0"], stdout=subprocess.PIPE)
         if origin.returncode or json.loads(origin.stdout)["repo"].lower() != args.repo.lower():
             refuse(f"expected a checkout of {args.repo}", 2)
     result = subprocess.run([run_check, args.repo, "L2"], stdout=subprocess.DEVNULL)
