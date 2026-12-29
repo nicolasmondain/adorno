@@ -225,4 +225,5 @@ echo "ok no symlinks followed"
 
 /bin/bash "$ROOT/tests/adorno-memory-sync.sh"
 /bin/bash "$ROOT/tests/adorno-memory-profile.sh"
+/bin/bash "$ROOT/tests/adorno-memory-verify.sh"
 /bin/bash "$ROOT/tests/adorno-memory-note.sh"

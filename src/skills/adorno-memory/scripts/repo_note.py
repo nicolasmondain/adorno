@@ -22,6 +22,7 @@ SKILLS = Path(__file__).resolve().parents[2]
 TODAY = datetime.now(timezone.utc).date().isoformat()
 LEARN = "workflow:repo:learn"
 CANDIDATES = SKILLS / "adorno-learn/scripts"
+EVIDENCE = re.compile(r"([^:]+):([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?")
 LINK = re.compile(r"https?://[^\s<>\x00-\x1f\x7f]+")
 INDEXES = {folder: folder + "-index" for folder in ("rules", "decisions", "feedbacks")}
 RADARS = ("review-radar.md", "review-radar-archive.md")
@@ -65,7 +66,7 @@ def active_run(args):
     if len(selected) != 1:
         refuse("expected one active run for this repo and session, use --run ID when several apply", 5)
     run = selected[0]
-    if args.verb not in ("seen", "propose"):
+    if args.verb not in ("seen", "propose", "verify"):
         if run["workflow"] != LEARN or run["mode"] != "auto":
             refuse("this change requires workflow:repo:learn")
         if len(run["repos"]) != 1:
@@ -157,6 +158,21 @@ def rule_path(root, repo, identifier):
     if path.parent.is_symlink() or not regular(path) or path.stat().st_nlink != 1:
         refuse("missing or unsafe rule")
     return path
+
+
+def readable_rules(root, repo):
+    """(path, fields, entry) of each rule of this repository, links and malformed notes left out."""
+    rules = root / "rules"
+    if rules.is_symlink():
+        refuse("unsafe rules folder")
+    for path in sorted(rules.glob("*.md")):
+        if not regular(path) or path.stat().st_nlink != 1:
+            continue
+        try:
+            fields, entry = note(path, repo, "rules")
+        except ValueError:
+            continue
+        yield path, fields, entry
 
 
 def update(path, fields, text=None):
@@ -499,16 +515,7 @@ def inventory(args, root, repo):
     cutoff = date.fromisoformat(TODAY) - timedelta(days=args.days)
     since = date.fromisoformat(args.since) if args.since else date.min
     promotions, lapsed, purged, changes = [], [], [], {}
-    rules = root / "rules"
-    if rules.is_symlink():
-        refuse("unsafe rules folder")
-    for path in sorted(rules.glob("*.md")):
-        if not regular(path) or path.stat().st_nlink != 1:
-            continue
-        try:
-            fields, entry = note(path, repo, "rules")
-        except ValueError:
-            continue
+    for path, fields, entry in readable_rules(root, repo):
         paths = fields.get("paths", [])
         if "promoted" in fields:
             if entry["status"] == "applied" and entry["stale"]:
@@ -549,10 +556,61 @@ def inventory(args, root, repo):
     return changes, {"id": args.repo, "purged": purged}
 
 
+def checklist(filename):
+    """The `verified` list of a review file, or of a file of checks made by hand."""
+    try:
+        data = json.loads(Path(filename).read_text(encoding="utf-8"))
+    except (ValueError, RecursionError):
+        refuse("expected a UTF-8 JSON file", 2)
+    entries = data.get("verified", []) if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        refuse("expected a JSON object with a verified list", 2)
+    return entries
+
+
+def past_day(value):
+    if date.fromisoformat(value).isoformat() != value or value > TODAY:
+        raise ValueError
+    return value
+
+
+def quotes_code(evidence):
+    """path:line or path:start-end, whose lines exist at HEAD of the current checkout."""
+    match = isinstance(evidence, str) and evidence.isprintable() and EVIDENCE.fullmatch(evidence)
+    # Git reads a leading ./ or ../ from the current folder, not from the root.
+    if not match or {"", ".", ".."}.intersection(match[1].split("/")):
+        return False
+    blob = git(".", "cat-file", "blob", "HEAD:" + match[1], check=False, raw=True)
+    return int(match[2]) <= int(match[3] or match[2]) <= len(blob.splitlines())
+
+
+def verify(args, root, repo):
+    """Date the rules whose evidence exists. A refused entry is reported and blocks no other."""
+    rules = {entry["id"]: (path, fields) for path, fields, entry in readable_rules(root, repo)}
+    changes, verified, skipped, message = {}, [], [], [f"adorno: verify {args.repo}", ""]
+    for check in args.checks:
+        rule, evidence = (check.get("rule"), check.get("evidence")) if isinstance(check, dict) else (None, None)
+        if not isinstance(rule, str) or rule not in rules:
+            skipped.append(dict(rule=rule, reason="unknown rule or malformed note"))
+            continue
+        if not quotes_code(evidence):
+            skipped.append(dict(rule=rule, reason="expected path:line or path:start-end, present at HEAD"))
+            continue
+        message.append(f"{rule} {evidence}")
+        if rule not in verified:
+            verified.append(rule)
+        path, fields = rules[rule]
+        if fields.get("verified", "") < args.date:
+            changes[path] = update(path, dict(verified=args.date), path.read_bytes().decode("utf-8"))
+    return changes, dict(id=args.repo, verified=verified, skipped=skipped, message="\n".join(message))
+
+
 def mutation(args, root):
     repo = args.repo.split("/")[1]
     if args.verb in ("list", "purge"):
         return inventory(args, root, repo)
+    if args.verb == "verify":
+        return verify(args, root, repo)
     if args.verb == "apply":
         return apply(args, root)
     path = rule_path(root, repo, args.id)
@@ -602,6 +660,10 @@ def main():
     proposal.add_argument("--from", dest="author", default="")
     proposal.add_argument("--path", default="")
     proposal.add_argument("--learn-diff", type=int)
+    verification = verbs.add_parser("verify", allow_abbrev=False)
+    verification.add_argument("repo")
+    verification.add_argument("checks", metavar="FILE", type=checklist)
+    verification.add_argument("--date", type=past_day, default=TODAY)
     writer = verbs.add_parser("apply", allow_abbrev=False)
     writer.add_argument("key")
     writer.add_argument("--text")
@@ -663,11 +725,11 @@ def main():
         else:
             branch_check(vault, branch)
             changes, result = mutation(args, root)
+        message = result.pop("message", f"adorno: {args.verb} {result['id']}")
         result["changed"] = bool(changes)
         if changes:
-            message = f"adorno: {args.verb} {result['id']}"
             result["commit"] = commit(vault, branch, changes, message, expected)
-            if args.verb == "seen" and run["workflow"] != LEARN:
+            if args.verb in ("seen", "verify") and run["workflow"] != LEARN:
                 journal = Path(run["journal"])
                 journal.mkdir(mode=0o700, exist_ok=True)
                 receipt = dict(run=run["id"], repo=args.repo, vault=str(vault), branch=branch, commit=result["commit"])

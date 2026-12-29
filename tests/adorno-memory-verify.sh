@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# Called by adorno-memory.test.sh. A synthetic vault and local Git repositories only.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+skills="$root/src/skills"
+note="$skills/adorno-memory/scripts/repo-note"
+ghs="$skills/adorno-github/scripts"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home" ADORNO_JOURNAL=0 GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
+unset ADORNO_DRY_RUN ADORNO_LEVEL CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
+vault="$tmp/vault"
+rules="$vault/repos/app/rules"
+registry="$HOME/.adorno/registry.json"
+checks="$tmp/review-memory.json"
+today="$(date -u +%F)"
+ago() { jq -nr --argjson days "$1" 'now - $days * 86400 | strftime("%Y-%m-%d")'; }
+mkdir -p "$HOME/.adorno" "$tmp/bin" "$rules"
+ln -s "$root/tests/fake-gh" "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH"
+for name in one two three four five six seven eight nine; do
+  printf '%s\n' '---' "rule: Rule $name." 'seen: 1' "last: $(ago 400)" '---' '' "Why $name." >"$rules/$name.md"
+done
+printf -- '---\r\nrule: Rule crlf.\r\nseen: 1\r\n---\r\nWhy.\r\n' >"$rules/crlf.md"
+echo 'No front matter' >"$rules/broken.md"
+git init -q -b memory "$vault"
+git -C "$vault" config user.email fixture@example.com
+git -C "$vault" config user.name Fixture
+git -C "$vault" config core.autocrlf false
+git -C "$vault" add repos
+git -C "$vault" commit -qm base
+git clone -q --bare "$vault" "$tmp/remote.git"
+git -C "$vault" remote add origin "$tmp/remote.git"
+jq -n --arg root "$vault" '{defaults:{max_level:"L3",owner:{memory:$root,memory_branch:"memory"}},
+  repos:{"example/app":{base:"main"}}}' >"$registry"
+git init -q "$tmp/target"
+cd "$tmp/target"
+mkdir src
+printf 'a\nb\nc\n' >src/pay.ts
+git add src
+git -c user.email=t@t -c user.name=t commit -qm code
+echo later >src/new.ts
+
+run=""
+begin() { "$ghs/run-begin" --workflow "workflow:$1" --mode "$2" --level L3 --repo example/app | jq -er .id; }
+entries() {  # "RULE EVIDENCE"…: a review file that hands over these checks
+  jq -n '{agent:"agent:review:memory",verdict:"pass",findings:[],
+    verified:($ARGS.positional | map(split(" ") | {rule:("app/rules#" + .[0]),evidence:.[1]}))}' --args "$@" >"$checks"
+}
+verify() { "$note" ${run:+--run "$run"} verify example/app "$checks" "$@"; }
+tip() { git -C "$vault" rev-parse HEAD; }
+commits() { git -C "$vault" rev-list --count "$before..HEAD"; }
+untouched() { [ "$(tip)" = "$before" ] && [ -z "$(git -C "$vault" status --porcelain)" ]; }
+reject() {
+  local expected="$1" code=0
+  shift
+  "$@" >"$tmp/out" 2>"$tmp/err" || code=$?
+  [ "$code" = "$expected" ] && [ -s "$tmp/err" ] && [ ! -s "$tmp/out" ] || {
+    echo "Expected exit $expected from $*, got $code" >&2
+    cat "$tmp/out" "$tmp/err" >&2
+    exit 1
+  }
+}
+
+echo "verify dates every rule whose evidence exists, in one commit"
+entries 'one src/pay.ts:2' 'one src/pay.ts:1-3' 'two src/pay.ts:3' 'crlf src/pay.ts:1'
+before="$(tip)"
+reject 5 verify
+untouched
+review="$(begin pr:review pending)"
+(cd src && verify) >"$tmp/out"
+jq -e --arg sha "$(tip)" '.changed and .commit == $sha and .skipped == []
+  and .verified == ["app/rules#one","app/rules#two","app/rules#crlf"]' "$tmp/out"
+[ "$(commits)" = 1 ]
+[ "$(git -C "$vault" diff --name-only "$before" | sed 's/.*\///' | tr '\n' ' ')" = 'crlf.md one.md two.md ' ]
+git -C "$vault" diff -U0 "$before" | tr -d '\r' | grep '^[-+][^-+]' >"$tmp/lines"
+[ "$(sort "$tmp/lines" | uniq -c | tr -s ' ')" = " 3 +verified: $today" ]
+[ "$(git -C "$vault" log -1 --format=%s)" = 'adorno: verify example/app' ]
+[ "$(git -C "$vault" log -1 --format=%b)" = 'app/rules#one src/pay.ts:2
+app/rules#one src/pay.ts:1-3
+app/rules#two src/pay.ts:3
+app/rules#crlf src/pay.ts:1' ]
+
+echo "evidence that names no line at HEAD is skipped, the rest is recorded"
+before="$(tip)"
+entries 'three src/pay.ts:3' 'four src/none.ts:1' 'four src/pay.ts:4' 'four src/pay.ts:3-2' 'four src/pay.ts:2-4' \
+  "four $PWD/src/pay.ts:1" 'four src/../src/pay.ts:1' 'four ./src/pay.ts:1' 'four src/pay.ts' 'four src/pay.ts:0' \
+  'four src:1' 'four src/new.ts:1' "four src/pay.ts:$(printf '9%.0s' {1..5000})"
+verify | jq -e '.changed and .verified == ["app/rules#three"] and (.skipped | length) == 12
+  and all(.skipped[]; .rule == "app/rules#four" and (.reason | length) > 0)'
+[ "$(commits)" = 1 ]
+if grep -q '^verified:' "$rules/four.md"; then exit 1; fi
+
+echo "a bad entry is reported, and a list with nothing to accept commits nothing"
+before="$(tip)"
+jq -n '{verified:["text", {rule:"app/rules#four"}, {evidence:"src/pay.ts:1"}, {rule:7,evidence:"src/pay.ts:1"},
+  {rule:"app/rules#gone",evidence:"src/pay.ts:1"}, {rule:"other/rules#four",evidence:"src/pay.ts:1"},
+  {rule:"app/rules#../four",evidence:"src/pay.ts:1"}, {rule:"app/rules#broken",evidence:"src/pay.ts:1"}]}' >"$checks"
+printf '%s' "$(sed 's/"text"/{"rule":"app\/rules#four","evidence":"\\ud800:1"}/' "$checks")" >"$tmp/surrogate"
+verify | jq -e '.changed == false and .verified == [] and (.skipped | length) == 8 and (has("commit") | not)'
+"$note" verify example/app "$tmp/surrogate" | jq -e '.changed == false and (.skipped | length) == 8'
+for content in '{}' '{"verified":[]}' '{"agent":"agent:review:memory","failed":"timeout"}'; do
+  printf '%s' "$content" >"$checks"
+  verify | jq -e '.changed == false and .verified == [] and .skipped == []'
+done
+for content in '[]' '{"verified":{}}' '{"verified":null}' 'text' ''; do
+  printf '%s' "$content" >"$checks"
+  reject 2 verify
+done
+untouched
+
+echo "a replay changes nothing, and --date never moves a date back"
+entries 'one src/pay.ts:2'
+verify | jq -e '.changed == false and .verified == ["app/rules#one"]'
+entries 'four src/pay.ts:1'
+untouched
+verify --date "$(ago 5)" | jq -e '.changed'
+grep -qx "verified: $(ago 5)" "$rules/four.md"
+verify --date "$(ago 9)" | jq -e '.changed == false'
+verify | jq -e '.changed'
+[ "$(grep '^verified:' "$rules/four.md")" = "verified: $today" ]
+[ "$(commits)" = 2 ]
+for day in "$(ago -2)" 20260101 soon; do reject 2 verify --date "$day"; done
+
+echo "verify has the rights of seen, and the owner's verbs keep theirs"
+before="$(tip)"
+entries 'five src/pay.ts:1'
+echo '{"rules":["one"]}' >"$tmp/manifest"
+reject 4 "$note" purge example/app
+reject 4 "$note" migrate example/app --manifest "$tmp/manifest" --apply "$(printf '0%.0s' {1..64})"
+reject 5 "$note" promote app/rules#one --paths 'src/**' --force
+reject 5 "$note" demote app/rules#one
+reject 5 "$note" drop app/rules#one
+reject 5 "$note" apply some-key
+ADORNO_DRY_RUN=1 verify | jq -e '.changed == false and .reason'
+touch .git/adorno-untrusted
+verify | jq -e '.changed == false and .reason'
+rm .git/adorno-untrusted
+cp "$registry" "$tmp/registry"
+jq '.repos["example/app"].max_level="L1"' "$tmp/registry" >"$registry"
+reject 5 verify
+cp "$tmp/registry" "$registry"
+report="$(begin repo:audit report)"
+verify | jq -e '.changed == false and .reason'
+"$ghs/run-end" "$report" "done" >/dev/null
+git -C "$vault" switch -qc elsewhere
+reject 3 verify
+git -C "$vault" switch -q memory
+untouched
+echo edit >>"$rules/five.md"
+reject 4 verify
+grep -qx edit "$rules/five.md"
+git -C "$vault" restore repos/app/rules/five.md
+untouched
+
+echo "run-end pushes the dates once, and only when a call recorded some"
+GIT_TRACE="$tmp/trace" "$ghs/run-end" "$review" "done" | jq -e '.memory.pushed'
+[ "$(grep -c 'built-in: git push ' "$tmp/trace")" = 1 ]
+[ "$(git -C "$tmp/remote.git" rev-parse memory)" = "$(tip)" ]
+review="$(begin pr:review pending)"
+entries 'one src/pay.ts:2'
+verify | jq -e '.changed == false'
+"$ghs/run-end" "$review" "done" | jq -e 'has("memory") | not'
+learn="$(begin repo:learn auto)"
+entries 'six src/pay.ts:1'
+verify --date "$(ago 1)" | jq -e '.changed'
+"$ghs/run-end" "$learn" "done" | jq -e 'has("memory") | not'
+[ "$(git -C "$tmp/remote.git" rev-parse memory)" != "$(tip)" ]
+
+echo "two runs at once lose nothing"
+first="$(begin pr:review pending)"
+second="$(begin pr:watch auto)"
+both() {  # FILE FILE: one call in each run, started together
+  local a b
+  before="$(tip)"
+  "$note" --run "$first" verify example/app "$1" >"$tmp/a" & a=$!
+  "$note" --run "$second" verify example/app "$2" >"$tmp/b" & b=$!
+  wait "$a"
+  wait "$b"
+  [ -z "$(git -C "$vault" status --porcelain)" ]
+}
+entries 'seven src/pay.ts:1'
+cp "$checks" "$tmp/seven"
+entries 'eight src/pay.ts:2'
+both "$tmp/seven" "$checks"
+[ "$(commits)" = 2 ]
+grep -qx "verified: $today" "$rules/seven.md"
+grep -qx "verified: $today" "$rules/eight.md"
+entries 'nine src/pay.ts:3'
+both "$checks" "$checks"
+[ "$(commits)" = 1 ]
+jq -se '[.[].changed] | sort == [false,true]' "$tmp/a" "$tmp/b"
+"$ghs/run-end" "$first" "done" >/dev/null
+entries 'five src/pay.ts:1'
+before="$(tip)"
+run="$first"
+reject 5 verify
+untouched
+"$ghs/run-end" "$second" "done" >/dev/null
+echo "ok verify records the checks of a review"
