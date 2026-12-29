@@ -2,11 +2,13 @@
 // files an agent wrote, its `story`). A minimap of the phases with the guard's refusals, then one section per phase
 // with its time range and its key moments as timestamped lines, a review round and a guard refusal as cards, at most
 // MAX_LINES of them, the rest told by one "+ N more" line that opens Lanes on the phase (spec criteria 12, 13);
-// beside them, the run's outcome, where its time went and the rules it cited, each left out when the journal does
+// above them, the run's outcome, where its time went and the rules it cited, each left out when the journal does
 // not hold it (spec A15). A section draws MAX_LINES + 1 lines at most: a long run never draws one line per event.
+// All of it under one "Worked for <duration>" line, open, that folds it; the run's cost at its right when it has one.
 
 import { el } from "./dom.js";
-import { factsLabel, formatClock, formatTokens, uOf } from "./model.js";
+import { icon } from "./icons.js";
+import { factsLabel, formatClock, formatDuration, formatTokens, formatUsd, uOf } from "./model.js";
 import { field } from "./ui.js";
 
 const MAX_LINES = 10; // lines a section shows before its "+ N more"
@@ -36,7 +38,7 @@ function sectionsOf(run) {
   return sections.sort((a, b) => a.start - b.start);
 }
 
-// The column beside the story: Outcome (the PR, the findings decided and left, the tokens), "Where the time went",
+// The boxes above the phases: Outcome (the PR, the findings decided and left, the tokens), "Where the time went",
 // "Rules cited" (each a link to the rule in the memory view). A part the story does not hold is left out.
 function side(story) {
   const { pr, findings = {}, tokens } = story.outcome || {};
@@ -48,7 +50,7 @@ function side(story) {
     findings.left ? field("findings left", facts(findings.left)) : null,
     field("tokens", formatTokens(tokens)),
   ].filter(Boolean).map((pair) => el("div", {}, ...pair));
-  const box = (cls, title, ...body) => el("section", { class: `card story-box ${cls}` }, el("h3", { text: title }), ...body);
+  const box = (cls, title, ...body) => el("section", { class: `card story-box ${cls}` }, el("h2", { text: title }), ...body);
   const parts = [
     outcome.length ? box("outcome", "Outcome", el("dl", {}, ...outcome)) : null,
     story.time_share ? box("time-share", "Where the time went", el("ol", {}, ...story.time_share.map((s) => {
@@ -63,11 +65,13 @@ function side(story) {
   return parts.length ? el("aside", { class: "story-side", "aria-label": "The run at a glance" }, ...parts) : null;
 }
 
+const VERDICT = { pass: "badge-success", fix: "badge-warning", block: "badge-error" };   // a verdict's Badge (viewer.css)
+
 // A review round: when, its fix round, its verdict when one was recorded, its findings by severity.
 const reviewCard = (r) => el("li", { class: "review-card" },
   el("time", { text: formatClock(r.t) }),
   el("span", { class: "who", text: r.round ? `Review, round ${r.round}` : "Review" }),
-  el("span", { class: "what" }, r.verdict ? el("span", { class: "badge verdict", text: r.verdict }) : null,
+  el("span", { class: "what" }, r.verdict ? el("span", { class: `badge verdict ${VERDICT[r.verdict] || ""}`, text: r.verdict }) : null,
     el("span", { class: "found", text: factsLabel({ findings: r.findings }) || "no finding" })));
 
 // onFile(path, line): a file an agent wrote, to show as text in its line; onMoment(i): event i, shown in Lanes;
@@ -98,13 +102,16 @@ export function renderStory(root, run, onFile, onMoment, onSelect, onPhase) {
 
   const lists = sections.map((section) => {
     const s = section.step;
-    const head = el("h3", { tabindex: "-1" }, el("span", { text: s ? s.name || `step ${s.index}` : run.steps.length ? "Outside the phases" : "The run" }),
+    const head = el("h2", { tabindex: "-1" }, el("span", { text: s ? s.name || `step ${s.index}` : run.steps.length ? "Outside the phases" : "The run" }),
       " ", s ? range(s.start, s.end) : range(section.events[0].t, section.events[section.events.length - 1].t));
     if (s) heads.set(s.index, head);
     return { section, list: el("ol", { class: "story-lines" }), head };
   });
-  root.replaceChildren(...[side(run.story || {}), el("div", { class: "story-main" }, ...[run.steps.length ? minimap : null,
-    ...lists.map(({ list, head }) => el("section", { class: "story-phase" }, head, list))].filter(Boolean))].filter(Boolean));
+  const cost = run.usd === null || run.usd === undefined ? null : el("span", { class: "worked-cost", text: formatUsd(run.usd) });
+  root.replaceChildren(el("details", { class: "worked", open: true },
+    el("summary", {}, `Worked for ${formatDuration(run.duration_ms)}`, icon("chevron-right", 12), cost),
+    ...[side(run.story || {}), el("div", { class: "story-main" }, ...[run.steps.length ? minimap : null,
+      ...lists.map(({ list, head }) => el("section", { class: "story-phase" }, head, list))].filter(Boolean))].filter(Boolean)));
 
   // each review round goes before the first event at or after its time
   const cards = new Map();

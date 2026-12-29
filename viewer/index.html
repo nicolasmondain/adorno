@@ -4,39 +4,103 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>adorno — run journal</title>
-  <link rel="icon" href="data:,"><!-- no icon: keeps the browser from asking for /favicon.ico -->
+  <link rel="icon" href="data:,">
   <script src="theme.js"></script>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="viewer.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="top">
-    <h1><a href="#" id="home">adorno</a> <span>journal</span></h1>
-    <nav aria-label="Views"><a href="#" id="to-runs" class="chip">Runs</a> <a href="#memory" id="to-memory" class="chip">Memory</a> <a href="#skills" id="to-skills" class="chip">Skills</a></nav>
-    <div class="search" role="search">
-      <svg class="search-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-        <circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 14 14"></path>
-      </svg>
-      <input type="search" id="search" autocomplete="off" placeholder="Find a run, a PR, an agent, a repo…"
-        aria-label="Find a run, a PR, an agent, a repo" aria-keyshortcuts="Control+K Meta+K">
-      <kbd aria-hidden="true">⌘K</kbd>
-    </div>
-    <nav id="crumbs" aria-label="Breadcrumb" hidden><a href="#" id="crumb-runs">Runs</a> / <span id="crumb-run"></span></nav>
-    <p id="status" role="status"></p>
-    <div id="run-tools" role="toolbar" aria-label="Run" hidden>
-      <button id="choose" aria-expanded="false" aria-controls="picker">Compare…</button>
-      <button id="uncompare" hidden>stop comparing</button>
-      <button id="help-open" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
-    </div>
-    <p id="running" hidden></p>
-    <button id="theme" type="button" aria-pressed="false">Light theme</button>
+  <!-- below 720 px only: the top bar (the menu opening the sidebar, the wordmark, the view's title, the search) -->
+  <header class="mobile-bar">
+    <button id="menu-open" type="button" class="btn btn-ghost touch" aria-label="Menu" aria-expanded="false" aria-controls="sidebar" data-icon="menu"></button>
+    <a href="#" class="wordmark">adorno</a>
+    <span id="bar-title" class="bar-title"></span>
+    <button id="search-open" type="button" class="btn btn-ghost touch" aria-label="Find a run" aria-controls="sidebar" data-icon="search"></button>
   </header>
+  <div class="app">
+  <div class="side-frame">
+    <!-- the page's banner beside the rail; below 720 px the top bar's -->
+    <header class="window-bar">
+      <a href="#" id="home" class="wordmark">adorno</a>
+      <button id="sidebar-toggle" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Sidebar" aria-expanded="true"
+        aria-controls="sidebar" data-tip="Hide the sidebar" data-icon="panel-left"></button>
+      <button id="go-back" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Back" data-tip="Back" data-icon="chevron-left"></button>
+      <button id="go-forward" type="button" class="btn btn-ghost btn-icon-sm" aria-label="Forward" data-tip="Forward" data-icon="chevron-right"></button>
+    </header>
+    <nav class="app-rail" aria-label="Views and theme">
+      <a href="#" id="to-runs" class="app-rail-item" aria-label="Runs" data-tip="Runs" data-icon="history"><span class="app-rail-dot" hidden></span></a>
+      <a href="#memory" id="to-memory" class="app-rail-item" aria-label="Memory" data-tip="Memory" data-icon="library"></a>
+      <a href="#skills" id="to-skills" class="app-rail-item" aria-label="Skills" data-tip="Skills" data-icon="package"></a>
+      <button id="rail-compare" type="button" class="app-rail-item" aria-label="Compare" aria-disabled="true" data-tip="Compare (open a run first)"
+        aria-expanded="false" aria-controls="picker" data-icon="git-compare"></button>
+      <div class="theme-picker">
+        <button id="theme-button" type="button" class="app-rail-item" aria-label="Theme" aria-haspopup="menu" aria-expanded="false"
+          aria-controls="theme-menu" data-tip="Theme"></button>
+        <div id="theme-menu" class="menu" role="menu" aria-label="Theme" hidden>
+          <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-choice="system" data-icon="monitor">System</button>
+          <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-choice="light" data-icon="sun">Light</button>
+          <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" data-choice="dark" data-icon="moon">Dark</button>
+        </div>
+      </div>
+    </nav>
+    <aside id="sidebar" class="sidebar" aria-labelledby="side-title">
+      <h2 id="side-title" class="side-head">Runs</h2>
+      <div id="side-for-runs" class="side-part">
+        <div class="search" role="search" data-icon="search">
+          <input type="search" id="search" class="input" autocomplete="off" placeholder="Find a run…"
+            aria-label="Find a run, a PR, an agent, a repo" aria-keyshortcuts="Control+K Meta+K">
+          <kbd aria-hidden="true">⌘K</kbd>
+        </div>
+        <div class="side-duo" role="group" aria-label="Show">
+          <button type="button" id="side-all" aria-pressed="true" data-icon="chart-gantt">Overview</button>
+          <button type="button" id="side-needs" aria-pressed="false" data-icon="circle-alert">Needs you · <span id="side-needs-n">0</span></button>
+        </div>
+        <div id="side-runs" class="side-list"></div>
+        <p id="side-usage" class="side-foot" hidden>
+          <span class="side-usage-name" data-icon="dollar-sign">Usage</span>
+          <span id="side-bars" class="side-bars" aria-hidden="true"></span>
+          <span id="side-spent" class="side-spent"></span>
+        </p>
+      </div>
+      <div id="side-for-memory" class="side-part" hidden></div>
+      <!-- below 720 px only: the views the bottom tabs leave out, at the drawer's foot -->
+      <nav class="side-views" aria-label="More views">
+        <a href="#skills" id="side-skills" class="side-view" data-for="to-skills" data-icon="package">Skills</a>
+      </nav>
+    </aside>
+  </div>
 
+  <div class="app-main">
+  <!-- the view's title bar and its tabs, one region: the banner is the window bar's (or the top bar's) -->
+  <section class="title-bar" aria-label="Title bar">
+  <header class="top">
+    <nav id="crumbs" aria-label="Breadcrumb"></nav>
+    <div id="run-tools" role="toolbar" aria-label="Run" hidden>
+      <button id="choose" class="btn btn-ghost btn-sm" aria-expanded="false" aria-controls="picker" data-icon="git-compare">Compare…</button>
+      <button id="uncompare" class="btn btn-ghost btn-sm" data-icon="x" hidden>stop comparing</button>
+      <button id="help-open" class="btn btn-ghost btn-icon-sm" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts (?)" data-icon="circle-help"></button>
+      <button id="panel-toggle" class="btn btn-ghost btn-icon-sm" type="button" aria-label="Inspector" aria-expanded="false"
+        aria-controls="panel" data-tip="Show or hide the inspector" data-icon="panel-right"></button>
+    </div>
+  </header>
+  <div id="tab-strip" class="tab-strip" role="tablist" aria-label="Mode" hidden>
+    <button id="tab-story" type="button" role="tab" aria-selected="true" aria-controls="story" data-icon="book-open">Story</button>
+    <button id="tab-lanes" type="button" role="tab" aria-selected="false" aria-controls="diagrams" tabindex="-1" data-icon="chart-gantt">Lanes</button>
+    <button id="tab-log" type="button" role="tab" aria-selected="false" aria-controls="log" tabindex="-1" data-icon="terminal">Raw log</button>
+  </div>
+  <div id="memory-tabs" class="tab-strip" role="tablist" aria-label="Memory" hidden>
+    <button id="tab-inbox" type="button" role="tab" aria-selected="true" data-icon="circle-alert">Inbox</button>
+    <button id="tab-rules" type="button" role="tab" aria-selected="false" tabindex="-1" data-icon="library">Rule health</button>
+  </div>
+  </section>
+
+  <div class="app-body">
   <main>
+    <h1 class="sr">adorno — run journal</h1>
     <section id="runs" aria-label="Runs" hidden></section>
 
-    <section id="picker" aria-label="Compare with" hidden></section>
+    <section id="picker" class="card" aria-labelledby="picker-title" hidden></section>
 
     <section id="memory" aria-label="Memory" hidden></section>
 
@@ -45,16 +109,11 @@
     <section id="stage" aria-label="Replay" data-state="paused" hidden>
       <header id="summary" class="summary"></header>
       <div class="modes">
-        <div class="tabs" role="tablist" aria-label="Mode">
-          <button id="tab-story" role="tab" aria-selected="true" aria-controls="story">Story</button>
-          <button id="tab-lanes" role="tab" aria-selected="false" aria-controls="diagrams" tabindex="-1">Lanes</button>
-          <button id="tab-log" role="tab" aria-selected="false" aria-controls="log" tabindex="-1">Raw log</button>
-        </div>
         <div class="bar" role="toolbar" aria-label="View">
-          <button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button>
-          <button id="zoom-fit" title="Fit the whole run (0)">fit</button>
-          <button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
-          <button id="reload" title="Read the run again (R)">reload</button>
+          <button id="zoom-out" class="btn btn-outline btn-icon-xs" aria-label="Zoom out" data-tip="Zoom out (−)" data-icon="minus"></button>
+          <button id="zoom-fit" class="btn btn-outline btn-xs" data-tip="Fit the whole run (0)">fit</button>
+          <button id="zoom-in" class="btn btn-outline btn-icon-xs" aria-label="Zoom in" data-tip="Zoom in (+)" data-icon="plus"></button>
+          <button id="reload" class="btn btn-outline btn-xs" data-tip="Read the run again (R)">reload</button>
         </div>
       </div>
       <p id="note" class="note"></p>
@@ -63,12 +122,11 @@
         <div id="story" role="tabpanel" aria-labelledby="tab-story"></div>
         <div id="diagrams" role="tabpanel" aria-labelledby="tab-lanes"></div>
         <div id="log" role="tabpanel" aria-labelledby="tab-log" hidden></div>
-        <aside id="panel" aria-label="Inspector" hidden></aside>
       </div>
       <div id="playback" class="bar playback" role="toolbar" aria-label="Playback">
-        <button id="back" aria-label="Previous event" title="Previous event (←)">◂</button>
-        <button id="play" title="Play or pause (Space)">Play</button>
-        <button id="forward" aria-label="Next event" title="Next event (→)">▸</button>
+        <button id="back" class="btn btn-outline btn-icon-sm" aria-label="Previous event" data-tip="Previous event (←)" data-icon="chevron-left"></button>
+        <button id="play" class="btn btn-sm" data-tip="Play or pause (Space)">Play</button>
+        <button id="forward" class="btn btn-outline btn-icon-sm" aria-label="Next event" data-tip="Next event (→)" data-icon="chevron-right"></button>
         <label>speed
           <select id="speed"></select>
         </label>
@@ -87,11 +145,30 @@
       <p id="live" class="sr" aria-live="polite"></p>
     </section>
   </main>
+  <aside id="panel" aria-label="Inspector" hidden><div id="panel-in" class="panel-in"></div></aside>
+  </div>
+
+  <footer id="statusbar" class="status-bar">
+    <p id="status" role="status"></p>
+    <span id="status-where" class="status-where"></span>
+    <p id="running" hidden></p>
+    <span id="status-what" class="status-what"></span>
+  </footer>
+  </div>
+  </div>
+  <div id="scrim" class="scrim" hidden></div>
+  <!-- below 720 px only: the bottom tabs, in place of the rail -->
+  <nav class="mobile-tabs" aria-label="Views">
+    <a href="#" id="mob-runs" class="mobile-tab" data-for="to-runs" data-icon="history">Runs</a>
+    <button id="mob-needs" type="button" class="mobile-tab" data-icon="circle-alert">Needs you<span class="app-rail-dot" hidden></span></button>
+    <a href="#memory" id="mob-memory" class="mobile-tab" data-for="to-memory" data-icon="library">Memory</a>
+    <button id="mob-theme" type="button" class="mobile-tab" aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu">Theme</button>
+  </nav>
 
   <dialog id="help" aria-label="Keyboard shortcuts">
     <h2>Keyboard</h2>
     <dl id="keys"></dl>
-    <button id="help-close">close</button>
+    <button id="help-close" class="btn btn-secondary btn-sm">close</button>
   </dialog>
 </body>
 </html>
