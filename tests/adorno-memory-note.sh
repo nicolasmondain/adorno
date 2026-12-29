@@ -307,6 +307,7 @@ sed 's/^last:/date:/' "$app/rules/d91.md" >"$app/rules/date-only.md"
 for name in checked:90 lapsed:91; do
   awk -v day="$(ago "${name#*:}")" 'NR==5 { print "verified: " day } { print }' "$app/rules/d91.md" >"$app/rules/${name%:*}.md"
 done
+awk -v day="$(ago 200)" 'NR==5 { print "verified: " day } { print }' "$app/rules/d89.md" >"$app/rules/resighted.md"
 sed "s/^rule: .*/first: $(ago 12)/" "$app/rules/d91.md" | awk 'NR==2 {print "rule: Reversed."} {print}' >"$app/rules/reversed.md"
 echo invalid >"$app/rules/bad.md"
 archive="$app/review-radar-archive.md"
@@ -323,8 +324,9 @@ reject 2 "$note" purge example/app --days -5
 "$note" list example/app | jq -e '.purge == ["app/rules#d91","app/rules#lapsed","app/review-radar-archive#2"]'
 "$note" purge example/app --days 90 | jq -e '.purged == ["app/rules#d91","app/rules#lapsed","app/review-radar-archive#2"]'
 [ "$(git -C "$vault" rev-list --count "$tip..HEAD")" = 1 ]
-[ ! -e "$app/rules/d91.md" ] && [ ! -e "$app/rules/lapsed.md" ]
-for name in d89 d90 double held unknown bad date-only reversed checked; do
+[ ! -e "$app/rules/d91.md" ]
+[ ! -e "$app/rules/lapsed.md" ]
+for name in d89 d90 double held unknown bad date-only reversed checked resighted; do
   git -C "$vault" show "$tip:repos/app/rules/$name.md" | cmp "$app/rules/$name.md" -
 done
 

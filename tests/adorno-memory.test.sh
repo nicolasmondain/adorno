@@ -168,10 +168,11 @@ rule lapsed 2 "$(ago 400)" check "verified: $(ago 91)"
 rule mandatory 2 "$(ago 400)" check "promoted: adorno ($(ago 120))" "verified: $today"
 rule undated-promotion 2 "$(ago 400)" check 'promoted: adorno' "verified: $today"
 rule malformed 2 "$(ago 400)" check 'verified: 20260101'
+rule resighted 2 "$(ago 10)" check "verified: $(ago 200)"
 printf '%s\n' '---' 'rule: unseen.' 'tags: [check]' 'seen: 2' "verified: $today" '---' >"$rank/rules/unseen.md"
 "$S/repo-recall" example/rank --tags check | jq -e --arg day "$(ago 90)" '
   ([.applied[],.confirmed[]] | map({(.id|sub(".*#";"")):.stale}) | add)
-  == {checked:false,lapsed:true,mandatory:true,"undated-promotion":true,unseen:false}
+  == {checked:false,lapsed:true,mandatory:true,"undated-promotion":true,unseen:false,resighted:false}
   and .bad_notes == 1 and any(.confirmed[]; .id == "rank/rules#checked" and .verified == $day)'
 "$S/repo-recall" example/rank --tags age | jq -e 'all(.applied[],.confirmed[]; has("verified")|not)'
 
