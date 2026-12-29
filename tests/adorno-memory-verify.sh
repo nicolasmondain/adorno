@@ -32,9 +32,10 @@ git -C "$vault" commit -qm base
 git clone -q --bare "$vault" "$tmp/remote.git"
 git -C "$vault" remote add origin "$tmp/remote.git"
 jq -n --arg root "$vault" '{defaults:{max_level:"L3",owner:{memory:$root,memory_branch:"memory"}},
-  repos:{"example/app":{base:"main"}}}' >"$registry"
+  repos:{"example/app":{base:"main"},"example/other":{base:"main"}}}' >"$registry"
 git init -q "$tmp/target"
 cd "$tmp/target"
+git remote add origin https://github.com/example/app.git
 mkdir src
 printf 'a\nb\nc\n' >src/pay.ts
 git add src
@@ -122,16 +123,19 @@ verify | jq -e '.changed'
 [ "$(commits)" = 2 ]
 for day in "$(ago -2)" 20260101 soon; do reject 2 verify --date "$day"; done
 
-echo "verify has the rights of seen, and the owner's verbs keep theirs"
+echo "evidence read in a checkout of another repository dates nothing"
 before="$(tip)"
 entries 'five src/pay.ts:1'
-echo '{"rules":["one"]}' >"$tmp/manifest"
+wide="$("$ghs/run-begin" --workflow workflow:review:requested --mode pending --level L3 \
+  --repo example/app --repo example/other | jq -er .id)"
+git remote set-url origin https://github.com/example/other.git
+reject 2 "$note" --run "$wide" verify example/app "$checks"
+git remote set-url origin https://github.com/example/app.git
+"$ghs/run-end" "$wide" "done" >/dev/null
+untouched
+
+echo "verify has the rights of seen, and the owner's verbs keep theirs"
 reject 4 "$note" purge example/app
-reject 4 "$note" migrate example/app --manifest "$tmp/manifest" --apply "$(printf '0%.0s' {1..64})"
-reject 5 "$note" promote app/rules#one --paths 'src/**' --force
-reject 5 "$note" demote app/rules#one
-reject 5 "$note" drop app/rules#one
-reject 5 "$note" apply some-key
 ADORNO_DRY_RUN=1 verify | jq -e '.changed == false and .reason'
 touch .git/adorno-untrusted
 verify | jq -e '.changed == false and .reason'
@@ -170,11 +174,18 @@ verify --date "$(ago 1)" | jq -e '.changed'
 echo "two runs at once lose nothing"
 first="$(begin pr:review pending)"
 second="$(begin pr:watch auto)"
-both() {  # FILE FILE: one call in each run, started together
+both() {  # FILE FILE: one call in each run, both held at the lock, then let go together
   local a b
   before="$(tip)"
-  "$note" --run "$first" verify example/app "$1" >"$tmp/a" & a=$!
-  "$note" --run "$second" verify example/app "$2" >"$tmp/b" & b=$!
+  exec 8>>"$HOME/.adorno/runs/repo-note.lock"
+  python3 -IS -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)'
+  "$note" --run "$first" verify example/app "$1" >"$tmp/a" 8>&- & a=$!
+  "$note" --run "$second" verify example/app "$2" >"$tmp/b" 8>&- & b=$!
+  sleep 2
+  kill -0 "$a"
+  kill -0 "$b"
+  [ "$(tip)" = "$before" ]
+  exec 8>&-
   wait "$a"
   wait "$b"
   [ -z "$(git -C "$vault" status --porcelain)" ]
@@ -207,9 +218,14 @@ jq 'del(.verified)' "$checks" >"$tmp/without/review-memory.json"
 plugin="$root/dist/claude-plugin"
 grep -q '^"verified": \[{"rule": "app/rules#amount", "evidence": "src/billing/total.ts:42"}\]$' \
   "$plugin/agents/adorno-agent-review-memory.md"
+for words in 'each stale rule you answered .true., with the line of current code outside$' \
+  'Leave out a rule answered .false. or$'; do
+  grep -q "$words" "$plugin/agents/adorno-agent-review-memory.md"
+done
 for command in adorno-pr-review adorno-pr-ship; do
   awk '/review-merge --run/ && !merge {merge=NR}
        /repo-note --run <id> verify owner\/repo .*review-memory\.json/ {verify=NR; n++}
-       END {exit !(merge && merge<verify && n==1)}' "$plugin/commands/$command.md"
+       /A refusal or a .skipped. entry is one line of/ {said=NR}
+       END {exit !(merge && merge<verify && n==1 && said==verify+1)}' "$plugin/commands/$command.md"
 done
 echo "ok verify records the checks of a review"

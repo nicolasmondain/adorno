@@ -74,9 +74,13 @@ def active_run(args):
     args.repo = next(repo for repo in run["repos"] if repo.lower() == args.repo.lower())
     if run.get("untrusted") or untrusted(".") or untrusted(run["dir"]):
         return None
-    result = subprocess.run([SKILLS / "adorno-github/scripts/run-check", args.repo, "L2"], stdout=subprocess.DEVNULL)
+    # A check quotes code read in the current folder: it must be a checkout of this repository.
+    where = ["--dir", "."] if args.verb == "verify" else [args.repo]
+    result = subprocess.run([SKILLS / "adorno-github/scripts/run-check", *where, "L2"], stdout=subprocess.PIPE)
     if result.returncode:
         sys.exit(result.returncode)
+    if json.loads(result.stdout)["repo"].lower() != args.repo.lower():
+        refuse(f"expected a checkout of {args.repo}", 2)
     return run
 
 
@@ -558,10 +562,7 @@ def inventory(args, root, repo):
 
 def checklist(filename):
     """The `verified` list of a review file, or of a file of checks made by hand."""
-    try:
-        data = json.loads(Path(filename).read_text(encoding="utf-8"))
-    except (ValueError, RecursionError):
-        refuse("expected a UTF-8 JSON file", 2)
+    data = json.loads(Path(filename).read_text(encoding="utf-8"))  # argparse turns a ValueError into exit 2.
     entries = data.get("verified", []) if isinstance(data, dict) else None
     if not isinstance(entries, list):
         refuse("expected a JSON object with a verified list", 2)
@@ -599,7 +600,8 @@ def verify(args, root, repo):
         message.append(f"{rule} {evidence}")
         if rule not in verified:
             verified.append(rule)
-        path, fields = rules[rule]
+    # Read the notes last: the owner may commit an edit while the evidence is checked.
+    for path, fields in map(rules.get, verified):
         if fields.get("verified", "") < args.date:
             changes[path] = update(path, dict(verified=args.date), path.read_bytes().decode("utf-8"))
     return changes, dict(id=args.repo, verified=verified, skipped=skipped, message="\n".join(message))

@@ -133,10 +133,10 @@ never record sightings or checks. The writer commits only clean target files on 
 - `repo-note seen example/app app/rules#amount --evidence https://example.org/1` adds one dated occurrence
   for a new link. Use only a verified recurrence. Reading or citing a note alone does not count.
 - `repo-note verify example/app FILE [--date YYYY-MM-DD]` dates, in one commit, the rules of the `verified` list of FILE:
-  `[{"rule": "app/rules#amount", "evidence": "src/billing/total.ts:42"}]`. Run it from the checkout that was read: the
-  evidence is a `path:line` or `path:start-end` whose lines exist at `HEAD`. It returns the dated IDs in `verified` and
-  the refused entries in `skipped`, each with a reason. Reviews call it on the file of `agent:review:memory`. A date
-  needs no approval: it neither promotes nor deletes a rule.
+  `[{"rule": "app/rules#amount", "evidence": "src/billing/total.ts:42"}]`. Run it in the checkout of `example/app` that
+  was read: the evidence is a `path:line` or `path:start-end` whose lines exist at `HEAD`. It returns the dated IDs in
+  `verified` and the refused entries in `skipped`, each with a reason. Reviews call it on the file of
+  `agent:review:memory`. A date needs no approval: it neither promotes nor deletes a rule.
 - `repo-note propose rule example/app --text "Keep amounts in cents." --tags billing,money --evidence https://example.org/2 --path src/billing`
   queues a candidate. Other kinds are `decision`, `feedback` (optional `--from USER`) and `radar`.
   Reuse identical text to add distinct evidence. Only the local candidate store changes.
