@@ -90,7 +90,7 @@ def front_matter(path):
             fields[key] = scalar(raw)
     if any(not all(fields.get(k, [])) for k in LIST_FIELDS):
         raise ValueError("empty list item")
-    for key in ("date", "first", "last"):
+    for key in ("date", "first", "last", "verified"):
         if key in fields and date.fromisoformat(fields[key]).isoformat() != fields[key]:
             raise ValueError(f"{key} must use YYYY-MM-DD")
     return fields, "\n".join(lines[end + 1:]).strip()
@@ -120,9 +120,11 @@ def matches(pattern, parts):
 
 
 def stale(fields):
-    """No dated sighting nor owner promotion within STALE_DAYS. An undated rule cannot prove its age."""
+    """No dated sighting, check nor owner promotion within STALE_DAYS. An undated rule cannot prove its age.
+    A check never renews an applied rule: it holds PRs, so only its owner does."""
     promoted = re.fullmatch(r"adorno \((\d{4}-\d\d-\d\d)\)", fields.get("promoted", ""))
-    known = [day for day in (fields.get("last"), promoted and promoted[1]) if day]
+    checked = None if fields.get("promoted", "").startswith("adorno") else fields.get("verified")
+    known = [day for day in (fields.get("last"), checked, promoted and promoted[1]) if day]
     limit = datetime.now(timezone.utc).date() - timedelta(days=STALE_DAYS)
     return not known or max(known) < limit.isoformat()
 
@@ -149,6 +151,8 @@ def note(path, repo, kind):
                  seen=seen, last=fields.get("last", fields.get("date")), links=fields.get("links", []))
     if kind == "rules":
         entry["stale"] = stale(fields)
+        if "verified" in fields:
+            entry["verified"] = fields["verified"]
         if fields.get("severity") in ("blocker", "major", "minor", "question"):
             entry["severity"] = fields["severity"]
     return fields, entry
