@@ -197,4 +197,19 @@ run="$first"
 reject 5 verify
 untouched
 "$ghs/run-end" "$second" "done" >/dev/null
+
+echo "the merge leaves the list out, the built instructions ask for it and record it"
+mkdir "$tmp/with" "$tmp/without"
+cp "$checks" "$tmp/with/review-memory.json"
+jq 'del(.verified)' "$checks" >"$tmp/without/review-memory.json"
+"$ghs/review-merge" "$tmp/with" >"$tmp/merged"
+"$ghs/review-merge" "$tmp/without" | cmp "$tmp/merged" -
+plugin="$root/dist/claude-plugin"
+grep -q '^"verified": \[{"rule": "app/rules#amount", "evidence": "src/billing/total.ts:42"}\]$' \
+  "$plugin/agents/adorno-agent-review-memory.md"
+for command in adorno-pr-review adorno-pr-ship; do
+  awk '/review-merge --run/ && !merge {merge=NR}
+       /repo-note --run <id> verify owner\/repo .*review-memory\.json/ {verify=NR; n++}
+       END {exit !(merge && merge<verify && n==1)}' "$plugin/commands/$command.md"
+done
 echo "ok verify records the checks of a review"

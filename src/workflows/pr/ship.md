@@ -67,6 +67,9 @@ command.
      then `agent:adorno` (situation 1) rechecks the findings and judges as the owner: the repo's rules and `context`, the
      profile, and **the request** — the run's `spec.md`, the issue or the plan: an acceptance criterion missed or
      half done is a 🟠 anchored on its line there; a spec with § Invariants: one of them broken is a 🟠 too.
+   - With memory, after each merge, record from the worktree the rules `agent:review:memory` checked:
+     `adorno-memory/scripts/repo-note --run <id> verify owner/repo <run>/reviews/review-memory.json`.
+     A refusal or a `skipped` entry is one line of `status.md` (counts and reasons, no rule ID) and stops nothing.
    - **What the reviews became**: before the PR is opened or updated, `review-report <run>/review.json --list` gives every
      finding of every round and slice with its `ref`; `agent:adorno` writes `<run>/review-outcomes.json` (format in the
      script's header): one outcome per `ref`, `fixed` with the commit that fixes it, `open`, or `dropped` with the

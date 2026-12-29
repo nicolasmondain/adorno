@@ -28,7 +28,8 @@ Only `adorno-memory/scripts/repo-note` writes repository notes.
    proposed paths from evidence and a proposed severity (major by default). Say which ones are `stale` and check them
    against the current code first: an applied rule holds PRs in draft. Prefer a few rules with narrow paths. When paths are missing, have the
    owner supply them. Require an explicit selection. Only use `--force` when the owner requests that exception.
-   **Renewals** are a second table: the applied rules in `stale_applied`, whose breach no longer holds a PR. Check each
+   **Renewals** are a second table: the applied rules in `stale_applied`, whose breach no longer holds a PR, each with
+   the day a review last checked it (`verified`, if any). Check each
    one against the current code and show what you found with a `file:line`. The owner chooses per rule: renew
    (`promote` with its listed paths and severity), demote or drop. When the note has no path, or a severity `promote`
    does not take (`minor`, `question`), the owner supplies it. No answer leaves the rule stale.
@@ -47,6 +48,8 @@ Only `adorno-memory/scripts/repo-note` writes repository notes.
    - For a listed key only, `adorno-learn/scripts/learn-decide KEY later` or `adorno-learn/scripts/learn-decide KEY rejected`.
    - `promote RULE_ID --paths 'src/**' --severity major` (also renews an applied rule), `demote RULE_ID` or `drop RULE_ID`.
    - `purge owner/repo --days 90` with the same restart date if applicable.
+   - `verify owner/repo FILE --date YYYY-MM-DD`, from a checkout of the repository, dates rules already checked against its
+     code. A date needs no approval. FILE holds `{"verified": [{"rule": "app/rules#amount", "evidence": "src/a.ts:42"}]}`.
    - `migrate owner/repo --manifest FILE --apply FINGERPRINT` with the approved fingerprint. If stale,
      stop and repeat the preview and approval before retrying. Report a skip with its `reason`.
      An empty `changes` list on replay needs no new commit or sync.
