@@ -22,6 +22,8 @@ SKILLS = Path(__file__).resolve().parents[2]
 TODAY = datetime.now(timezone.utc).date().isoformat()
 LEARN = "workflow:repo:learn"
 CANDIDATES = SKILLS / "adorno-learn/scripts"
+# The forms repo_of_url reads (_lib.sh).
+ORIGIN = r"(?:git@github\.com:|ssh://git@github\.com(?::\d+)?/|https?://(?:[^@/]+@)?github\.com/)"
 EVIDENCE = re.compile(r"([^:]+):([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?")
 LINK = re.compile(r"https?://[^\s<>\x00-\x1f\x7f]+")
 INDEXES = {folder: folder + "-index" for folder in ("rules", "decisions", "feedbacks")}
@@ -75,12 +77,12 @@ def active_run(args):
     if run.get("untrusted") or untrusted(".") or untrusted(run["dir"]):
         return None
     # A check quotes code read in the current folder: it must be a checkout of this repository.
-    where = ["--dir", "."] if args.verb == "verify" else [args.repo]
-    result = subprocess.run([SKILLS / "adorno-github/scripts/run-check", *where, "L2"], stdout=subprocess.PIPE)
+    if args.verb == "verify" and not re.fullmatch(ORIGIN + re.escape(args.repo) + r"(?:\.git)?/?",
+                                                  git(".", "config", "--get", "remote.origin.url", check=False), re.I):
+        refuse(f"expected a checkout of {args.repo}", 2)
+    result = subprocess.run([SKILLS / "adorno-github/scripts/run-check", args.repo, "L2"], stdout=subprocess.DEVNULL)
     if result.returncode:
         sys.exit(result.returncode)
-    if json.loads(result.stdout)["repo"].lower() != args.repo.lower():
-        refuse(f"expected a checkout of {args.repo}", 2)
     return run
 
 
@@ -562,7 +564,10 @@ def inventory(args, root, repo):
 
 def checklist(filename):
     """The `verified` list of a review file, or of a file of checks made by hand."""
-    data = json.loads(Path(filename).read_text(encoding="utf-8"))  # argparse turns a ValueError into exit 2.
+    try:
+        data = json.loads(Path(filename).read_text(encoding="utf-8"))
+    except (ValueError, RecursionError):
+        refuse("expected a UTF-8 JSON file", 2)
     entries = data.get("verified", []) if isinstance(data, dict) else None
     if not isinstance(entries, list):
         refuse("expected a JSON object with a verified list", 2)

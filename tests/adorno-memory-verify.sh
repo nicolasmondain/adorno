@@ -32,10 +32,10 @@ git -C "$vault" commit -qm base
 git clone -q --bare "$vault" "$tmp/remote.git"
 git -C "$vault" remote add origin "$tmp/remote.git"
 jq -n --arg root "$vault" '{defaults:{max_level:"L3",owner:{memory:$root,memory_branch:"memory"}},
-  repos:{"example/app":{base:"main"},"example/other":{base:"main"}}}' >"$registry"
+  repos:{"example/app":{base:"main"}}}' >"$registry"
 git init -q "$tmp/target"
 cd "$tmp/target"
-git remote add origin https://github.com/example/app.git
+git remote add origin git@github.com:Example/App.git
 mkdir src
 printf 'a\nb\nc\n' >src/pay.ts
 git add src
@@ -104,7 +104,7 @@ for content in '{}' '{"verified":[]}' '{"agent":"agent:review:memory","failed":"
   printf '%s' "$content" >"$checks"
   verify | jq -e '.changed == false and .verified == [] and .skipped == []'
 done
-for content in '[]' '{"verified":{}}' '{"verified":null}' 'text' ''; do
+for content in '[]' '{"verified":{}}' '{"verified":null}' 'text' '' "$(printf '[%.0s' {1..100000})"; do
   printf '%s' "$content" >"$checks"
   reject 2 verify
 done
@@ -126,12 +126,10 @@ for day in "$(ago -2)" 20260101 soon; do reject 2 verify --date "$day"; done
 echo "evidence read in a checkout of another repository dates nothing"
 before="$(tip)"
 entries 'five src/pay.ts:1'
-wide="$("$ghs/run-begin" --workflow workflow:review:requested --mode pending --level L3 \
-  --repo example/app --repo example/other | jq -er .id)"
 git remote set-url origin https://github.com/example/other.git
-reject 2 "$note" --run "$wide" verify example/app "$checks"
+reject 2 verify
+grep -q 'expected a checkout of example/app' "$tmp/err"
 git remote set-url origin https://github.com/example/app.git
-"$ghs/run-end" "$wide" "done" >/dev/null
 untouched
 
 echo "verify has the rights of seen, and the owner's verbs keep theirs"
