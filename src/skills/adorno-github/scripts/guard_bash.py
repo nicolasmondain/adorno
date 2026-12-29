@@ -495,7 +495,7 @@ def check(command, depth=0, cwd=None):
     tokens = words(command)
     if cwd is None:
         cwd = os.getcwd()
-    whole_mentions_adorno = "adorno" in command or "memory-sync" in command
+    whole_mentions_adorno = any(w in command for w in ("adorno", "memory-sync", "profile-save"))
     loops = {}  # for VAR in WORDS: what $VAR can be, globs expanded
     in_adorno = False
     subshells, dirs = [], ()
@@ -636,7 +636,8 @@ def check(command, depth=0, cwd=None):
         redirected = any(t in (">", ">>") for t in cmd) and any(
             ADORNO_STATE.search(cmd[k + 1]) for k, t in enumerate(cmd[:-1]) if t in (">", ">>"))
         is_adorno_script = "adorno-github/scripts/" in words_[0] or "adorno-watch/scripts/" in words_[0] \
-            or "adorno-learn/scripts/" in words_[0] or "adorno-llm/scripts/" in words_[0] or memory_sync(words_, cwd)
+            or "adorno-learn/scripts/" in words_[0] or "adorno-llm/scripts/" in words_[0] or memory_sync(words_, cwd) \
+            or profile_save(words_, cwd)
         if redirected or (writes_state and prog not in READ_ONLY and not is_adorno_script):
             return "state"
         # a cd into ~/.adorno, its runs or their grants is a read; what follows it there may only read, or be an
@@ -776,6 +777,15 @@ def memory_sync(ws, cwd):
             return False
     path = os.path.realpath(os.path.join(cwd, os.path.expanduser(ws[0])))
     return path == os.path.join(SKILLS_ROOT, "adorno-memory", "scripts", "memory-sync") and os.path.isfile(path)
+
+
+def profile_save(ws, cwd):
+    """Only the installed sibling script, whose text is then not scanned. Never approved here: the tool's own
+    permissions still apply."""
+    if not ws[0].endswith("/profile-save"):
+        return False
+    path = os.path.realpath(os.path.join(cwd or ".", os.path.expanduser(ws[0])))
+    return path == os.path.join(SKILLS_ROOT, "adorno-memory", "scripts", "profile-save") and os.path.isfile(path)
 
 
 def toplevel(here):

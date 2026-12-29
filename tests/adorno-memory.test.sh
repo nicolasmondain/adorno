@@ -211,4 +211,5 @@ ln -s "$app" "$vault/repos/empty"
 echo "ok no symlinks followed"
 
 /bin/bash "$ROOT/tests/adorno-memory-sync.sh"
+/bin/bash "$ROOT/tests/adorno-memory-profile.sh"
 /bin/bash "$ROOT/tests/adorno-memory-note.sh"
