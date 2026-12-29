@@ -74,7 +74,9 @@ command.
      area (`pr-areas --files <file>`; nit: `fallbacks.nit`, missing test: `fallbacks.test`), with that area's `skills`, tests and lint green, committed with `commit_skill`;
      each fix agent self-reviews its fix before it returns (the rule it carries); the session copies that
      `Self-review` section into `status.md`, as is, and runs `run-mark self-review <agent> <N> --run <id>` (`<N>` from its
-     `Fixed (N):`); then the reviewers again on the new commits and on the points still open. Two fix rounds at most,
+     `Fixed (N):`); then the reviewers again on the new commits and on the points still open. A `Refuted:` returned
+     by a fix agent goes to `agent:adorno` with its test and output: it checks that the test exercises the case of the
+     finding, then drops it (outcome `dropped`, the reason naming the test) or keeps it open. Two fix rounds at most,
      each opened with `run-mark round <n> 2 "<what is left>" --open <🔴 and 🟠 left> --run <id>` (the run's journal
      frames it). Exit 4: the last round reduced nothing (orchestration › Runs). `run-mark reject` what it tried, then
      another diagnosis by `agent:fix:investigate`'s method, or stop as at the cap. The fixers get the `rejected` list.
@@ -180,7 +182,8 @@ command.
    - a repo skill: run it in the worktree, as it is written. It may push and run `gh pr create` itself: inside the
      run the guard lets `git push origin <branch>` and `gh pr create` through (never forced, never the base, at the
      run's level). Then `pr-status owner/repo` again: no PR for the branch → stop and report what the skill did;
-     its description has no `## Proof`, no `## Reviews` with the run's `reviews.md` as is, no `## Behavior preserved` (a run with `qa/refactor-gate.json`), misses a
+     its description has no `## Proof`, no `## Reviews` with the run's `reviews.md` as is, no `## Behavior preserved` (a run with `qa/refactor-gate.json`), misses the
+     `## Not verified` section when there is something to put in it, a
      source of the run's `refs.json` (`## Sources`), the ponytail notes of `status.md` or, when the `## Gate` of
      `spec.md` or `diagnosis.md` reads `auto-continued`, the shareable explanations of their `## Assumptions` (both under Impact / Risks) or a
      marker of `pr-shortcuts` (`## Shortcuts`, all in `workflow:pr:open` step 3; `workflow:pr:open` step 1 does not
@@ -197,7 +200,7 @@ command.
      a new ponytail note, or a review in this run → new title and description in English, in the owner's voice (`adorno-voice`), keeping the
      current `## Sources`, the blocks of `## Reviews` left by earlier runs (this run's `reviews.md` added after them,
      or in place of the block with the same heading) and `## Behavior preserved` (its gate proof refreshed from `qa/refactor-gate.json`),
-     `## Shortcuts` redone from the whole branch (rewrite `<run>/branch.diff` with
+     `## Not verified` redone from the whole branch (a point checked since goes away), `## Shortcuts` too (rewrite `<run>/branch.diff` with
      `git diff origin/<base>...HEAD`, run `pr-shortcuts <run>/branch.diff`, never only the new commits), published
      by `pr-edit owner/repo#N "<title>" <file> [--refs <run>/refs.json [--withhold <url>]…] [--attach <new media>]…`
      (`--refs` whenever the run has one). Unchanged → nothing. A repo skill: run it in update mode (it receives

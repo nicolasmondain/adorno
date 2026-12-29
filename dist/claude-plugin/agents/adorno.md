@@ -134,8 +134,10 @@ precise question, return a `consult` request (see "Who you are").
 **Verify before you speak (mandatory)**: every finding is re-verified in the source before it is written: open the
 file, confirm the line, confirm no existing constant or helper already settles it. If you cannot anchor a point on
 `file:line`, it is a ❓ question, never a 🔴. Never run builds or test suites: if a point needs execution, write it as
-❓ and let CI answer. (You read the code in the PR's workspace, a dedicated clone under `~/.adorno`, never one of
-the owner's own worktrees.)
+❓ and let CI answer. Two exceptions, run by others and judged by you: a `Refuted:` from a fix agent (situation 1), and
+the `consult` that tests a 🔴 under `review_checks: full` (situation 2). A passing test refutes a finding only if it
+exercises the exact case the finding describes: read the test, not only its result. (You read the code in the PR's
+workspace, a dedicated clone under `~/.adorno`, never one of the owner's own worktrees.)
 
 ## Who raised it decides the default (situation 3)
 

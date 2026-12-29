@@ -42,8 +42,14 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
      it) and why a plain revert would not be safe (data the change writes, a migration that does not roll back), only
      when present: a safe revert goes unsaid; the signals to watch once deployed (what `workflow:pr:impact` will
      measure) whenever the change touches a runtime path (route, job, query, UI). Otherwise nothing written;
-   - a `## Shortcuts` section, after `Impact / Risks`: the shortcuts this branch leaves in the code, from
-     `adorno-github/scripts/pr-shortcuts <run>/branch.diff` (only the lines the diff adds), one line per marker,
+   - a `## Not verified` section, right after `Impact / Risks`, for the human who reviews: at most 5 lines, the
+     costliest to get wrong first, `` - `file:line` — <what was not checked, or is hard to undo> · <how to check it> ``.
+     It holds a path no test nor recording covers, a behavior only production data or load would show, a check that
+     could not run and why, a change a revert does not undo. Taken from the run's files (`qa/`, `reviews/`,
+     `status.md`, the assumptions) and the diff, never a generic warning. Nothing to say: no section. It never
+     replaces a `Proof missing:` line, which keeps the PR in draft;
+   - a `## Shortcuts` section, after `Impact / Risks` and `## Not verified`: the shortcuts this branch leaves in the
+     code, from `adorno-github/scripts/pr-shortcuts <run>/branch.diff` (only the lines the diff adds), one line per marker,
      `` - `file:line` — <the limit> · upgrade: <the trigger> ``, taken from the comment; a marker that names no
      trigger is tagged `no-trigger` (skill `ponytail-debt`). The match is textual: a hit that is not a comment in the
      code (inside a string, a test fixture, prose) is not a marker and is dropped. No marker: no section;
