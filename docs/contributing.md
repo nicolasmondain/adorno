@@ -35,7 +35,7 @@ tests/adorno-github.test.sh     # tests of the GitHub scripts, no network
 tests/adorno-journal.test.sh # tests of the run journal: format, redaction, hooks, transcripts
 tests/adorno-flow.test.sh    # tests of a run's flow (adorno-flow): ascii, mermaid without free text, --until
 tests/kit-serve.test.sh      # tests of the journals' local server
-tests/journal-viewer.test.sh # tests of the viewer, in Chromium when Playwright is there
+tests/journal-viewer.test.sh # tests of the viewer, in Chromium when Playwright is there (with axe-playwright-python, test only)
 tests/adorno-watch.test.sh   # tests of the watch scripts, no connector
 tests/adorno-llm.test.sh     # tests of the call to an external model, no network
 tests/kit.test.sh            # tests of bin/kit: validation, install, uninstall

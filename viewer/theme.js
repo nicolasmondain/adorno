@@ -1,25 +1,31 @@
-// The theme, set before the first paint (a classic script in <head>, not a module: a module runs after the page is
-// drawn, and the page would flash). Dark unless the reader chose light on this machine, whatever the OS says; the
-// choice stays in localStorage and is never sent.
+// The colour mode, set before the first paint (a classic script in <head>, not a module: a module runs after the page
+// is drawn, and the page would flash). Three choices: system (follows the OS, live), light, dark; nothing stored, or
+// anything else, reads as dark, whatever the OS says. <html data-color-mode> always holds the resolved mode, light or
+// dark; the choice stays in localStorage and is never sent.
 const THEME_KEY = "adorno-viewer-theme";
 const root = document.documentElement;
+const systemLight = matchMedia("(prefers-color-scheme: light)");
 
-function setTheme(theme) {
-  if (theme === "light") root.dataset.theme = "light";
-  else delete root.dataset.theme;
-  const button = document.getElementById("theme");
-  if (button) button.setAttribute("aria-pressed", String(theme === "light"));
+function chosen() {
+  const stored = localStorage.getItem(THEME_KEY);
+  return stored === "system" || stored === "light" ? stored : "dark";
 }
 
-// shortcut: no fallback when the browser denies storage (getItem throws, the page stays dark and the button inert),
-// upgrade if the viewer is ever opened where storage is blocked
-setTheme(localStorage.getItem(THEME_KEY));
+function applyMode() {
+  const choice = chosen();
+  root.dataset.colorMode = choice === "system" ? (systemLight.matches ? "light" : "dark") : choice;
+}
 
-document.addEventListener("DOMContentLoaded", () => {
-  setTheme(root.dataset.theme); // the button exists now: give it the state set above
-  document.getElementById("theme").addEventListener("click", () => {
-    const next = root.dataset.theme === "light" ? "dark" : "light";
-    localStorage.setItem(THEME_KEY, next);
-    setTheme(next);
-  });
-});
+// shortcut: no fallback when the browser denies storage (getItem throws, the page stays dark and the menu inert),
+// upgrade if the viewer is ever opened where storage is blocked
+applyMode();
+systemLight.addEventListener("change", applyMode);   // changes the page only when the choice is system
+
+// The rail's theme menu (shell.js) reads and sets the choice here, the one place that knows its key and its values.
+window.viewerTheme = {
+  chosen,
+  choose(choice) {
+    localStorage.setItem(THEME_KEY, choice);
+    applyMode();
+  },
+};

@@ -396,6 +396,12 @@ expect_jq "the right attempt gets the charge" \
   '.runs == 1 and (.outcomes.done.usd * 1e6 | round) == 111060 and .outcomes.stopped == null'
 expect_exit 0 "filter by latest workflow and repo" -- report --workflow workflow:pr:review --repo acme/app
 expect_jq "preserve filters on reused folders" '.runs == 1 and .by_workflow["workflow:pr:review"].runs == 1'
+costs() {
+  python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import usage_report
+print(json.dumps({k: v if v is None else round(v * 1e6) for k, v in usage_report.costs(sys.argv[2]).items()}))' "$S" "$reports"
+}
+got="$(costs)"; [ "$got" = '{"second": 111060}' ] \
+  && ok "each run's own cost: the attempt the report charges, priced as it prices it" || ko "the cost of each run" "$got"
 # A collection failure from run-end has a start but no session. Only one attempt matches it here.
 echo '{"source":"error","error":"private detail","started":"2026-01-01T12:00:00Z","ended":"2026-01-01T12:10:00Z",
   "summary":"usage not recorded (run-usage failed)","overlap":false}' >"$TMP/collection-error"
@@ -404,6 +410,7 @@ expect_exit 0 "external collection failure without a session" -- report
 expect_jq "keep the matching outcome and mark costs unknown" \
   '.runs == 1 and .outcomes.done == {runs:1, usd:null} and .usd == null and .session.usd == null
    and (.warning | contains("no measured usage")) and (tostring | contains("private detail") | not)'
+got="$(costs)"; [ "$got" = '{"second": null}' ] && ok "... unknown when not measured, never 0" || ko "the cost of a run not measured" "$got"
 cp "$TMP/intact" "$shared/usage.json"
 sed 's/T12:00:00.981Z/T12:00:01.013Z/' "$reports/second/events.jsonl" >"$TMP/delayed"
 mv "$TMP/delayed" "$reports/second/events.jsonl"

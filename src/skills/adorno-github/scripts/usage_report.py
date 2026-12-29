@@ -117,27 +117,27 @@ def summaries(root):
 
     for path, candidates in sources.items():
         row = read_usage(path)
-        matches = [(begin, outcome) for folder, begin, outcome in candidates if folder == path.parent]
+        matches = [(folder, begin, outcome) for folder, begin, outcome in candidates if folder == path.parent]
         # run-end's collection failure has no session. Its start must identify exactly one attempt.
         no_session = row.get("source") == "error" and "session" not in row
         if not matches and row.get("started") and (no_session or "session" in row):
             # A shared worktree holds only its latest summary. The grant is stamped in seconds and
             # run.begin in milliseconds. The run ID covers a journal write crossing a second boundary.
             start = instant(row["started"]).replace(microsecond=0)
-            for _, begin, outcome in candidates:
+            for folder, begin, outcome in candidates:
                 if not isinstance(begin.get("t"), str) or (not no_session and begin.get("session") != row["session"]):
                     continue
                 if (instant(begin["t"]).replace(microsecond=0) == start
                         or str(begin.get("run")).startswith(f"{start:%Y%m%dT%H%M%S}-")):
-                    matches.append((begin, outcome))
+                    matches.append((folder, begin, outcome))
         if len(matches) > 1:
             raise ValueError("ambiguous usage.json")
-        for begin, outcome in matches:
+        for folder, begin, outcome in matches:
             repos = begin.get("repos", [])
             if (not isinstance(repos, list) or not all(isinstance(r, str) for r in repos)
                     or not isinstance(begin.get("workflow", ""), str) or not isinstance(outcome, str)):
                 raise ValueError("invalid run metadata")
-            yield row, begin, outcome
+            yield row, begin, outcome, folder
 
 
 def instant(text):
@@ -173,13 +173,33 @@ def estimate(tokens, rates):
     return cost / 1_000_000
 
 
+def price_table(reg):
+    """The models of the registry with every rate known: any other is unpriced."""
+    return {k: v for k, v in reg.get("prices", {}).items() if all(v.get(key) is not None for key in RATES)}
+
+
+def run_cost(row, prices):
+    """(usd, unpriced models) of one run's summary: usd None when it was not measured or a model it used has no price."""
+    totals = row.get("totals", {})
+    actual = (set(totals.get("models", {})) | set(row.get("session_usage", {}).get("models", {}))
+              | {call["model"] for call in row.get("agents", [])})
+    missing = set(row.get("unpriced", [])) | (actual - prices.keys())
+    return (None if missing else totals.get("usd")), missing
+
+
+def costs(runs):
+    """{run folder name: usd} of the runs that have a summary, priced as report() prices them (None: unknown)."""
+    prices = price_table(registry())
+    return {folder.name: run_cost(row, prices)[0] for row, _begin, _outcome, folder in summaries(Path(runs))}
+
+
 def report(runs, agent_name, since=None, until=None, workflow=None, repo=None, what_if=()):
     reg = registry()
     what_if = dict.fromkeys(tuple(pair) for pair in what_if)
     native = reg.get("tiers", {}).get("claude", {})
     if any(tier == "inherit" or tier not in native for _, tier in what_if):
         raise ValueError("expected a priced tier from the installed registry")
-    prices = {k: v for k, v in reg.get("prices", {}).items() if all(v.get(key) is not None for key in RATES)}
+    prices = price_table(reg)
     unpriced, warnings = set(), set()
     settings, by_workflow, by_model, outcomes, agents, own = {}, {}, {}, {}, {}, {}
     drift, projections = {}, {}
@@ -209,7 +229,7 @@ def report(runs, agent_name, since=None, until=None, workflow=None, repo=None, w
             entry["usd_now"] = plus(entry["usd_now"], usd)
             entry["usd_then"] = plus(entry["usd_then"], estimate(tokens, prices.get(target)))
 
-    for row, begin, outcome in summaries(Path(runs)):
+    for row, begin, outcome, _folder in summaries(Path(runs)):
         wf = begin.get("workflow", "unknown")
         repos = [r.lower() for r in begin.get("repos", [])]
         if (workflow and wf != workflow) or (repo and repo.lower() not in repos):
@@ -222,10 +242,8 @@ def report(runs, agent_name, since=None, until=None, workflow=None, repo=None, w
         totals = row.get("totals", {})
         models = totals.get("models", {})
         session = row.get("session_usage", {})
-        actual = set(models) | set(session.get("models", {})) | {call["model"] for call in row.get("agents", [])}
-        missing = set(row.get("unpriced", [])) | (actual - prices.keys())
+        usd, missing = run_cost(row, prices)
         unpriced.update(missing)
-        usd = None if missing else totals.get("usd")
         total = plus(total, usd)
         for group, name in ((by_workflow, wf), (outcomes, outcome)):
             bucket = group.setdefault(name, {"runs": 0, "usd": 0})
