@@ -32,7 +32,7 @@ git -C "$vault" commit -qm base
 git clone -q --bare "$vault" "$tmp/remote.git"
 git -C "$vault" remote add origin "$tmp/remote.git"
 jq -n --arg root "$vault" '{defaults:{max_level:"L3",owner:{memory:$root,memory_branch:"memory"}},
-  repos:{"example/app":{base:"main"}}}' >"$registry"
+  repos:{"example/app":{base:"main"},"example/other":{}}}' >"$registry"
 git init -q "$tmp/target"
 cd "$tmp/target"
 git remote add origin git@github.com:Example/App.git
@@ -126,9 +126,11 @@ for day in "$(ago -2)" 20260101 soon; do reject 2 verify --date "$day"; done
 echo "evidence read in a checkout of another repository dates nothing"
 before="$(tip)"
 entries 'five src/pay.ts:1'
-git remote set-url origin https://github.com/example/other.git
-reject 2 verify
-grep -q 'expected a checkout of example/app' "$tmp/err"
+for origin in https://github.com/example/other.git https://example.com/example/app.git; do
+  git remote set-url origin "$origin"
+  reject 2 verify
+  grep -q 'expected a checkout of example/app' "$tmp/err"
+done
 git remote set-url origin https://github.com/example/app.git
 untouched
 
