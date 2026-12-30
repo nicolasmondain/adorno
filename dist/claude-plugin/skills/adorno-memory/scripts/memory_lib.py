@@ -5,23 +5,30 @@ from datetime import date, datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 
 
-def memory_dir(repo):
+def config(repo):
+    """The repo's resolved settings (resolve.jq on the registry), or None when no scope of it declares the repo."""
     # Use repo-conf's resolver directly. repo-conf itself may fetch a missing default branch.
     github = Path(__file__).absolute().parents[2] / "adorno-github"
     registry = Path.home() / ".adorno/registry.json"
     if not registry.is_file():
         registry = github / "repos.json"
-    config = subprocess.check_output(["jq", "--arg", "r", repo, "-f", github / "scripts/resolve.jq", registry])
-    if not config.strip():
+    out = subprocess.check_output(["jq", "--arg", "r", repo, "-f", github / "scripts/resolve.jq", registry])
+    return json.loads(out) if out.strip() else None
+
+
+def memory_dir(repo, conf=None):
+    conf = config(repo) if conf is None else conf
+    if conf is None:
         print(f"{repo} is not registered", file=sys.stderr)
         sys.exit(3)
-    directory = json.loads(config)["memory"]
+    directory = conf["memory"]
     if directory:
         path = Path(directory)
         if not any(p.is_symlink() for p in (path.parent.parent, path.parent, path)) and path.is_dir():
@@ -64,6 +71,13 @@ def model_provider(name, conf):
     if provider not in (models.get("memory_providers") or []):
         return provider, False, f"provider {provider} is not in models.memory_providers"
     return provider, True, None
+
+
+def vault_reason(conf):
+    """Why the forced model (ADORNO_FORCE_MODEL, a run started by run-model) may not read this repo's vault: the
+    provider rule above, on the repo's resolved config CONF. None when it may, and outside a forced run."""
+    forced = os.environ.get("ADORNO_FORCE_MODEL", "")
+    return model_provider(forced, conf)[2] if forced else None
 
 
 STALE_DAYS = 90
@@ -322,7 +336,14 @@ def main():
         parser.error("--limit must be positive")
     if args.diff is not None and (not args.diff or args.diff.startswith("-")):
         parser.error("invalid base")
-    root = memory_dir(args.repo)
+    conf = config(args.repo)
+    # shortcut: repo-check (the reviewers' checklist) reads the same vault and is not gated; gate it if the rule
+    # is extended to it
+    reason = vault_reason(conf) if conf is not None and not check else None
+    if reason:
+        # A forced run reads the vault only on a provider the repo's models.memory_providers allows: no vault read.
+        return {"memory": None, "reason": reason}
+    root = memory_dir(args.repo, conf)
     if root is None:
         return [] if check else {"memory": None}
     repo = args.repo.split("/")[1]

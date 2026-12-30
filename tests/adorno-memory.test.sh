@@ -244,6 +244,35 @@ if bad:
 print(f"ok provider rule, {len(cases)} cases")
 PY
 
+echo "a forced run reads the vault only on a provider models.memory_providers allows"
+mkdir -p "$vault/repos/other/rules"
+printf '%s\n' '---' 'rule: Keep the invoice in cents.' 'tags: [billing]' 'seen: 2' '---' >"$vault/repos/other/rules/one.md"
+jq '.repos["example/other"] = {memory_dir:"other", models:{memory_providers:["deepseek"], runners:{
+      ds:{cli:"claude", model:"deepseek-chat", base_url:"https://openrouter.ai/api", provider:"deepseek"},
+      gw:{cli:"claude", model:"m", base_url:"https://openrouter.ai/api"}}}}
+    | .repos["example/none"] = {memory_dir:"other", models:{memory_providers:[],
+        runners:.repos["example/other"].models.runners}}
+    | .repos["example/local"] = {memory_dir:"other", models:{external:false, memory_providers:["anthropic"]}}' \
+  "$HOME/.adorno/registry.json" >"$TMP/registry"
+mv "$TMP/registry" "$HOME/.adorno/registry.json"
+"$S/repo-recall" example/other --tags billing >"$TMP/plain"
+ADORNO_FORCE_MODEL=ds "$S/repo-recall" example/other --tags billing >"$TMP/forced"
+cmp "$TMP/plain" "$TMP/forced"
+jq -e '.memory != null and [.confirmed[].id] == ["other/rules#one"]' "$TMP/forced" >/dev/null
+# The notes stay unreadable to a forced model that may not read the vault: no note is opened, the reason, exit 0.
+chmod a-r "$vault/repos/other/rules/"*.md
+while IFS=: read -r model repo reason; do
+  ADORNO_FORCE_MODEL="$model" "$S/repo-recall" "$repo" --tags billing |
+    jq -e --arg reason "$reason" '. == {memory:null, reason:$reason}' >/dev/null
+done <<'CASES'
+gw:example/other:the provider of gw is unknown
+fast:example/other:provider anthropic is not in models.memory_providers
+ds:example/none:provider deepseek is not in models.memory_providers
+fast:example/local:models.external is false
+CASES
+chmod u+r "$vault/repos/other/rules/"*.md
+echo "ok a forced run reads the vault only on a provider models.memory_providers allows"
+
 /bin/bash "$ROOT/tests/adorno-memory-sync.sh"
 /bin/bash "$ROOT/tests/adorno-memory-profile.sh"
 /bin/bash "$ROOT/tests/adorno-memory-verify.sh"

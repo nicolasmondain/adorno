@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Usage: memory-sync pull|push
+# A forced run (run-model: ADORNO_FORCE_MODEL set) pulls only on a provider the repo's models.memory_providers
+# allows: the provider rule of _lib.sh, on the repo of this session's active run, else of the current folder's
+# origin. Otherwise no fetch, no merge: {synced:false, reason}, exit 0.
 set -euo pipefail
 
 if [ "$#" != 1 ] || { [ "$1" != pull ] && [ "$1" != push ]; }; then
@@ -22,6 +25,30 @@ local_only() {
   exit 0
 }
 
+# The forced model reads the vault only on a provider the repo's models.memory_providers allows. The repo is the one
+# of this session's active run, else the current folder's origin: never an argument a session sets.
+forced_vault() {
+  local library repo conf
+  # Match the guard's resolved script path even when invoked through an install-by-link.
+  library="$(python3 -IS -c 'from pathlib import Path
+import sys
+print(Path(sys.argv[1]).resolve(strict=True).parents[2] / "adorno-github/scripts/_lib.sh")' "$0" 2>/dev/null)" \
+    || local_only "cannot resolve the installed memory-sync"
+  [ -f "$library" ] && [ ! -L "$library" ] || local_only "missing installed grant library"
+  # shellcheck source=../../adorno-github/scripts/_lib.sh
+  . "$library"
+  trap - EXIT
+  repo="$(active_runs | jq -r --arg session "$(session_id)" \
+    '[.[] | select((.session // "") == $session) | (.repos // [])[]] | first // empty')"
+  # shortcut: the first repo of the active run decides, as run-end's memory line does; a run naming several
+  # repos is decided by one of them
+  if [ -z "$repo" ]; then repo="$(current_repo 2>/dev/null)" || repo=""; fi
+  [ -n "$repo" ] || local_only "no active run and no GitHub origin: the repo of the forced model is unknown"
+  conf="$(repo_conf "$repo" 2>/dev/null)" || local_only "$repo is not declared in your local config"
+  model_provider "${ADORNO_FORCE_MODEL:-}" "$conf"
+  [ "$MP_ALLOWED" = true ] || local_only "$MP_REASON"
+}
+
 owner="$(jq -ce '.defaults.owner' "$HOME/.adorno/registry.json" 2>/dev/null)" || local_only "no installed owner"
 vault="$(jq -er '.memory | strings | select(startswith("/"))' <<<"$owner")" || local_only "no memory configured"
 branch="$(jq -er '.memory_branch | strings | select(length > 0)' <<<"$owner")" || local_only "no memory branch configured"
@@ -30,6 +57,7 @@ ref="refs/heads/$branch"
 # A caller's checkout must not override -C. Never run hooks from files in the vault.
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+if [ "$action" = pull ] && [ -n "${ADORNO_FORCE_MODEL:-}" ]; then forced_vault; fi
 vault_git() {
   GIT_TERMINAL_PROMPT=0 git -C "$vault" -c core.hooksPath=/dev/null -c submodule.recurse=false "$@" 2>/dev/null
 }
