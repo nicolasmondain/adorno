@@ -1,0 +1,6 @@
+Channel: #example-alerts (C0TEST)
+
+=== Message from Build Bot (B01EXAMPLE) at 2026-12-30 15:37:52 CET === 
+Message TS: 1798641472.906389
+> hello
+Attachments: one file
