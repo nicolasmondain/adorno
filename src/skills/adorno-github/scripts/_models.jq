@@ -1,7 +1,7 @@
 # Which model and effort an agent or a workflow gets on a host that takes them per delegation (n8n Werk).
 # Shared by agent-model and review-panel. $reg: the registry; $conf: the repo's resolved settings (repo_conf).
 
-def tier_names: ["fast", "balanced", "deep", "frontier"];
+include "session-tier";
 
 # tier -> model name: models.tiers.<host> of the personal layer over the registry's (adapters/targets.yaml › hosts)
 def host_tiers($reg; $conf; $host): ($reg.tiers[$host] // {}) + ($conf.models.tiers[$host] // {});
@@ -28,10 +28,10 @@ def host_effort($reg; $id; $host): $reg.declared_efforts[$id] // $reg.efforts[$h
 # Round $round of $cap: the last one climbs a tier, the ones between go again at effort high (docs/models.md, rule 6).
 def host_model($reg; $conf; $id; $host; $round; $cap):
   model_spec($reg; $conf; $id) as $m
-  | (tier_names | index([$m.spec])) as $i
+  | (tier_order | index([$m.spec])) as $i
   | ($round > 1 and ($m.routed | not) and $m.spec != "inherit") as $again
-  | ($again and $round == $cap and $i != null and $i < (tier_names | length) - 1) as $climb
-  | (if $climb then tier_names[$i + 1] else $m.spec end) as $spec
+  | ($again and $round == $cap and $i != null and $i < (tier_order | length) - 1) as $climb
+  | (if $climb then tier_order[$i + 1] else $m.spec end) as $spec
   | {agent: $id,
      tier: (if $i != null or $spec == "inherit" then $spec else null end),
      model: (if $i != null then host_tiers($reg; $conf; $host)[$spec] elif $spec == "inherit" then null else $spec end),
