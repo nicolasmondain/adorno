@@ -60,6 +60,7 @@ expect_jq "its three messages" '(.messages | length) == 3'
 printf '{"x": 1}\n' >"$TMP/not-a-page.json"
 expect_exit 1 "a file that is not a parsed page" -- python3 "$S/slack_parse.py" merge "$TMP/p2.json" "$TMP/not-a-page.json"
 [ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+expect_exit 1 "a page that does not exist" -- python3 "$S/slack_parse.py" merge "$TMP/nope.json"
 expect_exit 2 "no file to merge" -- python3 "$S/slack_parse.py" merge
 
 echo "slack_parse: Slack text is data"
@@ -276,6 +277,11 @@ for i in 1 2 3 4 5 6; do more "$FIX/channel-one-page.txt" >"$TMP/pages/$i.txt"; 
 expect_exit 1 "the default cap is five pages" -- "$S/slack-read" C0TEST --since 24h
 [ "$(grep -c '' "$FAKE_SLACK_LOG")" = 5 ] && ok "five child calls" || ko "five child calls" "$(grep -c '' "$FAKE_SLACK_LOG")"
 grep -q "5 pages read" "$TMP/err" && ok "stderr says how many pages were read" || ko "stderr says how many pages were read" "$(cat "$TMP/err")"
+more "$FIX/channel-empty.txt" >"$TMP/pages/1.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 1 "an answer saying more remain with no message in it" -- "$S/slack-read" C0TEST --since 24h
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "holds none" "$TMP/err" && ok "stderr says the page holds none" || ko "stderr says the page holds none" "$(cat "$TMP/err")"
 good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
 
 echo "slack-read: the permalink and slack.workspace"
