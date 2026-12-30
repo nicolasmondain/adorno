@@ -27,6 +27,7 @@ import tempfile
 import time
 
 from slack_child import PREFIX, TIMEOUT, cut, guard, spawn, stream, text_of  # the child, its hook and its stream
+from slack_hook import differs  # what a call has that is not the message asked for, by key name only
 
 SELF = "slack-send"
 E_USAGE, E_UNCONFIGURED, E_REFUSED, E_UNKNOWN = 2, 3, 4, 6
@@ -113,22 +114,32 @@ def link_of(text):
     return None
 
 
-def outcome(to, calls, results, said):
-    """The one outcome of this invocation: sent, not sent, or unknown. The connector is never called again."""
+def outcome(to, asked, calls, results, ending, broken, said):
+    """The one outcome of this invocation: sent, not sent, or unknown. Every call is looked at before one is
+    chosen, and the connector is never called again. Only when every call came back as an error is nothing out
+    (exit 1, safe to send again); a stream not read whole, a call with no result, more than one call that went
+    through, or a call that is not the message asked for leaves one possibly out (exit 6)."""
+    if broken or ending is None:
+        return fail(f"{TOOL}: the child's stream was not read whole: the message may have gone out, check before "
+                    "sending again", E_UNKNOWN)
     if not calls:
         return fail(f"{TOOL} was not called: {said}", 1)
-    result = results.get(calls[0].get("id"))
-    if result is None:
+    if any(results.get(call.get("id")) is None for call in calls):
         return fail(f"{TOOL} was called and no result came back: {said}: the message may have gone out, check before "
                     "sending again", E_UNKNOWN)
-    text = text_of(result.get("content"))
-    if result.get("is_error"):
-        return fail(f"{TOOL}: {cut(text)}", 1)
-    # The hook allows one call: a second one that went through means it did not hold, and two messages are out.
-    if any((results.get(call.get("id")) or {}).get("is_error") is not True for call in calls[1:]):
-        return fail(f"{TOOL} was called {len(calls)} times and the hook denied none: more than one message may have "
-                    "gone out, check the channel before sending again", 1)
-    json.dump({"sent": True, "channel_id": to, "message_link": link_of(text)}, sys.stdout)
+    went = [call for call in calls if results[call["id"]].get("is_error") is not True]
+    if not went:
+        return fail(f"{TOOL}: {cut(text_of(results[calls[0]['id']].get('content')))}", 1)
+    if len(went) > 1:
+        return fail(f"{TOOL} was called {len(calls)} times and the hook denied none: {len(went)} messages may have "
+                    "gone out, check the channel before sending again", E_UNKNOWN)
+    call = went[0]
+    wrong = differs(asked, call.get("input"))
+    if wrong:
+        return fail(f"{TOOL} was called with other parameters than asked ({wrong}): a different message may have "
+                    "gone out, check the channel before sending again", E_UNKNOWN)
+    json.dump({"sent": True, "channel_id": to, "message_link": link_of(text_of(results[call["id"]].get("content")))},
+              sys.stdout)
     sys.stdout.write("\n")
     return 0
 
@@ -160,9 +171,9 @@ def send(to, text, thread_ts):
             return fail(f"cannot run claude: {error}", E_UNCONFIGURED)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    calls, results, ending = stream(run.stdout, tool)
+    calls, results, ending, broken = stream(run.stdout, tool)
     said = cut((ending or {}).get("result") or run.stderr or f"exit {run.returncode}")
-    return outcome(to, calls, results, said)
+    return outcome(to, asked, calls, results, ending, broken, said)
 
 
 def main(argv):

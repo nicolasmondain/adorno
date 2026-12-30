@@ -95,7 +95,7 @@ filters it unchanged.
 | 2 | wrong usage | fix the arguments; nothing was called |
 | 3 | not configured: no `claude` on `PATH` (a send: no registry, or no `slack` section in it) | stop and report it |
 | 4 | refused by the recipient policy | stop and report it; the way out is your registry's `slack` section, not a flag |
-| 6 | the child did not answer in time (a send: the message may have gone out) | reads: retry later; a send: check the channel first |
+| 6 | the child did not answer in time; a send: the message may have gone out (a call with no result, more than one call through, a call that is not the message asked for, a stream that was not read whole) | reads: retry later; a send: check the channel first |
 
 On any failure nothing is printed on stdout and the reason is on stderr, the connector's text cut short. The reads
 work without a registry: `permalink` is `null` and stderr names the setting to add, once per run.
@@ -115,8 +115,9 @@ work without a registry: `permalink` is `null` and stderr names the setting to a
   crashes or prints nothing denies the call under `dontAsk`).
 - **The tool result, never the model's text**: the answer is the result of that one call, read from the child's
   stream. No call, a call with other parameters than asked, a tool error, an answer that is not the expected JSON:
-  exit 1. A result too big for the context is read back from the file Claude Code saved it to, when that file is
-  under the Claude projects folder.
+  exit 1 (a send: a call that went through with other parameters than the message asked for is exit 6, since
+  something else may have gone out). A result too big for the context is read back from the file Claude Code saved
+  it to, when that file is under the Claude projects folder.
 - **Paging by `latest`, never the connector's cursor**: each page asks for the messages older than the oldest `ts`
   read so far, and a message returned by two pages appears once.
 - **The connector's text format**: the `Channel: #name (C…)` header, the `=== Message from … ===` blocks with

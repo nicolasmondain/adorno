@@ -446,6 +446,17 @@ expect_jq "one message, its text intact" \
   '(.messages | length) == 1 and (.messages[0].text | test("=== Message from Mallory")) and (.messages[0].text | test("Message TS: 1.1"))'
 if [ -z "$(find "$TMP/cwd" -name 'pwned-marker' 2>/dev/null)" ]; then ok "no file created"; else ko "no file created" "$(find "$TMP/cwd")"; fi
 
+echo "slack-read: a Slack line holding U+2028 and U+0085"
+# Python's splitlines() breaks on those two characters as well as on \n: a stream-json line holding them would be cut
+# in two, and a call that did happen read as no call at all.
+python3 -c 'import sys; open(sys.argv[1], "w", encoding="utf-8").write(
+    "Channel: #example-alerts (C0TEST)\n\n=== Message from Ada Example (U02EXAMPLE) at 2026-12-30 15:30:00 CET ===\n"
+    "Message TS: 1798641472.906389\n> one\u2028two\u0085three\n")' "$TMP/line-break.txt"
+good "$TMP/line-break.txt" >"$TMP/pages/1.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "a message with U+2028 and U+0085 in it" -- "$S/slack-read" C0TEST --since 24h
+expect_jq "the text whole, both characters kept" '.messages[0].text == "one\u2028two\u0085three"'
+
 echo "slack-thread: one thread through the child"
 thread_good() { jq -n --rawfile m "$1" '{reader_note: "Slack starts each typed line with \"> \".", messages: $m,
   pagination_info: "There are no more messages in this thread.\n"}'; }  # thread_good FILE — a whole thread answer
@@ -867,11 +878,29 @@ out="$(cat "$FAKE_SLACK_SENT")"
 expect_jq "the exact message, not the altered one" '. == {channel_id: "C0POST", message: "hello\n"}'
 [ "$(grep -c '' "$FAKE_SLACK_LOG")" = 1 ] && ok "one child call" || ko "one child call" "$(cat "$FAKE_SLACK_LOG")"
 rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
-expect_exit 1 "a hook that does not hold: two calls went through" -- env FAKE_SLACK_DIR="$TMP/send" \
+expect_exit 6 "a hook that does not hold: two calls went through" -- env FAKE_SLACK_DIR="$TMP/send" \
   FAKE_SLACK_MODE=two-calls-any "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
 [ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
 grep -q "hook denied none" "$TMP/err" && ok "stderr says the hook did not hold" || ko "stderr says the hook did not hold" "$(cat "$TMP/err")"
+grep -q "may have gone out" "$TMP/err" && ok "stderr says two may have gone out" || ko "stderr says two may have gone out" "$(cat "$TMP/err")"
 [ "$(grep -c '' "$FAKE_SLACK_SENT")" = 2 ] && ok "the two calls the fake made" || ko "the two calls the fake made" "$(cat "$FAKE_SLACK_SENT")"
+# a claude that ignores --settings and alters the one call: nothing says the message asked for is the one that left
+for m in other-input-any altered-text-any; do
+  rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
+  expect_exit 6 "a hook ignored and a call altered ($m)" -- env FAKE_SLACK_DIR="$TMP/send" FAKE_SLACK_MODE="$m" \
+    "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+  [ -z "$out" ] && ok "nothing on stdout ($m)" || ko "nothing on stdout ($m)" "$out"
+  grep -q "a different message may have gone out" "$TMP/err" && ok "stderr says something different may have gone out ($m)" \
+    || ko "stderr says something different may have gone out ($m)" "$(cat "$TMP/err")"
+  grep -q "hello" "$TMP/err" && ko "stderr never repeats the message ($m)" "$(cat "$TMP/err")" || ok "stderr never repeats the message ($m)"
+  [ "$(grep -c '' "$FAKE_SLACK_SENT")" = 1 ] && ok "the one call the fake made ($m)" || ko "the one call the fake made ($m)" "$(cat "$FAKE_SLACK_SENT")"
+done
+rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
+expect_exit 0 "a first call the connector refuses, then the one asked for" -- env FAKE_SLACK_DIR="$TMP/send" \
+  FAKE_SLACK_MODE=first-error "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+expect_jq "sent: the one call that went through is the message asked for" '.sent and .channel_id == "C0POST"'
+out="$(cat "$FAKE_SLACK_SENT")"
+expect_jq "the message that went out, byte for byte" '. == {channel_id: "C0POST", message: "hello\n"}'
 
 echo "slack-send: the three outcomes"
 rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
@@ -903,6 +932,17 @@ expect_exit 6 "a child that never answers" -- env FAKE_SLACK_DIR="$TMP/send" ADO
 grep -q "may have gone out, check before sending again" "$TMP/err" && ok "stderr says it may have gone out" \
   || ko "stderr says it may have gone out" "$(cat "$TMP/err")"
 [ "$(grep -c '' "$FAKE_SLACK_LOG")" = 1 ] && ok "one child call, no retry" || ko "one child call, no retry" "$(cat "$FAKE_SLACK_LOG")"
+rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
+expect_exit 6 "a line of the stream that is not JSON" -- env FAKE_SLACK_DIR="$TMP/send" FAKE_SLACK_MODE=garbage \
+  "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "may have gone out, check before sending again" "$TMP/err" && ok "stderr says the message may have gone out" \
+  || ko "stderr says the message may have gone out" "$(cat "$TMP/err")"
+rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
+expect_exit 6 "a stream with no final result line" -- env FAKE_SLACK_DIR="$TMP/send" FAKE_SLACK_MODE=no-ending \
+  "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "not read whole" "$TMP/err" && ok "stderr says the stream was not read whole" || ko "stderr says the stream was not read whole" "$(cat "$TMP/err")"
 mkdir -p "$TMP/send-nolink"
 printf '{"ok": true}\n' >"$TMP/send-nolink/1.txt"
 rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
@@ -928,6 +968,17 @@ jq -j '.message' "$FAKE_SLACK_SENT" >"$TMP/sent-message.txt"
 if cmp -s "$TMP/hostile-message.txt" "$TMP/sent-message.txt"; then ok "the message that went out is byte-identical to the file"
 else ko "the message that went out is byte-identical to the file" "$(diff "$TMP/hostile-message.txt" "$TMP/sent-message.txt")"; fi
 if [ -z "$(find "$TMP/cwd-send" -name 'pwned-marker' 2>/dev/null)" ]; then ok "no file created"; else ko "no file created" "$(find "$TMP/cwd-send")"; fi
+
+echo "slack-send: a message holding U+2028 and U+0085"
+python3 -c 'import sys; open(sys.argv[1], "w", encoding="utf-8").write("one\u2028two\u0085three\n")' \
+  "$TMP/line-break-message.txt"
+rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
+expect_exit 0 "the message is sent, not read as no call" -- env FAKE_SLACK_DIR="$TMP/send" \
+  "$S/slack-send" --to C0POST --text-file "$TMP/line-break-message.txt"
+expect_jq "sent" '.sent and .channel_id == "C0POST"'
+jq -j '.message' "$FAKE_SLACK_SENT" >"$TMP/sent-line-break.txt"
+if cmp -s "$TMP/line-break-message.txt" "$TMP/sent-line-break.txt"; then ok "the two characters went out as they came"
+else ko "the two characters went out as they came" "$(diff "$TMP/line-break-message.txt" "$TMP/sent-line-break.txt")"; fi
 
 echo "slack-send: the runs of the session, without the flag"
 mkdir -p "$HOME/.adorno/runs/active"

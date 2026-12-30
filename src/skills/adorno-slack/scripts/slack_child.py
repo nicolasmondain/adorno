@@ -23,6 +23,8 @@ import subprocess
 import sys
 import tempfile
 
+from slack_hook import differs  # what a call has that is not the input asked for, by key name only
+
 PREFIX = "mcp__claude_ai_Slack__"
 READS = ("slack_read_channel", "slack_read_thread")   # the only tools this helper may ask for
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slack_hook.py")
@@ -86,13 +88,6 @@ def full_text(text):
     return raw, None
 
 
-def other_input(got, asked):
-    """None when the call asked exactly what this script was told to ask."""
-    if isinstance(got, dict) and {k: str(v) for k, v in got.items()} == {k: str(v) for k, v in asked.items()}:
-        return None
-    return cut(json.dumps(got))
-
-
 def guard(folder, tool, asked, once=False):
     """The child's --settings file: one PreToolUse hook on every tool (slack_hook.py) that allows ToolSearch and
     this one call, with exactly the input asked, and denies anything else. Its command carries the hook's path and
@@ -125,13 +120,18 @@ def spawn(claude, tool, prompt, timeout, settings, allowed=True):
 
 
 def stream(stdout, tool):
-    """-> (calls, results, ending) read from the child's stream-json: its calls to that one tool, their results by
-    tool_use_id, and the final result line. Never the model's text."""
-    events = []
-    for line in stdout.splitlines():
+    """-> (calls, results, ending, broken) read from the child's stream-json: its calls to that one tool, their
+    results by tool_use_id, the final result line, and whether a line was not JSON. Lines are split on \n alone:
+    splitlines() also breaks on U+0085 and U+2028, which Slack text may hold, and cuts a JSON line in two. Never
+    the model's text."""
+    events, broken = [], False
+    for line in stdout.split("\n"):
+        if not line.strip():
+            continue
         try:
             events.append(json.loads(line))
         except ValueError:
+            broken = True
             continue
     calls, results, ending = [], {}, None
     for event in events:
@@ -145,7 +145,7 @@ def stream(stdout, tool):
                 calls.append(block)
             elif block.get("type") == "tool_result" and block.get("tool_use_id"):
                 results[block["tool_use_id"]] = block
-    return calls, results, ending
+    return calls, results, ending, broken
 
 
 def main(argv):
@@ -175,12 +175,12 @@ def main(argv):
             return fail(f"cannot run claude: {error}", 3)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    calls, results, ending = stream(run.stdout, tool)
+    calls, results, ending, _broken = stream(run.stdout, tool)
     said = cut((ending or {}).get("result") or run.stderr or f"exit {run.returncode}")
     if not calls:
         return fail(f"{tool} was not called: {said}")
     for call in calls:
-        wrong = other_input(call.get("input"), asked)
+        wrong = differs(asked, call.get("input"))
         if wrong:
             return fail(f"{tool} was called with other parameters than asked: {wrong}")
     result = next((results[call.get("id")] for call in calls if call.get("id") in results), None)
