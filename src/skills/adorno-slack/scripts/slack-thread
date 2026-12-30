@@ -32,7 +32,7 @@ ts="$(message_ts "$ts")"
 workspace="$(workspace_url "$workspace")"
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-input="$(jq -cn --arg c "$channel" --arg t "$ts" '{channel_id: $c, ts: $t}')"
+input="$(jq -cn --arg c "$channel" --arg t "$ts" '{channel_id: $c, message_ts: $t}')"
 rc=0
 python3 -BS "$SLACK_DIR/slack_child.py" --tool slack_read_thread --input "$input" >"$tmp/answer.json" || rc=$?
 [ "$rc" = 0 ] || exit "$rc"

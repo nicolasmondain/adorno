@@ -54,9 +54,8 @@ def author_of(from_text, where):
     if not found:
         raise Shape(f"no author id in '{cut(from_text)}' ({where})")
     name = EMAIL.sub("", from_text[:found.start()]).strip()
-    if not name:
-        raise Shape(f"no author name in '{cut(from_text)}' ({where})")
-    return name, found.group(1)
+    # An app or bot with no display name comes as ' (B…)' alone: the id stands for the name.
+    return name or found.group(1), found.group(1)
 
 
 def head(text):
