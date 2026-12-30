@@ -11,3 +11,8 @@ session_id() {
   path="${path#*/n8n Werk/worktrees/}"; workspace="${path%%/*}"; path="${path#*/}"
   printf 'werk:%s/%s' "$workspace" "${path%%/*}"
 }
+
+# jq with the modules of this folder (_memory.jq, _models.jq, _reviews.jq, session-tier.jq). It runs from this folder,
+# in a subshell: give it absolute file paths, or stdin.
+JQ_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+jq_lib() { (cd "$JQ_LIB_DIR" && jq -L "$JQ_LIB_DIR" "$@"); }

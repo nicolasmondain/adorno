@@ -106,7 +106,8 @@ no Git operations on the folder.
 
 **Automatic push is on by default.** If the folder is a Git worktree, `run-end` calls `memory-sync push`
 once after a run records new occurrences or checks. A review records checks by itself: it dates the stale rules that the
-current code still follows (`verified`), so they stop expiring. `/adorno-repo-learn` pushes after the last approved change.
+current code still follows (`verified`), so they stop expiring, except an applied rule, which only its owner renews in
+`/adorno-repo-learn`. `/adorno-repo-learn` pushes after the last approved change.
 This sends all pending commits on `owner.memory_branch` to the same branch on the vault's own `origin`,
 including any changes you committed yourself. Keep that remote private and use the same URL for fetching
 and pushing. To keep writes local, set
@@ -607,13 +608,14 @@ flowchart LR
 ```
 
 **Four neutral tiers.** Each agent and workflow declares `fast`, `balanced`, `deep` or `frontier` (and `inherit` =
-the session's model), and optionally an `effort` (`low` … `max`, Claude Code only). The install translates them for
+the session's model), and optionally an `effort` (`low` … `max`, Claude Code and n8n Werk). The install translates them for
 each tool:
 
 | Tool | Default | Configurable |
 | --- | --- | --- |
 | Claude Code | `haiku`, `sonnet`, `opus`, `fable` (subagents and workflow commands) | `models.tiers.claude`, or a specific identifier per agent |
 | Gemini CLI | the session's model (`inherit`) | `models.tiers.gemini` (e.g. `gemini-2.5-flash` / `gemini-2.5-pro`; a flash model for `balanced` is not measured, see [Known limits](models.md#known-limits)) |
+| n8n Werk | `Claude Haiku 5.5`, `Claude Sonnet 5.6`, `Claude Opus 5.6`, `Claude Fable 5.2`, effort `medium` | `models.tiers.werk` (full names of enabled models) |
 | Codex | the session's model: Codex has no subagents, the agents are skills there | the session's model (`.codex/config.toml`) |
 
 Workflows default to `balanced`, except `workflow:pr:status` (`fast`) and `workflow:profile:learn` (`deep`).
@@ -634,6 +636,12 @@ loop's last round climbs one tier (`adorno-run-plan` › Loops).
 `usage.json`. If either shows a higher tier, one `Session:` line appears in the final report and the run's
 status file when present. It never stops the run. Missing transcripts or ambiguous mappings can leave the
 comparison inconclusive. If the registry predates workflow declarations, rerun your usual `bin/kit install`.
+
+**In n8n Werk**, adorno's agents are skills, which carry no model: a subagent runs on the thread's model and effort unless
+the call names others. Each workflow therefore asks `agent-model` or `review-panel --host werk` and passes both, on every
+resume too. An agent that declares no effort gets `medium`, never the thread's. Set the thread
+itself to the workflow's model (`balanced` for most): the workflow says which at its start, and does not stop for it.
+A model id set in `models.agents` is passed to Werk unchanged: prefer a tier there, or a name Werk accepts.
 
 **Setting it**, at any level of `local/adorno.yaml` (defaults, preset, workspace, repo):
 

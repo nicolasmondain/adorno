@@ -13,6 +13,9 @@
 - A script named alone is in `adorno-github/scripts/`, except `watch-*` in `adorno-watch/scripts/` and `learn-*` in
   `adorno-learn/scripts/` (each folder in the skills folder). That holds in the instructions, an agent or a workflow:
   inside a skill, its own `scripts/` comes first.
+- A script is run with the `~` form of its installed path (`~/.agents/skills/adorno-github/scripts/<name>`),
+  never through `$HOME`: a saved permission rule matches the command text as written, and adorno's guard expands
+  `~` but not `$HOME`.
 - Delegating to an agent: a subagent of the same name when the tool has them; otherwise, apply the skill of the same
   name in a separate pass, giving it only its input.
 - **A single level of delegation**: only the session running the workflow starts agents; an agent never starts another
@@ -141,8 +144,9 @@ and the choice for each step: `docs/models.md` in the adorno repo. For that choi
   on (`by_area.<a>.skills`, or the top-level `skills`). Whoever plays an agent (its sub-agent, or you when you take
   on its role) loads these skills and those its rules name by reading their `SKILL.md` in the skills folder of the
   repo, else of the home (Claude Code: `.claude/skills/<name>/`, read directly: the Skill tool refuses the ones kept
-  out of the model's list). The profile and the repo's rules win over a skill's choices (no dependency or framework
-  it suggests without approval, e.g. the tRPC a TypeScript skill suggests). A `/name` entry is the repo's own skill:
+  out of the model's list). In a host that has a `load_skill` tool (n8n Werk), load a skill with it instead of opening
+  its `SKILL.md` by path. The profile and the repo's rules win over a skill's choices (no dependency or framework it
+  suggests without approval, e.g. the tRPC a TypeScript skill suggests). A `/name` entry is the repo's own skill:
   `adorno-github/scripts/repo-skill` finds it in your checkout; read it as a method (asking, committing, pushing,
   publishing stay with the workflow). It is not loaded, and your deliverable says so, from a fork PR's workspace
   (`untrusted: true`), or on a PR that is not yours (`mine: false`) whose diff (`<diffBase>...HEAD`) touches the

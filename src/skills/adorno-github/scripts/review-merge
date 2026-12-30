@@ -112,7 +112,7 @@ files="$(jq -c --argjson expect "$expect" --argjson known "$known" --argjson mem
           | ($named | map(select(type == "string" and $k[.])) | unique) as $ids
           | del(.rules) + {_unknown: ($named - $ids)} + (if $ids == [] then {} else {rules:$ids} end))
       end)' <<<"$files")"
-out="$(jq -L "$(dirname "$0")" --argjson expect "$expect" '
+out="$(jq_lib --argjson expect "$expect" '
   include "_reviews";
   def rank: {"blocker": 3, "major": 2, "minor": 1, "question": 0}[.];
   def vrank: {"block": 2, "fix": 1, "pass": 0}[.];

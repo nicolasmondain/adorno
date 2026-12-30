@@ -17,6 +17,8 @@ The setting of each item is in its frontmatter (`model:`, `effort:`). Change it 
 | `deep` | opus | every other agent that judges, investigates, reviews or writes code, `agent:adorno` included (the default) |
 | `frontier` | fable | the thinking phases: frame the spec (`core:intake`), slice the plan (`core:planner`), find a root cause (`fix:investigate`); the last round of a capped loop |
 
+n8n Werk: one model per tier, passed on each call ([setup.md › section 9](setup.md#9-models-and-providers)).
+
 `inherit` keeps the session's model. Gemini CLI and Codex run everything on the session's model unless
 `models.tiers.<tool>` maps the tiers (Codex has no subagents).
 
@@ -221,6 +223,8 @@ clean cases 2/2, 0.82 USD (340k tokens in, 13k out, 3.1 min). No other tier was 
   `balanced` to a flash model, `review:api` and `review:tests` go to it, which `bench/` did not measure: map `balanced`
   to a model of equivalent level, or keep them on `deep` with `models.agents.<id>: deep`.
 
+- In n8n Werk nothing applies a tier by itself: the session must pass `model` and `effort` on each `spawn_agent` call and
+  resume. A forgotten one runs on the thread's model and effort. The thread's own model is set by hand.
 - A panel entry is one of the four tiers, so one model per tier: the Agent tool of Claude Code takes only `haiku`,
   `sonnet`, `opus` or `fable` per call. Codex and Gemini cannot choose a model per delegation: a panel reduces to one run
   per reviewer on the session's model. Other models and providers join through `models.runners` (`codex`, or `claude`

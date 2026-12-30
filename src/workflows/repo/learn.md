@@ -49,7 +49,7 @@ Only `adorno-memory/scripts/repo-note` writes repository notes.
    - `promote RULE_ID --paths 'src/**' --severity major` (also renews an applied rule), `demote RULE_ID` or `drop RULE_ID`.
    - `purge owner/repo --days 90` with the same restart date if applicable.
    - `verify owner/repo FILE --date YYYY-MM-DD`, from a checkout of the repository, dates rules already checked against its
-     code. A date needs no approval. FILE holds `{"verified": [{"rule": "app/rules#amount", "evidence": "src/a.ts:42"}]}`.
+     code. A date needs no approval.
    - `migrate owner/repo --manifest FILE --apply FINGERPRINT` with the approved fingerprint. If stale,
      stop and repeat the preview and approval before retrying. Report a skip with its `reason`.
      An empty `changes` list on replay needs no new commit or sync.

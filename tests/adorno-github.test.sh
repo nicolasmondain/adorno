@@ -1538,6 +1538,102 @@ if [ -f "$REAL" ]; then
      and ([.[] | select(.agent == "agent:review:memory")] | length) == 1 and length == 8'
   expect_exit 0 "a repo of the same vault without a folder" -- "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
   expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory")'
+  echo "review-panel --host werk and agent-model: a model and an effort per delegation"
+  printf '%s\n' '{"review": ["agent:review:code", "agent:review:api", "agent:review:tests"], "skills": [], "ponytail": "lite"}' >"$TMP/rp-werk-areas.json"
+  jq '.repos = {"acme/app": {},
+        "acme/mine": {"models": {"tiers": {"werk": {"deep": "Claude Opus 5.5"}},
+                                 "agents": {"agent:review:api": "deep", "agent:review:tests": "claude-x-1", "agent:core:router": "inherit",
+                                            "agent:core:triage": {"route": "small"},
+                                            "agent:review:back": {"tier": "fast"}, "agent:review:front": {"model": "claude-y-2"}},
+                                 "workflows": {"workflow:pr:review": "deep"},
+                                 "routes": {"small": {"base_url": "https://llm.example/v1", "model": "m"}}}},
+        "acme/routed": {"models": {"agents": {"agent:core:triage": {"route": "big"}},
+                                   "routes": {"big": {"base_url": "https://llm.example/v1", "model": "m", "host_tier": "deep"}}}}}
+      | .repos["acme/noext"] = (.repos["acme/routed"] | .models.external = false)
+      | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"}}' "$REAL" >"$TMP/rp-werk.json"
+  reg "$TMP/rp-werk.json"
+  AM="$S/agent-model"
+  expect_exit 0 "without --host" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-werk-areas.json"
+  expect_jq "... no model, no effort key" 'all(.[]; .model == null and (keys_unsorted == ["agent", "model", "file", "skills", "ponytail"]))'
+  expect_exit 0 "--host werk" -- "$RP" acme/app --workflow workflow:pr:ship --host werk <"$TMP/rp-werk-areas.json"
+  expect_jq "... each reviewer on its own tier, effort medium, today's files" \
+    'map([.model, .effort, .file]) == [["Claude Opus 5.6", "medium", "reviews/review-code.json"],
+       ["Claude Sonnet 5.6", "medium", "reviews/review-api.json"], ["Claude Sonnet 5.6", "medium", "reviews/review-tests.json"]]'
+  expect_exit 0 "--host werk, personal overrides" -- "$RP" acme/mine --workflow workflow:pr:ship --host werk <"$TMP/rp-werk-areas.json"
+  expect_jq "... the repo's map, tier and native id" 'map([.model, .effort]) == [["Claude Opus 5.5", "medium"], ["Claude Opus 5.5", "medium"], ["claude-x-1", "medium"]]'
+  expect_exit 0 "--host werk, an explicit panel with a runner" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel deep,deep,frontier,astra <"$TMP/rp-werk-areas.json"
+  expect_jq "... Werk's names, file tags without spaces, the runner untouched" \
+    '[.[] | select(.agent == "agent:review:code") | [.model, .effort, .file]] == [
+       ["Claude Opus 5.6", "medium", "reviews/review-code@claude-opus-5.6.json"], ["Claude Opus 5.6", "medium", "reviews/review-code@claude-opus-5.6-2.json"],
+       ["Claude Fable 5.2", "medium", "reviews/review-code@claude-fable-5.2.json"], ["astra", null, "reviews/review-code@astra.json"]]
+     and all(.[]; (.runner == null) == has("effort"))'
+  printf '%s\n' "$out" >"$TMP/rp-werk-panel.json"; mkdir -p "$TMP/rp-werk/reviews"
+  for f in review-code@claude-opus-5.6 review-code@claude-opus-5.6-2; do
+    printf '%s\n' '{"agent": "agent:review:code", "verdict": "pass", "findings": [{"severity": "minor", "title": "t", "file": "a", "line": 1}]}' >"$TMP/rp-werk/reviews/$f.json"
+  done
+  expect_exit 0 "review-merge on these runs" -- "$S/review-merge" --expect "$TMP/rp-werk-panel.json" "$TMP/rp-werk/reviews"
+  expect_jq "... raised_by: the model's name, the second run by its tag" \
+    '.findings[0].raised_by == ["agent:review:code@Claude Opus 5.6", "agent:review:code@claude-opus-5.6-2"]'
+  expect_exit 2 "--host without a value" -- "$RP" acme/app --workflow workflow:pr:ship --host <"$TMP/rp-werk-areas.json"
+  for want in "core:router|fast|Claude Haiku 5.5|low" "review:tests|balanced|Claude Sonnet 5.6|medium" \
+              "review:code|deep|Claude Opus 5.6|medium" "core:planner|frontier|Claude Fable 5.2|medium"; do
+    expect_exit 0 "agent-model agent:${want%%|*}" -- "$AM" acme/app "agent:${want%%|*}" --host werk
+    expect_jq "... $want" "[.agent, .tier, .model, .effort] == (\"agent:$want\" | split(\"|\"))"
+  done
+  expect_exit 0 "agent-model on a workflow" -- "$AM" acme/app workflow:pr:review --host werk
+  expect_jq "... the thread's model" '.model == "Claude Sonnet 5.6"'
+  expect_exit 0 "agent-model, a middle round" -- "$AM" acme/app agent:fix:patch --host werk --round 2 --cap 3
+  expect_jq "... same tier, effort high" '[.tier, .effort] == ["deep", "high"]'
+  expect_exit 0 "agent-model, the last round" -- "$AM" acme/app agent:fix:patch --host werk --round 3 --cap 3
+  expect_jq "... one tier up" '[.tier, .model, .effort] == ["frontier", "Claude Fable 5.2", "medium"]'
+  expect_exit 0 "agent-model, a native model id" -- "$AM" acme/mine agent:review:tests --host werk
+  expect_jq "... as is, without a tier" '[.tier, .model] == [null, "claude-x-1"]'
+  expect_exit 0 "agent-model, an external route" -- "$AM" acme/mine agent:core:triage --host werk --round 2 --cap 2
+  expect_jq "... its host tier, no climb" '[.tier, .model, .effort] == ["fast", "Claude Haiku 5.5", "low"]'
+  expect_exit 0 "agent-model, a route with a host_tier" -- "$AM" acme/routed agent:core:triage --host werk
+  expect_jq "... that tier" '[.tier, .model, .effort] == ["deep", "Claude Opus 5.6", "low"]'
+  expect_exit 0 "agent-model, a route with models.external: false" -- "$AM" acme/noext agent:core:triage --host werk --round 2 --cap 2
+  expect_jq "... the route ignored: the declared tier, which climbs" '[.tier, .model, .effort] == ["balanced", "Claude Sonnet 5.6", "low"]'
+  expect_exit 0 "agent-model, inherit" -- "$AM" acme/mine agent:core:router --host werk
+  expect_jq "... no model" '.tier == "inherit" and .model == null and .effort == "low"'
+  [ ! -s "$TMP/err" ] && ok "... and nothing on stderr" || ko "... and nothing on stderr" "$(cat "$TMP/err")"
+  expect_exit 0 "agent-model, the last round of a frontier agent" -- "$AM" acme/app agent:core:planner --host werk --round 2 --cap 2
+  expect_jq "... no tier above: effort high" '[.tier, .model, .effort] == ["frontier", "Claude Fable 5.2", "high"]'
+  expect_exit 0 "agent-model, {tier: fast}" -- "$AM" acme/mine agent:review:back --host werk
+  expect_jq "... that tier" '[.tier, .model] == ["fast", "Claude Haiku 5.5"]'
+  expect_exit 0 "agent-model, {model: id}" -- "$AM" acme/mine agent:review:front --host werk
+  expect_jq "... that model" '[.tier, .model] == [null, "claude-y-2"]'
+  expect_exit 0 "agent-model, models.workflows" -- "$AM" acme/mine workflow:pr:review --host werk
+  expect_jq "... the repo's tier" '.tier == "deep"'
+  expect_exit 0 "agent-model without a repo" -- "$AM" workflow:slack:watch --host werk
+  expect_jq "... the defaults" '[.tier, .model, .effort] == ["balanced", "Claude Sonnet 5.6", "medium"]'
+  expect_exit 2 "agent-model, a host nobody maps" -- "$AM" acme/app agent:review:code --host wrk
+  expect_exit 2 "review-panel, a host nobody maps" -- "$RP" acme/app --workflow workflow:pr:ship --host wrk <"$TMP/rp-werk-areas.json"
+  expect_exit 2 "agent-model, --round without --cap" -- "$AM" acme/app agent:fix:patch --host werk --round 2
+  expect_exit 2 "agent-model, an unknown agent" -- "$AM" acme/app agent:review:ghost --host werk
+  expect_exit 2 "agent-model without --host" -- "$AM" acme/app agent:review:code
+  expect_exit 2 "agent-model, a round past the cap" -- "$AM" acme/app agent:fix:patch --host werk --round 3 --cap 2
+  jq --arg v "$TMP/rp-vault" '.defaults.owner.memory = $v | .declared_efforts["agent:review:api"] = "low"' "$TMP/rp-werk.json" >"$TMP/rp-werk-memory.json"
+  reg "$TMP/rp-werk-memory.json"
+  expect_exit 0 "--host werk, a repo with memory" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel deep,fast <"$TMP/rp-werk-areas.json"
+  expect_jq "... the memory reviewer last, on its own tier" \
+    '.[-1] | [.agent, .model, .effort, .file] == ["agent:review:memory", "Claude Opus 5.6", "medium", "reviews/review-memory.json"]'
+  expect_jq "... a reviewer's declared effort wins over the host's" '[.[] | select(.agent == "agent:review:api") | .effort] == ["low"]'
+  jq 'del(.tiers.werk)' "$TMP/rp-werk.json" >"$TMP/rp-werk-stale.json"; reg "$TMP/rp-werk-stale.json"
+  for panel in off deep; do
+    expect_exit 0 "no werk map, --panel $panel: never a failure" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel "$panel" <"$TMP/rp-werk-areas.json"
+    expect_jq "... model null" 'all(.[]; .model == null) and length == 3'
+    [ "$(grep -c "no werk model for" "$TMP/err")" = 1 ] && ok "... one line on stderr" || ko "... one line on stderr" "$(cat "$TMP/err")"
+  done
+  expect_exit 0 "no werk map, a panel of several tiers" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel deep,deep,fast <"$TMP/rp-werk-areas.json"
+  expect_jq "... files named by tier" '[.[] | select(.agent == "agent:review:code") | .file] ==
+    ["reviews/review-code@deep.json", "reviews/review-code@deep-2.json", "reviews/review-code@fast.json"]'
+  jq 'del(.tiers.werk, .efforts, .declared_efforts)' "$TMP/rp-werk.json" >"$TMP/rp-werk-old.json"; reg "$TMP/rp-werk-old.json"
+  expect_exit 0 "a registry from before hosts: never a failure" -- "$RP" acme/app --workflow workflow:pr:ship --host werk <"$TMP/rp-werk-areas.json"
+  expect_jq "... no model, no effort" 'all(.[]; .model == null and .effort == null)'
+  expect_exit 0 "agent-model, no werk map" -- "$AM" acme/app agent:review:code --host werk
+  expect_jq "... model null" '.model == null and .tier == "deep"'
+  grep -q "no werk model for agent:review:code" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
   reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"
@@ -3151,6 +3247,48 @@ done
 mkdir "$TMP/planted"; echo 'raise SystemExit("planted module run")' >"$TMP/planted/json.py"
 expect_exit 0 "never runs a module of the current folder" -- sh -c 'cd "$1" && "$2" "$3"' _ "$TMP/planted" "$S/review-report" "$OUT"
 
+echo "load jq modules from the scripts' own folder"
+if [ -f "$REAL" ]; then
+  jq '.repos = {"acme/app": {}}' "$REAL" >"$TMP/lib-repos.json"; reg "$TMP/lib-repos.json"
+  LIB="$TMP/other folder"; mkdir -p "$LIB/reviews"
+  for f in "$S"/*.jq; do echo 'not a module' >"$LIB/$(basename "$f")"; done
+  # every file argument below is relative to that folder
+  from_lib() { in_dir "$LIB" env CLAUDE_CODE_SESSION_ID=sess-lib "$@"; }
+  echo '{"review": ["agent:review:code"], "skills": [], "ponytail": "lite"}' >"$LIB/areas.json"
+  echo '{"memory": "/notes", "applied": [{"id": "app/rules#amount"}], "confirmed": [], "observed": []}' | tee "$LIB/memory.json" >"$LIB/slice.json"
+  echo '{"agent": "agent:review:code", "verdict": "fix", "findings": [{"severity": "major", "title": "t", "file": "a", "line": 1, "rules": ["app/rules#amount"]}]}' >"$LIB/reviews/review-code.json"
+  echo '{"repo": "acme/app", "number": 1, "findings": [{"agents": [{"name": "agent:review:code"}]}]}' >"$LIB/analysis.json"
+  echo '{"agents": [{"id": "agent-a1", "type": "adorno-agent-review-code", "models": ["m1"]}]}' >"$LIB/usage.json"
+  echo '{"type": "tool.call", "actor": "agent:a1", "input": "/workspaces/acme__app/pr-1/x"}' >"$LIB/events.jsonl"
+  # with a session: without one, run-begin does not look for a model
+  expect_exit 0 "run-begin from another folder" -- from_lib "$S/run-begin" --workflow workflow:pr:review --mode report --level L0 --repo acme/app
+  LIBRUN="$(jq -r .id <<<"$out")"
+  ! grep -q "session model unavailable" "$TMP/err" && ok "... the session's model read" || ko "... the session's model read" "$(cat "$TMP/err")"
+  jq -e '.session_check.tier' "$KH/runs/active/$LIBRUN.json" >/dev/null && ok "... and kept in the run" || ko "... and kept in the run"
+  expect_exit 0 "agent-model from another folder" -- from_lib "$S/agent-model" acme/app agent:review:code --host werk
+  expect_jq "... its tier" '.tier == "deep" and .model != null'
+  expect_exit 0 "review-panel from another folder" -- from_lib "$S/review-panel" acme/app --workflow workflow:pr:ship --host werk --areas areas.json
+  expect_jq "... one run, with a model" 'length == 1 and .[0].model != null and .[0].file == "reviews/review-code.json"'
+  expect_exit 0 "review-panel without --host from another folder" -- from_lib "$S/review-panel" acme/app --workflow workflow:pr:ship --areas areas.json
+  printf '%s\n' "$out" >"$LIB/panel.json"
+  expect_exit 0 "run-mark memory from another folder" -- from_lib "$S/run-mark" memory agent:review:code '["app/rules#amount"]' --run "$LIBRUN"
+  expect_exit 0 "review-merge from another folder" -- from_lib "$S/review-merge" --expect panel.json --memory memory.json \
+    --memory-slice agent:review:code slice.json --run "$LIBRUN" reviews
+  expect_jq "... the recalled rule kept" '.complete and .findings[0].rules == ["app/rules#amount"]'
+  expect_exit 0 "review-report --list from another folder" -- from_lib "$S/review-report" panel.json --list
+  jq '{outcomes: map({ref, status: "open"})}' <<<"$out" >"$LIB/review-outcomes.json"
+  expect_exit 0 "review-report --run from another folder" -- from_lib "$S/review-report" review-outcomes.json --run "$LIBRUN"
+  expect_exit 0 "review-analysis models from another folder" -- from_lib "$S/review-analysis" models . --usage usage.json --journal events.jsonl
+  expect_jq "... the agent's model found" '.resolved == 1 and .unknown == 0'
+  expect_exit 0 "run-end from another folder" -- from_lib "$S/run-end" "$LIBRUN"
+  ! grep -q "session model unavailable" "$TMP/err" && ok "... the session's model read" || ko "... the session's model read" "$(cat "$TMP/err")"
+  reg "$ROOT/tests/fixtures/repos.json"
+else
+  ko "jq module tests need dist/ — run bin/kit build first"
+fi
+out="$(grep -rlE '(^|[^_[:alnum:]])jq( [^|]*)? (-[A-Za-z]*L|--library-path)' "$ROOT/src/skills" "$ROOT/bin")"
+[ "$out" = "$S/_session.sh" ] && ok "only _session.sh gives jq a module folder" || ko "only _session.sh gives jq a module folder" "$out"
+
 echo "review-analysis models (after run-end)"
 RARUN="$ROOT/tests/fixtures/review-analysis/run" FLASH="deepseek/deepseek-v4.1-flash-1017" PRO="deepseek/deepseek-v4.1-pro-1017"
 python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RARUN/events.jsonl" >"$TMP/err" 2>&1 \
@@ -3678,6 +3816,7 @@ guard_at allow "$C" "" "$S/repo-conf acme/docs"
 guard_at allow "$C" "" "$S/repo-skill /acme-design --dir ."
 guard_at allow "$C" "" "$S/run-usage collect --session s --since 2026-11-10T10:00:00Z --until 2026-11-10T11:00:00Z"
 guard_at allow "$C" "" "$S/pr-shortcuts .agent-run/x/branch.diff"
+guard_at allow "$C" "" "$S/agent-model acme/docs agent:fix:patch --host werk"
 guard_at allow "$C" "" "$S/review-report .agent-run/x/review.json --list"
 guard_at allow "$C" "" "$S/review-report .agent-run/x/review-outcomes.json --run 20261120T000000-1-1"
 guard_at allow "$C" "" "$S/run-budget 20261120T000000-1-1"
