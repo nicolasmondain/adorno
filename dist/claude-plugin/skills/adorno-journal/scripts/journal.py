@@ -270,9 +270,9 @@ def append(folder, event):
 
 def memory_operation(command):
     """CLI handoffs can expose private notes, IDs and paths both in arguments and in diagnostics."""
-    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|run-recall|run-mark|review-merge|review-analysis)(?![\w.-])", command):
+    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|repo-note|run-recall|run-mark|review-merge|review-analysis)(?![\w.-])", command):
         op = match[1]
-        if (op in ("repo-recall", "repo-check", "run-recall")
+        if (op in ("repo-recall", "repo-check", "repo-note", "run-recall")
                 or op == "run-mark" and re.search(r"\bmemory\b", command)
                 or op.startswith("review-") and "--memory" in command):
             return op
