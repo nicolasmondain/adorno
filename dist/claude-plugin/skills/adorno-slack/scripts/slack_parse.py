@@ -2,9 +2,12 @@
 """Turns the Slack connector's answer text into normalised messages (adorno-slack).
 
 Usage: slack_parse.py channel FILE [--expect-channel ID]
-  FILE holds the `messages` text of a slack_read_channel answer (`-` reads stdin). Prints one JSON object on
-  stdout: {"channel": "#name", "channel_id": "C…", "messages": [{id, channel, channel_id, ts, user, author, bot,
+       slack_parse.py merge FILE...
+  channel FILE holds the `messages` text of a slack_read_channel answer (`-` reads stdin). Prints one JSON object
+  on stdout: {"channel": "#name", "channel_id": "C…", "messages": [{id, channel, channel_id, ts, user, author, bot,
   text, permalink, thread_ts}]}, oldest first. permalink and thread_ts are null here: the commands fill them.
+  merge takes several such pages of one window and prints the same object: a message returned by two pages appears
+  once, oldest first.
 
   Only the lines Slack marks as typed (`>`) are text. Blank lines and `Reactions:` are connector metadata and are
   skipped. Anything else is an unknown shape and fails loudly: a line that is neither a message header, `Message TS:`
@@ -100,13 +103,44 @@ def channel(text, expect=None):
     return {"channel": name, "channel_id": channel_id, "messages": messages}
 
 
+def merge(pages):
+    """Several pages of one window -> one {channel, channel_id, messages}: each ts once, oldest first."""
+    seen, messages = set(), []
+    for page in pages:
+        for message in page["messages"]:
+            if message["ts"] not in seen:
+                seen.add(message["ts"])
+                messages.append(message)
+    messages.sort(key=lambda m: decimal.Decimal(m["ts"]))
+    return {"channel": pages[0]["channel"], "channel_id": pages[0]["channel_id"], "messages": messages}
+
+
+def read_page(path):
+    with open(path, encoding="utf-8") as handle:
+        page = json.load(handle)
+    if not (isinstance(page, dict) and isinstance(page.get("messages"), list)):
+        raise Shape(f"{path} is not a parsed channel page")
+    return page
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="slack_parse.py", description="Slack connector answer -> messages")
     shapes = parser.add_subparsers(dest="shape", required=True)
     one = shapes.add_parser("channel", help="a slack_read_channel answer")
     one.add_argument("file", help="the connector's messages text, or - for stdin")
     one.add_argument("--expect-channel", metavar="ID", help="the channel id that was asked for")
+    many = shapes.add_parser("merge", help="the pages of one window, as channel printed them")
+    many.add_argument("files", nargs="+", help="parsed pages, as channel printed them")
     args = parser.parse_args(argv)
+    if args.shape == "merge":
+        try:
+            parsed = merge([read_page(path) for path in args.files])
+        except (OSError, ValueError, Shape) as error:
+            print(f"slack_parse.py: merge: {error}", file=sys.stderr)
+            return 1
+        json.dump(parsed, sys.stdout, ensure_ascii=False)
+        sys.stdout.write("\n")
+        return 0
     try:
         if args.file == "-":
             text = sys.stdin.read()

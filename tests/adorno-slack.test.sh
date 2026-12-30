@@ -49,6 +49,19 @@ expect_jq "messages: []" '.messages == [] and .channel_id == "C0TEST"'
 expect_exit 0 "stdin" -- sh -c "\"$S/slack_parse.py\" channel - < \"$FIX/channel-one-page.txt\""
 expect_jq "the same three messages" '(.messages | length) == 3'
 
+echo "slack_parse merge"
+python3 "$S/slack_parse.py" channel "$FIX/channel-page2.txt" >"$TMP/p2.json"
+python3 "$S/slack_parse.py" channel "$FIX/channel-page3.txt" >"$TMP/p3.json"
+expect_exit 0 "the pages of one window" -- python3 "$S/slack_parse.py" merge "$TMP/p2.json" "$TMP/p3.json"
+expect_jq "the shared message once, oldest first" \
+  '[.messages[].ts] == ["1798633164.548689","1798634000.100000","1798635000.200000","1798636000.300000"] and .channel_id == "C0TEST"'
+expect_exit 0 "one page alone" -- python3 "$S/slack_parse.py" merge "$TMP/p2.json"
+expect_jq "its three messages" '(.messages | length) == 3'
+printf '{"x": 1}\n' >"$TMP/not-a-page.json"
+expect_exit 1 "a file that is not a parsed page" -- python3 "$S/slack_parse.py" merge "$TMP/p2.json" "$TMP/not-a-page.json"
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+expect_exit 2 "no file to merge" -- python3 "$S/slack_parse.py" merge
+
 echo "slack_parse: Slack text is data"
 mkdir -p "$TMP/cwd"
 out="$(cd "$TMP/cwd" && python3 "$S/slack_parse.py" channel "$FIX/channel-hostile.txt" 2>"$TMP/err")"; got=$?
@@ -143,6 +156,9 @@ expect_exit 2 "no channel" -- "$S/slack-read" --since 24h
 expect_exit 2 "two channels" -- "$S/slack-read" C0TEST C0OTHER --since 24h
 expect_exit 2 "an unknown option" -- "$S/slack-read" C0TEST --since 24h --nope
 expect_exit 2 "--since without a value" -- "$S/slack-read" C0TEST --since
+expect_exit 2 "--max-pages 0" -- "$S/slack-read" C0TEST --since 24h --max-pages 0
+expect_exit 2 "--max-pages that is not a number" -- "$S/slack-read" C0TEST --since 24h --max-pages x
+expect_exit 2 "--max-pages without a value" -- "$S/slack-read" C0TEST --since 24h --max-pages
 [ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
 
 echo "slack-read: no claude on PATH"
@@ -224,13 +240,42 @@ expect_exit 1 "a file that is gone" -- env CLAUDE_CONFIG_DIR="$TMP/claude" FAKE_
 [ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
 grep -q "is gone" "$TMP/err" && ok "stderr says the file is gone" || ko "stderr says the file is gone" "$(cat "$TMP/err")"
 
-echo "slack-read: an answer that is not whole"
-jq -n --rawfile m "$FIX/channel-one-page.txt" \
-  '{messages: $m, pagination_info: "There are more messages available in this channel.\n"}' >"$TMP/pages/1.txt"
+echo "slack-read: a window longer than one page"
+more() { jq -n --rawfile m "$1" '{messages: $m, pagination_info: "There are more messages available in this channel.\n"}'; }
+more "$FIX/channel-page1.txt" >"$TMP/pages/1.txt"
+more "$FIX/channel-page2.txt" >"$TMP/pages/2.txt"
+good "$FIX/channel-page3.txt" >"$TMP/pages/3.txt"
 rm -f "$FAKE_SLACK_LOG"
-expect_exit 1 "more messages available than one page" -- "$S/slack-read" C0TEST --since 24h
+expect_exit 0 "three pages read whole" -- "$S/slack-read" C0TEST --since 24h
+expect_jq "the exact union, each message once, oldest first" \
+  '[.messages[].ts] == ["1798633164.548689","1798634000.100000","1798635000.200000","1798636000.300000","1798640549.267709","1798641472.906389"]'
+expect_jq "six messages, complete, three pages" '(.messages | length) == 6 and .complete and .pages == 3'
+expect_jq "the cost of the three pages, summed" '.cost_usd == 0.0351'
+expect_jq "the span of the union" '.oldest == "1798633164.548689" and .latest == "1798641472.906389"'
+[ "$(grep -c '' "$FAKE_SLACK_LOG")" = 3 ] && ok "one child per page" || ko "one child per page" "$(grep -c '' "$FAKE_SLACK_LOG")"
+jq -s 'map(.args[1] | capture("call it exactly once with (?<i>\\{.*\\}), then answer OK").i | fromjson)' \
+  "$FAKE_SLACK_LOG" >"$TMP/asked.json"
+out="$(cat "$TMP/asked.json")"
+expect_jq "page 1 asks the window: the oldest bound, no latest" \
+  '. as $a | ($a[0].oldest | test("^[0-9]+\\.000000$")) and ($a[0] | has("latest") | not) and $a[0].channel_id == "C0TEST"'
+expect_jq "page 2 asks latest = the oldest ts of page 1" '.[1].latest == "1798636000.300000"'
+expect_jq "page 3 asks latest = the oldest ts of page 2" '.[2].latest == "1798634000.100000"'
+expect_jq "never a cursor" 'all(.[]; (keys | index("cursor")) == null)'
+
+more "$FIX/channel-page1.txt" >"$TMP/pages/1.txt"
+more "$FIX/channel-page2.txt" >"$TMP/pages/2.txt"
+good "$FIX/channel-page3.txt" >"$TMP/pages/3.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 1 "--max-pages 2 with a third page unread" -- "$S/slack-read" C0TEST --since 24h --max-pages 2
 [ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
-grep -q "more messages are available" "$TMP/err" && ok "stderr says why" || ko "stderr says why" "$(cat "$TMP/err")"
+grep -q "1798634000.100000" "$TMP/err" && ok "stderr names the span still unread" || ko "stderr names the span still unread" "$(cat "$TMP/err")"
+grep -q -- "--max-pages" "$TMP/err" && ok "stderr names the option" || ko "stderr names the option" "$(cat "$TMP/err")"
+[ "$(grep -c '' "$FAKE_SLACK_LOG")" = 2 ] && ok "two child calls, no third" || ko "two child calls, no third" "$(grep -c '' "$FAKE_SLACK_LOG")"
+rm -f "$FAKE_SLACK_LOG"
+for i in 1 2 3 4 5 6; do more "$FIX/channel-one-page.txt" >"$TMP/pages/$i.txt"; done
+expect_exit 1 "the default cap is five pages" -- "$S/slack-read" C0TEST --since 24h
+[ "$(grep -c '' "$FAKE_SLACK_LOG")" = 5 ] && ok "five child calls" || ko "five child calls" "$(grep -c '' "$FAKE_SLACK_LOG")"
+grep -q "5 pages read" "$TMP/err" && ok "stderr says how many pages were read" || ko "stderr says how many pages were read" "$(cat "$TMP/err")"
 good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
 
 echo "slack-read: Slack text stays data"
@@ -255,6 +300,7 @@ guard() {  # guard WANT COMMAND — the hook's decision for a command run in a d
 }
 guard pass "skills/adorno-slack/scripts/slack-read C0TEST --since 24h"
 guard pass "skills/adorno-slack/scripts/slack-read C0TEST --since 24h --until 1798641472.906389"
+guard pass "skills/adorno-slack/scripts/slack-read C0TEST --since 24h --max-pages 3"
 
 echo
 echo "$pass passed, $fail failed"
