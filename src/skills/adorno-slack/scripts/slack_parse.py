@@ -48,32 +48,40 @@ def cut(text):
     return text if len(text) <= CUT else text[:CUT] + "…"
 
 
+def shown(from_text):
+    """A sender's line for a message on stderr: cut short, and the email never printed."""
+    return cut(EMAIL.sub("", from_text))
+
+
 def author_of(from_text, where):
     """'Name <email> (U…)' or 'Name (B…)' -> (name, id); the email is never kept."""
     found = AUTHOR_ID.search(from_text)
     if not found:
-        raise Shape(f"no author id in '{cut(from_text)}' ({where})")
+        raise Shape(f"no author id in '{shown(from_text)}' ({where})")
     name = EMAIL.sub("", from_text[:found.start()]).strip()
     # An app or bot with no display name comes as ' (B…)' alone: the id stands for the name.
     return name or found.group(1), found.group(1)
 
 
-def head(text):
-    """The 'Channel: #name (C…)' header every answer starts with -> (name, id, the lines after it)."""
-    lines = [line.rstrip() for line in text.split("\n")]
+def head(text, expect=None):
+    """The 'Channel: #name (C…)' header every answer starts with -> (name, id, the raw lines after it). The lines
+    are not rstripped here: typed text keeps its trailing whitespace, and only the lines matched are stripped."""
+    lines = text.split("\n")
     at = 0
-    while at < len(lines) and not lines[at]:
+    while at < len(lines) and not lines[at].rstrip():
         at += 1
-    found = CHANNEL.match(lines[at]) if at < len(lines) else None
+    found = CHANNEL.match(lines[at].rstrip()) if at < len(lines) else None
     if not found:
         raise Shape(f"no 'Channel: #name (C…)' header: '{cut(lines[at] if at < len(lines) else text)}'")
+    if expect and found.group(2) != expect:
+        raise Shape(f"the answer is about {found.group(1)} ({found.group(2)}), not {expect}")
     return found.group(1), found.group(2), lines[at + 1:]
 
 
 def message_of(name, channel_id, block):
     """One closed block -> the normalised message: the ten fields the commands print."""
     if not block["ts"]:
-        raise Shape(f"a message without 'Message TS' (from '{cut(block['from'])}')")
+        raise Shape(f"a message without 'Message TS' (from '{shown(block['from'])}')")
     return {
         "id": f"{channel_id}:{block['ts']}", "channel": name, "channel_id": channel_id,
         "ts": block["ts"], "user": block["user"], "author": block["author"],
@@ -83,15 +91,36 @@ def message_of(name, channel_id, block):
 
 
 def typed(block, line):
-    """A line Slack marks as typed: '> text', or a lone '>' for an empty line."""
+    """A line Slack marks as typed: '> text', or a lone '>' for an empty line. Trailing whitespace is the text's."""
     block["lines"].append(line[2:] if line.startswith("> ") else line[1:])
+
+
+def common(block, line):
+    """The line rules a channel answer and a thread answer share -> True when the line was one of them. Blank
+    lines and 'Reactions:' are connector metadata, '> …' is typed text, 'Message TS:' is the message's stamp.
+    Matched rstripped; the typed line itself is kept whole, trailing whitespace included."""
+    bare = line.rstrip()
+    if not bare or META.match(bare):
+        return True   # connector metadata: reactions, blank lines
+    if line.startswith(">"):
+        if block is None:
+            raise Shape(f"typed text before any message: '{cut(line)}'")
+        typed(block, line)
+        return True
+    stamp = TS.match(bare)
+    if stamp:
+        if block is None:
+            raise Shape(f"'Message TS' before any message: '{cut(line)}'")
+        if block["ts"]:
+            raise Shape(f"two 'Message TS' lines in one message: '{cut(line)}'")
+        block["ts"] = stamp.group(1)
+        return True
+    return False
 
 
 def channel(text, expect=None):
     """A slack_read_channel answer -> {channel, channel_id, messages}."""
-    name, channel_id, lines = head(text)
-    if expect and channel_id != expect:
-        raise Shape(f"the answer is about {name} ({channel_id}), not {expect}")
+    name, channel_id, lines = head(text, expect)
     messages, block = [], None
 
     def close():
@@ -99,22 +128,9 @@ def channel(text, expect=None):
             messages.append(message_of(name, channel_id, block))
 
     for line in lines:
-        if not line or META.match(line):
-            continue  # connector metadata: reactions, blank lines
-        if line.startswith(">"):
-            if block is None:
-                raise Shape(f"typed text before any message header: '{cut(line)}'")
-            typed(block, line)
+        if common(block, line):
             continue
-        stamp = TS.match(line)
-        if stamp:
-            if block is None:
-                raise Shape(f"'Message TS' before any message header: '{cut(line)}'")
-            if block["ts"]:
-                raise Shape(f"two 'Message TS' lines in one message: '{cut(line)}'")
-            block["ts"] = stamp.group(1)
-            continue
-        header = HEADER.match(line)
+        header = HEADER.match(line.rstrip())
         if header:
             close()
             author, user = author_of(header.group(1), f"at {header.group(2)}")
@@ -128,9 +144,7 @@ def channel(text, expect=None):
 
 def thread(text, expect=None, expect_ts=None):
     """A slack_read_thread answer -> {channel, channel_id, messages}: the parent first, then its replies."""
-    name, channel_id, lines = head(text)
-    if expect and channel_id != expect:
-        raise Shape(f"the answer is about {name} ({channel_id}), not {expect}")
+    name, channel_id, lines = head(text, expect)
     messages, block = [], None
     quiet, total, replies = False, None, 0
 
@@ -144,22 +158,23 @@ def thread(text, expect=None, expect_ts=None):
         if not block["from"]:
             raise Shape(f"a {block['kind']} message without 'From:' (Message TS '{cut(block['ts'] or 'none')}')")
         if not block["time"]:
-            raise Shape(f"a {block['kind']} message without 'Time:' (from '{cut(block['from'])}')")
+            raise Shape(f"a {block['kind']} message without 'Time:' (from '{shown(block['from'])}')")
         messages.append(message_of(name, channel_id, block))
         block = None
 
     for line in lines:
-        if not line or META.match(line):
-            continue  # connector metadata: reactions, blank lines
-        if NO_REPLIES.match(line):
+        if common(block, line):
+            continue
+        bare = line.rstrip()
+        if NO_REPLIES.match(bare):
             quiet = True
             continue
-        if line == PARENT:
+        if bare == PARENT:
             if block is not None or messages:
                 raise Shape(f"'{PARENT}' after another message: '{cut(line)}'")
             block = open_block("parent")
             continue
-        reply = REPLY.match(line)
+        reply = REPLY.match(bare)
         if reply:
             close()
             if not messages:
@@ -172,20 +187,7 @@ def thread(text, expect=None, expect_ts=None):
             total, replies = announced, number
             block = open_block("reply")
             continue
-        if line.startswith(">"):
-            if block is None:
-                raise Shape(f"typed text before any message: '{cut(line)}'")
-            typed(block, line)
-            continue
-        stamp = TS.match(line)
-        if stamp:
-            if block is None:
-                raise Shape(f"'Message TS' before any message: '{cut(line)}'")
-            if block["ts"]:
-                raise Shape(f"two 'Message TS' lines in one message: '{cut(line)}'")
-            block["ts"] = stamp.group(1)
-            continue
-        found = FROM.match(line)
+        found = FROM.match(bare)
         if found:
             if block is None:
                 raise Shape(f"'From:' before any message: '{cut(line)}'")
@@ -194,7 +196,7 @@ def thread(text, expect=None, expect_ts=None):
             block["author"], block["user"] = author_of(found.group(1), "a thread message")
             block["from"] = found.group(1)
             continue
-        found = TIME.match(line)
+        found = TIME.match(bare)
         if found:
             if block is None:
                 raise Shape(f"'Time:' before any message: '{cut(line)}'")

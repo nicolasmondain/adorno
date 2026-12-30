@@ -102,6 +102,23 @@ expect_exit 1 "a line that is neither a header nor typed text" -- python3 "$S/sl
 grep -q "Attachments: one file" "$TMP/err" && ok "stderr names the line" || ko "stderr names the line" "$(cat "$TMP/err")"
 expect_exit 1 "a message without Message TS" -- python3 "$S/slack_parse.py" channel "$FIX/channel-no-ts.txt"
 grep -q "without 'Message TS'" "$TMP/err" && ok "stderr says which" || ko "stderr says which" "$(cat "$TMP/err")"
+# the sender's email is never printed, not even by an error
+printf 'Channel: #example-alerts (C0TEST)\n\n=== Message from Ada Example <ada@example.com> (U02EXAMPLE) at 2026-12-30 15:30:00 CET === \n> hi\n' \
+  >"$TMP/no-ts-email.txt"
+expect_exit 1 "a message without Message TS, its sender carrying an email" -- python3 "$S/slack_parse.py" channel "$TMP/no-ts-email.txt"
+grep -q "@example.com" "$TMP/err" && ko "the email is not on stderr" "$(cat "$TMP/err")" || ok "the email is not on stderr"
+grep -q "without 'Message TS'" "$TMP/err" && ok "stderr still says which" || ko "stderr still says which" "$(cat "$TMP/err")"
+printf 'Channel: #example-alerts (C0TEST)\n\n=== Message from Ada Example <ada@example.com> at 2026-12-30 15:30:00 CET === \nMessage TS: 1798641472.906389\n> hi\n' \
+  >"$TMP/no-author-id.txt"
+expect_exit 1 "a sender with no author id" -- python3 "$S/slack_parse.py" channel "$TMP/no-author-id.txt"
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "no author id" "$TMP/err" && ok "stderr says there is no author id" || ko "stderr says there is no author id" "$(cat "$TMP/err")"
+grep -q "@example.com" "$TMP/err" && ko "the email is not on stderr either" "$(cat "$TMP/err")" || ok "the email is not on stderr either"
+printf 'Channel: #example-alerts (C0TEST)\n\n=== Message from Ada Example (U02EXAMPLE) at 2026-12-30 15:30:00 CET === \nMessage TS: 1798641472.906389\n> two spaces after   \n> and a tab\t\n> \nReactions: eyes (1)   \n' \
+  >"$TMP/trailing.txt"
+expect_exit 0 "typed text keeps its trailing whitespace" -- python3 "$S/slack_parse.py" channel "$TMP/trailing.txt"
+expect_jq "the text is the full text, metadata matched rstripped" \
+  '.messages[0].text == "two spaces after   \nand a tab\t\n"'
 expect_exit 1 "text that is not the connector's format" -- python3 "$S/slack_parse.py" channel "$FIX/not-a-channel.txt"
 sed 's/(C0TEST)/(C0OTHER)/' "$FIX/channel-one-page.txt" >"$TMP/other.txt"
 expect_exit 1 "another channel's header" -- python3 "$S/slack_parse.py" channel "$TMP/other.txt" --expect-channel C0TEST
