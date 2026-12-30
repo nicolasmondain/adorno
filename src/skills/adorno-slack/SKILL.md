@@ -103,10 +103,16 @@ work without a registry: `permalink` is `null` and stderr names the setting to a
 ## What is reused
 
 - **The Claude Code Slack connector**, through one headless child per call: `claude -p --model haiku --tools
-  ToolSearch --allowedTools mcp__claude_ai_Slack__<the one tool> --permission-mode dontAsk --output-format
-  stream-json --verbose`, the parent session's variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`,
-  `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`) removed from the child's environment, in the skill's own folder
-  `~/.adorno/slack/cwd`.
+  ToolSearch [--allowedTools mcp__claude_ai_Slack__<the one tool>] --permission-mode dontAsk --output-format
+  stream-json --verbose --settings <file>`, the parent session's variables (`CLAUDECODE`,
+  `CLAUDE_CODE_SESSION_ID`, `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`) removed from the child's environment, in
+  the skill's own folder `~/.adorno/slack/cwd`.
+- **One tool, in code**: every child gets a `PreToolUse` hook (`slack_hook.py`, through `--settings`) that
+  allows `ToolSearch` and that one call with exactly the input asked for, and denies every other tool and every
+  other input — the user's own allow rules never widen what the child may do. A hook that cannot read what it must
+  check denies. The reads keep their one tool in `--allowedTools`; **the send does not**: its hook's `allow` is
+  the only grant, so a hook that does not answer leaves the call denied (measured on `claude` 2.1.358: a hook that
+  crashes or prints nothing denies the call under `dontAsk`).
 - **The tool result, never the model's text**: the answer is the result of that one call, read from the child's
   stream. No call, a call with other parameters than asked, a tool error, an answer that is not the expected JSON:
   exit 1. A result too big for the context is read back from the file Claude Code saved it to, when that file is
@@ -120,11 +126,12 @@ work without a registry: `permalink` is `null` and stderr names the setting to a
 
 ## Read and send are separate
 
-`slack-read` and `slack-thread` load `_lib.sh`, `slack_child.py` and `slack_parse.py`, and start their child with
-the one read tool: none of those files holds a send tool's name. `slack-send` is its own file, with `slack_send.py`
-and `slack_send_hook.py`, and its child gets the send tool alone and a `PreToolUse` hook (`--settings`) that allows
-one call, with exactly this channel, this text byte for byte and this `thread_ts`, and denies anything else: the
-message that goes out is the one asked for, or nothing goes out.
+`slack-read` and `slack-thread` load `_lib.sh`, `slack_child.py`, `slack_hook.py` and `slack_parse.py`, and
+start their child with the one read tool: none of those files holds a send tool's name, and `slack_child.py` takes
+one of the two reads and nothing else. `slack-send` is its own file, with `slack_send.py`, and its child is given
+the send tool alone and a `PreToolUse` hook (`slack_hook.py`, through `--settings`, with `once`) that allows one
+call, with exactly this channel, this text byte for byte and this `thread_ts`, and denies anything else: the message
+that goes out is the one asked for, or nothing goes out.
 
 **The reads alone for a bot**: leave `slack-send` out of its allowed commands, or put a permission rule on
 `adorno-slack/scripts/slack-send`.

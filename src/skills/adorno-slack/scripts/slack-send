@@ -9,9 +9,10 @@
 # ADORNO_DRY_RUN=1, --dry-run, or a report run open in this session: prints {dry_run: true, to, thread_ts, chars}
 # and starts no child.
 # The message that goes out is the one asked for, or nothing goes out: the child gets a PreToolUse hook
-# (slack_send_hook.py, through --settings) that allows one call, with exactly this channel, this text byte for byte
-# and this thread_ts, and denies anything else. Slack text is passed to the child as data and never in a shell
-# string; it is never printed.
+# (slack_hook.py, through --settings) that allows one call, with exactly this channel, this text byte for byte and
+# this thread_ts, and denies anything else. The send tool is not in --allowedTools: the hook's allow is the only
+# grant, so a hook that does not answer leaves the call denied. Slack text is passed to the child as data and never
+# in a shell string; it is never printed.
 # Exit: 0 sent (or the dry run); 1 not sent (the reason on stderr); 2 usage; 3 no registry, no slack section, or no
 #       claude on PATH; 4 refused by the recipient policy; 6 the message may have gone out: check before sending
 #       again (the script never calls the connector twice for one invocation).

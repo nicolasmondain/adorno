@@ -5,8 +5,10 @@
 # the final result line. The connector's answer text is FAKE_SLACK_DIR/<n>.txt, n being the call's number since the
 # log was last cleared.
 # Given a --settings file, it runs the PreToolUse hook that file names, as Claude Code does (the event on stdin), and
-# honours a deny: the call becomes a refused tool_result. What the connector would have performed is appended to
-# FAKE_SLACK_SENT (one JSON object per call), and FAKE_SLACK_SETTINGS receives a copy of the settings file.
+# honours a deny: the call becomes a refused tool_result; an allow, or no hook at all, lets it through. What the
+# connector would have performed is appended to FAKE_SLACK_SENT (one JSON object per call), and FAKE_SLACK_SETTINGS
+# receives a copy of the settings file. The tool is the one in --allowedTools, or, without it, the one the prompt
+# names (the send is given none: its hook is the only grant).
 # FAKE_SLACK_MODE: ok (default), no-call (the model calls nothing), no-result (a call, no result), other-input (the
 # call asks another channel: FAKE_SLACK_OTHER_CHANNEL), altered-text (the message has " (edited)" added), extra-key
 # (the call carries a draft_id), two-calls (a second, altered call after the first), two-calls-any (the same, the hook
@@ -40,6 +42,9 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+# the send is given no --allowedTools (its hook is the only grant): the tool is the one the prompt names
+[ -n "$tool" ] || tool="$(printf '%s' "$prompt" | sed -n 's/^Load \(.*\) with ToolSearch, call it exactly once with .*/\1/p')"
+[ -n "$tool" ] || { echo "fake-claude-slack: no tool in --allowedTools nor in the prompt" >&2; exit 2; }
 input="$(printf '%s' "$prompt" | sed -n 's/.*call it exactly once with \(.*\), then answer.*/\1/p')"
 [ -n "$input" ] && jq -e 'type == "object"' >/dev/null <<<"$input" || { echo "fake-claude-slack: no input in the prompt" >&2; exit 2; }
 case "$mode" in

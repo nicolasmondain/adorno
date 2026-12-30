@@ -2,10 +2,12 @@
 """Runs one Slack connector call in a `claude -p` child and prints the connector's own answer (adorno-slack).
 
 Usage: slack_child.py --tool TOOL --input JSON
-  TOOL is the connector tool's name without its prefix (slack_read_channel…): the prefix
+  TOOL is one of the two read tools, without its prefix (slack_read_channel, slack_read_thread): the prefix
   `mcp__claude_ai_Slack__` is the only one this script knows. JSON is the call's input: it is given to the child in
-  its prompt, the child is allowed that one tool and nothing else, and the call it makes is checked against the
-  input asked. The answer is the tool result, never the model's text.
+  its prompt, and the child gets a PreToolUse hook (slack_hook.py, through --settings) that allows ToolSearch and
+  that one call with exactly that input and denies every other tool and every other input: the user's own allow
+  rules never widen it. The call it makes is checked against the input asked here again. The answer is the tool
+  result, never the model's text.
   Prints {"cost_usd": 0.0117, "answer": {"messages": "…", "pagination_info": "…"}} on stdout.
 Exit: 0 the answer; 1 no call, another input, no result, a tool error or an answer of unknown shape (the reason on
   stderr, nothing on stdout); 2 usage; 3 no `claude` on PATH; 6 the child did not answer within
@@ -15,11 +17,15 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 
 PREFIX = "mcp__claude_ai_Slack__"
+READS = ("slack_read_channel", "slack_read_thread")   # the only tools this helper may ask for
+HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slack_hook.py")
 CUT = 400
 TIMEOUT = 120
 # The parent session's variables would make the child answer as that session: removed from the child's environment.
@@ -87,14 +93,33 @@ def other_input(got, asked):
     return cut(json.dumps(got))
 
 
-def spawn(claude, tool, prompt, timeout, extra=()):
+def guard(folder, tool, asked, once=False):
+    """The child's --settings file: one PreToolUse hook on every tool (slack_hook.py) that allows ToolSearch and
+    this one call, with exactly the input asked, and denies anything else. Its command carries the hook's path and
+    the folder only: neither the tool's name nor the input reaches a shell, nor this string. once: one call per
+    child, the second denied (a send). Returns the settings path."""
+    with open(os.path.join(folder, "expect.json"), "w", encoding="utf-8") as handle:
+        json.dump({"tool": tool, "input": asked, "once": once}, handle)
+    command = " ".join(shlex.quote(part) for part in (sys.executable, "-B", HOOK, folder))
+    path = os.path.join(folder, "settings.json")
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": command}]}]}},
+                  handle)
+    return path
+
+
+def spawn(claude, tool, prompt, timeout, settings, allowed=True):
     """One `claude -p` child for that tool alone, the parent session's variables removed from its environment, in
-    the skill's own working folder. extra: arguments appended to the command (the send adds its --settings)."""
+    the skill's own working folder. settings: the --settings file that carries the child's hook. allowed: whether
+    the tool is also pre-approved in --allowedTools; the send leaves it out, so that its hook's allow is the only
+    grant and a hook that does not answer is a denial."""
     env = {key: value for key, value in os.environ.items() if key not in CLEAN}
     cwd = os.path.join(os.path.expanduser("~"), ".adorno", "slack", "cwd")
     os.makedirs(cwd, exist_ok=True)
-    command = [claude, "-p", prompt, "--model", "haiku", "--tools", "ToolSearch", "--allowedTools", tool,
-               "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"] + list(extra)
+    command = [claude, "-p", prompt, "--model", "haiku", "--tools", "ToolSearch"]
+    if allowed:
+        command += ["--allowedTools", tool]
+    command += ["--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose", "--settings", settings]
     return subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           errors="replace", timeout=timeout)
 
@@ -125,7 +150,7 @@ def stream(stdout, tool):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="slack_child.py", description="one Slack connector call, in a child")
-    parser.add_argument("--tool", required=True, help="the connector tool's name, without its prefix")
+    parser.add_argument("--tool", required=True, choices=READS, help="the read tool's name, without its prefix")
     parser.add_argument("--input", required=True, help="the call's input, as JSON")
     args = parser.parse_args(argv)
     try:
@@ -139,12 +164,17 @@ def main(argv):
         return fail("claude (Claude Code) is not installed: these commands read Slack through its connector", 3)
     tool = PREFIX + args.tool
     timeout = float(os.environ.get("ADORNO_SLACK_TIMEOUT_S") or TIMEOUT)
+    folder = tempfile.mkdtemp(prefix="adorno-slack-read-")
     try:
-        run = spawn(claude, tool, PROMPT.format(tool=tool, input=json.dumps(asked)), timeout)
-    except subprocess.TimeoutExpired:
-        return fail(f"claude did not answer within {timeout:g}s", 6)
-    except OSError as error:
-        return fail(f"cannot run claude: {error}", 3)
+        try:
+            run = spawn(claude, tool, PROMPT.format(tool=tool, input=json.dumps(asked)), timeout,
+                        guard(folder, tool, asked))
+        except subprocess.TimeoutExpired:
+            return fail(f"claude did not answer within {timeout:g}s", 6)
+        except OSError as error:
+            return fail(f"cannot run claude: {error}", 3)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
     calls, results, ending = stream(run.stdout, tool)
     said = cut((ending or {}).get("result") or run.stderr or f"exit {run.returncode}")
     if not calls:
