@@ -106,7 +106,8 @@ no Git operations on the folder.
 
 **Automatic push is on by default.** If the folder is a Git worktree, `run-end` calls `memory-sync push`
 once after a run records new occurrences or checks. A review records checks by itself: it dates the stale rules that the
-current code still follows (`verified`), so they stop expiring. `/adorno-repo-learn` pushes after the last approved change.
+current code still follows (`verified`), so they stop expiring, except an applied rule, which only its owner renews in
+`/adorno-repo-learn`. `/adorno-repo-learn` pushes after the last approved change.
 This sends all pending commits on `owner.memory_branch` to the same branch on the vault's own `origin`,
 including any changes you committed yourself. Keep that remote private and use the same URL for fetching
 and pushing. To keep writes local, set
