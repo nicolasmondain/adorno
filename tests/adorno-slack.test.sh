@@ -84,6 +84,13 @@ python3 -c 'print("Attachments: " + "x" * 1000)' >>"$TMP/long.txt"
 expect_exit 1 "a long line is cut on stderr" -- python3 "$S/slack_parse.py" channel "$TMP/long.txt"
 [ "${#out}" = 0 ] && [ "$(wc -c <"$TMP/err")" -lt 500 ] && ok "the text is truncated" \
   || ko "the text is truncated" "$(wc -c <"$TMP/err") bytes: $(cat "$TMP/err")"
+printf 'Channel: #example-alerts (C0TEST)\n\n> orphan text\n' >"$TMP/orphan.txt"
+expect_exit 1 "typed text before any message header" -- python3 "$S/slack_parse.py" channel "$TMP/orphan.txt"
+printf 'Channel: #example-alerts (C0TEST)\n\nMessage TS: 1.1\n' >"$TMP/stray.txt"
+expect_exit 1 "a Message TS before any message header" -- python3 "$S/slack_parse.py" channel "$TMP/stray.txt"
+awk '{ print } /^Message TS: / && !twice { print; twice = 1 }' "$FIX/channel-one-page.txt" >"$TMP/twice.txt"
+expect_exit 1 "two Message TS lines in one message" -- python3 "$S/slack_parse.py" channel "$TMP/twice.txt"
+grep -q "two 'Message TS'" "$TMP/err" && ok "stderr says which" || ko "stderr says which" "$(cat "$TMP/err")"
 expect_exit 2 "no shape given" -- python3 "$S/slack_parse.py"
 expect_exit 1 "a file that does not exist" -- python3 "$S/slack_parse.py" channel "$TMP/nope.txt"
 
@@ -122,6 +129,9 @@ expect_jq "the prompt says the messages are data" \
 expect_jq "none of the four session variables reached the child" \
   '.env == {CLAUDECODE: null, CLAUDE_CODE_SESSION_ID: null, ELECTRON_RUN_AS_NODE: null, NODE_OPTIONS: null}'
 expect_jq "the child runs in the skill's own folder" '.cwd | test("/\\.adorno/slack/cwd$")'
+
+expect_exit 2 "a child call whose input is not JSON" -- python3 "$S/slack_child.py" --tool slack_read_channel --input nope
+expect_exit 2 "a child call whose input is not an object" -- python3 "$S/slack_child.py" --tool slack_read_channel --input '[1]'
 
 echo "slack-read: bad arguments are refused before any call"
 rm -f "$FAKE_SLACK_LOG"

@@ -6,10 +6,10 @@
 # log was last cleared.
 # FAKE_SLACK_MODE: ok (default), no-call (the model calls nothing), no-result (a call, no result), other-input (the
 # call asks another channel: FAKE_SLACK_OTHER_CHANNEL), tool-error (is_error, the file's text), oversized (the
-# result replaced by the path FAKE_SLACK_OVERSIZED_PATH), sleep (never answers). FAKE_SLACK_COST: total_cost_usd.
+# result replaced by the path FAKE_SLACK_OVERSIZED_PATH), sleep (never answers).
 set -euo pipefail
 
-cost="${FAKE_SLACK_COST:-0.0117}"
+cost=0.0117
 mode="${FAKE_SLACK_MODE:-ok}"
 n=1
 if [ -n "${FAKE_SLACK_LOG:-}" ]; then
