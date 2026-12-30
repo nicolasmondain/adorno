@@ -4,8 +4,9 @@
 Usage: slack_send.py --to ID --text-file FILE [--thread-ts TS] [--dry-run]
 Your registry (~/.adorno/registry.json), the runs open in your session (~/.adorno/runs/active) and the session id
 (CLAUDE_CODE_SESSION_ID of this process) are read here: no flag names any of them, so a caller cannot point the
-policy at another registry or another session's runs. The policy is the registry's alone: slack.user_id, or a channel of
-slack.post_channels; a watch run open in this session (watch: true, unexpired, its session ours) may write to
+policy at another registry or another session's runs. The policy is the registry's alone: slack.user_id, or a
+channel of slack.post_channels; a watch run open in this session (watch: true, unexpired, its session ours) may
+write to
 slack.user_id only, so the rule guard_bash.py applies to connector sends holds although the child is another
 session. A report run open in this session (dry_run: true or mode: report) makes the send a dry run, as
 ADORNO_DRY_RUN=1 and --dry-run do. The text is read from the file byte for byte and is never printed.

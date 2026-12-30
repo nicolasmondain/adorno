@@ -12,6 +12,7 @@ E_USAGE=2
 # work without one: a missing setting is empty, never an error.
 CONF="$HOME/.adorno/registry.json"
 conf_value() { jq -r "$1 // empty" "$CONF" 2>/dev/null || true; }   # conf_value .slack.workspace
+
 die() { printf '%s: %s\n' "$SELF" "$1" >&2; exit "${2:-1}"; }
 command -v jq >/dev/null 2>&1 || die "missing dependency: jq"
 command -v python3 >/dev/null 2>&1 || die "missing dependency: python3"
