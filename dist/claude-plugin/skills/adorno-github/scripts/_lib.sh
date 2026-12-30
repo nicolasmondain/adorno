@@ -304,6 +304,53 @@ model_choices() {
   printf 'tiers: %s; runners: %s' "${tiers:-none}" "${runners:-none}"
 }
 
+# model_provider NAME CONF — who serves the model NAME designates (a runner of models.runners, a tier, a native
+# model id: model_lookup) and whether the repo's `models.memory_providers` lets it read the repo's memory. One rule,
+# the twin of memory_lib.py › model_provider; both are tested on tests/fixtures/memory-providers.json:
+#   a tier, a native id, a `claude` runner without `base_url` → anthropic (its own endpoint: a `provider:` there is
+#     ignored, there is nothing else to call)
+#   a `codex` runner → openai
+#   a runner calling api.anthropic.com, api.openai.com or api.deepseek.com → that provider
+#   a runner declaring a `provider:` → that name (a declaration, never a check: a gateway sees what it relays)
+#   anything else (a gateway without `provider:`, a local host, a name that is none of the three) → unknown, no memory
+# `models.external: false` wins: nothing leaves, whatever the list. No list at all (a registry older than the
+# setting) allows nobody. Sets, for its caller (review-panel, review-run, _headless.sh, memory-sync, repo-recall):
+#   MP_PROVIDER  the provider, empty when unknown
+#   MP_ALLOWED   true | false
+#   MP_REASON    why not, for a refusal or an empty recall; empty when allowed
+# It never dies: an unknown NAME is an unknown provider, not an error.
+model_provider() {
+  local host
+  model_lookup "$1" "$2"
+  MP_PROVIDER="" MP_ALLOWED=false MP_REASON=""
+  case "$ML_KIND" in
+    tier|native) MP_PROVIDER=anthropic ;;
+    runner)
+      if [ "$ML_CLI" = codex ]; then
+        MP_PROVIDER=openai
+      elif [ -z "$ML_ENDPOINT" ]; then
+        if [ "$ML_CLI" = claude ]; then MP_PROVIDER=anthropic; fi
+      else
+        host="$(printf '%s' "${ML_ENDPOINT#*://}" | cut -d/ -f1 | cut -d: -f1 | tr '[:upper:]' '[:lower:]')"
+        case "$host" in
+          api.anthropic.com) MP_PROVIDER=anthropic ;;
+          api.openai.com)    MP_PROVIDER=openai ;;
+          api.deepseek.com)  MP_PROVIDER=deepseek ;;
+          *) MP_PROVIDER="$(jq -r --arg n "$1" '.models.runners[$n].provider // empty' <<<"$2")" ;;
+        esac
+      fi ;;
+  esac
+  if [ "$(jq -r '.models.external != false' <<<"$2")" != true ]; then
+    MP_REASON="models.external is false"
+  elif [ -z "$MP_PROVIDER" ]; then
+    MP_REASON="the provider of $1 is unknown"
+  elif ! jq -e --arg p "$MP_PROVIDER" '(.models.memory_providers // []) | index([$p])' >/dev/null <<<"$2"; then
+    MP_REASON="provider $MP_PROVIDER is not in models.memory_providers"
+  else
+    MP_ALLOWED=true
+  fi
+}
+
 # require_level owner/repo L3 [action] — every one of these must allow it: the repo's max_level, the level granted to
 # the active run (run-begin; none → L0), the repo's `permissions.deny`, the run's denied actions, and the run's repos
 # when it named some. Actions: push, reply, comment, resolve, rerequest, review, submit, open_pr, ci_rerun.

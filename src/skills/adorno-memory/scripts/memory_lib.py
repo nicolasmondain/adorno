@@ -29,6 +29,43 @@ def memory_dir(repo):
     return None
 
 
+# Who serves a model, and whether the repo's `models.memory_providers` lets it read the repo's memory: the twin of
+# `_lib.sh` › model_provider, both tested on tests/fixtures/memory-providers.json. A tier, a native model id and a
+# `claude` runner without `base_url` are anthropic (its own endpoint: a `provider:` there is ignored); a `codex`
+# runner is openai; a runner calling api.anthropic.com, api.openai.com or api.deepseek.com is that provider; else the
+# `provider:` it declares, a declaration and never a check; anything else is unknown. `models.external: false` wins:
+# nothing leaves, whatever the list. No list at all allows nobody.
+OFFICIAL_PROVIDERS = {"api.anthropic.com": "anthropic", "api.openai.com": "openai", "api.deepseek.com": "deepseek"}
+NATIVE_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
+
+
+def model_provider(name, conf):
+    """(provider, allowed, reason) for the model NAME designates — a runner of models.runners, a tier or a native
+    model id — read from the repo's resolved config CONF. reason says why not, and is None when allowed."""
+    models = conf.get("models") or {}
+    runner = (models.get("runners") or {}).get(name)
+    if isinstance(runner, dict):
+        base_url = runner.get("base_url") or ""
+        host = re.sub(r"^https?://([^/:]+).*$", r"\1", base_url).lower()
+        if runner.get("cli") == "codex":
+            provider = "openai"
+        elif not base_url:
+            provider = "anthropic" if runner.get("cli") == "claude" else None
+        else:
+            provider = OFFICIAL_PROVIDERS.get(host) or runner.get("provider") or None
+    elif NATIVE_MODEL_ID.fullmatch(name):
+        provider = "anthropic"
+    else:
+        provider = None
+    if models.get("external") is False:
+        return provider, False, "models.external is false"
+    if not provider:
+        return None, False, f"the provider of {name} is unknown"
+    if provider not in (models.get("memory_providers") or []):
+        return provider, False, f"provider {provider} is not in models.memory_providers"
+    return provider, True, None
+
+
 STALE_DAYS = 90
 # A folder holding a large part of the repo says nothing about a change. Small repos keep all their tags.
 BROAD_SHARE, BROAD_FILES = 0.10, 100

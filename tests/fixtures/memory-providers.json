@@ -1,0 +1,408 @@
+[
+  {
+    "why": "a tier",
+    "name": "fast",
+    "models": {
+      "runners": {},
+      "memory_providers": [
+        "anthropic",
+        "openai",
+        "deepseek"
+      ]
+    },
+    "provider": "anthropic",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a native model id",
+    "name": "claude-opus-5-5",
+    "models": {
+      "runners": {},
+      "memory_providers": [
+        "anthropic",
+        "openai",
+        "deepseek"
+      ]
+    },
+    "provider": "anthropic",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a claude runner without base_url",
+    "name": "direct",
+    "models": {
+      "runners": {
+        "direct": {
+          "cli": "claude",
+          "model": "m"
+        }
+      },
+      "memory_providers": [
+        "anthropic"
+      ]
+    },
+    "provider": "anthropic",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a claude runner without base_url declaring another provider: anthropic, its own endpoint",
+    "name": "direct",
+    "models": {
+      "runners": {
+        "direct": {
+          "cli": "claude",
+          "model": "m",
+          "provider": "deepseek"
+        }
+      },
+      "memory_providers": [
+        "anthropic"
+      ]
+    },
+    "provider": "anthropic",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a codex runner",
+    "name": "astra",
+    "models": {
+      "runners": {
+        "astra": {
+          "cli": "codex",
+          "model": "gpt-6.2-astra"
+        }
+      },
+      "memory_providers": [
+        "openai"
+      ]
+    },
+    "provider": "openai",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a codex runner declaring a provider: always openai",
+    "name": "astra",
+    "models": {
+      "runners": {
+        "astra": {
+          "cli": "codex",
+          "model": "gpt-6.2-astra",
+          "provider": "deepseek"
+        }
+      },
+      "memory_providers": [
+        "openai"
+      ]
+    },
+    "provider": "openai",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a runner on api.deepseek.com",
+    "name": "ds",
+    "models": {
+      "runners": {
+        "ds": {
+          "cli": "claude",
+          "model": "m",
+          "base_url": "https://api.deepseek.com/v1",
+          "token_env": "DEEPSEEK_API_KEY"
+        }
+      },
+      "memory_providers": [
+        "deepseek"
+      ]
+    },
+    "provider": "deepseek",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a runner on api.anthropic.com",
+    "name": "an",
+    "models": {
+      "runners": {
+        "an": {
+          "cli": "claude",
+          "model": "m",
+          "base_url": "https://api.anthropic.com",
+          "token_env": "ANTHROPIC_API_KEY"
+        }
+      },
+      "memory_providers": [
+        "anthropic"
+      ]
+    },
+    "provider": "anthropic",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a runner on api.openai.com",
+    "name": "oa",
+    "models": {
+      "runners": {
+        "oa": {
+          "cli": "claude",
+          "model": "m",
+          "base_url": "https://api.openai.com/v1",
+          "token_env": "OPENAI_API_KEY"
+        }
+      },
+      "memory_providers": [
+        "openai"
+      ]
+    },
+    "provider": "openai",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "an official host in capitals",
+    "name": "up",
+    "models": {
+      "runners": {
+        "up": {
+          "cli": "claude",
+          "model": "m",
+          "base_url": "https://API.DeepSeek.com/v1",
+          "token_env": "DEEPSEEK_API_KEY"
+        }
+      },
+      "memory_providers": [
+        "deepseek"
+      ]
+    },
+    "provider": "deepseek",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a gateway runner declaring provider: deepseek",
+    "name": "deepseek",
+    "models": {
+      "runners": {
+        "deepseek": {
+          "cli": "claude",
+          "model": "@preset/dev-deepseek",
+          "base_url": "https://openrouter.ai/api",
+          "token_env": "OPENROUTER_API_KEY",
+          "provider": "deepseek"
+        }
+      },
+      "memory_providers": [
+        "anthropic",
+        "openai",
+        "deepseek"
+      ]
+    },
+    "provider": "deepseek",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "the same gateway runner without provider:",
+    "name": "deepseek",
+    "models": {
+      "runners": {
+        "deepseek": {
+          "cli": "claude",
+          "model": "@preset/dev-deepseek",
+          "base_url": "https://openrouter.ai/api",
+          "token_env": "OPENROUTER_API_KEY"
+        }
+      },
+      "memory_providers": [
+        "anthropic",
+        "openai",
+        "deepseek"
+      ]
+    },
+    "provider": null,
+    "allowed": false,
+    "reason": "the provider of deepseek is unknown"
+  },
+  {
+    "why": "an internal host with no provider:",
+    "name": "local",
+    "models": {
+      "runners": {
+        "local": {
+          "cli": "claude",
+          "model": "m",
+          "base_url": "http://localhost:11434/v1",
+          "token_env": "LOCAL_LLM_KEY"
+        }
+      },
+      "memory_providers": [
+        "anthropic",
+        "openai",
+        "deepseek"
+      ]
+    },
+    "provider": null,
+    "allowed": false,
+    "reason": "the provider of local is unknown"
+  },
+  {
+    "why": "a name that is no runner, tier nor model id",
+    "name": "ghost/thing",
+    "models": {
+      "runners": {},
+      "memory_providers": [
+        "anthropic",
+        "openai",
+        "deepseek"
+      ]
+    },
+    "provider": null,
+    "allowed": false,
+    "reason": "the provider of ghost/thing is unknown"
+  },
+  {
+    "why": "a declared provider of the owner's own, in the list",
+    "name": "acme",
+    "models": {
+      "runners": {
+        "acme": {
+          "cli": "claude",
+          "model": "m",
+          "base_url": "https://llm.acme.example/v1",
+          "token_env": "ACME_API_KEY",
+          "provider": "acme"
+        }
+      },
+      "memory_providers": [
+        "acme"
+      ]
+    },
+    "provider": "acme",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a provider not in the list",
+    "name": "deepseek",
+    "models": {
+      "runners": {
+        "deepseek": {
+          "cli": "claude",
+          "model": "@preset/dev-deepseek",
+          "base_url": "https://openrouter.ai/api",
+          "token_env": "OPENROUTER_API_KEY",
+          "provider": "deepseek"
+        }
+      },
+      "memory_providers": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    "provider": "deepseek",
+    "allowed": false,
+    "reason": "provider deepseek is not in models.memory_providers"
+  },
+  {
+    "why": "an empty list: no model gets memory",
+    "name": "fast",
+    "models": {
+      "runners": {},
+      "memory_providers": []
+    },
+    "provider": "anthropic",
+    "allowed": false,
+    "reason": "provider anthropic is not in models.memory_providers"
+  },
+  {
+    "why": "no list at all: nothing is allowed",
+    "name": "fast",
+    "models": {
+      "runners": {}
+    },
+    "provider": "anthropic",
+    "allowed": false,
+    "reason": "provider anthropic is not in models.memory_providers"
+  },
+  {
+    "why": "models.external: false wins over the list",
+    "name": "deepseek",
+    "models": {
+      "runners": {
+        "deepseek": {
+          "cli": "claude",
+          "model": "@preset/dev-deepseek",
+          "base_url": "https://openrouter.ai/api",
+          "token_env": "OPENROUTER_API_KEY",
+          "provider": "deepseek"
+        }
+      },
+      "memory_providers": [
+        "deepseek"
+      ],
+      "external": false
+    },
+    "provider": "deepseek",
+    "allowed": false,
+    "reason": "models.external is false"
+  },
+  {
+    "why": "models.external: false, a tier",
+    "name": "fast",
+    "models": {
+      "runners": {},
+      "memory_providers": [
+        "anthropic"
+      ],
+      "external": false
+    },
+    "provider": "anthropic",
+    "allowed": false,
+    "reason": "models.external is false"
+  },
+  {
+    "why": "an official host with a port",
+    "name": "port",
+    "models": {
+      "runners": {
+        "port": {
+          "cli": "claude",
+          "model": "m",
+          "base_url": "https://api.deepseek.com:443/v1",
+          "token_env": "DEEPSEEK_API_KEY"
+        }
+      },
+      "memory_providers": [
+        "deepseek"
+      ]
+    },
+    "provider": "deepseek",
+    "allowed": true,
+    "reason": null
+  },
+  {
+    "why": "a runner whose cli is neither claude nor codex, with no base_url",
+    "name": "odd",
+    "models": {
+      "runners": {
+        "odd": {
+          "cli": "gemini",
+          "model": "m"
+        }
+      },
+      "memory_providers": [
+        "anthropic",
+        "openai",
+        "deepseek"
+      ]
+    },
+    "provider": null,
+    "allowed": false,
+    "reason": "the provider of odd is unknown"
+  }
+]

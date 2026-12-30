@@ -1736,6 +1736,22 @@ if [ -f "$REAL" ]; then
     '. == {kind: "runner", model: "@preset/dev-deepseek", endpoint: "https://llm.example/api", cli: "claude",
            token_env: "OPENROUTER_API_KEY"}'
 
+  # the provider rule: name and resolved config in, provider, whether the repo's list lets it read the repo's memory,
+  # and the reason out. The table is shared with memory_lib.py's twin (tests/adorno-memory.test.sh).
+  echo "the provider rule: who may read the repo's memory"
+  PROV_TABLE="$ROOT/tests/fixtures/memory-providers.json"
+  i=0; n="$(jq 'length' "$PROV_TABLE")"
+  while [ "$i" -lt "$n" ]; do
+    row="$(jq -c ".[$i]" "$PROV_TABLE")"
+    got="$(bash -c 'set -euo pipefail; . "$1/_lib.sh"; model_provider "$2" "$3"
+      printf "%s|%s|%s\n" "$MP_PROVIDER" "$MP_ALLOWED" "$MP_REASON"' _ "$S" "$(jq -r .name <<<"$row")" \
+      "$(jq -c '{models}' <<<"$row")" 2>"$TMP/prov-err")"
+    want="$(jq -r '"\(.provider // "")|\(.allowed)|\(.reason // "")"' <<<"$row")"
+    if [ "$got" = "$want" ]; then ok "provider: $(jq -r .why <<<"$row")"
+    else ko "provider: $(jq -r .why <<<"$row")" "got '$got', want '$want': $(cat "$TMP/prov-err")"; fi
+    i=$((i + 1))
+  done
+
   rm_case
   expect_exit 1 "claude not installed" -- env -u ANTHROPIC_BASE_URL PATH="$TMP/rm-noclaude:/usr/bin:/bin" "$RM" fast --repo acme/app -- x
   grep -q "missing dependency: claude" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"

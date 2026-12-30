@@ -224,6 +224,26 @@ ln -s "$app" "$vault/repos/empty"
 "$S/repo-recall" example/empty | jq -e '. == {memory:null}'
 echo "ok no symlinks followed"
 
+echo "the provider rule: who may read the repo's memory (same table as _lib.sh › model_provider)"
+python3 -B - "$S" "$ROOT/tests/fixtures/memory-providers.json" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import memory_lib
+
+with open(sys.argv[2], encoding="utf-8") as handle:
+    cases = json.load(handle)
+bad = 0
+for case in cases:
+    got = memory_lib.model_provider(case["name"], {"models": case["models"]})
+    want = (case["provider"], case["allowed"], case["reason"])
+    if got != want:
+        bad += 1
+        print(f"FAIL provider: {case['why']}: got {got}, want {want}", file=sys.stderr)
+if bad:
+    sys.exit(1)
+print(f"ok provider rule, {len(cases)} cases")
+PY
+
 /bin/bash "$ROOT/tests/adorno-memory-sync.sh"
 /bin/bash "$ROOT/tests/adorno-memory-profile.sh"
 /bin/bash "$ROOT/tests/adorno-memory-verify.sh"
