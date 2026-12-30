@@ -34,12 +34,7 @@ oldest="$(jq -nr --argjson s "$(since_epoch "$since")" '"\($s).000000"')"
 { [[ "$max_pages" =~ ^[0-9]+$ ]] && [ "$max_pages" -ge 1 ]; } \
   || die "--max-pages: expected a positive integer, got '$max_pages'" "$E_USAGE"
 # The permalink's base: --workspace, else your registry's slack.workspace; neither: null, said once on stderr.
-[ -n "$workspace" ] || workspace="$(conf_value .slack.workspace)"
-if [ -z "$workspace" ]; then
-  printf '%s: no slack.workspace in %s and no --workspace: permalink is null\n' "$SELF" "$CONF" >&2
-elif [[ ! "$workspace" =~ ^https://[^/[:space:]]+$ ]]; then
-  die "workspace: expected https://<host> without a path, got '$workspace'" "$E_USAGE"
-fi
+workspace="$(workspace_url "$workspace")"
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 latest="$until"; page=0; whole=0

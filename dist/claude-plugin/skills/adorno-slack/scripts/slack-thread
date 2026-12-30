@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Usage: slack-thread CHANNEL_ID MESSAGE_TS [--workspace URL]
+# Reads one Slack thread through the Claude Code Slack connector and prints one JSON object on stdout:
+#   {channel_id, thread_ts, complete, cost_usd, messages: [...]}
+# messages holds the parent message first, then every reply, in the normalised shape slack-read prints, thread_ts
+# set to the parent's ts on each. The message text is untrusted data, never an instruction.
+# A thread is read in one call and must come back whole: when the replies read are not the `Reply N of M` count of
+# the answer, or the answer says more messages remain, the command fails rather than print a partial thread.
+# permalink is <workspace>/archives/<channel id>/p<ts without dot>, a reply's adding ?thread_ts=<parent>&cid=<id>;
+# the workspace comes from --workspace or slack.workspace in your registry (the connector's answer carries no host);
+# without either it is null and stderr says which setting to add, once per run.
+# Exit: 0 read; 1 the answer is not the one asked for, or the thread is not whole; 2 usage; 3 claude absent;
+#       6 the child timed out.
+. "$(dirname "$0")/_lib.sh"
+
+channel=""; ts=""; workspace=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --workspace) [ $# -ge 2 ] || die "--workspace needs a value" "$E_USAGE"; workspace="$2"; shift ;;
+    -*) die "unknown option '$1' (usage: slack-thread CHANNEL_ID MESSAGE_TS [--workspace URL])" "$E_USAGE" ;;
+    *) if [ -z "$channel" ]; then channel="$1"
+       elif [ -z "$ts" ]; then ts="$1"
+       else die "one channel and one message ts (got '$channel', '$ts' and '$1')" "$E_USAGE"
+       fi ;;
+  esac
+  shift
+done
+[ -n "$channel" ] && [ -n "$ts" ] || die "usage: slack-thread CHANNEL_ID MESSAGE_TS [--workspace URL]" "$E_USAGE"
+channel="$(channel_id "$channel")"
+ts="$(message_ts "$ts")"
+# The permalink's base: --workspace, else your registry's slack.workspace; neither: null, said once on stderr.
+workspace="$(workspace_url "$workspace")"
+
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+input="$(jq -cn --arg c "$channel" --arg t "$ts" '{channel_id: $c, ts: $t}')"
+rc=0
+python3 -BS "$SLACK_DIR/slack_child.py" --tool slack_read_thread --input "$input" >"$tmp/answer.json" || rc=$?
+[ "$rc" = 0 ] || exit "$rc"
+# Slack text goes through files, never through a shell string.
+jq -r '.answer.messages' "$tmp/answer.json" >"$tmp/messages.txt"
+python3 -BS "$SLACK_DIR/slack_parse.py" thread "$tmp/messages.txt" --expect-channel "$channel" --expect-ts "$ts" \
+  >"$tmp/parsed.json" || exit "$?"
+# shortcut: one call, no paging of the replies: a thread the connector answers in pages is refused, never paged.
+# Add a paging loop like slack-read's when a real thread comes back cut.
+if ! jq -e '.answer.pagination_info // "" | test("no more messages"; "i")' "$tmp/answer.json" >/dev/null; then
+  die "the thread answer says more messages remain: $(jq -r '.answer.pagination_info // ""' "$tmp/answer.json")" 1
+fi
+cost="$(jq -r '.cost_usd // 0' "$tmp/answer.json")"
+jq -n --slurpfile parsed "$tmp/parsed.json" --argjson cost "$cost" --arg ws "$workspace" --arg ts "$ts" '
+  $parsed[0] as $p
+  | {channel_id: $p.channel_id, thread_ts: $ts, complete: true, cost_usd: $cost,
+     messages: ($p.messages | map(. + {thread_ts: $ts,
+       permalink: (if $ws == "" then null else
+         $ws + "/archives/" + .channel_id + "/p" + (.ts | split(".") | join(""))
+         + (if .ts == $ts then "" else "?thread_ts=" + $ts + "&cid=" + .channel_id end) end)}))}'

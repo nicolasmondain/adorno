@@ -41,3 +41,16 @@ message_ts() {
   [[ "$1" =~ ^[0-9]+\.[0-9]+$ ]] || die "ts: expected a Slack timestamp (digits.digits), got '$1'" "$E_USAGE"
   printf '%s' "$1"
 }
+
+# workspace_url URL -> the permalink's base: --workspace, else your registry's slack.workspace; neither: empty, said
+# once on stderr. Anything but https://<host> is a usage error (the connector's answer carries no host).
+workspace_url() {
+  local url="$1"
+  [ -n "$url" ] || url="$(conf_value .slack.workspace)"
+  if [ -z "$url" ]; then
+    printf '%s: no slack.workspace in %s and no --workspace: permalink is null\n' "$SELF" "$CONF" >&2
+  elif [[ ! "$url" =~ ^https://[^/[:space:]]+$ ]]; then
+    die "workspace: expected https://<host> without a path, got '$url'" "$E_USAGE"
+  fi
+  printf '%s' "$url"
+}

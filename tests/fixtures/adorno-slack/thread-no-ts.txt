@@ -1,0 +1,8 @@
+Channel: #example-alerts (C0TEST)
+
+=== THREAD PARENT MESSAGE ===
+From: Build Bot (B01EXAMPLE)
+Time: 2026-12-30 15:37:52 CET
+> *build failed* on branch main
+
+No thread messsages

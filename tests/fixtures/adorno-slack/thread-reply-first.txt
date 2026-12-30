@@ -1,0 +1,7 @@
+Channel: #example-alerts (C0TEST)
+
+--- Reply 1 of 1 ---
+From: Ada Example <ada@example.com> (U02EXAMPLE)
+Time: 2026-12-30 15:39:10 CET
+Message TS: 1798642000.100000
+> rerunning it
