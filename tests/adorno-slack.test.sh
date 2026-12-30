@@ -265,10 +265,38 @@ expect_exit 2 "the read helper asked for another connector tool" -- python3 "$S/
 grep -q "invalid choice" "$TMP/err" && ok "stderr says the tool is not one of the reads" || ko "stderr says the tool is not one of the reads" "$(cat "$TMP/err")"
 [ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started for another tool" || ko "no child started for another tool" "$(cat "$FAKE_SLACK_LOG")"
 
+echo "slack-read: --since, the window it asks the child for"
+good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
+since_case() {  # since_case SINCE WANT — the oldest the child is asked for, exact
+  rm -f "$FAKE_SLACK_LOG"
+  expect_exit 0 "--since $1" -- "$S/slack-read" C0TEST --since "$1"
+  local got
+  got="$(jq -r '.args[1] | capture("call it exactly once with (?<i>\\{.*\\}), then answer OK").i | fromjson | .oldest' "$FAKE_SLACK_LOG")"
+  if [ "$got" = "$2" ]; then ok "--since $1 asks oldest $2"; else ko "--since $1 asks oldest $2" "got $got"; fi
+}
+since_case 2026-12-01 1796083200.000000
+since_case 2026-12-01T09:00:00Z 1796115600.000000
+span_case() {  # span_case SINCE SECONDS — the oldest asked is now - SECONDS, within a second
+  local before after got
+  before="$(date +%s)"
+  rm -f "$FAKE_SLACK_LOG"
+  expect_exit 0 "--since $1" -- "$S/slack-read" C0TEST --since "$1"
+  after="$(date +%s)"
+  got="$(jq -r '.args[1] | capture("call it exactly once with (?<i>\\{.*\\}), then answer OK").i | fromjson | .oldest' "$FAKE_SLACK_LOG")"
+  if [ "$(jq -n --arg o "$got" --argjson b "$before" --argjson a "$after" --argjson s "$2" \
+        '($o | split(".")[0] | tonumber) as $t | $t >= $b - $s - 1 and $t <= $a - $s + 1')" = true ]; then
+    ok "--since $1 asks oldest now - $2s"
+  else ko "--since $1 asks oldest now - $2s" "got $got, now is $before..$after"; fi
+}
+span_case 90m 5400
+span_case 24h 86400
+span_case 7d 604800
+
 echo "slack-read: bad arguments are refused before any call"
 rm -f "$FAKE_SLACK_LOG"
 expect_exit 2 "a #name instead of an id" -- "$S/slack-read" "#example-alerts" --since 24h
 expect_exit 2 "a bad --since" -- "$S/slack-read" C0TEST --since yesterday
+[ "$(grep -c '' "$TMP/err")" = 1 ] && ok "stderr holds the one message" || ko "stderr holds the one message" "$(cat "$TMP/err")"
 expect_exit 2 "a bad --until" -- "$S/slack-read" C0TEST --since 24h --until 1798641472
 expect_exit 2 "no --since" -- "$S/slack-read" C0TEST
 expect_exit 2 "no channel" -- "$S/slack-read" --since 24h
@@ -427,6 +455,23 @@ expect_exit 1 "an answer saying more remain with no message in it" -- "$S/slack-
 grep -q "holds none" "$TMP/err" && ok "stderr says the page holds none" || ko "stderr says the page holds none" "$(cat "$TMP/err")"
 good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
 
+echo "slack-read: --until closes the window"
+good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "a window closed by --until" -- "$S/slack-read" C0TEST --since 24h --until 1798640000.000000
+out="$(jq -r '.args[1] | capture("call it exactly once with (?<i>\\{.*\\}), then answer OK").i | fromjson | .latest' "$FAKE_SLACK_LOG")"
+[ "$out" = "1798640000.000000" ] && ok "page 1 asks latest = the --until given" || ko "page 1 asks latest = the --until given" "got $out"
+more "$FIX/channel-page1.txt" >"$TMP/pages/1.txt"
+more "$FIX/channel-page2.txt" >"$TMP/pages/2.txt"
+good "$FIX/channel-page3.txt" >"$TMP/pages/3.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "two pages under --until" -- "$S/slack-read" C0TEST --since 24h --until 1798640000.000000
+jq -s 'map(.args[1] | capture("call it exactly once with (?<i>\\{.*\\}), then answer OK").i | fromjson)' "$FAKE_SLACK_LOG" >"$TMP/asked-until.json"
+out="$(cat "$TMP/asked-until.json")"
+expect_jq "page 1 asks the --until given" '.[0].latest == "1798640000.000000"'
+expect_jq "page 2 asks the oldest ts of page 1" '.[1].latest == "1798636000.300000"'
+good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
+
 echo "slack-read: the permalink and slack.workspace"
 good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
 rm -f "$FAKE_SLACK_LOG"
@@ -445,6 +490,10 @@ rm -f "$FAKE_SLACK_LOG"
 expect_exit 0 "with slack.workspace in the registry" -- "$S/slack-read" C0TEST --since 24h
 expect_jq "the same permalink" '.messages[2].permalink == "https://example.slack.com/archives/C0TEST/p1798641472906389"'
 [ -s "$TMP/err" ] && ko "nothing on stderr about the setting" "$(cat "$TMP/err")" || ok "nothing on stderr about the setting"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "the flag wins over the registry" -- "$S/slack-read" C0TEST --since 24h --workspace https://other.slack.com
+expect_jq "the permalink uses the flag's host, not the registry's" \
+  'all(.messages[]; .permalink | startswith("https://other.slack.com/archives/C0TEST/p"))'
 more "$FIX/channel-page1.txt" >"$TMP/pages/1.txt"
 more "$FIX/channel-page2.txt" >"$TMP/pages/2.txt"
 good "$FIX/channel-page3.txt" >"$TMP/pages/3.txt"
@@ -458,6 +507,8 @@ cp "$ROOT/tests/fixtures/watch/adorno.json" "$HOME/.adorno/registry.json"
 rm -f "$FAKE_SLACK_LOG"
 expect_exit 2 "a workspace over plain http" -- "$S/slack-read" C0TEST --since 24h --workspace http://example.slack.com
 expect_exit 2 "a workspace with a path" -- "$S/slack-read" C0TEST --since 24h --workspace https://example.slack.com/archives
+expect_exit 2 "a workspace with a query string" -- "$S/slack-read" C0TEST --since 24h --workspace "https://example.slack.com?x=1"
+expect_exit 2 "a workspace with a fragment" -- "$S/slack-read" C0TEST --since 24h --workspace "https://example.slack.com#x"
 expect_exit 2 "--workspace without a value" -- "$S/slack-read" C0TEST --since 24h --workspace
 [ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
 jq '.slack.workspace = "http://example.slack.com"' "$ROOT/tests/fixtures/watch/adorno.json" >"$HOME/.adorno/registry.json"
@@ -526,6 +577,7 @@ expect_exit 2 "an unknown option" -- "$S/slack-thread" C0TEST 1798641472.906389 
 expect_exit 2 "--workspace without a value" -- "$S/slack-thread" C0TEST 1798641472.906389 --workspace
 expect_exit 2 "a workspace over plain http" -- "$S/slack-thread" C0TEST 1798641472.906389 --workspace http://example.slack.com
 expect_exit 2 "a workspace with a path" -- "$S/slack-thread" C0TEST 1798641472.906389 --workspace https://example.slack.com/archives
+expect_exit 2 "a workspace with a query string" -- "$S/slack-thread" C0TEST 1798641472.906389 --workspace "https://example.slack.com?x=1"
 [ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
 
 echo "slack-thread: no claude on PATH"
@@ -635,13 +687,23 @@ if [ -z "$(find "$TMP/cwd" -name 'pwned-marker' 2>/dev/null)" ]; then ok "no fil
 echo "guard_bash lets the reads through"
 mkdir -p "$TMP/claude/skills"; cp -R "$ROOT/src/skills/adorno-slack" "$TMP/claude/skills/"
 guard() {  # guard WANT COMMAND — the hook's decision for a command run in a dontAsk session (pass = none)
-  local got
-  got="$(jq -n --arg c "$2" --arg cwd "$TMP/claude" \
+  local raw status got
+  raw="$(jq -n --arg c "$2" --arg cwd "$TMP/claude" \
     '{tool_name: "Bash", permission_mode: "dontAsk", cwd: $cwd, tool_input: {command: $c}}' \
-    | python3 "$ROOT/src/skills/adorno-github/scripts/guard_bash.py" ask | jq -r '.hookSpecificOutput.permissionDecision // "pass"' 2>/dev/null)"
-  [ -n "$got" ] || got=pass
+    | python3 "$ROOT/src/skills/adorno-github/scripts/guard_bash.py" ask 2>"$TMP/guard.err")"
+  status=$?
+  # a guard that crashed must not read as a decision: its exit status and its answer are checked first
+  if [ "$status" != 0 ]; then
+    ko "guard: $1 · $2" "the guard exited $status: $(tail -c 300 "$TMP/guard.err")"; return
+  fi
+  if [ -z "$raw" ]; then got=pass; else
+    got="$(jq -r '.hookSpecificOutput.permissionDecision // "pass"' <<<"$raw" 2>/dev/null)" || got=""
+  fi
+  if [ -z "$got" ]; then ko "guard: $1 · $2" "the guard's answer is not JSON: $(tail -c 300 <<<"$raw")"; return; fi
   if [ "$got" = "$1" ]; then ok "guard: $1 · $2"; else ko "guard: $1 · $2" "got $got"; fi
 }
+# the control: a command the guard refuses, through the same helper — a helper that always said pass would show here
+guard deny "git push origin master"
 guard pass "skills/adorno-slack/scripts/slack-read C0TEST --since 24h"
 guard pass "skills/adorno-slack/scripts/slack-read C0TEST --since 24h --until 1798641472.906389"
 guard pass "skills/adorno-slack/scripts/slack-read C0TEST --since 24h --max-pages 3"
@@ -1010,6 +1072,24 @@ expect_jq "sent" '.sent and .channel_id == "C0POST"'
 jq -j '.message' "$FAKE_SLACK_SENT" >"$TMP/sent-line-break.txt"
 if cmp -s "$TMP/line-break-message.txt" "$TMP/sent-line-break.txt"; then ok "the two characters went out as they came"
 else ko "the two characters went out as they came" "$(diff "$TMP/line-break-message.txt" "$TMP/sent-line-break.txt")"; fi
+
+echo "slack-send: the text goes out byte for byte, accents and newlines too"
+printf 'héllo wörld — 日本語' >"$TMP/no-newline.txt"   # no trailing newline at all
+printf 'deux lignes\n\n\n' >"$TMP/two-newlines.txt"   # three of them, not one
+for f in "$TMP/no-newline.txt" "$TMP/two-newlines.txt"; do
+  rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
+  expect_exit 0 "sent from a file ($(basename "$f"))" -- env FAKE_SLACK_DIR="$TMP/send" \
+    "$S/slack-send" --to C0POST --text-file "$f"
+  jq -j '.message' "$FAKE_SLACK_SENT" >"$TMP/sent-cmp.txt"
+  if cmp -s "$f" "$TMP/sent-cmp.txt"; then ok "byte for byte from a file ($(basename "$f"))"
+  else ko "byte for byte from a file ($(basename "$f"))" "$(diff "$f" "$TMP/sent-cmp.txt")"; fi
+  rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
+  out="$(env FAKE_SLACK_DIR="$TMP/send" sh -c "\"$S/slack-send\" --to C0POST --text-file - < \"$f\"" 2>"$TMP/err")"; got=$?
+  if [ "$got" = 0 ]; then ok "sent through stdin ($(basename "$f"))"; else ko "sent through stdin ($(basename "$f"))" "exit $got: $(cat "$TMP/err")"; fi
+  jq -j '.message' "$FAKE_SLACK_SENT" >"$TMP/sent-cmp.txt"
+  if cmp -s "$f" "$TMP/sent-cmp.txt"; then ok "byte for byte through stdin ($(basename "$f"))"
+  else ko "byte for byte through stdin ($(basename "$f"))" "$(diff "$f" "$TMP/sent-cmp.txt")"; fi
+done
 
 echo "slack-send: the runs of the session, without the flag"
 mkdir -p "$HOME/.adorno/runs/active"

@@ -29,7 +29,9 @@ done
 [ -n "$channel" ] || die "usage: slack-read CHANNEL_ID --since 24h [--until TS] [--max-pages N] [--workspace URL]" "$E_USAGE"
 channel="$(channel_id "$channel")"
 [ -n "$since" ] || die "--since is required: 90m, 24h, 7d or a date" "$E_USAGE"
-oldest="$(jq -nr --argjson s "$(since_epoch "$since")" '"\($s).000000"')"
+# since_epoch decides the exit code: a bad --since stops here, with its own message alone on stderr
+s="$(since_epoch "$since")"
+oldest="$(jq -nr --argjson s "$s" '"\($s).000000"')"
 [ -z "$until" ] || until="$(message_ts "$until")"
 { [[ "$max_pages" =~ ^[0-9]+$ ]] && [ "$max_pages" -ge 1 ]; } \
   || die "--max-pages: expected a positive integer, got '$max_pages'" "$E_USAGE"

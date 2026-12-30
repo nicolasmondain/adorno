@@ -286,6 +286,8 @@ bad "slack trusted_authors that is not a list" $'  ghost/repo: {}\nslack:\n  use
 bad "slack post_channels given by name" $'  ghost/repo: {}\nslack:\n  post_channels: ["#deploys"]' "post_channels must be a list of channel ids"
 bad "slack workspace over plain http" $'  ghost/repo: {}\nslack:\n  workspace: http://example.slack.com' "slack.workspace must be https://<host> without a path"
 bad "slack workspace with a path" $'  ghost/repo: {}\nslack:\n  workspace: https://example.slack.com/archives/C0123WXYZ' "slack.workspace must be https://<host> without a path"
+bad "slack workspace with a query string" $'  ghost/repo: {}\nslack:\n  workspace: https://example.slack.com?x=1' "slack.workspace must be https://<host> without a path"
+bad "slack workspace with a fragment" $'  ghost/repo: {}\nslack:\n  workspace: https://example.slack.com#x' "slack.workspace must be https://<host> without a path"
 bad "slack workspace that is not a string" $'  ghost/repo: {}\nslack:\n  workspace: [https://example.slack.com]' "slack.workspace must be https://<host> without a path"
 bad "slack trusted_authors with an empty id" $'  ghost/repo: {}\nslack:\n  user_id: U0\n  watches:\n    w: {channels: ["#x"], includes: [a], action: {agent: agent:adorno, trusted_authors: ["U1", ""]}}' "trusted_authors must be a list of non-empty strings"
 bad "notion trusted_authors that is not a list" $'  ghost/repo: {}\nnotion:\n  assigned: {trusted_authors: N1}' "trusted_authors must be a list of non-empty strings"

@@ -329,7 +329,7 @@ WATCH_NOTIFY = ("dm", "draft", "none")
 SINCE_RE = re.compile(r"^(\d+[mhd]|\d{4}-\d{2}-\d{2}(T[\d:]+Z?)?)$")
 SLACK_CHANNEL_RE = re.compile(r"^[CG][A-Z0-9]{2,}$")
 # adorno-slack builds a permalink by appending /archives/<channel id>/p<ts> to it: a path or a query would break it
-SLACK_WORKSPACE_RE = re.compile(r"^https://[^/\s]+$")
+SLACK_WORKSPACE_RE = re.compile(r"^https://[^/\s?#]+$")
 
 
 def validate_journal(reg: dict, where: str) -> list[str]:

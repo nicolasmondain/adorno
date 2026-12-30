@@ -24,7 +24,7 @@ since_epoch() {
       now - (($s[:-1] | tonumber) * ({"m": 60, "h": 3600, "d": 86400}[$s[-1:]]))
     elif ($s | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) then ($s + "T00:00:00Z" | fromdateiso8601)
     elif ($s | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")) then ($s | sub("(\\.[0-9]+)?Z?$"; "Z") | fromdateiso8601)
-    else error("since: expected 90m, 24h, 7d or a date, got \($s)") end | floor')" \
+    else error("since: expected 90m, 24h, 7d or a date, got \($s)") end | floor' 2>/dev/null)" \
     || die "since: expected 90m, 24h, 7d or a date, got '$1'" "$E_USAGE"
   printf '%s' "$out"
 }
@@ -42,13 +42,14 @@ message_ts() {
 }
 
 # workspace_url URL -> the permalink's base: --workspace, else your registry's slack.workspace; neither: empty, said
-# once on stderr. Anything but https://<host> is a usage error (the connector's answer carries no host).
+# once on stderr. Anything but https://<host> is a usage error: no path, no query, no fragment (the connector's
+# answer carries no host, and a query would be glued onto every permalink).
 workspace_url() {
   local url="$1"
   [ -n "$url" ] || url="$(conf_value .slack.workspace)"
   if [ -z "$url" ]; then
     printf '%s: no slack.workspace in %s and no --workspace: permalink is null\n' "$SELF" "$CONF" >&2
-  elif [[ ! "$url" =~ ^https://[^/[:space:]]+$ ]]; then
+  elif [[ ! "$url" =~ ^https://[^/[:space:]?#]+$ ]]; then
     die "workspace: expected https://<host> without a path, got '$url'" "$E_USAGE"
   fi
   printf '%s' "$url"
