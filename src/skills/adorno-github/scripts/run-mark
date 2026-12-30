@@ -26,7 +26,7 @@ case "${1:-}" in
   memory)
     [[ "${2:-}" =~ ^agent:(adorno|[a-z]+:[a-z0-9-]+)$ ]] && [ -n "${3:-}" ] || die "$usage" "$E_USAGE"
     event=message
-    fields="$(jq -L "$ADORNO_GITHUB_DIR" -cen --arg a "$2" --argjson ids "$3" '
+    fields="$(jq_lib -cen --arg a "$2" --argjson ids "$3" '
       include "_memory";
       $ids | arrays | select(length > 0 and all(.[]; memory_id))
       | {from:"session", to:$a, kind:"memory", rules:unique}')" || die "$usage" "$E_USAGE" ;;

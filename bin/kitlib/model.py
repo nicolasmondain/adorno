@@ -42,6 +42,7 @@ class Config:
         self.manifest = load_yaml(ROOT / "kit.yaml")
         adapters = load_yaml(ROOT / "adapters" / "targets.yaml")
         self.targets: dict = adapters.get("targets", {})
+        self.hosts: dict = adapters.get("hosts", {})
         self.caps: list = adapters.get("capabilities", [])
         self.tiers: list = adapters.get("model_tiers", [])
         # native tool/model name -> neutral, used to normalise imported agents
@@ -61,8 +62,12 @@ class Config:
 
     @property
     def native_tiers(self) -> dict:
-        """tier -> native model, per tool that maps them: written into the registry, where the scripts read it."""
-        return {name: t["models"] for name, t in self.targets.items() if t.get("models")}
+        """tier -> native model, per tool or host that maps them: written into the registry, where the scripts read it."""
+        return {name: t["models"] for name, t in (self.targets | self.hosts).items() if t.get("models")}
+
+    @property
+    def host_efforts(self) -> dict:
+        return {name: h["effort"] for name, h in self.hosts.items() if h.get("effort")}
 
     @property
     def default_targets(self) -> list[str]:
@@ -74,7 +79,9 @@ FAMILY_FILE = "_family.md"
 SCHEMA_FILE = "SCHEMA.md"
 # the self-review rule, merged after the specialty into every agent that commits (src/agents/_builder.md)
 BUILDER_FILE = "_builder.md"
-NOT_ITEMS = (FAMILY_FILE, SCHEMA_FILE, BUILDER_FILE)
+# the rule for n8n Werk, put at the top of every workflow shipped as a skill (src/workflows/_werk.md)
+WERK_FILE = "_werk.md"
+NOT_ITEMS = (FAMILY_FILE, SCHEMA_FILE, BUILDER_FILE, WERK_FILE)
 
 
 def load_item(kind: str, path: Path, origin: str) -> Item:
@@ -123,9 +130,9 @@ def scan(base: Path, origin: str) -> list[Item]:
     return found
 
 
-def declared_models(items: dict) -> dict:
-    return {it.id: it.meta["model"] for kind in ("agent", "workflow")
-            for it in items[kind].values() if it.meta.get("model")}
+def declared(items: dict, key: str) -> dict:
+    return {it.id: it.meta[key] for kind in ("agent", "workflow")
+            for it in items[kind].values() if it.meta.get(key)}
 
 
 def collect(cfg: Config | None = None) -> dict[str, dict[str, Item]]:
@@ -149,7 +156,7 @@ def collect(cfg: Config | None = None) -> dict[str, dict[str, Item]]:
         items[it.kind][it.name] = it
     if cfg:
         # A repo's fallback registry must never carry a private declaration.
-        cfg.public_models = declared_models(items)
+        cfg.public_models, cfg.public_efforts = declared(items, "model"), declared(items, "effort")
     if local_on():
         overlay_private(items)
         vision = vision_text()
@@ -157,7 +164,7 @@ def collect(cfg: Config | None = None) -> dict[str, dict[str, Item]]:
             for it in items["agent"].values():
                 it.body = it.body.rstrip() + "\n\n" + vision_section(vision, agent=True)
     if cfg:
-        cfg.declared_models = declared_models(items) if local_on() else cfg.public_models
+        cfg.declared_models, cfg.declared_efforts = declared(items, "model"), declared(items, "effort")
     return items
 
 
