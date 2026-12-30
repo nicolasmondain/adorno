@@ -78,3 +78,7 @@ The connector's results are turned into a JSON array, one object per message, be
 
 `id` = channel id + `:` + `ts`, stable across runs. Keep the full text (no summary at this stage). A message in a
 thread keeps its `thread_ts`; its permalink points to the thread.
+
+The `adorno-slack` commands print exactly this shape: `adorno-slack/scripts/slack-read` and
+`adorno-slack/scripts/slack-thread` return it as `messages`, plus `author`, `channel_id` and `bot`, so their
+`jq .messages` feeds `watch-match NAME -` unchanged.
