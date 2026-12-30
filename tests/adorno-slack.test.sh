@@ -179,6 +179,33 @@ expect_exit 1 "a connector refusal" -- env FAKE_SLACK_DIR="$TMP/refused" FAKE_SL
 [ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
 grep -q "channel_not_found" "$TMP/err" && ok "the connector's text is on stderr" || ko "the connector's text is on stderr" "$(cat "$TMP/err")"
 
+echo "slack-read: an empty window, and answers of another shape"
+good "$FIX/channel-empty.txt" >"$TMP/pages/1.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "an empty window" -- "$S/slack-read" C0TEST --since 24h
+expect_jq "messages: [], no span, complete, one page" \
+  '.messages == [] and .oldest == null and .latest == null and .complete and .pages == 1 and .channel_id == "C0TEST"'
+printf '{"reader_note": "Slack starts each typed line with \\"> \\"."}' >"$TMP/pages/1.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 1 "an answer with no messages string" -- "$S/slack-read" C0TEST --since 24h
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "unknown answer format" "$TMP/err" && ok "stderr says the shape is unknown" || ko "stderr says the shape is unknown" "$(cat "$TMP/err")"
+printf '{"messages": 42, "pagination_info": "There are no more messages available.\\n"}' >"$TMP/pages/1.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 1 "a messages that is not a string" -- "$S/slack-read" C0TEST --since 24h
+printf 'Here are the messages you asked for:\n' >"$TMP/pages/1.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 1 "a result that is not JSON" -- "$S/slack-read" C0TEST --since 24h
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "not JSON" "$TMP/err" && ok "stderr says it is not JSON" || ko "stderr says it is not JSON" "$(cat "$TMP/err")"
+sed 's/(C0TEST)/(C0OTHER)/' "$FIX/channel-one-page.txt" >"$TMP/other-page.txt"
+good "$TMP/other-page.txt" >"$TMP/pages/1.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 1 "a page about another channel than the one asked" -- "$S/slack-read" C0TEST --since 24h
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "C0OTHER" "$TMP/err" && ok "stderr names the channel read" || ko "stderr names the channel read" "$(cat "$TMP/err")"
+good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
+
 echo "slack-read: a result too big is read back from its file"
 mkdir -p "$TMP/claude/projects/-fake"
 good "$FIX/channel-one-page.txt" >"$TMP/claude/projects/-fake/saved.txt"
@@ -194,6 +221,8 @@ expect_exit 1 "a file outside the projects folder is refused" -- env CLAUDE_CONF
 rm -f "$FAKE_SLACK_LOG"
 expect_exit 1 "a file that is gone" -- env CLAUDE_CONFIG_DIR="$TMP/claude" FAKE_SLACK_MODE=oversized \
   FAKE_SLACK_OVERSIZED_PATH="$TMP/claude/projects/-fake/gone.txt" "$S/slack-read" C0TEST --since 24h
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "is gone" "$TMP/err" && ok "stderr says the file is gone" || ko "stderr says the file is gone" "$(cat "$TMP/err")"
 
 echo "slack-read: an answer that is not whole"
 jq -n --rawfile m "$FIX/channel-one-page.txt" \

@@ -59,21 +59,25 @@ def text_of(content):
 
 
 def full_text(text):
-    """The whole result, read back from its file when Claude Code replaced it by the file's path; None when gone."""
+    """(text, None) for the whole result, read back from its file when Claude Code replaced it by the file's path;
+    (None, why) when that path is outside the Claude projects folder or its file is gone."""
     if not TOO_BIG.match(text):
-        return text
+        return text, None
     found = SAVED.search(text[:1500])
-    if not found or not found.group(1).startswith(projects() + os.sep) or not os.path.isfile(found.group(1)):
-        return None
-    with open(found.group(1), encoding="utf-8", errors="replace") as handle:
+    path = found.group(1) if found else None
+    if not path or not path.startswith(projects() + os.sep):
+        return None, f"the result is too big and its file is not under {projects()}"
+    if not os.path.isfile(path):
+        return None, f"the result is too big and its file is gone: {path}"
+    with open(path, encoding="utf-8", errors="replace") as handle:
         raw = handle.read()
     try:
         saved = json.loads(raw)
         if isinstance(saved, list) and all(isinstance(b, dict) and isinstance(b.get("text"), str) for b in saved):
-            return "".join(block["text"] for block in saved)
+            return "".join(block["text"] for block in saved), None
     except ValueError:
         pass
-    return raw
+    return raw, None
 
 
 def other_input(got, asked):
@@ -143,9 +147,9 @@ def main(argv):
     text = text_of(result.get("content"))
     if result.get("is_error"):
         return fail(f"{tool}: {cut(text)}")
-    text = full_text(text)
-    if text is None:
-        return fail(f"{tool}: the result is too big and its file is not under {projects()}")
+    text, why = full_text(text)
+    if why:
+        return fail(f"{tool}: {why}")
     try:
         answer = json.loads(text)
     except ValueError:
