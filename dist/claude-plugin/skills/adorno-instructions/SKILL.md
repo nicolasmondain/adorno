@@ -76,8 +76,8 @@ description: 'adorno''s orchestration instructions: naming, permission levels, r
   `adorno-learn/scripts/` (each folder in the skills folder). That holds in the instructions, an agent or a workflow:
   inside a skill, its own `scripts/` comes first.
 - A script is run with the `~` form of its installed path (`~/.agents/skills/adorno-github/scripts/<name>`),
-  never `$HOME/…`: a saved permission rule matches the command text as written, and only the shell and adorno's
-  guard expand `~`.
+  never through `$HOME`: a saved permission rule matches the command text as written, and only the shell and
+  adorno's guard expand `~`.
 - Delegating to an agent: a subagent of the same name when the tool has them; otherwise, apply the skill of the same
   name in a separate pass, giving it only its input.
 - **A single level of delegation**: only the session running the workflow starts agents; an agent never starts another
