@@ -278,6 +278,46 @@ expect_exit 1 "the default cap is five pages" -- "$S/slack-read" C0TEST --since 
 grep -q "5 pages read" "$TMP/err" && ok "stderr says how many pages were read" || ko "stderr says how many pages were read" "$(cat "$TMP/err")"
 good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
 
+echo "slack-read: the permalink and slack.workspace"
+good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "no workspace anywhere: the read still works" -- "$S/slack-read" C0TEST --since 24h
+expect_jq "permalink is null" 'all(.messages[]; .permalink == null)'
+[ "$(grep -c 'slack.workspace' "$TMP/err")" = 1 ] && ok "stderr names the setting once" || ko "stderr names the setting once" "$(cat "$TMP/err")"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "with --workspace" -- "$S/slack-read" C0TEST --since 24h --workspace https://example.slack.com
+expect_jq "the permalink of each message" \
+  '.messages[2].permalink == "https://example.slack.com/archives/C0TEST/p1798641472906389"
+   and all(.messages[]; .permalink | startswith("https://example.slack.com/archives/C0TEST/p"))'
+expect_jq "the ts keeps its dot, the permalink's last segment has none" \
+  '.messages[2].ts == "1798641472.906389" and (.messages[2].permalink | split("/") | last) == "p1798641472906389"'
+jq '.slack.workspace = "https://example.slack.com"' "$ROOT/tests/fixtures/watch/adorno.json" >"$HOME/.adorno/registry.json"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "with slack.workspace in the registry" -- "$S/slack-read" C0TEST --since 24h
+expect_jq "the same permalink" '.messages[2].permalink == "https://example.slack.com/archives/C0TEST/p1798641472906389"'
+[ -s "$TMP/err" ] && ko "nothing on stderr about the setting" "$(cat "$TMP/err")" || ok "nothing on stderr about the setting"
+more "$FIX/channel-page1.txt" >"$TMP/pages/1.txt"
+more "$FIX/channel-page2.txt" >"$TMP/pages/2.txt"
+good "$FIX/channel-page3.txt" >"$TMP/pages/3.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "a three-page window with a workspace" -- "$S/slack-read" C0TEST --since 24h
+expect_jq "every page's messages get their permalink" \
+  '(.messages | length) == 6
+   and all(.messages[]; .permalink == ("https://example.slack.com/archives/C0TEST/p" + (.ts | split(".") | join(""))))'
+good "$FIX/channel-one-page.txt" >"$TMP/pages/1.txt"
+cp "$ROOT/tests/fixtures/watch/adorno.json" "$HOME/.adorno/registry.json"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 2 "a workspace over plain http" -- "$S/slack-read" C0TEST --since 24h --workspace http://example.slack.com
+expect_exit 2 "a workspace with a path" -- "$S/slack-read" C0TEST --since 24h --workspace https://example.slack.com/archives
+expect_exit 2 "--workspace without a value" -- "$S/slack-read" C0TEST --since 24h --workspace
+[ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
+jq '.slack.workspace = "http://example.slack.com"' "$ROOT/tests/fixtures/watch/adorno.json" >"$HOME/.adorno/registry.json"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 2 "a registry workspace that is not https" -- "$S/slack-read" C0TEST --since 24h
+grep -q 'workspace' "$TMP/err" && ok "stderr names the workspace" || ko "stderr names the workspace" "$(cat "$TMP/err")"
+[ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
+cp "$ROOT/tests/fixtures/watch/adorno.json" "$HOME/.adorno/registry.json"
+
 echo "slack-read: Slack text stays data"
 mkdir -p "$TMP/hostile" "$TMP/cwd"
 good "$FIX/channel-hostile.txt" >"$TMP/hostile/1.txt"

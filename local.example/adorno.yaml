@@ -134,6 +134,7 @@ slack:                                 # workflow:slack:watch and workflow:slack
   user_id: U0123ABCD                   # your Slack ID: recipient of reports, target of mentions
   notify: dm                           # dm (message to yourself) | draft (draft, not sent) | none
   post_channels: [C0123WXYZ]           # channel ids the guard lets a message go to without asking (your permission mode still applies); watches: your DM only
+  workspace: https://example.slack.com # your workspace's URL: the base of the permalink adorno-slack prints (https://<host>, no path)
   watches:                             # named rules: workflow:slack:watch <name>
     prod-timeouts:
       channels: ["#platform-alerts"]

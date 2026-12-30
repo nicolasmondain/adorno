@@ -374,6 +374,10 @@ there too, with the `--unattended` rule, so a schedule that forgot the flag goes
 if the hook file is missing, it blocks every shell command, and in Claude Code every question, rather than let
 them through.
 
+**Slack permalinks.** `slack.workspace` is your workspace's URL, `https://<host>` without a path (`kit check` refuses
+anything else). The reads of the `adorno-slack` skill build each message's `permalink` from it, since the connector's
+answer carries no host; without it `permalink` is `null` and the command says so once on stderr.
+
 **Slack posts.** `slack.post_channels` takes channel ids (`C…` or `G…`; `kit check` refuses names). A `slack_send_message` without `draft_id` to one of them passes the guard without asking; never a scheduled message, never in a watch run (it writes to your DM only). The guard does not answer `allow`: your permission mode still applies, so for no prompt at all in the default mode add your own native `permissions.allow` rule on the Slack send tool.
 
 **Inside a run, no prompt.** The end of a workflow (`workflow:pr:ship`) runs the repo's `commit_skill` and

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2034  # SLACK_DIR and the exit codes are read by the scripts that source this file
+# shellcheck disable=SC2034  # SLACK_DIR, CONF and the exit codes are read by the scripts that source this file
 # Shared helpers for adorno-slack scripts. Sourced, never executed. macOS bash 3.2 compatible.
 set -euo pipefail
 
@@ -7,6 +7,11 @@ SLACK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SELF="$(basename "$0")"
 # Exit codes, as adorno-github/SKILL.md: 2 usage, 3 not configured, 4 refused, 6 outcome unknown.
 E_USAGE=2 E_UNCONFIGURED=3 E_REFUSED=4 E_UNKNOWN=6
+
+# Your settings: the registry `bin/kit install` writes outside every repo (tests run with a throwaway HOME). The reads
+# work without one: a missing setting is empty, never an error.
+CONF="$HOME/.adorno/registry.json"
+conf_value() { jq -r "$1 // empty" "$CONF" 2>/dev/null || true; }   # conf_value .slack.workspace
 
 die() { printf '%s: %s\n' "$SELF" "$1" >&2; exit "${2:-1}"; }
 command -v jq >/dev/null 2>&1 || die "missing dependency: jq"
