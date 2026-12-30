@@ -8,7 +8,7 @@ def host_tiers($reg; $conf; $host): ($reg.tiers[$host] // {}) + ($conf.models.ti
 
 # false for a host nobody maps (a typo); a registry older than `efforts` cannot tell, so it passes
 def host_known($reg; $conf; $host):
-  $reg.efforts == null or ([$reg.tiers, $reg.efforts, $conf.models.tiers, $conf.models.efforts] | any(.[]; . != null and has($host)));
+  $reg.efforts == null or ([$reg.tiers, $reg.efforts, $conf.models.tiers] | any(.[]; . != null and has($host)));
 
 # {spec, routed}: a tier, `inherit` or a native model id; null when nothing declares the id. An agent sent to an
 # external route runs on the route's host tier, as in bin/kit install, and never climbs.
@@ -22,8 +22,7 @@ def model_spec($reg; $conf; $id):
     else {spec: $declared, routed: false} end;
 
 # the effort the item declares, else the host's default: without one, a subagent inherits the thread's
-def host_effort($reg; $conf; $id; $host):
-  $reg.declared_efforts[$id] // $conf.models.efforts[$host] // $reg.efforts[$host];
+def host_effort($reg; $id; $host): $reg.declared_efforts[$id] // $reg.efforts[$host];
 
 # {agent, tier, model, effort}: tier null for a native model id, model null for `inherit` or a tier without a model.
 # Round $round of $cap: the last one climbs a tier, the ones between go again at effort high (docs/models.md, rule 6).
@@ -36,4 +35,4 @@ def host_model($reg; $conf; $id; $host; $round; $cap):
   | {agent: $id,
      tier: (if $i != null or $spec == "inherit" then $spec else null end),
      model: (if $i != null then host_tiers($reg; $conf; $host)[$spec] elif $spec == "inherit" then null else $spec end),
-     effort: (if $again and ($climb | not) then "high" else host_effort($reg; $conf; $id; $host) end)};
+     effort: (if $again and ($climb | not) then "high" else host_effort($reg; $id; $host) end)};

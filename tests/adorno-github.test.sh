@@ -1541,7 +1541,7 @@ if [ -f "$REAL" ]; then
   echo "review-panel --host werk and agent-model: a model and an effort per delegation"
   printf '%s\n' '{"review": ["agent:review:code", "agent:review:api", "agent:review:tests"], "skills": [], "ponytail": "lite"}' >"$TMP/rp-werk-areas.json"
   jq '.repos = {"acme/app": {},
-        "acme/mine": {"models": {"tiers": {"werk": {"deep": "Claude Opus 5.5"}}, "efforts": {"werk": "high"},
+        "acme/mine": {"models": {"tiers": {"werk": {"deep": "Claude Opus 5.5"}},
                                  "agents": {"agent:review:api": "deep", "agent:review:tests": "claude-x-1", "agent:core:router": "inherit",
                                             "agent:core:triage": {"route": "small"},
                                             "agent:review:back": {"tier": "fast"}, "agent:review:front": {"model": "claude-y-2"}},
@@ -1557,7 +1557,7 @@ if [ -f "$REAL" ]; then
     'map([.model, .effort, .file]) == [["Claude Opus 5.6", "medium", "reviews/review-code.json"],
        ["Claude Sonnet 5.6", "medium", "reviews/review-api.json"], ["Claude Sonnet 5.6", "medium", "reviews/review-tests.json"]]'
   expect_exit 0 "--host werk, personal overrides" -- "$RP" acme/mine --workflow workflow:pr:ship --host werk <"$TMP/rp-werk-areas.json"
-  expect_jq "... the repo's map, tier, native id and effort" 'map([.model, .effort]) == [["Claude Opus 5.5", "high"], ["Claude Opus 5.5", "high"], ["claude-x-1", "high"]]'
+  expect_jq "... the repo's map, tier and native id" 'map([.model, .effort]) == [["Claude Opus 5.5", "medium"], ["Claude Opus 5.5", "medium"], ["claude-x-1", "medium"]]'
   expect_exit 0 "--host werk, an explicit panel with a runner" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel deep,deep,frontier,astra <"$TMP/rp-werk-areas.json"
   expect_jq "... Werk's names, file tags without spaces, the runner untouched" \
     '[.[] | select(.agent == "agent:review:code") | [.model, .effort, .file]] == [

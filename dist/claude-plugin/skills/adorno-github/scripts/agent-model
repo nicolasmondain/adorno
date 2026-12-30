@@ -5,7 +5,7 @@
 # Prints JSON {agent, tier, model, effort}. Tier: the repo's models.agents (models.workflows for a workflow), else the
 # registry's declared_models. Model: models.tiers.<host>, else the registry's. A native model id is returned as is
 # (tier null); an agent on an external route gets the route's host tier. Effort: the one the item declares, else
-# models.efforts.<host>, else the registry's. --round N --cap CAP: round N of a capped loop, escalation applied.
+# the registry's for the host. --round N --cap CAP: round N of a capped loop, escalation applied.
 # No model for the tier: model null, one line on stderr, exit 0. A host nobody maps: exit 2.
 . "$(dirname "$0")/_lib.sh"
 

@@ -271,8 +271,6 @@ expect_exit 0 "a panel naming a runner of another repo's scope is accepted" -- e
 check "... with a warning" 'grep -q "runner .astra. is not declared in a scope this one sees" "$TMP/err"'
 bad "a negative price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: -1}' "prices.claude-x: numbers >= 0"
 bad "an incomplete price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: 1, output: 5}' "prices.claude-x: numbers >= 0"
-bad "efforts that is not a mapping" $'  ghost/repo:\n    models: {efforts: high}' "efforts must be a mapping"
-bad "an unknown effort for a host" $'  ghost/repo:\n    models: {efforts: {werk: huge}}' "effort 'huge' must be one of"
 bad "an unknown tier" $'  ghost/repo:\n    models: {tiers: {claude: {huge: x}}}' "tiers are inherit, fast, balanced, deep, frontier"
 mkdir -p "$TMP/bad/src/agents/feat"
 printf -- '---\ndescription: x\neffort: extreme\n---\nx\n' >"$TMP/bad/src/agents/feat/odd.md"

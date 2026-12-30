@@ -611,7 +611,7 @@ each tool:
 | --- | --- | --- |
 | Claude Code | `haiku`, `sonnet`, `opus`, `fable` (subagents and workflow commands) | `models.tiers.claude`, or a specific identifier per agent |
 | Gemini CLI | the session's model (`inherit`) | `models.tiers.gemini` (e.g. `gemini-2.5-flash` / `gemini-2.5-pro`; a flash model for `balanced` is not measured, see [Known limits](models.md#known-limits)) |
-| n8n Werk | `Claude Haiku 5.5`, `Claude Sonnet 5.6`, `Claude Opus 5.6`, `Claude Fable 5.2`, effort `medium` | `models.tiers.werk` (full names of enabled models), `models.efforts.werk` |
+| n8n Werk | `Claude Haiku 5.5`, `Claude Sonnet 5.6`, `Claude Opus 5.6`, `Claude Fable 5.2`, effort `medium` | `models.tiers.werk` (full names of enabled models) |
 | Codex | the session's model: Codex has no subagents, the agents are skills there | the session's model (`.codex/config.toml`) |
 
 Workflows default to `balanced`, except `workflow:pr:status` (`fast`) and `workflow:profile:learn` (`deep`).
@@ -635,7 +635,7 @@ comparison inconclusive. If the registry predates workflow declarations, rerun y
 
 **In n8n Werk**, adorno's agents are skills, which carry no model: a subagent runs on the thread's model and effort unless
 the call names others. Each workflow therefore asks `agent-model` or `review-panel --host werk` and passes both, on every
-resume too. An agent that declares no effort gets `models.efforts.werk`, else `medium`, never the thread's. Set the thread
+resume too. An agent that declares no effort gets `medium`, never the thread's. Set the thread
 itself to the workflow's model (Claude Sonnet 5.6 for most): the workflow says which at its start, and does not stop for it.
 
 **Setting it**, at any level of `local/adorno.yaml` (defaults, preset, workspace, repo):
