@@ -24,7 +24,7 @@ scripts/llm-run --base-url https://openrouter.ai/api/v1 --model qwen/qwen3-coder
 
 A non-local `--base-url` must be one of your routes (`models.routes` in `local/adorno.yaml`, installed into `~/.adorno/registry.json`), with that route's own `api_key_env`: a key only ever goes to the host it was declared for. `localhost` endpoints need no route.
 
-`ADORNO_DRY_RUN=1` prints the request without sending it. Exit codes: 2 usage, 3 key missing, 4 refused URL or undeclared route, 6 the
+`ADORNO_DRY_RUN=1` prints the request without sending it. Exit codes: 2 usage, 3 key missing, 4 refused URL, undeclared route or a forced run (`ADORNO_FORCE_MODEL`, started by `run-model`: do the task in the host), 6 the
 endpoint failed.
 
 ## Rules
