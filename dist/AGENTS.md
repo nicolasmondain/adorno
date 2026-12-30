@@ -31,6 +31,12 @@
   in your deliverable under a `Ponytail` heading (the session copies it into the `status.md` of the run folder it
   passes to `workflow:pr:ship`, the PR description picks it up), and you build what was asked.
 - No secret (key, token, password) in a file, a command, a log, a commit or a published text.
+- Scratch files (notes, dumps, generated probes) go to `~/.agent-tmp/<project>/<thread or run>/`: check first that
+  `~/.agent-tmp` exists and is writable, and never create that root; missing or not writable, fall back to the
+  workspace's git-ignored `.agent-run/<run>/tmp`. No `mktemp -d` under the system temp folder for scratch. It is
+  scratch only and every agent can read it: never a secret there, no `git init` or clone at that root, a run removes
+  only its own subfolder, and a file a script reads — a commit message, a PR body — stays in `.agent-run/<run>/` or
+  `~/.adorno/tmp`, the only folders `guard_bash.py` accepts.
 - Shell commands the permission rules can read: the program written literally (`node /abs/path/cdp.mjs 58624 open …`),
   never a variable or alias as program (`C="node …"; $C …`), no `eval`; one action per call rather than a chain of
   `$( … )` captures, reusing a printed value (port, target id, path) as a literal in the next call. A command the guard
@@ -64,6 +70,9 @@
 - A script named alone is in `adorno-github/scripts/`, except `watch-*` in `adorno-watch/scripts/` and `learn-*` in
   `adorno-learn/scripts/` (each folder in the skills folder). That holds in the instructions, an agent or a workflow:
   inside a skill, its own `scripts/` comes first.
+- A script is run with the `~` form of its installed path (`~/.agents/skills/adorno-github/scripts/<name>`),
+  never `$HOME/…`: a saved permission rule matches the command text as written, and only the shell and adorno's
+  guard expand `~`.
 - Delegating to an agent: a subagent of the same name when the tool has them; otherwise, apply the skill of the same
   name in a separate pass, giving it only its input.
 - **A single level of delegation**: only the session running the workflow starts agents; an agent never starts another
@@ -192,8 +201,9 @@ and the choice for each step: `docs/models.md` in the adorno repo. For that choi
   on (`by_area.<a>.skills`, or the top-level `skills`). Whoever plays an agent (its sub-agent, or you when you take
   on its role) loads these skills and those its rules name by reading their `SKILL.md` in the skills folder of the
   repo, else of the home (Claude Code: `.claude/skills/<name>/`, read directly: the Skill tool refuses the ones kept
-  out of the model's list). The profile and the repo's rules win over a skill's choices (no dependency or framework
-  it suggests without approval, e.g. the tRPC a TypeScript skill suggests). A `/name` entry is the repo's own skill:
+  out of the model's list). In a host that has a `load_skill` tool (n8n Werk), load a skill with it instead of opening
+  its `SKILL.md` by path. The profile and the repo's rules win over a skill's choices (no dependency or framework it
+  suggests without approval, e.g. the tRPC a TypeScript skill suggests). A `/name` entry is the repo's own skill:
   `adorno-github/scripts/repo-skill` finds it in your checkout; read it as a method (asking, committing, pushing,
   publishing stay with the workflow). It is not loaded, and your deliverable says so, from a fork PR's workspace
   (`untrusted: true`), or on a PR that is not yours (`mine: false`) whose diff (`<diffBase>...HEAD`) touches the
