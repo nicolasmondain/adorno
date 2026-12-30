@@ -27,7 +27,7 @@ import sys
 import tempfile
 import time
 
-from slack_child import PREFIX, TIMEOUT, cut, guard, spawn, stream, text_of  # the child, its hook and its stream
+from slack_child import HOOK, PREFIX, TIMEOUT, cut, guard, spawn, stream, text_of  # the child, its hook and its stream
 from slack_hook import differs  # what a call has that is not the message asked for, by key name only
 
 SELF = "slack-send"
@@ -145,6 +145,31 @@ def outcome(to, asked, calls, results, ending, broken, said):
     return 0
 
 
+def self_test(tool, asked):
+    """The hook is proven to run and to refuse before any child starts: a hook that never runs would leave the
+    user's own permissions.allow on the Slack send tool as the only grant. None when it holds, else why not."""
+    folder = tempfile.mkdtemp(prefix="adorno-slack-check-")
+    try:
+        guard(folder, tool, asked, once=False)
+        wrong = dict(asked)
+        wrong["channel_id"] = "C0NOTHERE"
+        for event, what in (({"tool_name": tool, "tool_input": wrong}, "another channel"),
+                            ({"tool_name": "Bash", "tool_input": {"command": "true"}}, "another tool")):
+            run = subprocess.run([sys.executable, "-B", HOOK, folder], input=json.dumps(event),
+                                 capture_output=True, text=True, timeout=30)
+            try:
+                decision = json.loads(run.stdout)["hookSpecificOutput"]["permissionDecision"]
+            except (ValueError, KeyError, TypeError):
+                decision = None
+            if run.returncode != 0 or decision != "deny":
+                return f"the send hook did not refuse {what}: nothing sent"
+        return None
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"the send hook cannot be checked ({error}): nothing sent"
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def send(to, text, thread_ts):
     """One child, one call: the hook it is given allows the message asked for once and denies anything else."""
     # shortcut: no claude --version check: the --settings PreToolUse hook is assumed (present in 2.1.358). Add a
@@ -158,6 +183,9 @@ def send(to, text, thread_ts):
     if thread_ts:
         asked["thread_ts"] = thread_ts
     timeout = float(os.environ.get("ADORNO_SLACK_TIMEOUT_S") or TIMEOUT)
+    why = self_test(tool, asked)
+    if why:
+        return fail(why, E_UNCONFIGURED)
     folder = tempfile.mkdtemp(prefix="adorno-slack-send-")
     try:
         try:

@@ -763,6 +763,25 @@ expect_exit 2 "a text that is not UTF-8" -- "$S/slack-send" --to C0POST --text-f
 grep -q "UTF-8" "$TMP/err" && ok "stderr says the text is not UTF-8" || ko "stderr says the text is not UTF-8" "$(cat "$TMP/err")"
 [ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
 
+echo "slack-send: the hook is proven to answer before any child starts"
+out="$(python3 -B - "$S" <<'PY'
+import sys, os
+sys.path.insert(0, sys.argv[1])
+import slack_send
+slack_send.HOOK = os.path.join(sys.argv[1], "no-such-hook.py")
+print(slack_send.self_test("mcp__claude_ai_Slack__slack_send_message", {"channel_id": "C0TEST", "message": "x"}) or "")
+PY
+)"; got=$?
+if [ "$got" = 0 ] && [ -n "$out" ]; then ok "a hook that cannot run is refused, with the reason"; else ko "a hook that cannot run is refused, with the reason" "exit $got: $out"; fi
+out="$(python3 -B - "$S" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import slack_send
+print(slack_send.self_test("mcp__claude_ai_Slack__slack_send_message", {"channel_id": "C0TEST", "message": "x"}) or "ok")
+PY
+)"; got=$?
+if [ "$got" = 0 ] && [ "$out" = "ok" ]; then ok "the real hook refuses another channel and another tool"; else ko "the real hook refuses another channel and another tool" "exit $got: $out"; fi
+
 echo "slack-send: the registry decides who may be written to"
 rm -f "$HOME/.adorno/registry.json"
 expect_exit 3 "no registry at all" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
