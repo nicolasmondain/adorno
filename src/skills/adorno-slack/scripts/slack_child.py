@@ -87,37 +87,23 @@ def other_input(got, asked):
     return cut(json.dumps(got))
 
 
-def main(argv):
-    parser = argparse.ArgumentParser(prog="slack_child.py", description="one Slack connector call, in a child")
-    parser.add_argument("--tool", required=True, help="the connector tool's name, without its prefix")
-    parser.add_argument("--input", required=True, help="the call's input, as JSON")
-    args = parser.parse_args(argv)
-    try:
-        asked = json.loads(args.input)
-    except ValueError:
-        return fail(f"--input is not JSON: {cut(args.input)}", 2)
-    if not isinstance(asked, dict):
-        return fail("--input must be a JSON object", 2)
-    claude = shutil.which("claude")
-    if not claude:
-        return fail("claude (Claude Code) is not installed: these commands read Slack through its connector", 3)
-    tool = PREFIX + args.tool
+def spawn(claude, tool, prompt, timeout, extra=()):
+    """One `claude -p` child for that tool alone, the parent session's variables removed from its environment, in
+    the skill's own working folder. extra: arguments appended to the command (the send adds its --settings)."""
     env = {key: value for key, value in os.environ.items() if key not in CLEAN}
     cwd = os.path.join(os.path.expanduser("~"), ".adorno", "slack", "cwd")
     os.makedirs(cwd, exist_ok=True)
-    command = [claude, "-p", PROMPT.format(tool=tool, input=json.dumps(asked)), "--model", "haiku",
-               "--tools", "ToolSearch", "--allowedTools", tool, "--permission-mode", "dontAsk",
-               "--output-format", "stream-json", "--verbose"]
-    timeout = float(os.environ.get("ADORNO_SLACK_TIMEOUT_S") or TIMEOUT)
-    try:
-        run = subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                             text=True, errors="replace", timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return fail(f"claude did not answer within {timeout:g}s", 6)
-    except OSError as error:
-        return fail(f"cannot run claude: {error}", 3)
+    command = [claude, "-p", prompt, "--model", "haiku", "--tools", "ToolSearch", "--allowedTools", tool,
+               "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"] + list(extra)
+    return subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          errors="replace", timeout=timeout)
+
+
+def stream(stdout, tool):
+    """-> (calls, results, ending) read from the child's stream-json: its calls to that one tool, their results by
+    tool_use_id, and the final result line. Never the model's text."""
     events = []
-    for line in run.stdout.splitlines():
+    for line in stdout.splitlines():
         try:
             events.append(json.loads(line))
         except ValueError:
@@ -134,6 +120,32 @@ def main(argv):
                 calls.append(block)
             elif block.get("type") == "tool_result" and block.get("tool_use_id"):
                 results[block["tool_use_id"]] = block
+    return calls, results, ending
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="slack_child.py", description="one Slack connector call, in a child")
+    parser.add_argument("--tool", required=True, help="the connector tool's name, without its prefix")
+    parser.add_argument("--input", required=True, help="the call's input, as JSON")
+    args = parser.parse_args(argv)
+    try:
+        asked = json.loads(args.input)
+    except ValueError:
+        return fail(f"--input is not JSON: {cut(args.input)}", 2)
+    if not isinstance(asked, dict):
+        return fail("--input must be a JSON object", 2)
+    claude = shutil.which("claude")
+    if not claude:
+        return fail("claude (Claude Code) is not installed: these commands read Slack through its connector", 3)
+    tool = PREFIX + args.tool
+    timeout = float(os.environ.get("ADORNO_SLACK_TIMEOUT_S") or TIMEOUT)
+    try:
+        run = spawn(claude, tool, PROMPT.format(tool=tool, input=json.dumps(asked)), timeout)
+    except subprocess.TimeoutExpired:
+        return fail(f"claude did not answer within {timeout:g}s", 6)
+    except OSError as error:
+        return fail(f"cannot run claude: {error}", 3)
+    calls, results, ending = stream(run.stdout, tool)
     said = cut((ending or {}).get("result") or run.stderr or f"exit {run.returncode}")
     if not calls:
         return fail(f"{tool} was not called: {said}")
