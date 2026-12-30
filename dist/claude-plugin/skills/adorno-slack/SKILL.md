@@ -93,7 +93,7 @@ filters it unchanged.
 | 0 | success (a send: the message went out, or the dry run printed) | — |
 | 1 | failure: the answer is not the one asked for, the window or the thread is not whole, the send did not go out | read stderr |
 | 2 | wrong usage | fix the arguments; nothing was called |
-| 3 | not configured: no `claude` on `PATH` (a send: no registry, or no `slack` section in it) | stop and report it |
+| 3 | not configured: no `claude` on `PATH` (a send: no registry, no `slack` section in it, or its hook did not prove it answers) | stop and report it; nothing was sent |
 | 4 | refused by the recipient policy | stop and report it; the way out is your registry's `slack` section, not a flag |
 | 6 | the child did not answer in time; a send: the message may have gone out (a call with no result, more than one call through, a call that is not the message asked for, a stream that was not read whole) | reads: retry later; a send: check the channel first |
 
