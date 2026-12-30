@@ -2,8 +2,9 @@
 # Usage: review-panel owner/repo --workflow ID [--panel ENTRY,ENTRY…|off] [--areas FILE] (or < pr-areas.json)
 # The review runs of a change: every reviewer of pr-areas' `review`, once per entry of the panel when it is one of the
 # reviewers the panel multiplies, once otherwise. Panel: --panel, else the repo's review.workflows.<ID>.panel, else
-# review.panel, else none; `off` or [] = none. Multiplied: review.agents, else areas.always.review (only those pr-areas
-# selected). An entry is a tier, which becomes the Claude model of models.tiers.claude, else of the registry's tier map
+# review.panel, else none; `off` or [] = none. ADORNO_FORCE_MODEL set (a run started by run-model): no panel, whatever
+# they say, one run per reviewer, one line on stderr. Multiplied: review.agents, else areas.always.review (only those
+# pr-areas selected). An entry is a tier, which becomes the Claude model of models.tiers.claude, else of the registry's tier map
 # (bin/kit install); else a runner of the repo's models.runners: `model` is its name and `runner` its entry ({cli,
 # model, base_url?, token_env?}). models.external false: runner entries dropped, one line on stderr.
 # Prints JSON [{agent, model, runner?, file, skills, ponytail}] in pr-areas' order: `model` null and file
@@ -38,6 +39,12 @@ if [ -n "$panel_given" ]; then
   [ "$panel_arg" = off ] || entries="$(tr ',' '\n' <<<"$panel_arg")"
 else
   entries="$(jq -r --arg w "$workflow" '(.review.workflows[$w].panel // .review.panel // [])[]' <<<"$conf")"
+fi
+# A forced run has one model: one model reviewing several times is not what a panel is for, so the panel is dropped
+# before its entries are looked up (a runner entry would name another model).
+if [ -n "${ADORNO_FORCE_MODEL:-}" ]; then
+  entries=""
+  log "ADORNO_FORCE_MODEL=$ADORNO_FORCE_MODEL: no panel, one run per reviewer"
 fi
 map="$(jq -c --argjson conf "$conf" '(.tiers.claude // {}) + ($conf.models.tiers.claude // {}) | del(.inherit)' "$REGISTRY")"
 runners="$(jq -c '.models.runners // {}' <<<"$conf")"

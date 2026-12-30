@@ -15,7 +15,7 @@ reg() { rm -f "$KH/registry.json"; cp "$1" "$KH/registry.json"; chmod 400 "$KH/r
 reg "$ROOT/tests/fixtures/repos.json"
 git config --global user.email t@t; git config --global user.name t
 export FAKE_FIX="$ROOT/tests/fixtures" FAKE_LOG="$TMP/gh.log" ADORNO_POLL=0
-unset ADORNO_LEVEL ADORNO_DRY_RUN
+unset ADORNO_LEVEL ADORNO_DRY_RUN ADORNO_FORCE_MODEL  # a forced session never changes what a test runs
 
 pass=0 fail=0
 ok()   { pass=$((pass + 1)); printf '  ok   %s\n' "$1"; }
@@ -1538,6 +1538,26 @@ if [ -f "$REAL" ]; then
      and ([.[] | select(.agent == "agent:review:memory")] | length) == 1 and length == 8'
   expect_exit 0 "a repo of the same vault without a folder" -- "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
   expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory")'
+  echo "review-panel: a forced run has no panel"
+  reg "$TMP/rp-runners.json"
+  expect_exit 0 "ADORNO_FORCE_MODEL set, a config panel [astra, frontier, deepseek]" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... one run per reviewer, model null, no runner" \
+    'map([.agent, .model, .file]) == [["agent:review:code", null, "reviews/review-code.json"],
+       ["agent:review:ponytail", null, "reviews/review-ponytail.json"],
+       ["agent:review:back", null, "reviews/review-back.json"]] and all(.[]; has("runner") | not)'
+  [ "$(grep -c . "$TMP/err")" = 1 ] && grep -qx "review-panel: ADORNO_FORCE_MODEL=deepseek: no panel, one run per reviewer" "$TMP/err" \
+    && ok "... one line on stderr" || ko "... one line on stderr" "$(cat "$TMP/err")"
+  expect_exit 0 "--panel deep,deepseek, forced" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship --panel deep,deepseek <"$TMP/rp-areas.json"
+  expect_jq "... no panel, whatever --panel says" 'length == 3 and all(.[]; .model == null and (has("runner") | not))'
+  expect_exit 0 "a workflow's own panel, forced" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:feature:build <"$TMP/rp-areas.json"
+  expect_jq "... no panel either" 'length == 3 and all(.[]; .model == null and (has("runner") | not))'
+  expect_exit 0 "models.external: false, forced" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no panel, and no dropped-runner line" 'length == 3 and all(.[]; .model == null)'
+  grep -q "runners dropped" "$TMP/err" && ko "... no dropped-runner line" "$(cat "$TMP/err")" || ok "... no dropped-runner line"
   echo "run-model: one model for a whole session"
   RM="$S/run-model"
   mkdir -p "$TMP/rm-bin" "$TMP/rm-noclaude"
