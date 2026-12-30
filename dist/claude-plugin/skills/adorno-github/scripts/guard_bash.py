@@ -79,6 +79,8 @@ MESSAGES = {
     "state": "adorno's registry and run grants (runs/active) are written by bin/kit install and run-begin / run-end only",
     "session": "a run belongs to the session that opened it: CLAUDE_CODE_SESSION_ID is set by Claude Code, not by "
                "a command",
+    "force-model": "the forced model is chosen when the session starts: ADORNO_FORCE_MODEL is set by run-model, not "
+                   "by a command",
     "home": "an adorno script reads its registry and runs from your real ~/.adorno: do not move HOME for it",
 }
 
@@ -557,6 +559,9 @@ def check(command, depth=0, cwd=None):
         if any(e.startswith(("CLAUDE_CODE_SESSION_ID=", "ADORNO_SESSION")) for e in env + exported) \
                 or re.search(r"\bunset\b[^;&|]*\bCLAUDE_CODE_SESSION_ID\b", " ".join(cmd)):
             return "session"
+        if any(e.startswith("ADORNO_FORCE_MODEL=") for e in env + exported) \
+                or re.search(r"\bunset\b[^;&|]*\bADORNO_FORCE_MODEL\b", " ".join(cmd)):
+            return "force-model"
         if not words_:
             continue
         prog, args = program(words_[0]), words_[1:]
