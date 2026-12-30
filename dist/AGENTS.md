@@ -32,7 +32,7 @@
   passes to `workflow:pr:ship`, the PR description picks it up), and you build what was asked.
 - No secret (key, token, password) in a file, a command, a log, a commit or a published text.
 - Scratch files (notes, dumps, generated probes) go to `~/.agent-tmp/<project>/<thread or run>/` — never create
-  that root, and make your own subfolder private (`mkdir -m 700`). If it is missing or not writable, use the run
+  that root, and make your own subfolder private (`mkdir -p -m 700`). If it is missing or not writable, use the run
   folder's `.agent-run/<run>/tmp` (git-ignored). No `mktemp -d` under the system temp folder for scratch. It is
   scratch only and every agent can read it: never a secret there, no `git init` or clone at that root, a run removes
   only its own subfolder, and a file a script reads — a commit message, a PR body — stays in `.agent-run/<run>/` or
