@@ -4,7 +4,7 @@
 Usage: slack_parse.py channel FILE [--expect-channel ID]
        slack_parse.py thread FILE [--expect-channel ID] [--expect-ts TS]
        slack_parse.py merge FILE...
-  channel FILE holds the `messages` text of a slack_read_channel answer (`-` reads stdin). Prints one JSON object
+  channel FILE holds the `messages` text of a slack_read_channel answer. Prints one JSON object
   on stdout: {"channel": "#name", "channel_id": "C…", "messages": [{id, channel, channel_id, ts, user, author, bot,
   text, permalink, thread_ts}]}, oldest first. permalink and thread_ts are null here: the commands fill them.
   thread FILE holds the `messages` text of a slack_read_thread answer: `=== THREAD PARENT MESSAGE ===` then the
@@ -242,10 +242,10 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="slack_parse.py", description="Slack connector answer -> messages")
     shapes = parser.add_subparsers(dest="shape", required=True)
     one = shapes.add_parser("channel", help="a slack_read_channel answer")
-    one.add_argument("file", help="the connector's messages text, or - for stdin")
+    one.add_argument("file", help="the connector's messages text")
     one.add_argument("--expect-channel", metavar="ID", help="the channel id that was asked for")
     talk = shapes.add_parser("thread", help="a slack_read_thread answer")
-    talk.add_argument("file", help="the connector's messages text, or - for stdin")
+    talk.add_argument("file", help="the connector's messages text")
     talk.add_argument("--expect-channel", metavar="ID", help="the channel id that was asked for")
     talk.add_argument("--expect-ts", metavar="TS", help="the ts of the parent message that was asked for")
     many = shapes.add_parser("merge", help="the pages of one window, as channel printed them")
@@ -261,11 +261,10 @@ def main(argv):
         sys.stdout.write("\n")
         return 0
     try:
-        if args.file == "-":
-            text = sys.stdin.read()
-        else:
-            with open(args.file, encoding="utf-8") as handle:
-                text = handle.read()
+        # newline="\n": only \n ends a line, as the connector writes it. Universal newlines would turn a \r inside
+        # Slack text into a line break, and the text after it into a message of its own.
+        with open(args.file, encoding="utf-8", newline="\n") as handle:
+            text = handle.read()
     except OSError as error:
         print(f"slack_parse.py: cannot read {args.file}: {error.strerror}", file=sys.stderr)
         return 1

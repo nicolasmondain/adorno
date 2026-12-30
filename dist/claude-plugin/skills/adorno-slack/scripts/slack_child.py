@@ -68,13 +68,15 @@ def text_of(content):
 
 def full_text(text):
     """(text, None) for the whole result, read back from its file when Claude Code replaced it by the file's path;
-    (None, why) when that path is outside the Claude projects folder or its file is gone."""
+    (None, why) when that path resolves outside the Claude projects folder (a .. in it, or a symlink out of it) or
+    its file is gone. Both sides are resolved with realpath, and the resolved path is the one opened."""
     if not TOO_BIG.match(text):
         return text, None
     found = SAVED.search(text[:1500])
-    path = found.group(1) if found else None
-    if not path or not path.startswith(projects() + os.sep):
-        return None, f"the result is too big and its file is not under {projects()}"
+    root = os.path.realpath(projects())
+    path = os.path.realpath(found.group(1)) if found else None
+    if not path or path == root or os.path.commonpath([root, path]) != root:
+        return None, f"the result is too big and its file is not under {root}"
     if not os.path.isfile(path):
         return None, f"the result is too big and its file is gone: {path}"
     with open(path, encoding="utf-8", errors="replace") as handle:

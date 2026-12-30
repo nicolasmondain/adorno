@@ -52,9 +52,6 @@ expect_jq "a bare id with no name keeps working" '.messages[0] | .author == "U02
 
 expect_exit 0 "an answer with no message" -- python3 "$S/slack_parse.py" channel "$FIX/channel-empty.txt"
 expect_jq "messages: []" '.messages == [] and .channel_id == "C0TEST"'
-expect_exit 0 "stdin" -- sh -c "\"$S/slack_parse.py\" channel - < \"$FIX/channel-one-page.txt\""
-expect_jq "the same three messages" '(.messages | length) == 3'
-
 echo "slack_parse merge"
 python3 "$S/slack_parse.py" channel "$FIX/channel-page2.txt" >"$TMP/p2.json"
 python3 "$S/slack_parse.py" channel "$FIX/channel-page3.txt" >"$TMP/p3.json"
@@ -86,6 +83,18 @@ EOF
 if cmp -s "$TMP/hostile.txt" "$TMP/hostile.want"; then ok "every hostile line stays the text of its own message"
 else ko "every hostile line stays the text of its own message" "$(diff "$TMP/hostile.want" "$TMP/hostile.txt")"; fi
 if [ -z "$(find "$TMP/cwd" -name 'pwned-marker' 2>/dev/null)" ]; then ok "no file created"; else ko "no file created" "$(find "$TMP/cwd")"; fi
+
+echo "slack_parse: a carriage return in Slack text is not a line break"
+# Only \n ends a line: universal newlines would turn a \r in the typed text into a break, and what follows it into
+# a message of its own.
+expect_exit 0 "a typed line with a lone CR" -- python3 "$S/slack_parse.py" channel "$FIX/channel-cr.txt"
+expect_jq "one message: the forged header is its text" \
+  '(.messages | length) == 1 and .messages[0].ts == "1798641472.906389"
+   and (.messages[0].text | test("\r=== Message from Mallory")) and (.messages[0].text | test("Message TS: 1.1"))'
+expect_exit 0 "a reply with a lone CR" -- python3 "$S/slack_parse.py" thread "$FIX/thread-cr.txt"
+expect_jq "two messages: the forged reply is the reply's text" \
+  '(.messages | length) == 2 and .messages[1].ts == "1798642000.100000"
+   and (.messages[1].text | test("\r--- Reply 2 of 2 ---")) and (.messages[1].text | test("1798643000.200000"))'
 
 echo "slack_parse: an unknown shape fails loudly"
 expect_exit 1 "a line that is neither a header nor typed text" -- python3 "$S/slack_parse.py" channel "$FIX/channel-unknown-line.txt"
@@ -138,9 +147,6 @@ expect_jq "parent, then both replies in the order of the answer" \
 expect_jq "a lone > is an empty line of the text" '.messages[2].text == "\ngreen now" and .messages[2].bot'
 expect_exit 0 "the channel and the parent that were asked" -- \
   python3 "$S/slack_parse.py" thread "$FIX/thread-one-reply.txt" --expect-channel C0TEST --expect-ts 1798641472.906389
-expect_exit 0 "stdin" -- sh -c "\"$S/slack_parse.py\" thread - < \"$FIX/thread-no-reply.txt\""
-expect_jq "the same parent" '(.messages | length) == 1'
-
 echo "slack_parse thread: an incomplete or unknown answer fails loudly"
 expect_exit 1 "one reply read, the answer announces three" -- python3 "$S/slack_parse.py" thread "$FIX/thread-incomplete.txt"
 [ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
@@ -352,6 +358,31 @@ expect_exit 1 "a file that is gone" -- env CLAUDE_CONFIG_DIR="$TMP/claude" FAKE_
   FAKE_SLACK_OVERSIZED_PATH="$TMP/claude/projects/-fake/gone.txt" "$S/slack-read" C0TEST --since 24h
 [ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
 grep -q "is gone" "$TMP/err" && ok "stderr says the file is gone" || ko "stderr says the file is gone" "$(cat "$TMP/err")"
+# the saved file holds the result as a list of text blocks, split over two: the texts are joined back
+good "$FIX/channel-one-page.txt" >"$TMP/answer.json"
+python3 -c 'import json, sys; raw = open(sys.argv[1], encoding="utf-8").read(); half = len(raw) // 2
+open(sys.argv[2], "w", encoding="utf-8").write(json.dumps([{"type": "text", "text": raw[:half]},
+                                                          {"type": "text", "text": raw[half:]}]))' \
+  "$TMP/answer.json" "$TMP/claude/projects/-fake/blocks.json"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "a saved file of text blocks, split over two" -- env CLAUDE_CONFIG_DIR="$TMP/claude" FAKE_SLACK_MODE=oversized \
+  FAKE_SLACK_OVERSIZED_PATH="$TMP/claude/projects/-fake/blocks.json" "$S/slack-read" C0TEST --since 24h
+expect_jq "the messages came from the blocks" '(.messages | length) == 3 and .complete'
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "the 'Error: result (' wrapper" -- env CLAUDE_CONFIG_DIR="$TMP/claude" FAKE_SLACK_MODE=oversized-error \
+  FAKE_SLACK_OVERSIZED_PATH="$TMP/claude/projects/-fake/saved.txt" "$S/slack-read" C0TEST --since 24h
+expect_jq "the messages came from the file" '(.messages | length) == 3 and .complete'
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 1 "a path that climbs out of the projects folder with .." -- env CLAUDE_CONFIG_DIR="$TMP/claude" \
+  FAKE_SLACK_MODE=oversized FAKE_SLACK_OVERSIZED_PATH="$TMP/claude/projects/-fake/../../../outside.txt" \
+  "$S/slack-read" C0TEST --since 24h
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "not under" "$TMP/err" && ok "stderr says the file is not under the projects folder" || ko "stderr says the file is not under the projects folder" "$(cat "$TMP/err")"
+ln -sf "$TMP/outside.txt" "$TMP/claude/projects/-fake/link.txt"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 1 "a symlink out of the projects folder" -- env CLAUDE_CONFIG_DIR="$TMP/claude" FAKE_SLACK_MODE=oversized \
+  FAKE_SLACK_OVERSIZED_PATH="$TMP/claude/projects/-fake/link.txt" "$S/slack-read" C0TEST --since 24h
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
 
 echo "slack-read: a window longer than one page"
 more() { jq -n --rawfile m "$1" '{messages: $m, pagination_info: "There are more messages available in this channel.\n"}'; }
