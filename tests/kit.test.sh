@@ -1027,7 +1027,7 @@ tmp_and_tilde_rendered() {  # once each in dist/AGENTS.md and in the plugin's in
     done
   done
   hits="$(grep -rnF '$HOME/' "$ROOT/src/instructions" || true)"
-  [ -z "$hits" ] || { echo "  $HOME/ in src/instructions:"; echo "$hits"; return 1; }
+  [ -z "$hits" ] || { echo '  $HOME/ in src/instructions:'; echo "$hits"; return 1; }
 }
 check "the shared temp folder and the ~ script path are in the rendered instructions, no \$HOME/ in src/instructions" tmp_and_tilde_rendered
 
