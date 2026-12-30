@@ -1543,7 +1543,9 @@ if [ -f "$REAL" ]; then
   jq '.repos = {"acme/app": {},
         "acme/mine": {"models": {"tiers": {"werk": {"deep": "Claude Opus 5.5"}}, "efforts": {"werk": "high"},
                                  "agents": {"agent:review:api": "deep", "agent:review:tests": "claude-x-1", "agent:core:router": "inherit",
-                                            "agent:core:triage": {"route": "small"}},
+                                            "agent:core:triage": {"route": "small"},
+                                            "agent:review:back": {"tier": "fast"}, "agent:review:front": {"model": "claude-y-2"}},
+                                 "workflows": {"workflow:pr:review": "deep"},
                                  "routes": {"small": {"base_url": "https://llm.example/v1", "model": "m"}}}}}
       | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"}}' "$REAL" >"$TMP/rp-werk.json"
   reg "$TMP/rp-werk.json"
@@ -1584,10 +1586,23 @@ if [ -f "$REAL" ]; then
   expect_exit 0 "agent-model, a native model id" -- "$AM" acme/mine agent:review:tests --host werk
   expect_jq "... as is, without a tier" '[.tier, .model] == [null, "claude-x-1"]'
   expect_exit 0 "agent-model, an external route" -- "$AM" acme/mine agent:core:triage --host werk --round 2 --cap 2
-  expect_jq "... its host tier, no climb" '[.tier, .model] == ["fast", "Claude Haiku 5.5"]'
+  expect_jq "... its host tier, no climb" '[.tier, .model, .effort] == ["fast", "Claude Haiku 5.5", "low"]'
   expect_exit 0 "agent-model, inherit" -- "$AM" acme/mine agent:core:router --host werk
-  expect_jq "... no model" '.tier == "inherit" and .model == null'
+  expect_jq "... no model" '.tier == "inherit" and .model == null and .effort == "low"'
   [ ! -s "$TMP/err" ] && ok "... and nothing on stderr" || ko "... and nothing on stderr" "$(cat "$TMP/err")"
+  expect_exit 0 "agent-model, the last round of a frontier agent" -- "$AM" acme/app agent:core:planner --host werk --round 2 --cap 2
+  expect_jq "... no tier above: effort high" '[.tier, .model, .effort] == ["frontier", "Claude Fable 5.2", "high"]'
+  expect_exit 0 "agent-model, {tier: fast}" -- "$AM" acme/mine agent:review:back --host werk
+  expect_jq "... that tier" '[.tier, .model] == ["fast", "Claude Haiku 5.5"]'
+  expect_exit 0 "agent-model, {model: id}" -- "$AM" acme/mine agent:review:front --host werk
+  expect_jq "... that model" '[.tier, .model] == [null, "claude-y-2"]'
+  expect_exit 0 "agent-model, models.workflows" -- "$AM" acme/mine workflow:pr:review --host werk
+  expect_jq "... the repo's tier" '.tier == "deep"'
+  expect_exit 0 "agent-model without a repo" -- "$AM" workflow:slack:watch --host werk
+  expect_jq "... the defaults" '[.tier, .model, .effort] == ["balanced", "Claude Sonnet 5.6", "medium"]'
+  expect_exit 2 "agent-model, a host nobody maps" -- "$AM" acme/app agent:review:code --host wrk
+  expect_exit 2 "review-panel, a host nobody maps" -- "$RP" acme/app --workflow workflow:pr:ship --host wrk <"$TMP/rp-werk-areas.json"
+  expect_exit 2 "agent-model, --round without --cap" -- "$AM" acme/app agent:fix:patch --host werk --round 2
   expect_exit 2 "agent-model, an unknown agent" -- "$AM" acme/app agent:review:ghost --host werk
   expect_exit 2 "agent-model without --host" -- "$AM" acme/app agent:review:code
   expect_exit 2 "agent-model, a round past the cap" -- "$AM" acme/app agent:fix:patch --host werk --round 3 --cap 2
@@ -1597,6 +1612,9 @@ if [ -f "$REAL" ]; then
     expect_jq "... model null" 'all(.[]; .model == null) and length == 3'
     [ "$(grep -c "no werk model for" "$TMP/err")" = 1 ] && ok "... one line on stderr" || ko "... one line on stderr" "$(cat "$TMP/err")"
   done
+  jq 'del(.tiers.werk, .efforts, .declared_efforts)' "$TMP/rp-werk.json" >"$TMP/rp-werk-old.json"; reg "$TMP/rp-werk-old.json"
+  expect_exit 0 "a registry from before hosts: never a failure" -- "$RP" acme/app --workflow workflow:pr:ship --host werk <"$TMP/rp-werk-areas.json"
+  expect_jq "... no model, no effort" 'all(.[]; .model == null and .effort == null)'
   expect_exit 0 "agent-model, no werk map" -- "$AM" acme/app agent:review:code --host werk
   expect_jq "... model null" '.model == null and .tier == "deep"'
   grep -q "no werk model for agent:review:code" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
@@ -3740,6 +3758,7 @@ guard_at allow "$C" "" "$S/repo-conf acme/docs"
 guard_at allow "$C" "" "$S/repo-skill /acme-design --dir ."
 guard_at allow "$C" "" "$S/run-usage collect --session s --since 2026-11-10T10:00:00Z --until 2026-11-10T11:00:00Z"
 guard_at allow "$C" "" "$S/pr-shortcuts .agent-run/x/branch.diff"
+guard_at allow "$C" "" "$S/agent-model acme/docs agent:fix:patch --host werk"
 guard_at allow "$C" "" "$S/review-report .agent-run/x/review.json --list"
 guard_at allow "$C" "" "$S/review-report .agent-run/x/review-outcomes.json --run 20261120T000000-1-1"
 guard_at allow "$C" "" "$S/run-budget 20261120T000000-1-1"

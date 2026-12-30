@@ -1,8 +1,8 @@
 ## In n8n Werk
 
-Only when this session has the `spawn_agent` tool, which is how you recognise n8n Werk (never by the current folder);
-otherwise skip this section. Werk runs a subagent on the thread's model and effort unless each call says otherwise.
-Running this workflow is the owner's explicit request to choose them, for every delegation:
+Only when this session has both the `spawn_agent` and `run_script` tools, which is how you recognise n8n Werk (Codex has a
+`spawn_agent` too; never by the current folder); otherwise skip this section. Werk runs a subagent on the thread's model and effort unless each call says otherwise.
+Running this workflow is the owner's explicit request to choose them, for every delegation (leave `owner/repo` out where no repo is known, e.g. a Slack or Notion watch):
 
 - **At the start**, `adorno-github/scripts/agent-model owner/repo {{workflow}} --host werk`: say in one line the model
   and effort this thread should be set to, then go on. Never stop for it, never change the thread's model yourself.

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Usage: agent-model owner/repo AGENT_ID|WORKFLOW_ID --host HOST [--round N --cap CAP]
+# Usage: agent-model [owner/repo] AGENT_ID|WORKFLOW_ID --host HOST [--round N --cap CAP]
 # The model and effort to pass when delegating to an agent on a host that takes them per call (n8n Werk: --host werk).
+# Without a repo (a workflow that watches several): the registry's defaults.
 # Prints JSON {agent, tier, model, effort}. Tier: the repo's models.agents (models.workflows for a workflow), else the
 # registry's declared_models. Model: models.tiers.<host>, else the registry's. A native model id is returned as is
 # (tier null); an agent on an external route gets the route's host tier. Effort: the one the item declares, else
 # models.efforts.<host>, else the registry's. --round N --cap CAP: round N of a capped loop, escalation applied.
-# No model for the tier: model null, one line on stderr, exit 0.
+# No model for the tier: model null, one line on stderr, exit 0. A host nobody maps: exit 2.
 . "$(dirname "$0")/_lib.sh"
 
-usage="usage: agent-model owner/repo AGENT_ID|WORKFLOW_ID --host HOST [--round N --cap CAP]"
-split_repo "${1:-}"; shift
+usage="usage: agent-model [owner/repo] AGENT_ID|WORKFLOW_ID --host HOST [--round N --cap CAP]"
+REPO=""
+case "${1:-}" in agent:*|workflow:*) ;; *) split_repo "${1:-}"; shift ;; esac
 id="${1:-}"; [ $# -eq 0 ] || shift
 host="" round=1 cap=1
 while [ $# -gt 0 ]; do
@@ -25,7 +27,9 @@ done
 [[ "$id" =~ ^(agent|workflow):[a-z0-9:-]+$ ]] && [[ "$host" =~ ^[a-z][a-z0-9-]*$ ]] || die "$usage" "$E_USAGE"
 [[ "$round" =~ ^[1-9][0-9]?$ ]] && [[ "$cap" =~ ^[1-9][0-9]?$ ]] && [ "$round" -le "$cap" ] \
   || die "--round N --cap CAP: 1 <= N <= CAP, got '$round' and '$cap'" "$E_USAGE"
-conf="$(repo_conf "$REPO")"
+if [ -n "$REPO" ]; then conf="$(repo_conf "$REPO")"; else conf="$(jq -c '.defaults // {}' "$REGISTRY")"; fi
+jq -e -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --arg host "$host" 'include "_models"; host_known(.; $conf; $host)' "$REGISTRY" >/dev/null \
+  || die "--host: '$host' has no models in the registry" "$E_USAGE"
 out="$(jq -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --arg id "$id" --arg host "$host" \
   --argjson round "$round" --argjson cap "$cap" 'include "_models"; . as $reg
   | if $reg.declared_models != null and model_spec($reg; $conf; $id).spec == null then empty

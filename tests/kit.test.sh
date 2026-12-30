@@ -271,6 +271,7 @@ expect_exit 0 "a panel naming a runner of another repo's scope is accepted" -- e
 check "... with a warning" 'grep -q "runner .astra. is not declared in a scope this one sees" "$TMP/err"'
 bad "a negative price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: -1}' "prices.claude-x: numbers >= 0"
 bad "an incomplete price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: 1, output: 5}' "prices.claude-x: numbers >= 0"
+bad "efforts that is not a mapping" $'  ghost/repo:\n    models: {efforts: high}' "efforts must be a mapping"
 bad "an unknown effort for a host" $'  ghost/repo:\n    models: {efforts: {werk: huge}}' "effort 'huge' must be one of"
 bad "an unknown tier" $'  ghost/repo:\n    models: {tiers: {claude: {huge: x}}}' "tiers are inherit, fast, balanced, deep, frontier"
 mkdir -p "$TMP/bad/src/agents/feat"
@@ -356,10 +357,10 @@ check "inside a run the installed hook records the tool call" '[ "$got" = 0 ] &&
 printf '%s' "$PAYLOAD" | PATH=/nonexistent /bin/sh -c "$JHOOK" 2>/dev/null; got=$?
 check "without python3 the journal hook lets the session go on (exit 0): it records, it does not guard" '[ "$got" = 0 ]'
 rm -rf "$ADORNO_HOME/runs"
-check "n8n Werk is a host, never an install target" '! "${KIT[@]}" install "$A" --targets werk >/dev/null 2>&1'
+check "n8n Werk is a host, never an install target" '{ "${KIT[@]}" install "$A" --targets werk 2>&1 || true; } | grep "unknown target .werk." >/dev/null'
 check "the registry carries Werk's default effort and the declared ones" 'jq -e ".efforts.werk == \"medium\" and .declared_efforts[\"agent:core:router\"] == \"low\"" "$ADORNO_HOME/registry.json" >/dev/null'
 check "a workflow shipped as a skill opens on the Werk rule, with its own id" 'grep -q "agent-model owner/repo workflow:pr:review --host werk" "$A/.agents/skills/adorno-pr-review/SKILL.md"'
-check "... a Claude command does not" '! grep -q "In n8n Werk" "$A/.claude/commands/adorno-pr-review.md"'
+check "... a Claude command does not" '[ -f "$A/.claude/commands/adorno-pr-review.md" ] && ! grep -q "In n8n Werk" "$A/.claude/commands/adorno-pr-review.md"'
 check "tiers become Claude models" 'grep -q "^model: opus" "$A/.claude/agents/adorno-agent-review-back.md"'
 # the public defaults: dist/claude-plugin (committed) is built without the personal layer, whose models.agents would
 # mask a lowered tier

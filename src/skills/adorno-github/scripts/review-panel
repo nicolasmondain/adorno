@@ -34,6 +34,8 @@ done
 areas="$(cat ${areas_file:+"$areas_file"})"
 jq -e '(.review | type) == "array"' >/dev/null 2>&1 <<<"$areas" || die "${areas_file:-stdin}: pr-areas' JSON, with a review list" "$E_USAGE"
 conf="$(repo_conf "$REPO")"
+[ -z "$host" ] || jq -e -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --arg host "$host" 'include "_models"; host_known(.; $conf; $host)' "$REGISTRY" >/dev/null \
+  || die "--host: '$host' has no models in the registry" "$E_USAGE"
 
 # the panel's entries (tiers or runners), one per line
 entries=""

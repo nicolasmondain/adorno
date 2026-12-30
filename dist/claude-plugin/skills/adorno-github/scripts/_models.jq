@@ -6,6 +6,10 @@ def tier_names: ["fast", "balanced", "deep", "frontier"];
 # tier -> model name: models.tiers.<host> of the personal layer over the registry's (adapters/targets.yaml › hosts)
 def host_tiers($reg; $conf; $host): ($reg.tiers[$host] // {}) + ($conf.models.tiers[$host] // {});
 
+# false for a host nobody maps (a typo); a registry older than `efforts` cannot tell, so it passes
+def host_known($reg; $conf; $host):
+  $reg.efforts == null or ([$reg.tiers, $reg.efforts, $conf.models.tiers, $conf.models.efforts] | any(.[]; . != null and has($host)));
+
 # {spec, routed}: a tier, `inherit` or a native model id; null when nothing declares the id. An agent sent to an
 # external route runs on the route's host tier, as in bin/kit install, and never climbs.
 def model_spec($reg; $conf; $id):

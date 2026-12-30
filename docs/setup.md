@@ -604,7 +604,7 @@ flowchart LR
 ```
 
 **Four neutral tiers.** Each agent and workflow declares `fast`, `balanced`, `deep` or `frontier` (and `inherit` =
-the session's model), and optionally an `effort` (`low` … `max`, Claude Code only). The install translates them for
+the session's model), and optionally an `effort` (`low` … `max`, Claude Code and n8n Werk). The install translates them for
 each tool:
 
 | Tool | Default | Configurable |
