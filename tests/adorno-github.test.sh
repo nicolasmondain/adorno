@@ -1542,18 +1542,24 @@ if [ -f "$REAL" ]; then
   RM="$S/run-model"
   mkdir -p "$TMP/rm-bin" "$TMP/rm-noclaude"
   ln -sf "$ROOT/tests/fake-claude" "$TMP/rm-bin/claude"
+  ln -sf "$ROOT/tests/fake-codex" "$TMP/rm-bin/codex"
   ln -sf "$ROOT/tests/fake-gh" "$TMP/rm-noclaude/gh"
-  jq '.repos = {"acme/app": {}, "acme/mine": {"models": {"tiers": {"claude": {"fast": "claude-haiku-9-9"}}}}}
+  unset OPENROUTER_API_KEY
+  jq '.repos = {"acme/app": {}, "acme/closed": {"models": {"external": false}},
+          "acme/mine": {"models": {"tiers": {"claude": {"fast": "claude-haiku-9-9"}}}}}
       | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"},
           "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
                        "token_env": "OPENROUTER_API_KEY"}}
       | del(.implicit)' "$REAL" >"$TMP/rm-reg.json"
   reg "$TMP/rm-reg.json"
   export FAKE_CLAUDE_DIR="$TMP/rm-claude" FAKE_CLAUDE_LOG="$TMP/rm-claude.log"
-  rm_case() { rm -rf "$FAKE_CLAUDE_DIR" "$FAKE_CLAUDE_LOG"; mkdir -p "$FAKE_CLAUDE_DIR"; : >"$FAKE_CLAUDE_LOG"; }
-  # a launched session: the fake records the argv and the environment it was given, starts no model
+  export FAKE_CODEX_DIR="$TMP/rm-codex" FAKE_CODEX_LOG="$TMP/rm-codex.log"
+  rm_case() { rm -rf "$FAKE_CLAUDE_DIR" "$FAKE_CLAUDE_LOG" "$FAKE_CODEX_DIR" "$FAKE_CODEX_LOG"
+              mkdir -p "$FAKE_CLAUDE_DIR" "$FAKE_CODEX_DIR"; : >"$FAKE_CLAUDE_LOG"; : >"$FAKE_CODEX_LOG"; }
+  # a launched session: the fakes record the argv and the environment they were given, start no model
   rm_run() { env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY=rm-caller-key \
-                 PATH="$TMP/rm-bin:$PATH" "$RM" "$@"; }
+                 PATH="$TMP/rm-bin:$PATH" "$RM" "$@" </dev/null; }
+  rm_key() { OPENROUTER_API_KEY=rm-runner-key rm_run "$@"; }
   rm_in() { local d="$1"; shift; (cd "$d" && rm_run "$@"); }
 
   rm_case
@@ -1590,20 +1596,89 @@ if [ -f "$REAL" ]; then
   out="$(cat "$FAKE_CLAUDE_DIR/env")"
   expect_jq "... the session in that folder" ".pwd == \"$TMP/rm-wt\""
 
+  # a runner: its cli, its model, its endpoint and its key — the key reaches the CLI through its environment only
+  rm_case
+  expect_exit 0 "a claude runner" -- rm_key deepseek --repo acme/app -- "/adorno-pr-review acme/app#1"
+  rm_out="$out"
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... claude --model on the runner's model, the prompt unchanged, no permission flag nor setting file" \
+    '. == ["--model", "@preset/dev-deepseek", "/adorno-pr-review acme/app#1"]
+     and all(.[]; test("permission-mode|dangerously|--settings|bypassPermissions") | not)'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... its endpoint, its key as the token, no API key, every slot and the subagent on its model" \
+    '.model == "@preset/dev-deepseek" and .base_url == "https://llm.example/api" and .token == "rm-runner-key"
+     and .api_key == "" and .slots == {haiku: "@preset/dev-deepseek", sonnet: "@preset/dev-deepseek",
+     opus: "@preset/dev-deepseek", fable: "@preset/dev-deepseek"}
+     and .subagent == "@preset/dev-deepseek" and .subagent_force == "1" and .forced == "deepseek"'
+  printf '%s' "$rm_out" >"$TMP/rm-stdout"
+  grep -rq "rm-runner-key" "$FAKE_CLAUDE_LOG" "$TMP/err" "$TMP/rm-stdout" "$KH" \
+    && ko "... the key in no argv, no output line and no file of the run" \
+    || ok "... the key in no argv, no output line and no file of the run"
+
+  rm_case
+  expect_exit 0 "a codex runner" -- rm_run astra --repo acme/app -- "review acme/app#1"
+  out="$(head -n 1 "$FAKE_CODEX_LOG")"
+  expect_jq "... codex -m on the runner's model, the prompt unchanged, no permission flag nor setting file" \
+    '. == ["-m", "gpt-6.2-astra", "review acme/app#1"]
+     and all(.[]; test("dangerously|permission-mode|--settings") | not)'
+  out="$(cat "$FAKE_CODEX_DIR/env")"
+  expect_jq "... no Anthropic variable set by the script" \
+    '.base_url == "" and .token == "" and .api_key == "rm-caller-key"'
+
+  rm_case
+  expect_exit 0 "--print on a tier: claude -p" -- rm_run fast --print --repo acme/app -- x
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... headless, the same slot model" '. == ["-p", "--model", "haiku", "x"]'
+
+  rm_case
+  expect_exit 0 "--print on a claude runner: claude -p, its endpoint and key still" -- rm_key deepseek --print --repo acme/app -- x
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... headless on the runner's model" '. == ["-p", "--model", "@preset/dev-deepseek", "x"]'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... the runner's endpoint and key" '.base_url == "https://llm.example/api" and .token == "rm-runner-key"'
+
+  rm_case
+  expect_exit 0 "--print on a codex runner: codex exec" -- rm_run astra --print --repo acme/app -- x
+  out="$(head -n 1 "$FAKE_CODEX_LOG")"
+  expect_jq "... headless on the runner's model" '. == ["exec", "-m", "gpt-6.2-astra", "x"]'
+
+  rm_case
+  expect_exit 4 "a runner on a repo with models.external: false" -- rm_key deepseek --repo acme/closed -- x
+  grep -q "models.external is false for acme/closed" "$TMP/err" \
+    && ok "... says so" || ko "... says so" "$(cat "$TMP/err")"
+  expect_exit 4 "a token_env whose variable is unset" -- rm_run deepseek --repo acme/app -- x
+  grep -q 'OPENROUTER_API_KEY is not set in this environment (token_env not set)' "$TMP/err" \
+    && ok "... names the variable" || ko "... names the variable" "$(cat "$TMP/err")"
+  jq '.repos = {"acme/app": {}} | .defaults.models.runners = {
+        "loose": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api"},
+        "keyonly": {"cli": "claude", "model": "m", "token_env": "OPENROUTER_API_KEY"},
+        "anthkey": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api",
+                    "token_env": "ANTHROPIC_API_KEY"},
+        "odd": {"cli": "gemini", "model": "m"}} | del(.implicit)' "$REAL" >"$TMP/rm-reg2.json"
+  reg "$TMP/rm-reg2.json"
+  expect_exit 4 "a base_url without token_env (a hand-edited registry)" -- rm_key loose --repo acme/app -- x
+  expect_exit 4 "a token_env without base_url" -- rm_key keyonly --repo acme/app -- x
+  expect_exit 2 "a runner whose cli is neither claude nor codex" -- rm_key odd --repo acme/app -- x
+  rm_case
+  expect_exit 0 "a token_env naming ANTHROPIC_API_KEY itself" -- rm_run anthkey --repo acme/app -- x
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... read before the unset: its value is the token, and no API key is passed on" \
+    '.token == "rm-caller-key" and .api_key == ""'
+  reg "$TMP/rm-reg.json"
+
   rm_case
   expect_exit 2 "a MODEL that is no runner, tier nor model id" -- rm_run ghost/thing --repo acme/app -- x
   grep -q "tiers: fast, balanced, deep, frontier; runners: astra, deepseek" "$TMP/err" \
     && ok "... names the tiers and the repo's runners" || ko "... names the tiers and the repo's runners" "$(cat "$TMP/err")"
-  expect_exit 2 "a runner: its CLI and endpoint are the next slice" -- rm_run deepseek --repo acme/app -- x
   expect_exit 2 "no prompt" -- rm_run fast
   expect_exit 2 "no prompt after --" -- rm_run fast --
   expect_exit 2 "an empty prompt" -- rm_run fast -- ""
   expect_exit 2 "no MODEL" -- rm_run -- x
   expect_exit 2 "a prompt starting with -" -- rm_run fast -- -x
-  expect_exit 2 "an unknown flag" -- rm_run fast --print -- x
+  expect_exit 2 "an unknown flag" -- rm_run fast --bogus -- x
   expect_exit 2 "--repo without a value" -- rm_run fast --repo
   expect_exit 3 "an undeclared repo" -- rm_run fast --repo nobody/repo -- x
-  [ ! -s "$FAKE_CLAUDE_LOG" ] && ok "... no CLI started on any refusal" || ko "... no CLI started on any refusal"
+  [ ! -s "$FAKE_CLAUDE_LOG" ] && [ ! -s "$FAKE_CODEX_LOG" ] && ok "... no CLI started on any refusal" || ko "... no CLI started on any refusal"
 
   # the helper slices 2, 4, 5, 7 and 9 reuse: name and resolved config in, kind, model, endpoint, cli and key out
   out="$(bash -c 'set -euo pipefail; . "$1/_lib.sh"; conf="$(repo_conf acme/app)"; model_lookup deepseek "$conf"
@@ -1616,8 +1691,10 @@ if [ -f "$REAL" ]; then
   rm_case
   expect_exit 1 "claude not installed" -- env -u ANTHROPIC_BASE_URL PATH="$TMP/rm-noclaude:/usr/bin:/bin" "$RM" fast --repo acme/app -- x
   grep -q "missing dependency: claude" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"
-  [ ! -s "$FAKE_CLAUDE_LOG" ] && ok "... nothing started" || ko "... nothing started"
-  unset FAKE_CLAUDE_DIR FAKE_CLAUDE_LOG
+  expect_exit 1 "codex not installed" -- env -u ANTHROPIC_BASE_URL PATH="$TMP/rm-noclaude:/usr/bin:/bin" "$RM" astra --repo acme/app -- x
+  grep -q "missing dependency: codex" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"
+  [ ! -s "$FAKE_CLAUDE_LOG" ] && [ ! -s "$FAKE_CODEX_LOG" ] && ok "... nothing started" || ko "... nothing started"
+  unset FAKE_CLAUDE_DIR FAKE_CLAUDE_LOG FAKE_CODEX_DIR FAKE_CODEX_LOG
   reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"

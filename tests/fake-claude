@@ -40,12 +40,12 @@ while [ $# -gt 0 ]; do
 done
 if [ -z "$agent" ] && [ -z "$restricted" ]; then
   [ -z "${FAKE_CLAUDE_DIR:-}" ] || jq -n --arg pwd "$PWD" --arg model "$model" \
-    --arg base_url "${ANTHROPIC_BASE_URL:-}" --arg api_key "${ANTHROPIC_API_KEY:-}" \
+    --arg base_url "${ANTHROPIC_BASE_URL:-}" --arg api_key "${ANTHROPIC_API_KEY:-}" --arg token "${ANTHROPIC_AUTH_TOKEN:-}" \
     --arg haiku "${ANTHROPIC_DEFAULT_HAIKU_MODEL:-}" --arg sonnet "${ANTHROPIC_DEFAULT_SONNET_MODEL:-}" \
     --arg opus "${ANTHROPIC_DEFAULT_OPUS_MODEL:-}" --arg fable "${ANTHROPIC_DEFAULT_FABLE_MODEL:-}" \
     --arg subagent "${CLAUDE_CODE_SUBAGENT_MODEL:-}" --arg force "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE:-}" \
     --arg forced "${ADORNO_FORCE_MODEL:-}" \
-    '{pwd: $pwd, model: $model, base_url: $base_url, api_key: $api_key,
+    '{pwd: $pwd, model: $model, base_url: $base_url, api_key: $api_key, token: $token,
       slots: {haiku: $haiku, sonnet: $sonnet, opus: $opus, fable: $fable},
       subagent: $subagent, subagent_force: $force, forced: $forced}' >"$FAKE_CLAUDE_DIR/env"
   exit 0
