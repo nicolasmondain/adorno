@@ -52,6 +52,9 @@
 #   max_usd          cost cap of a run, per workflow id (USD): run-begin keeps the smallest over the run's repos
 #                    (`--max-usd N` replaces it, `--max-usd off` removes it); merged key by key like `models`;
 #                    `max_usd: off` (a scope with no cap) or `{workflow:x: off}` (no cap for that workflow)
+#   models.memory_providers
+#                    providers whose model may read the repo's memory in a run (notes, briefs, whole specs);
+#                    a repo's own list replaces this one, `[]` leaves memory on your machine
 
 defaults:
   base: null
@@ -77,6 +80,12 @@ defaults:
     workflow:issue:fix: 20
     workflow:pr:ship: 15
     workflow:ci:red: 10
+
+  # Which providers may read the repo's memory in a run (notes, briefs, whole specs): a tier and a native model are
+  # anthropic, a codex runner openai, a claude runner its official host or the `provider:` it declares. Any other
+  # model gets the acceptance criteria alone. A repo's own list replaces this one.
+  models:
+    memory_providers: [anthropic, openai, deepseek]
 
   # Native Claude Code rules installed everywhere (your user settings with --global, the repo's local settings with a
   # repo install). Agents publish through the adorno-github scripts, which check levels and permissions; these rules
