@@ -109,9 +109,13 @@ def branch_check(vault, branch):
         refuse("check out owner.memory_branch in the configured vault first", 3)
 
 
+def edited(vault, names):
+    return (git(vault, "--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *names)
+            or any(not row.startswith("H ") for row in git(vault, "ls-files", "-v", "--", *names).splitlines()))
+
+
 def clean_targets(vault, names):
-    if (git(vault, "--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *names)
-            or any(not row.startswith("H ") for row in git(vault, "ls-files", "-v", "--", *names).splitlines())):
+    if edited(vault, names):
         refuse("a target path has local changes")
 
 
@@ -582,6 +586,8 @@ def past_day(value):
 
 def quotes_code(evidence):
     """path:line or path:start-end, whose lines exist at HEAD of the current checkout."""
+    # shortcut: a line that the reviewed change itself adds is accepted, pass the diff base and refuse the lines it adds
+    # or changes if a rule is ever dated from unmerged code.
     match = isinstance(evidence, str) and evidence.isprintable() and EVIDENCE.fullmatch(evidence)
     # Git reads a leading ./ or ../ from the current folder, not from the root.
     if not match or {"", ".", ".."}.intersection(match[1].split("/")):
@@ -590,10 +596,10 @@ def quotes_code(evidence):
     return int(match[2]) <= int(match[3] or match[2]) <= len(blob.splitlines())
 
 
-def verify(args, root, repo):
+def verify(args, vault, root, repo):
     """Date the rules whose evidence exists. A refused entry is reported and blocks no other."""
     rules = {entry["id"]: (path, fields) for path, fields, entry in readable_rules(root, repo)}
-    changes, verified, skipped, message = {}, [], [], [f"adorno: verify {args.repo}", ""]
+    changes, verified, skipped, accepted = {}, [], [], []
     for check in args.checks:
         rule, evidence = (check.get("rule"), check.get("evidence")) if isinstance(check, dict) else (None, None)
         if not isinstance(rule, str) or rule not in rules:
@@ -602,22 +608,30 @@ def verify(args, root, repo):
         if not quotes_code(evidence):
             skipped.append(dict(rule=rule, reason="expected path:line or path:start-end, present at HEAD"))
             continue
-        message.append(f"{rule} {evidence}")
+        accepted.append((rule, evidence))
         if rule not in verified:
             verified.append(rule)
-    # Read the notes last: the owner may commit an edit while the evidence is checked.
-    for path, fields in map(rules.get, verified):
-        if fields.get("verified", "") < args.date:
-            changes[path] = update(path, dict(verified=args.date), path.read_bytes().decode("utf-8"))
+    # Notes are read last, to narrow the window. shortcut: an edit the owner commits between this read and commit()
+    # is overwritten (Git keeps it), compare HEAD before writing if it ever happens.
+    for rule in list(verified):
+        path, fields = rules[rule]
+        if fields.get("verified", "") >= args.date:
+            continue
+        if edited(vault, [str(path.relative_to(vault))]):
+            verified.remove(rule)
+            skipped.append(dict(rule=rule, reason="the note has local changes"))
+            continue
+        changes[path] = update(path, dict(verified=args.date), path.read_bytes().decode("utf-8"))
+    message = [f"adorno: verify {args.repo}", ""] + [f"{rule} {proof}" for rule, proof in accepted if rule in verified]
     return changes, dict(id=args.repo, verified=verified, skipped=skipped, message="\n".join(message))
 
 
-def mutation(args, root):
+def mutation(args, vault, root):
     repo = args.repo.split("/")[1]
     if args.verb in ("list", "purge"):
         return inventory(args, root, repo)
     if args.verb == "verify":
-        return verify(args, root, repo)
+        return verify(args, vault, root, repo)
     if args.verb == "apply":
         return apply(args, root)
     path = rule_path(root, repo, args.id)
@@ -731,7 +745,7 @@ def main():
             changes, result, expected = migrate(args, vault, root, branch)
         else:
             branch_check(vault, branch)
-            changes, result = mutation(args, root)
+            changes, result = mutation(args, vault, root)
         message = result.pop("message", f"adorno: {args.verb} {result['id']}")
         result["changed"] = bool(changes)
         if changes:
