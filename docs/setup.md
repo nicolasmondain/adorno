@@ -636,7 +636,8 @@ comparison inconclusive. If the registry predates workflow declarations, rerun y
 **In n8n Werk**, adorno's agents are skills, which carry no model: a subagent runs on the thread's model and effort unless
 the call names others. Each workflow therefore asks `agent-model` or `review-panel --host werk` and passes both, on every
 resume too. An agent that declares no effort gets `medium`, never the thread's. Set the thread
-itself to the workflow's model (Claude Sonnet 5.6 for most): the workflow says which at its start, and does not stop for it.
+itself to the workflow's model (`balanced` for most): the workflow says which at its start, and does not stop for it.
+A model id set in `models.agents` is passed to Werk unchanged: prefer a tier there, or a name Werk accepts.
 
 **Setting it**, at any level of `local/adorno.yaml` (defaults, preset, workspace, repo):
 

@@ -17,7 +17,7 @@ The setting of each item is in its frontmatter (`model:`, `effort:`). Change it 
 | `deep` | opus | every other agent that judges, investigates, reviews or writes code, `agent:adorno` included (the default) |
 | `frontier` | fable | the thinking phases: frame the spec (`core:intake`), slice the plan (`core:planner`), find a root cause (`fix:investigate`); the last round of a capped loop |
 
-n8n Werk: Claude Haiku 5.5, Sonnet 5.6, Opus 5.6 and Fable 5.2, passed on each call ([setup.md › n8n Werk](setup.md#9-models-and-providers)).
+n8n Werk: one model per tier, passed on each call ([setup.md › section 9](setup.md#9-models-and-providers)).
 
 `inherit` keeps the session's model. Gemini CLI and Codex run everything on the session's model unless
 `models.tiers.<tool>` maps the tiers (Codex has no subagents).
