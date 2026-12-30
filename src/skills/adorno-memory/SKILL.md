@@ -29,7 +29,8 @@ a dash. It reads a JSON array of repo-relative paths from stdin.
 The JSON result contains the `memory` directory and the paths of existing `principles.md` and `architecture.md`
 in `always`, even without a match (`principles.md` alone with `--for review`). Read those first. Each match has
 `id`, `file` (absolute), `text`, `status`, `seen`, `last`, `links` and `why`, the `paths` globs and `tags` that
-selected it. For example, `rules/amount.md` in `example/app` yields `app/rules#amount`.
+selected it. A rule whose note has a `verified` date returns it too. For example, `rules/amount.md` in `example/app`
+yields `app/rules#amount`.
 
 - `applied` includes every match whose `promoted` starts with `adorno`.
 - Of the remaining rules, `confirmed` holds up to 10 seen at least twice and `observed` up to 5 others.
@@ -37,8 +38,9 @@ selected it. For example, `rules/amount.md` in `example/app` yields `app/rules#a
 - A path segment found in at least 100 files and more than 10 % of the current worktree selects nothing by itself:
   `server` or `imports` would bring the same rules to every change. `ignored_tags` names the ones that notes carry.
   Ask for such a tag with `--tags`.
-- A rule has `stale: true` when neither `last` nor its promotion is within 90 days, or when it has no date. It is a
-  claim to check against the current code, not an order.
+- A rule has `stale: true` when none of `last`, `verified` and its promotion is within 90 days, or when it has no date.
+  It is a claim to check against the current code, not an order. `verified` does not count for an applied rule: it
+  holds PRs, so only its owner renews it.
 - A decision whose ID is in another one's `supersedes` is replaced by that one, unless the new one is `proposed` or
   `rejected`.
 - Each group sorts by path match, then rarest matching tag among the notes, then descending `seen`, newest `last` and
@@ -70,6 +72,7 @@ promoted: adorno (2026-06-06)
 - `rules/*.md` requires `rule`. The text includes that field and any explanation before `## Occurrences`.
   An optional `severity` of `blocker`, `major`, `minor` or `question` accompanies the match. Missing or
   unsupported values leave the review default of `major` for a proven breach of an applied rule.
+  An optional `verified` is the day the rule was last checked against the code. It changes neither `seen` nor `last`.
 - `decisions/*.md` requires `date`, `status` and a body explaining the decision. Add `revisit` to flag it for
   reconsideration when it matches, and `supersedes` with the filename stem of the decision it replaces. The body supplies the text and `date` supplies the default `last`.
 - For both, omit unused match fields. The defaults are 1 for `seen`, null for a missing rule date and an
@@ -125,10 +128,16 @@ local changes. Both refuse a fork workspace and an active run that is a dry run 
 
 Only `scripts/repo-note` edits notes. Write from a trusted workspace in a matching L2 or L3 run. Supply
 `--run ID` before the verb to disambiguate concurrent runs. Report mode, dry runs and fork workspaces
-never record sightings. The writer commits only clean target files on `owner.memory_branch`.
+never record sightings or checks. The writer commits only clean target files on `owner.memory_branch`.
 
 - `repo-note seen example/app app/rules#amount --evidence https://example.org/1` adds one dated occurrence
   for a new link. Use only a verified recurrence. Reading or citing a note alone does not count.
+- `repo-note verify example/app FILE [--date YYYY-MM-DD]` dates, in one commit, the rules of the `verified` list of FILE:
+  `{"verified": [{"rule": "app/rules#amount", "evidence": "src/billing/total.ts:42"}]}`. Run it in the checkout of
+  `example/app` that was read: the evidence is a `path:line` or `path:start-end` whose lines exist at `HEAD`. In a review,
+  `HEAD` is the head of the PR: a line that the PR itself adds is accepted, so quote code outside the diff. It returns
+  the dated IDs in `verified` and the refused entries in `skipped`, each with a reason. Reviews call it on the file of
+  `agent:review:memory`. A date needs no approval: it neither promotes nor deletes a rule.
 - `repo-note propose rule example/app --text "Keep amounts in cents." --tags billing,money --evidence https://example.org/2 --path src/billing`
   queues a candidate. Other kinds are `decision`, `feedback` (optional `--from USER`) and `radar`.
   Reuse identical text to add distinct evidence. Only the local candidate store changes.
@@ -136,7 +145,7 @@ never record sightings. The writer commits only clean target files on `owner.mem
 - `repo-note list example/app [--days 90] [--since YYYY-MM-DD]` previews promotions and purge IDs without writing.
   `stale_applied` lists the applied rules that went `stale`, with their paths and severity: renew, demote or drop them.
   `unrecognized` lists the radar lines (`file:line`) whose counters open the line, which no reader sees. Migrate them.
-  Treat the later of last sighting and capture restart as the start of the retention period.
+  Treat the latest of last sighting, last check and capture restart as the start of the retention period.
   Archive entries use `- Check rounding. (seen: 1) (last: 2026-03-10)` in `review-radar-archive.md`.
   Leave entries without a reliable date alone.
 - Only `/adorno-repo-learn owner/repo` after the owner's answer may apply, promote, demote, drop or purge.
@@ -144,7 +153,7 @@ never record sightings. The writer commits only clean target files on `owner.mem
   or `--force`. Promoting an applied rule again renews its date, whatever its count. Demotion keeps the paths
   and evidence and removes the marker and severity. A drop deletes the rule.
 
-`run-end` calls `memory-sync push` once when a run recorded sightings. Repository learning synchronizes its
+`run-end` calls `memory-sync push` once when a run recorded sightings or checks. Repository learning synchronizes its
 own validated batch once. Report `pushed:false` with its reason and pending count. Disable publication with
 `owner.memory_push: false`.
 

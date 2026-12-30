@@ -27,8 +27,9 @@ goes to stderr, the exit code is 0, and the run goes on.
 - `actor` is who acts: `you` (the owner), `session` (the main session) or `agent:<instance id>`; `parent` is `session`
   for an agent, `null` otherwise.
 - Tool, guard and permission events for `adorno-memory/scripts/repo-recall`, `adorno-memory/scripts/repo-check`,
-  `run-mark memory` and memory-aware `review-merge` and `review-analysis` keep only the operation, duration
-  and outcome. Only the selected run's structured handoff and finding events carry the recalled IDs.
+  `adorno-memory/scripts/repo-note`, `run-mark memory` and memory-aware `review-merge` and `review-analysis` keep only
+  the operation, duration and outcome. Only the selected run's structured handoff and finding events carry the
+  recalled IDs.
 - A long text (prompt, result, message) is kept as `excerpt` (500 characters), `hash` (SHA-256 of the whole) and
   `chars`; the whole text stays in the tool's transcript.
 

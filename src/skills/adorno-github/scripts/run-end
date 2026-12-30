@@ -10,7 +10,7 @@
 # `overlap: true` when another run of the same session counts the same messages: one still active, or one in
 # runs/usage.jsonl that ended after this one started. Both say it; the cost is not split. No session: false.
 # Prints {ended, workflow, dir, usage_file, usage (the cost line), session_notice?, status (status.md or null),
-# memory? (the vault push result when this run recorded occurrences)}.
+# memory? (the vault push result when this run recorded occurrences or checks)}.
 . "$(dirname "$0")/_lib.sh"
 
 id="${1:-}" outcome="" status="" rc=0

@@ -64,6 +64,9 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    always the same merge (duplicates, highest severity, most severe verdict, `raised_by`); do not read each review
    yourself, only `review.json`. `complete: false` (an expected reviewer has no valid review): no effect on GitHub
    (no PR of ours to draft), the report names the reviewer and the reason; `review-analysis` is built as usual.
+   With memory, then record from the workspace the rules `agent:review:memory` checked:
+   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-memory/scripts/repo-note --run <id> verify owner/repo <run folder>/reviews/review-memory.json`.
+   A refusal or a `skipped` entry is one line of the report (counts and reasons, no rule ID) and never stops the review.
 8. **Your pass** — `agent:adorno`, situation 2, with `review.json` and the workspace: loads the area (repo rules,
    profile, `repo-conf`), rechecks each point, keeps what you would post (8 inline comments at most), writes
    `review-final.json` and `review-notes.md`. If it returns `consult` requests, run those specialists on their

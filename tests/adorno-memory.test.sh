@@ -162,6 +162,20 @@ printf '%s\n' '---' 'rule: undated.' 'tags: [age]' 'seen: 2' '---' >"$rank/rules
   ([.applied[],.confirmed[]] | map({(.id|sub(".*#";"")):.stale}) | add)
   == {fresh:false,old:true,kept:false,expired:true,undated:true}'
 
+echo "a check renews a rule, except an applied one: its owner does"
+rule checked 2 "$(ago 400)" check "verified: $(ago 90)"
+rule lapsed 2 "$(ago 400)" check "verified: $(ago 91)"
+rule mandatory 2 "$(ago 400)" check "promoted: adorno ($(ago 120))" "verified: $today"
+rule undated-promotion 2 "$(ago 400)" check 'promoted: adorno' "verified: $today"
+rule malformed 2 "$(ago 400)" check 'verified: 20260101'
+rule resighted 2 "$(ago 10)" check "verified: $(ago 200)"
+printf '%s\n' '---' 'rule: unseen.' 'tags: [check]' 'seen: 2' "verified: $today" '---' >"$rank/rules/unseen.md"
+"$S/repo-recall" example/rank --tags check | jq -e --arg day "$(ago 90)" '
+  ([.applied[],.confirmed[]] | map({(.id|sub(".*#";"")):.stale}) | add)
+  == {checked:false,lapsed:true,mandatory:true,"undated-promotion":true,unseen:false,resighted:false}
+  and .bad_notes == 1 and any(.confirmed[]; .id == "rank/rules#checked" and .verified == $day)'
+"$S/repo-recall" example/rank --tags age | jq -e 'all(.applied[],.confirmed[]; has("verified")|not)'
+
 echo "the decision that replaces another one is returned in its place"
 decision() {  # NAME STATUS TAGS [FIELD…]
   local name="$1" status="$2" tags="$3"
@@ -212,4 +226,5 @@ echo "ok no symlinks followed"
 
 /bin/bash "$ROOT/tests/adorno-memory-sync.sh"
 /bin/bash "$ROOT/tests/adorno-memory-profile.sh"
+/bin/bash "$ROOT/tests/adorno-memory-verify.sh"
 /bin/bash "$ROOT/tests/adorno-memory-note.sh"

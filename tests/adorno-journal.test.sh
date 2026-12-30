@@ -253,6 +253,7 @@ expect_jq "a tool call inside a subagent belongs to that agent" \
 open_run 20260101T100000-8-7 sess-h
 other="$KH/runs/test-20260101T100000-8-7/events.jsonl"
 for command in 'repo-recall example/app --diff main' 'repo-check example/app --diff main' \
+  'repo-note --run 20260101T100000-7-7 verify example/app PRIVATE_PATH' \
   'run-recall --repo example/app --query PRIVATE_QUERY' \
   'run-mark memory agent:review:code ["app/rules#amount"] --run 20260101T100000-7-7' \
   'review-merge --memory PRIVATE_PATH --expect panel.json reviews' \
