@@ -164,8 +164,7 @@ verify | jq -e '.changed and .verified == ["app/rules#ten","app/rules#one"]
   and .skipped == [{rule:"app/rules#five",reason:"the note has local changes"}]'
 [ "$(commits)" = 1 ]
 [ "$(git -C "$vault" diff --name-only "$before" HEAD)" = repos/app/rules/ten.md ]
-[ "$(git -C "$vault" log -1 --format=%b)" = 'app/rules#ten src/pay.ts:2
-app/rules#one src/pay.ts:1' ]
+[ "$(git -C "$vault" log -1 --format=%b)" = 'app/rules#ten src/pay.ts:2' ]
 grep -qx "verified: $today" "$rules/ten.md"
 grep -qx edit "$rules/five.md"
 if grep -q '^verified:' "$rules/five.md"; then exit 1; fi

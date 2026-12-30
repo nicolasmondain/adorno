@@ -623,7 +623,8 @@ def verify(args, vault, root, repo):
             skipped.append(dict(rule=rule, reason="the note has local changes"))
             continue
         changes[path] = update(path, dict(verified=args.date), path.read_bytes().decode("utf-8"))
-    message = [f"adorno: verify {args.repo}", ""] + [f"{rule} {proof}" for rule, proof in accepted if rule in verified]
+    message = [f"adorno: verify {args.repo}", ""] + [f"{rule} {proof}" for rule, proof in accepted
+                                                       if rules[rule][0] in changes]
     return changes, dict(id=args.repo, verified=verified, skipped=skipped, message="\n".join(message))
 
 
