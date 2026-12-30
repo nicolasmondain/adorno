@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Usage: slack-send --to CHANNEL_ID|USER_ID --text-file FILE|- [--thread-ts TS] [--dry-run]
+# Sends one Slack message as you (the connector's identity) through the Claude Code Slack connector, and prints one
+# JSON object on stdout: {sent: true, channel_id, message_link}.
+# The recipient is never defaulted and the text is never an argument: --to and --text-file are both required, the
+# text comes from a file or stdin, and an empty text is refused. Who may be written to is the registry's rule:
+# slack.user_id or a channel of slack.post_channels; a watch run open in this session (run-begin --watch) may write
+# to slack.user_id only. Nothing widens that: no flag, no environment variable.
+# ADORNO_DRY_RUN=1, --dry-run, or a report run open in this session: prints {dry_run: true, to, thread_ts, chars}
+# and starts no child.
+# The message that goes out is the one asked for, or nothing goes out: the child gets a PreToolUse hook
+# (slack_send_hook.py, through --settings) that allows one call, with exactly this channel, this text byte for byte
+# and this thread_ts, and denies anything else. Slack text is passed to the child as data and never in a shell
+# string; it is never printed.
+# Exit: 0 sent (or the dry run); 1 not sent (the reason on stderr); 2 usage; 3 no registry, no slack section, or no
+#       claude on PATH; 4 refused by the recipient policy; 6 the message may have gone out: check before sending
+#       again (the script never calls the connector twice for one invocation).
+. "$(dirname "$0")/_lib.sh"
+
+to=""; text_file=""; thread_ts=""; dry=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --to) [ $# -ge 2 ] || die "--to needs a value" "$E_USAGE"; to="$2"; shift ;;
+    --text-file) [ $# -ge 2 ] || die "--text-file needs a value" "$E_USAGE"; text_file="$2"; shift ;;
+    --thread-ts) [ $# -ge 2 ] || die "--thread-ts needs a value" "$E_USAGE"; thread_ts="$2"; shift ;;
+    --dry-run) dry=1 ;;
+    -*) die "unknown option '$1' (usage: slack-send --to CHANNEL_ID|USER_ID --text-file FILE|- [--thread-ts TS] [--dry-run])" "$E_USAGE" ;;
+    *) die "the text is read from --text-file, never from an argument (got '$1')" "$E_USAGE" ;;
+  esac
+  shift
+done
+usage="usage: slack-send --to CHANNEL_ID|USER_ID --text-file FILE|- [--thread-ts TS] [--dry-run]"
+[ -n "$to" ] || die "--to is required, there is no default recipient ($usage)" "$E_USAGE"
+[ -n "$text_file" ] || die "--text-file is required, the text is never an argument ($usage)" "$E_USAGE"
+[[ "$to" =~ ^[CDGU][A-Z0-9]+$ ]] || die "recipient: expected a channel or user id (C…, D…, G… or U…), got '$to'" "$E_USAGE"
+[ -z "$thread_ts" ] || thread_ts="$(message_ts "$thread_ts")"
+
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+# Slack text goes through files, never through a shell string.
+if [ "$text_file" = "-" ]; then cat >"$tmp/text"
+else
+  [ -f "$text_file" ] || die "--text-file: no such file '$text_file'" "$E_USAGE"
+  cat "$text_file" >"$tmp/text"
+fi
+[ -s "$tmp/text" ] || die "the text is empty: nothing to send" "$E_USAGE"
+
+args=(--to "$to" --text-file "$tmp/text" --registry "$CONF" --runs-dir "$RUNS_DIR" --session "${CLAUDE_CODE_SESSION_ID:-}")
+[ -z "$thread_ts" ] || args+=(--thread-ts "$thread_ts")
+[ -z "$dry" ] || args+=(--dry-run)
+rc=0
+python3 -BS "$SLACK_DIR/slack_send.py" "${args[@]}" || rc=$?
+exit "$rc"

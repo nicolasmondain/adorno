@@ -589,6 +589,115 @@ guard pass "skills/adorno-slack/scripts/slack-read C0TEST --since 24h --until 17
 guard pass "skills/adorno-slack/scripts/slack-read C0TEST --since 24h --max-pages 3"
 guard pass "skills/adorno-slack/scripts/slack-thread C0TEST 1798641472.906389"
 
+echo "slack-send: the text comes from a file or stdin, never from an argument"
+printf 'hello\n' >"$TMP/text.txt"
+: >"$TMP/empty.txt"
+printf 'héllo' >"$TMP/accents.txt"
+jq '.slack.post_channels = ["C0POST"]' "$ROOT/tests/fixtures/watch/adorno.json" >"$HOME/.adorno/registry.json"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 2 "no --to" -- "$S/slack-send" --text-file "$TMP/text.txt"
+expect_exit 2 "no --text-file" -- "$S/slack-send" --to C0POST
+expect_exit 2 "the text as an argument" -- "$S/slack-send" --to C0POST "hello"
+grep -q "never from an argument" "$TMP/err" && ok "stderr says the text is read from a file" || ko "stderr says the text is read from a file" "$(cat "$TMP/err")"
+expect_exit 2 "an unknown option" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --nope
+expect_exit 2 "--to without a value" -- "$S/slack-send" --to
+expect_exit 2 "--text-file without a value" -- "$S/slack-send" --to C0POST --text-file
+expect_exit 2 "--thread-ts without a value" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --thread-ts
+expect_exit 2 "a #name instead of an id" -- "$S/slack-send" --to "#example-alerts" --text-file "$TMP/text.txt"
+expect_exit 2 "a recipient that is not a Slack id" -- "$S/slack-send" --to someone --text-file "$TMP/text.txt"
+expect_exit 2 "a thread ts that is not digits.digits" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --thread-ts 1798641472
+expect_exit 2 "a text file that does not exist" -- "$S/slack-send" --to C0POST --text-file "$TMP/nope.txt"
+expect_exit 2 "an empty text file" -- "$S/slack-send" --to C0POST --text-file "$TMP/empty.txt"
+grep -q "empty" "$TMP/err" && ok "stderr says the text is empty" || ko "stderr says the text is empty" "$(cat "$TMP/err")"
+expect_exit 2 "an empty stdin" -- sh -c "\"$S/slack-send\" --to C0POST --text-file - </dev/null"
+[ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
+
+echo "slack-send: the registry decides who may be written to"
+rm -f "$HOME/.adorno/registry.json"
+expect_exit 3 "no registry at all" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+grep -q "registry" "$TMP/err" && ok "stderr names the registry" || ko "stderr names the registry" "$(cat "$TMP/err")"
+jq 'del(.slack)' "$ROOT/tests/fixtures/watch/adorno.json" >"$HOME/.adorno/registry.json"
+expect_exit 3 "a registry without a slack section" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+grep -q "slack" "$TMP/err" && ok "stderr names the slack section" || ko "stderr names the slack section" "$(cat "$TMP/err")"
+jq '.slack.post_channels = ["C0POST"]' "$ROOT/tests/fixtures/watch/adorno.json" >"$HOME/.adorno/registry.json"
+expect_exit 4 "a channel that is neither your user id nor a post channel" -- "$S/slack-send" --to C0OTHER --text-file "$TMP/text.txt"
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "slack.post_channels" "$TMP/err" && ok "stderr names the setting" || ko "stderr names the setting" "$(cat "$TMP/err")"
+grep -q "slack.user_id" "$TMP/err" && ok "stderr names your own id's setting" || ko "stderr names your own id's setting" "$(cat "$TMP/err")"
+[ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
+jq 'del(.slack.post_channels)' "$ROOT/tests/fixtures/watch/adorno.json" >"$HOME/.adorno/registry.json"
+expect_exit 4 "no post channel at all: your own id alone" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+expect_exit 0 "your own id, without any post channel" -- "$S/slack-send" --to U0SELF --text-file "$TMP/text.txt" --dry-run
+jq '.slack.post_channels = ["C0POST"]' "$ROOT/tests/fixtures/watch/adorno.json" >"$HOME/.adorno/registry.json"
+
+echo "slack-send: the dry run"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 0 "--dry-run" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --dry-run
+expect_jq "the dry-run object" \
+  'keys == ["chars","dry_run","thread_ts","to"] and .dry_run and .to == "C0POST" and .thread_ts == null and .chars == 6'
+expect_exit 0 "ADORNO_DRY_RUN=1" -- env ADORNO_DRY_RUN=1 "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+expect_jq "the same object" '.dry_run and .to == "C0POST" and .chars == 6'
+expect_exit 0 "your own user id" -- "$S/slack-send" --to U0SELF --text-file "$TMP/text.txt" --dry-run
+expect_jq "to your own id" '.to == "U0SELF" and .dry_run'
+expect_exit 0 "in a thread" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --thread-ts 1798641472.906389 --dry-run
+expect_jq "thread_ts in the object" '.thread_ts == "1798641472.906389" and .chars == 6'
+expect_exit 0 "stdin as the text" -- sh -c "printf 'from stdin' | \"$S/slack-send\" --to C0POST --text-file - --dry-run"
+expect_jq "the text read from stdin" '.chars == 10'
+expect_exit 0 "a text with accents" -- "$S/slack-send" --to C0POST --text-file "$TMP/accents.txt" --dry-run
+expect_jq "chars counts characters, not bytes" '.chars == 5'
+[ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started by any dry run" || ko "no child started by any dry run" "$(cat "$FAKE_SLACK_LOG")"
+
+echo "slack-send: a watch run of this session writes to slack.user_id only"
+mkdir -p "$HOME/.adorno/runs/active"
+now="$(date +%s)"
+printf '%s' "$(jq -cn --argjson e "$((now + 3600))" '{id: "20261230T120000-1-1", session: "sess-watch",
+  workflow: "workflow:slack:watch", mode: "report", level: "L0", dry_run: true, watch: true, expires: $e}')" \
+  >"$HOME/.adorno/runs/active/20261230T120000-1-1.json"
+rm -f "$FAKE_SLACK_LOG"
+expect_exit 4 "a post channel in a watching session" -- env CLAUDE_CODE_SESSION_ID=sess-watch \
+  "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "slack.user_id" "$TMP/err" && ok "stderr names slack.user_id" || ko "stderr names slack.user_id" "$(cat "$TMP/err")"
+expect_exit 4 "the watch rule holds in a dry run too" -- env CLAUDE_CODE_SESSION_ID=sess-watch \
+  "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --dry-run
+[ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
+expect_exit 0 "your own user id in a watching session" -- env CLAUDE_CODE_SESSION_ID=sess-watch \
+  "$S/slack-send" --to U0SELF --text-file "$TMP/text.txt"
+expect_jq "the watch run's own report mode makes it a dry run" '.dry_run and .to == "U0SELF" and .chars == 6'
+expect_exit 0 "a session that is not watching: --dry-run alone" -- env CLAUDE_CODE_SESSION_ID=sess-other \
+  "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --dry-run
+expect_jq "the dry run object" '.dry_run and .to == "C0POST"'
+rm -f "$HOME/.adorno/runs/active/20261230T120000-1-1.json"
+printf '%s' "$(jq -cn --argjson e "$((now - 10))" '{id: "20261230T120000-1-2", session: "sess-watch",
+  mode: "report", dry_run: true, watch: true, expires: $e}')" >"$HOME/.adorno/runs/active/20261230T120000-1-2.json"
+expect_exit 1 "an expired watch run holds nothing" -- env CLAUDE_CODE_SESSION_ID=sess-watch \
+  "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+grep -q "not built" "$TMP/err" && ok "an allowed send says it is not built yet" || ko "an allowed send says it is not built yet" "$(cat "$TMP/err")"
+rm -f "$HOME/.adorno/runs/active/20261230T120000-1-2.json"
+printf '%s' "$(jq -cn --argjson e "$((now + 3600))" '{id: "20261230T120000-1-3", session: "sess-dry",
+  mode: "report", dry_run: true, expires: $e}')" >"$HOME/.adorno/runs/active/20261230T120000-1-3.json"
+expect_exit 0 "an open report run of this session" -- env CLAUDE_CODE_SESSION_ID=sess-dry \
+  "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+expect_jq "a dry run without the flag" '.dry_run and .to == "C0POST" and .chars == 6'
+expect_exit 1 "a report run of another session" -- env CLAUDE_CODE_SESSION_ID=sess-elsewhere \
+  "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+expect_exit 1 "no session in the parent: no run is ours" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+printf 'not json' >"$HOME/.adorno/runs/active/broken.json"
+expect_exit 1 "an unreadable run file is skipped, not fatal" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+[ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
+rm -rf "$HOME/.adorno/runs"
+
+echo "slack-send: a dry run needs no claude on PATH"
+mkdir -p "$TMP/noclaude"
+for t in jq python3; do ln -sf "$(command -v "$t")" "$TMP/noclaude/$t"; done
+expect_exit 0 "a dry run needs no claude" -- env PATH="$TMP/noclaude:/usr/bin:/bin" "$S/slack-send" --to C0POST \
+  --text-file "$TMP/text.txt" --dry-run
+
+echo "guard_bash lets the send through"
+guard pass "skills/adorno-slack/scripts/slack-send --to C0POST --text-file /tmp/msg.txt"
+guard pass "skills/adorno-slack/scripts/slack-send --to C0POST --text-file /tmp/msg.txt --dry-run"
+guard pass "skills/adorno-slack/scripts/slack-send --to U0SELF --text-file - --thread-ts 1798641472.906389"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

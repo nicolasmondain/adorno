@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Who a Slack message may go to, the dry run, and the outcome of the send (adorno-slack).
+
+Usage: slack_send.py --to ID --text-file FILE --registry FILE --runs-dir DIR [--session ID]
+                    [--thread-ts TS] [--dry-run]
+The registry and the runs folder are given by slack-send (adorno-slack/scripts/_lib.sh reads their paths: the
+guard denies a script that names them). The policy is the registry's alone: slack.user_id, or a channel of
+slack.post_channels; a watch run open in this session (watch: true, unexpired, its session ours) may write to
+slack.user_id only, so the rule guard_bash.py applies to connector sends holds although the child is another
+session. A report run open in this session (dry_run: true or mode: report) makes the send a dry run, as
+ADORNO_DRY_RUN=1 and --dry-run do. The text is read from the file byte for byte and is never printed.
+Prints {dry_run: true, to, thread_ts, chars} for a dry run, {sent: true, channel_id, message_link} for a send.
+Exit: 0 done; 1 not sent; 2 usage; 3 no registry or no slack section; 4 refused by the recipient policy;
+      6 the message may have gone out.
+"""
+import argparse
+import glob
+import json
+import os
+import sys
+import time
+
+SELF = "slack-send"
+E_USAGE, E_UNCONFIGURED, E_REFUSED, E_UNKNOWN = 2, 3, 4, 6
+
+
+def fail(message, code=1):
+    print(f"{SELF}: {message}", file=sys.stderr)
+    return code
+
+
+def read_text(path):
+    """(text, None) for the file's bytes as UTF-8, or (None, why): the message is sent byte for byte."""
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except OSError as error:
+        return None, f"--text-file: cannot read it ({error.strerror})"
+    try:
+        return raw.decode("utf-8"), None
+    except UnicodeDecodeError:
+        return None, "--text-file: the text is not UTF-8"
+
+
+def load_registry(path):
+    """(registry, None), or (None, why) when there is none or no slack section to read the recipients from."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            registry = json.load(handle)
+    except OSError:
+        return None, f"no registry at {path}: run bin/kit install (or the adorno-setup skill)"
+    except ValueError:
+        return None, f"the registry at {path} is not JSON"
+    slack = registry.get("slack") if isinstance(registry, dict) else None
+    if not isinstance(slack, dict):
+        return None, f"the registry at {path} has no slack section: the recipients come from it alone"
+    return slack, None
+
+
+def open_runs(folder, session):
+    """The runs of this session still open: [{…}]. Unreadable, expired and other sessions' files are skipped."""
+    if not session:
+        return []
+    now, runs = time.time(), []
+    for path in glob.glob(os.path.join(folder, "*.json")):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                run = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if (isinstance(run, dict) and run.get("session") == session
+                and isinstance(run.get("expires"), (int, float)) and run["expires"] > now):
+            runs.append(run)
+    return runs
+
+
+def recipients(slack):
+    """(your own id or None, the channels the registry allows)."""
+    user = slack.get("user_id")
+    channels = slack.get("post_channels")
+    return (user if isinstance(user, str) and user else None,
+            {c for c in channels if isinstance(c, str) and c} if isinstance(channels, list) else set())
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="slack_send.py", description="one Slack message, checked before it goes")
+    parser.add_argument("--to", required=True, help="the channel id or your own slack.user_id")
+    parser.add_argument("--text-file", required=True, help="the message, byte for byte")
+    parser.add_argument("--registry", required=True, help="~/.adorno/registry.json")
+    parser.add_argument("--runs-dir", required=True, help="~/.adorno/runs/active")
+    parser.add_argument("--session", default="", help="the parent session (CLAUDE_CODE_SESSION_ID)")
+    parser.add_argument("--thread-ts", default="", help="the parent message of the thread to answer in")
+    parser.add_argument("--dry-run", action="store_true", help="print the send, start no child")
+    args = parser.parse_args(argv)
+
+    text, why = read_text(args.text_file)
+    if why:
+        return fail(why, E_USAGE)
+    if not text:
+        return fail("the text is empty: nothing to send", E_USAGE)
+    slack, why = load_registry(args.registry)
+    if why:
+        return fail(why, E_UNCONFIGURED)
+    user, channels = recipients(slack)
+    runs = open_runs(args.runs_dir, args.session)
+    watching = any(run.get("watch") is True for run in runs)
+    dry_run = (args.dry_run or os.environ.get("ADORNO_DRY_RUN") == "1"
+               or any(run.get("dry_run") is True or run.get("mode") == "report" for run in runs))
+    thread_ts = args.thread_ts or None
+
+    # The recipient policy, before anything else: the same rule guard_bash.py applies to a connector send, and the
+    # watch rule of that guard (a watch run writes to your own DM only) though this child is another session.
+    if watching and args.to != user:
+        return fail(f"a watch run of this session is open: it may write to slack.user_id ({user or 'unset'}) only, "
+                    f"not to '{args.to}'", E_REFUSED)
+    if args.to != user and args.to not in channels:
+        return fail(f"'{args.to}' is neither slack.user_id ({user or 'unset'}) nor in slack.post_channels "
+                    f"({', '.join(sorted(channels)) or 'empty'}) of {args.registry}", E_REFUSED)
+
+    if dry_run:
+        json.dump({"dry_run": True, "to": args.to, "thread_ts": thread_ts, "chars": len(text)}, sys.stdout)
+        sys.stdout.write("\n")
+        return 0
+    return fail("not built: this slice refuses every real send, so the repo never holds an unenforced one", 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
