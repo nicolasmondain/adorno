@@ -140,10 +140,14 @@ that goes out is the one asked for, or nothing goes out.
 ## Recipients
 
 The recipients are the registry's, read from `~/.adorno/registry.json` alone: `slack.user_id` (you) and
-`slack.post_channels` (the channels you allow). Anything else exits 4 before any call. While a watch run is open in
-the session (`adorno-github/scripts/run-begin --watch`), `slack-send` writes to `slack.user_id` only: the rule the
-guard applies to a connector send holds although this child is another session. No flag and no environment variable
-widens the list; widening it is a change to your registry.
+`slack.post_channels` (the channels you allow). Anything else exits 4 before any call. No flag and no environment
+variable widens the list; widening it is a change to your registry.
+
+While a watch run is open in the session (`adorno-github/scripts/run-begin --watch`), `slack-send` accepts
+`slack.user_id` only: the rule the guard applies to a connector send holds although this child is another session.
+And **in a watch session `slack-send` never sends**: a watch run is a `report` run, and a report run is always a
+dry run, so even to your own `slack.user_id` it prints `{dry_run: true, …}` and starts no child. The watch's own
+report still reaches you, sent through the connector by the workflow itself.
 
 ## The text is data
 
