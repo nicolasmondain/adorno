@@ -1546,7 +1546,10 @@ if [ -f "$REAL" ]; then
                                             "agent:core:triage": {"route": "small"},
                                             "agent:review:back": {"tier": "fast"}, "agent:review:front": {"model": "claude-y-2"}},
                                  "workflows": {"workflow:pr:review": "deep"},
-                                 "routes": {"small": {"base_url": "https://llm.example/v1", "model": "m"}}}}}
+                                 "routes": {"small": {"base_url": "https://llm.example/v1", "model": "m"}}}},
+        "acme/routed": {"models": {"agents": {"agent:core:triage": {"route": "big"}},
+                                   "routes": {"big": {"base_url": "https://llm.example/v1", "model": "m", "host_tier": "deep"}}}}}
+      | .repos["acme/noext"] = (.repos["acme/routed"] | .models.external = false)
       | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"}}' "$REAL" >"$TMP/rp-werk.json"
   reg "$TMP/rp-werk.json"
   AM="$S/agent-model"
@@ -1587,6 +1590,10 @@ if [ -f "$REAL" ]; then
   expect_jq "... as is, without a tier" '[.tier, .model] == [null, "claude-x-1"]'
   expect_exit 0 "agent-model, an external route" -- "$AM" acme/mine agent:core:triage --host werk --round 2 --cap 2
   expect_jq "... its host tier, no climb" '[.tier, .model, .effort] == ["fast", "Claude Haiku 5.5", "low"]'
+  expect_exit 0 "agent-model, a route with a host_tier" -- "$AM" acme/routed agent:core:triage --host werk
+  expect_jq "... that tier" '[.tier, .model, .effort] == ["deep", "Claude Opus 5.6", "low"]'
+  expect_exit 0 "agent-model, a route with models.external: false" -- "$AM" acme/noext agent:core:triage --host werk --round 2 --cap 2
+  expect_jq "... the route ignored: the declared tier, which climbs" '[.tier, .model, .effort] == ["balanced", "Claude Sonnet 5.6", "low"]'
   expect_exit 0 "agent-model, inherit" -- "$AM" acme/mine agent:core:router --host werk
   expect_jq "... no model" '.tier == "inherit" and .model == null and .effort == "low"'
   [ ! -s "$TMP/err" ] && ok "... and nothing on stderr" || ko "... and nothing on stderr" "$(cat "$TMP/err")"
@@ -1606,12 +1613,21 @@ if [ -f "$REAL" ]; then
   expect_exit 2 "agent-model, an unknown agent" -- "$AM" acme/app agent:review:ghost --host werk
   expect_exit 2 "agent-model without --host" -- "$AM" acme/app agent:review:code
   expect_exit 2 "agent-model, a round past the cap" -- "$AM" acme/app agent:fix:patch --host werk --round 3 --cap 2
+  jq --arg v "$TMP/rp-vault" '.defaults.owner.memory = $v | .declared_efforts["agent:review:api"] = "low"' "$TMP/rp-werk.json" >"$TMP/rp-werk-memory.json"
+  reg "$TMP/rp-werk-memory.json"
+  expect_exit 0 "--host werk, a repo with memory" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel deep,fast <"$TMP/rp-werk-areas.json"
+  expect_jq "... the memory reviewer last, on its own tier" \
+    '.[-1] | [.agent, .model, .effort, .file] == ["agent:review:memory", "Claude Opus 5.6", "medium", "reviews/review-memory.json"]'
+  expect_jq "... a reviewer's declared effort wins over the host's" '[.[] | select(.agent == "agent:review:api") | .effort] == ["low"]'
   jq 'del(.tiers.werk)' "$TMP/rp-werk.json" >"$TMP/rp-werk-stale.json"; reg "$TMP/rp-werk-stale.json"
   for panel in off deep; do
     expect_exit 0 "no werk map, --panel $panel: never a failure" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel "$panel" <"$TMP/rp-werk-areas.json"
     expect_jq "... model null" 'all(.[]; .model == null) and length == 3'
     [ "$(grep -c "no werk model for" "$TMP/err")" = 1 ] && ok "... one line on stderr" || ko "... one line on stderr" "$(cat "$TMP/err")"
   done
+  expect_exit 0 "no werk map, a panel of several tiers" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel deep,deep,fast <"$TMP/rp-werk-areas.json"
+  expect_jq "... files named by tier" '[.[] | select(.agent == "agent:review:code") | .file] ==
+    ["reviews/review-code@deep.json", "reviews/review-code@deep-2.json", "reviews/review-code@fast.json"]'
   jq 'del(.tiers.werk, .efforts, .declared_efforts)' "$TMP/rp-werk.json" >"$TMP/rp-werk-old.json"; reg "$TMP/rp-werk-old.json"
   expect_exit 0 "a registry from before hosts: never a failure" -- "$RP" acme/app --workflow workflow:pr:ship --host werk <"$TMP/rp-werk-areas.json"
   expect_jq "... no model, no effort" 'all(.[]; .model == null and .effort == null)'

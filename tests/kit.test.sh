@@ -401,11 +401,17 @@ echo "per-repo models"
 # a layer with no defaults: only the repo's own models.agents can move review:mongodb off its family tier (deep)
 ML="$TMP/models-layer"; mkdir -p "$ML"
 printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  acme/models:\n    models: {agents: {agent:review:mongodb: balanced}, workflows: {workflow:feature:build: deep}}\n' >"$ML/adorno.yaml"
+mkdir -p "$ML/src/agents/review"
+printf -- '---\ndescription: A private reviewer.\ntools: [read]\nmodel: fast\neffort: high\n---\n\nReview.\n' >"$ML/src/agents/review/secret.md"
 M="$TMP/code/acme/models"; mkrepo "$M" acme/models
 expect_exit 0 "install with a repo-level models override" -- env ADORNO_LOCAL="$ML" "${KIT[@]}" install "$M" --targets claude
 check "a repo's models.agents tier reaches the installed agent" \
   'grep -q "^model: sonnet" "$M/.claude/agents/adorno-agent-review-mongodb.md" && grep -q "^model: opus" "$M/.claude/agents/adorno-agent-review-back.md"'
 check "the repo's workflow override reaches the installed command" '[ "$(fm_model "$M/.claude/commands/adorno-feature-build.md")" = opus ]'
+check "a private agent's model and effort reach the owner's registry" \
+  'jq -e ".declared_models[\"agent:review:secret\"] == \"fast\" and .declared_efforts[\"agent:review:secret\"] == \"high\"" "$ADORNO_HOME/registry.json" >/dev/null'
+check "... never the fallback registry in the repo" \
+  'jq -e "[.declared_models, .declared_efforts] | all(.[]; has(\"agent:core:router\") and (has(\"agent:review:secret\") | not))" "$M/.claude/skills/adorno-github/repos.json" >/dev/null'
 ADORNO_LOCAL="$ML" "${KIT[@]}" uninstall "$M" --force >/dev/null
 rm -rf "$ML" "$M"
 
