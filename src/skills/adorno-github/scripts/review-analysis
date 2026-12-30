@@ -55,9 +55,9 @@ models() {
     || die "$af is missing or not an analysis.json: run review-analysis build first"
 
   if [ ! -f "$uf" ]; then log "$uf is missing: models unknown"
-  elif ! agents="$(jq -L "$(dirname "$0")" -c 'include "_reviews"; [(.agents // [])[] | select((.id | type) == "string" and (.models | type) == "array")
+  elif ! agents="$(jq_lib -c 'include "_reviews"; [(.agents // [])[] | select((.id | type) == "string" and (.models | type) == "array")
       | {id: (.id | sub("^agent-"; "")), models: [.models[] | select(type == "string" and length > 0)],
-         name: ((.type // "") | agent_id)}]' "$uf" 2>/dev/null)"; then
+         name: ((.type // "") | agent_id)}]' 2>/dev/null <"$uf")"; then
     log "$uf is not a usage.json of run-end: models unknown"; agents='[]'
   elif [ "$agents" = '[]' ]; then log "$uf lists no agent (usage unavailable?): models unknown"
   fi

@@ -34,7 +34,7 @@ done
 areas="$(cat ${areas_file:+"$areas_file"})"
 jq -e '(.review | type) == "array"' >/dev/null 2>&1 <<<"$areas" || die "${areas_file:-stdin}: pr-areas' JSON, with a review list" "$E_USAGE"
 conf="$(repo_conf "$REPO")"
-[ -z "$host" ] || jq -e -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --arg host "$host" 'include "_models"; host_known(.; $conf; $host)' "$REGISTRY" >/dev/null \
+[ -z "$host" ] || jq_lib -e --argjson conf "$conf" --arg host "$host" 'include "_models"; host_known(.; $conf; $host)' "$REGISTRY" >/dev/null \
   || die "--host: '$host' has no models in the registry" "$E_USAGE"
 
 # the panel's entries (tiers or runners), one per line
@@ -46,7 +46,7 @@ if [ -n "$panel_given" ]; then
 else
   entries="$(jq -r --arg w "$workflow" '(.review.workflows[$w].panel // .review.panel // [])[]' <<<"$conf")"
 fi
-map="$(jq -c -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --arg host "${host:-claude}" \
+map="$(jq_lib -c --argjson conf "$conf" --arg host "${host:-claude}" \
   'include "_models"; host_tiers(.; $conf; $host) | del(.inherit)' "$REGISTRY")"
 runners="$(jq -c '.models.runners // {}' <<<"$conf")"
 external="$(jq -r '.models.external != false' <<<"$conf")"
@@ -75,7 +75,7 @@ done
 
 memory=false
 if has_memory "$conf"; then memory=true; fi
-out="$(jq -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --argjson models "$models" --argjson memory "$memory" \
+out="$(jq_lib --argjson conf "$conf" --argjson models "$models" --argjson memory "$memory" \
   --arg host "$host" --slurpfile registry "$REGISTRY" 'include "_models"; $registry[0] as $reg
   | ($conf.review.agents // $conf.areas.always.review // []) as $multi
   # each panel entry: its model and its file tag, the model again with -2, -3… when the panel names it twice
@@ -90,7 +90,7 @@ out="$(jq -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --argjson models "$mode
      | . + (if $host == "" or .runner then {} else {effort: host_effort($reg; $a; $host)} end)
          + {skills: $skills, ponytail: $ponytail}]' <<<"$areas")"
 if [ -n "$host" ]; then
-  unmapped="$(jq -r -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --slurpfile registry "$REGISTRY" 'include "_models";
+  unmapped="$(jq_lib -r --argjson conf "$conf" --slurpfile registry "$REGISTRY" 'include "_models";
     [.[] | select(.model == null and .runner == null) | .agent
      | select(model_spec($registry[0]; $conf; .).spec != "inherit")] | unique | join(", ")' <<<"$out")"
   [ -z "$unmapped" ] || log "no $host model for: $unmapped: delegate without a model (set models.tiers.$host, or run bin/kit install)"

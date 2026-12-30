@@ -3247,6 +3247,48 @@ done
 mkdir "$TMP/planted"; echo 'raise SystemExit("planted module run")' >"$TMP/planted/json.py"
 expect_exit 0 "never runs a module of the current folder" -- sh -c 'cd "$1" && "$2" "$3"' _ "$TMP/planted" "$S/review-report" "$OUT"
 
+echo "load jq modules from the scripts' own folder"
+if [ -f "$REAL" ]; then
+  jq '.repos = {"acme/app": {}}' "$REAL" >"$TMP/lib-repos.json"; reg "$TMP/lib-repos.json"
+  LIB="$TMP/other folder"; mkdir -p "$LIB/reviews"
+  for f in "$S"/*.jq; do echo 'not a module' >"$LIB/$(basename "$f")"; done
+  # every file argument below is relative to that folder
+  from_lib() { in_dir "$LIB" env CLAUDE_CODE_SESSION_ID=sess-lib "$@"; }
+  echo '{"review": ["agent:review:code"], "skills": [], "ponytail": "lite"}' >"$LIB/areas.json"
+  echo '{"memory": "/notes", "applied": [{"id": "app/rules#amount"}], "confirmed": [], "observed": []}' | tee "$LIB/memory.json" >"$LIB/slice.json"
+  echo '{"agent": "agent:review:code", "verdict": "fix", "findings": [{"severity": "major", "title": "t", "file": "a", "line": 1, "rules": ["app/rules#amount"]}]}' >"$LIB/reviews/review-code.json"
+  echo '{"repo": "acme/app", "number": 1, "findings": [{"agents": [{"name": "agent:review:code"}]}]}' >"$LIB/analysis.json"
+  echo '{"agents": [{"id": "agent-a1", "type": "adorno-agent-review-code", "models": ["m1"]}]}' >"$LIB/usage.json"
+  echo '{"type": "tool.call", "actor": "agent:a1", "input": "/workspaces/acme__app/pr-1/x"}' >"$LIB/events.jsonl"
+  # with a session: without one, run-begin does not look for a model
+  expect_exit 0 "run-begin from another folder" -- from_lib "$S/run-begin" --workflow workflow:pr:review --mode report --level L0 --repo acme/app
+  LIBRUN="$(jq -r .id <<<"$out")"
+  ! grep -q "session model unavailable" "$TMP/err" && ok "... the session's model read" || ko "... the session's model read" "$(cat "$TMP/err")"
+  jq -e '.session_check.tier' "$KH/runs/active/$LIBRUN.json" >/dev/null && ok "... and kept in the run" || ko "... and kept in the run"
+  expect_exit 0 "agent-model from another folder" -- from_lib "$S/agent-model" acme/app agent:review:code --host werk
+  expect_jq "... its tier" '.tier == "deep" and .model != null'
+  expect_exit 0 "review-panel from another folder" -- from_lib "$S/review-panel" acme/app --workflow workflow:pr:ship --host werk --areas areas.json
+  expect_jq "... one run, with a model" 'length == 1 and .[0].model != null and .[0].file == "reviews/review-code.json"'
+  expect_exit 0 "review-panel without --host from another folder" -- from_lib "$S/review-panel" acme/app --workflow workflow:pr:ship --areas areas.json
+  printf '%s\n' "$out" >"$LIB/panel.json"
+  expect_exit 0 "run-mark memory from another folder" -- from_lib "$S/run-mark" memory agent:review:code '["app/rules#amount"]' --run "$LIBRUN"
+  expect_exit 0 "review-merge from another folder" -- from_lib "$S/review-merge" --expect panel.json --memory memory.json \
+    --memory-slice agent:review:code slice.json --run "$LIBRUN" reviews
+  expect_jq "... the recalled rule kept" '.complete and .findings[0].rules == ["app/rules#amount"]'
+  expect_exit 0 "review-report --list from another folder" -- from_lib "$S/review-report" panel.json --list
+  jq '{outcomes: map({ref, status: "open"})}' <<<"$out" >"$LIB/review-outcomes.json"
+  expect_exit 0 "review-report --run from another folder" -- from_lib "$S/review-report" review-outcomes.json --run "$LIBRUN"
+  expect_exit 0 "review-analysis models from another folder" -- from_lib "$S/review-analysis" models . --usage usage.json --journal events.jsonl
+  expect_jq "... the agent's model found" '.resolved == 1 and .unknown == 0'
+  expect_exit 0 "run-end from another folder" -- from_lib "$S/run-end" "$LIBRUN"
+  ! grep -q "session model unavailable" "$TMP/err" && ok "... the session's model read" || ko "... the session's model read" "$(cat "$TMP/err")"
+  reg "$ROOT/tests/fixtures/repos.json"
+else
+  ko "jq module tests need dist/ — run bin/kit build first"
+fi
+out="$(grep -rlE '(^|[^_[:alnum:]])jq( [^|]*)? (-[A-Za-z]*L|--library-path)' "$ROOT/src/skills" "$ROOT/bin")"
+[ "$out" = "$S/_session.sh" ] && ok "only _session.sh gives jq a module folder" || ko "only _session.sh gives jq a module folder" "$out"
+
 echo "review-analysis models (after run-end)"
 RARUN="$ROOT/tests/fixtures/review-analysis/run" FLASH="deepseek/deepseek-v4.1-flash-1017" PRO="deepseek/deepseek-v4.1-pro-1017"
 python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$RARUN/events.jsonl" >"$TMP/err" 2>&1 \

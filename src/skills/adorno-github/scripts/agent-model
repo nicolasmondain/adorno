@@ -30,9 +30,9 @@ done
 [[ "$round" =~ ^[1-9][0-9]?$ ]] && [[ "$cap" =~ ^[1-9][0-9]?$ ]] && [ "$round" -le "$cap" ] \
   || die "--round N --cap CAP: 1 <= N <= CAP, got '$round' and '$cap'" "$E_USAGE"
 if [ -n "$REPO" ]; then conf="$(repo_conf "$REPO")"; else conf="$(jq -c '.defaults // {}' "$REGISTRY")"; fi
-jq -e -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --arg host "$host" 'include "_models"; host_known(.; $conf; $host)' "$REGISTRY" >/dev/null \
+jq_lib -e --argjson conf "$conf" --arg host "$host" 'include "_models"; host_known(.; $conf; $host)' "$REGISTRY" >/dev/null \
   || die "--host: '$host' has no models in the registry" "$E_USAGE"
-out="$(jq -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --arg id "$id" --arg host "$host" \
+out="$(jq_lib --argjson conf "$conf" --arg id "$id" --arg host "$host" \
   --argjson round "$round" --argjson cap "$cap" 'include "_models"; . as $reg
   | if $reg.declared_models != null and model_spec($reg; $conf; $id).spec == null then empty
     else host_model($reg; $conf; $id; $host; $round; $cap) end' "$REGISTRY")"
