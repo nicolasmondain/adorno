@@ -611,8 +611,9 @@ def verify(args, vault, root, repo):
         accepted.append((rule, evidence))
         if rule not in verified:
             verified.append(rule)
-    # Notes are read last, to narrow the window. shortcut: an edit the owner commits between this read and commit()
-    # is overwritten (Git keeps it), compare HEAD before writing if it ever happens.
+    # Notes are read last, to narrow the window.
+    # shortcut: an edit the owner commits between this read and commit() is overwritten (Git keeps it), compare HEAD
+    # before writing if it ever happens.
     for rule in list(verified):
         path, fields = rules[rule]
         if fields.get("verified", "") >= args.date:
