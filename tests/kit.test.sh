@@ -1024,6 +1024,23 @@ check "agent commands are kept out of the list, workflow commands stay" \
 check "no _family.md hard-codes typescript-pro" '! grep -l "typescript-pro" "$ROOT"/src/agents/*/_family.md'
 check "the skills-by-area rule appears once in the orchestration instructions" \
   '[ "$(grep -c "Skills by area" "$ROOT"/src/instructions/10-orchestration.md)" = 1 ]'
+# the shared temp folder and the ~ form of a script's path: in the rendered instructions, and never as $HOME/ in src
+TMP_RULE='Scratch files (notes, dumps, generated probes) go to `~/.agent-tmp/<project>/<thread or run>/`'
+TMP_FALLBACK='.agent-run/<run>/tmp'
+# shellcheck disable=SC2088  # the literal ~ is the spelling the test looks for
+TILDE_SCRIPT='~/.agents/skills/adorno-github/scripts/'
+tmp_and_tilde_rendered() {  # once each in dist/AGENTS.md and in the plugin's instructions skill; $HOME/ nowhere in src
+  local f want n hits
+  for f in "$SB/dist/AGENTS.md" "$PINS"; do
+    n="$(tr -s "\n " "  " <"$f")"
+    for want in "$TMP_RULE" "$TMP_FALLBACK" "$TILDE_SCRIPT"; do
+      [ "$(grep -oF "$want" <<<"$n" | wc -l)" -eq 1 ] || { echo "  ${f#"$SB"/}: $want, not exactly once"; return 1; }
+    done
+  done
+  hits="$(grep -rnF '$HOME/' "$ROOT/src/instructions" || true)"
+  [ -z "$hits" ] || { echo '  $HOME/ in src/instructions:'; echo "$hits"; return 1; }
+}
+check "the shared temp folder and the ~ script path are in the rendered instructions, no \$HOME/ in src/instructions" tmp_and_tilde_rendered
 
 echo "import --check and --update"
 # an upstream git repo and a minimal kit importing from it over file://
