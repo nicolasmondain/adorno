@@ -14,7 +14,8 @@
 # --host HOST (n8n Werk: werk), for a host that takes a model per delegation but not the agents' own: every run but a
 # runner's also gets `effort`, and its `model` from models.tiers.<HOST> (_models.jq), the agent's own tier outside the
 # panel. File tags are then the model's name in lower case with dashes. A tier without a model: `model` null, one line
-# on stderr, never a failure.
+# on stderr, never a failure. A host nobody maps: exit 2, except on a registry installed before hosts existed, which
+# cannot tell: `model` and `effort` null, one line on stderr, run bin/kit install.
 . "$(dirname "$0")/_lib.sh"
 
 usage="usage: review-panel owner/repo --workflow ID [--panel ENTRY,ENTRY…|off] [--areas FILE] [--host HOST] (or < pr-areas.json)"
