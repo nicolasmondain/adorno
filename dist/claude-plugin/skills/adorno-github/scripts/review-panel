@@ -87,7 +87,7 @@ out="$(jq -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --argjson models "$mode
        then $runs[] | {agent: $a, model} + (if .runner then {runner} else {} end) + {file: "reviews/\($slug)@\(.tag).json"}
        else {agent: $a, model: (if $host == "" then null else host_model($reg; $conf; $a; $host; 1; 1).model end),
              file: "reviews/\($slug).json"} end
-     | . + (if $host == "" or .runner then {} else {effort: host_effort($reg; $conf; $a; $host)} end)
+     | . + (if $host == "" or .runner then {} else {effort: host_effort($reg; $a; $host)} end)
          + {skills: $skills, ponytail: $ponytail}]' <<<"$areas")"
 if [ -n "$host" ]; then
   unmapped="$(jq -r -L "$ADORNO_GITHUB_DIR" --argjson conf "$conf" --slurpfile registry "$REGISTRY" 'include "_models";
