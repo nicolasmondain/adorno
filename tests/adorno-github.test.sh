@@ -1538,6 +1538,86 @@ if [ -f "$REAL" ]; then
      and ([.[] | select(.agent == "agent:review:memory")] | length) == 1 and length == 8'
   expect_exit 0 "a repo of the same vault without a folder" -- "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
   expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory")'
+  echo "run-model: one model for a whole session"
+  RM="$S/run-model"
+  mkdir -p "$TMP/rm-bin" "$TMP/rm-noclaude"
+  ln -sf "$ROOT/tests/fake-claude" "$TMP/rm-bin/claude"
+  ln -sf "$ROOT/tests/fake-gh" "$TMP/rm-noclaude/gh"
+  jq '.repos = {"acme/app": {}, "acme/mine": {"models": {"tiers": {"claude": {"fast": "claude-haiku-9-9"}}}}}
+      | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"},
+          "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
+                       "token_env": "OPENROUTER_API_KEY"}}
+      | del(.implicit)' "$REAL" >"$TMP/rm-reg.json"
+  reg "$TMP/rm-reg.json"
+  export FAKE_CLAUDE_DIR="$TMP/rm-claude" FAKE_CLAUDE_LOG="$TMP/rm-claude.log"
+  rm_case() { rm -rf "$FAKE_CLAUDE_DIR" "$FAKE_CLAUDE_LOG"; mkdir -p "$FAKE_CLAUDE_DIR"; : >"$FAKE_CLAUDE_LOG"; }
+  # a launched session: the fake records the argv and the environment it was given, starts no model
+  rm_run() { env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY=rm-caller-key \
+                 PATH="$TMP/rm-bin:$PATH" "$RM" "$@"; }
+  rm_in() { local d="$1"; shift; (cd "$d" && rm_run "$@"); }
+
+  rm_case
+  expect_exit 0 "a tier" -- rm_run fast --repo acme/app -- "/adorno-pr-review acme/app#1"
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... claude --model and the prompt as its first message, no permission flag nor setting file" \
+    '. == ["--model", "haiku", "/adorno-pr-review acme/app#1"]
+     and all(.[]; test("permission-mode|dangerously|--settings|bypassPermissions") | not)'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... every slot on that model, ADORNO_FORCE_MODEL as typed, no endpoint of the script's, the caller's key" \
+    '.model == "haiku" and .slots == {haiku: "haiku", sonnet: "haiku", opus: "haiku", fable: "haiku"}
+     and .subagent == "haiku" and .subagent_force == "1" and .forced == "fast"
+     and .base_url == "" and .api_key == "rm-caller-key"'
+  [ "$(jq -r .pwd "$FAKE_CLAUDE_DIR/env")" = "$PWD" ] && ok "... in the current folder" || ko "... in the current folder"
+
+  rm_case
+  expect_exit 0 "a native model id, several words after --" -- rm_run claude-opus-5-5 --repo acme/app -- fix the flaky test
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... the id as typed, the words joined by spaces" '. == ["--model", "claude-opus-5-5", "fix the flaky test"]'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... every slot, ADORNO_FORCE_MODEL the id as typed" \
+    '.model == "claude-opus-5-5" and .slots == {haiku: "claude-opus-5-5", sonnet: "claude-opus-5-5",
+       opus: "claude-opus-5-5", fable: "claude-opus-5-5"} and .subagent == "claude-opus-5-5"
+     and .forced == "claude-opus-5-5" and .base_url == ""'
+
+  rm_case
+  expect_exit 0 "--repo: the repo's own models.tiers.claude over the registry's" -- rm_run fast --repo acme/mine -- x
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... that tier's model in every slot" '.model == "claude-haiku-9-9" and .slots.fable == "claude-haiku-9-9"'
+
+  mkdir -p "$TMP/rm-wt"; git -C "$TMP/rm-wt" init -q; git -C "$TMP/rm-wt" remote add origin git@github.com:acme/app.git
+  rm_case
+  expect_exit 0 "the repo of the current folder, no --repo" -- rm_in "$TMP/rm-wt" fast -- x
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... the session in that folder" ".pwd == \"$TMP/rm-wt\""
+
+  rm_case
+  expect_exit 2 "a MODEL that is no runner, tier nor model id" -- rm_run ghost/thing --repo acme/app -- x
+  grep -q "tiers: fast, balanced, deep, frontier; runners: astra, deepseek" "$TMP/err" \
+    && ok "... names the tiers and the repo's runners" || ko "... names the tiers and the repo's runners" "$(cat "$TMP/err")"
+  expect_exit 2 "a runner: its CLI and endpoint are the next slice" -- rm_run deepseek --repo acme/app -- x
+  expect_exit 2 "no prompt" -- rm_run fast
+  expect_exit 2 "no prompt after --" -- rm_run fast --
+  expect_exit 2 "an empty prompt" -- rm_run fast -- ""
+  expect_exit 2 "no MODEL" -- rm_run -- x
+  expect_exit 2 "a prompt starting with -" -- rm_run fast -- -x
+  expect_exit 2 "an unknown flag" -- rm_run fast --print -- x
+  expect_exit 2 "--repo without a value" -- rm_run fast --repo
+  expect_exit 3 "an undeclared repo" -- rm_run fast --repo nobody/repo -- x
+  [ ! -s "$FAKE_CLAUDE_LOG" ] && ok "... no CLI started on any refusal" || ko "... no CLI started on any refusal"
+
+  # the helper slices 2, 4, 5, 7 and 9 reuse: name and resolved config in, kind, model, endpoint, cli and key out
+  out="$(bash -c 'set -euo pipefail; . "$1/_lib.sh"; conf="$(repo_conf acme/app)"; model_lookup deepseek "$conf"
+    jq -n --arg kind "$ML_KIND" --arg model "$ML_MODEL" --arg endpoint "$ML_ENDPOINT" --arg cli "$ML_CLI" \
+      --arg token_env "$ML_TOKEN_ENV" "{kind: \$kind, model: \$model, endpoint: \$endpoint, cli: \$cli, token_env: \$token_env}"' _ "$S")"
+  expect_jq "model_lookup: a runner's kind, model, endpoint, cli and token_env" \
+    '. == {kind: "runner", model: "@preset/dev-deepseek", endpoint: "https://llm.example/api", cli: "claude",
+           token_env: "OPENROUTER_API_KEY"}'
+
+  rm_case
+  expect_exit 1 "claude not installed" -- env -u ANTHROPIC_BASE_URL PATH="$TMP/rm-noclaude:/usr/bin:/bin" "$RM" fast --repo acme/app -- x
+  grep -q "missing dependency: claude" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"
+  [ ! -s "$FAKE_CLAUDE_LOG" ] && ok "... nothing started" || ko "... nothing started"
+  unset FAKE_CLAUDE_DIR FAKE_CLAUDE_LOG
   reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"

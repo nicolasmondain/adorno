@@ -4,6 +4,8 @@
 # Reads --agent, --model and the working directory, logs every call (FAKE_CLAUDE_LOG: one JSON array of arguments
 # per line), and answers with the envelope of `claude -p --output-format json` (FAKE_CLAUDE_ENVELOPE: the fixture
 # captured from the real tool), with its own message, cost and model.
+# A launched session (run-model: neither --agent nor --restricted) starts no model: it records the environment the
+# launcher gave it in FAKE_CLAUDE_DIR/env and exits 0.
 # What the agent does comes from FAKE_CLAUDE_DIR, by agent name (mongodb, back, adorno…):
 #   NAME.json         the review it writes to .agent-run/review/reviews/NAME.json (default: a pass, no finding)
 #   NAME.first.json   written instead on its first call in a workspace (a malformed review, then the retry)
@@ -36,6 +38,18 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ -z "$agent" ] && [ -z "$restricted" ]; then
+  [ -z "${FAKE_CLAUDE_DIR:-}" ] || jq -n --arg pwd "$PWD" --arg model "$model" \
+    --arg base_url "${ANTHROPIC_BASE_URL:-}" --arg api_key "${ANTHROPIC_API_KEY:-}" \
+    --arg haiku "${ANTHROPIC_DEFAULT_HAIKU_MODEL:-}" --arg sonnet "${ANTHROPIC_DEFAULT_SONNET_MODEL:-}" \
+    --arg opus "${ANTHROPIC_DEFAULT_OPUS_MODEL:-}" --arg fable "${ANTHROPIC_DEFAULT_FABLE_MODEL:-}" \
+    --arg subagent "${CLAUDE_CODE_SUBAGENT_MODEL:-}" --arg force "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE:-}" \
+    --arg forced "${ADORNO_FORCE_MODEL:-}" \
+    '{pwd: $pwd, model: $model, base_url: $base_url, api_key: $api_key,
+      slots: {haiku: $haiku, sonnet: $sonnet, opus: $opus, fable: $fable},
+      subagent: $subagent, subagent_force: $force, forced: $forced}' >"$FAKE_CLAUDE_DIR/env"
+  exit 0
+fi
 if [ -z "$agent" ]; then
   [ -n "$restricted" ] && [ -z "${CLAUDE_CODE_SESSION_ID:-}" ] && [ "${ADORNO_LEVEL:-}" = L0 ] || exit 2
   IFS= read -r role
