@@ -872,3 +872,66 @@ for kind in missing linked; do
   if grep -Eq 'docs/rules#|/vault/' "$FAKE_CLAUDE_DIR/planner.prompt" || grep -q 'Memory sync' status.md; then exit 1; fi
   "$S/run-end" "$rid" "done" >/dev/null
 done
+echo "a forced run keeps one model: every headless call, no tier climb, no review-run"
+jq '.defaults.models.runners.forcedrun = {cli: "claude", model: "forced-model",
+  base_url: "https://api.deepseek.com/anthropic", token_env: "FORCED_RUN_KEY"}' \
+  "$HOME/.adorno/registry.json" >"$TMP/registry-forced"
+cp "$TMP/registry-forced" "$HOME/.adorno/registry.json"
+export FORCED_RUN_KEY=forced-secret
+mkdir "$TMP/slices/forced"
+cd "$TMP/slices/forced"
+echo 'steps: [{id: build, agent: agent:feat:api, model: balanced, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+begin
+mark step-begin 1 build
+mark round 1 3 --open 4 --step 1
+mark round 2 3 --open 3 --step 1
+"$EXEC" . | jq -e '.round == 3 and .model == "opus" and (has("effort") | not)'
+ADORNO_FORCE_MODEL=forcedrun "$EXEC" . | jq -e '.round == 3 and .model == "forcedrun" and .effort == "high"'
+"$S/run-end" "$rid" stopped >/dev/null
+agent_run="$TMP/kit/skills/adorno-github/scripts/_run-agent"
+mv "$agent_run" "$agent_run.original"
+cat >"$agent_run" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "$2" >>"$FAKE_CLAUDE_DIR/forced.agents"
+exec "$0.original" "$@"
+SH
+chmod +x "$agent_run"
+cat >"$TMP/kit/skills/adorno-github/scripts/review-run" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+: >"$FAKE_CLAUDE_DIR/review-run.called"
+exit 1
+SH
+chmod +x "$TMP/kit/skills/adorno-github/scripts/review-run"
+cat >"$TMP/capture/claude" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n%s\n%s\n' "${ANTHROPIC_BASE_URL:-}" "${ANTHROPIC_AUTH_TOKEN:-}" "${ANTHROPIC_API_KEY:-}" \
+  >"$FAKE_CLAUDE_DIR/forced.env"
+IFS= read -r role
+{ echo "$role"; cat; } | tee "$FAKE_CLAUDE_DIR/${role##*:}.prompt" | "$FAKE_CLAUDE_DIR/../bin/claude" "$@"
+SH
+chmod +x "$TMP/capture/claude"
+mkdir "$TMP/slices/forced-run"
+cd "$TMP/slices/forced-run"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: plan, agent: agent:core:planner, out: plan.md}
+  - {id: review, needs: [plan], parallel: [agent:review:code], merge: strictest}
+YAML
+echo '# Plan' >"$FAKE_CLAUDE_DIR/planner.message"
+echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+begin
+: >"$FAKE_CLAUDE_LOG"
+ADORNO_FORCE_MODEL=forcedrun PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+[ "$(sort -u "$FAKE_CLAUDE_DIR/forced.agents")" = forcedrun ]
+[ ! -e "$FAKE_CLAUDE_DIR/review-run.called" ]
+[ "$(sed -n 1p "$FAKE_CLAUDE_DIR/forced.env")" = "https://api.deepseek.com/anthropic" ]
+[ "$(sed -n 2p "$FAKE_CLAUDE_DIR/forced.env")" = "forced-secret" ]
+[ -z "$(sed -n 3p "$FAKE_CLAUDE_DIR/forced.env")" ]
+jq -se 'length == 2 and all(.[]; index("forced-model") and index(["--tools","Read,Grep,Glob"]))' "$FAKE_CLAUDE_LOG"
+jq -e '.runs.ok[0].model == "forced-model"' review.json
+grep -q 'forced model' status.md
+if grep -q 'forced-secret' status.md state.json "$FAKE_CLAUDE_DIR/planner.prompt" "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
+"$S/run-end" "$rid" "done" >/dev/null

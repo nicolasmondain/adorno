@@ -34,6 +34,19 @@ REPO="$(jq -r '.repos[0]' <<<"$run")"
 if dry_run; then ADORNO_DRY_RUN=1; fi
 
 dir="$PWD" runner="" cli=claude base_url="" token_env="" spec="" untrusted="" timeout=900
+
+# A forced run (run-model) has one model: every call goes to it, whatever the plan or the session asked for, and to
+# its endpoint when it is a runner. The name is looked up in the repo's resolved config, never trusted as a model id.
+if [ -n "${ADORNO_FORCE_MODEL:-}" ]; then
+  conf="$(repo_conf "$REPO")"
+  model_lookup "$ADORNO_FORCE_MODEL" "$conf"
+  [ "$ML_KIND" != none ] \
+    || die "ADORNO_FORCE_MODEL=$ADORNO_FORCE_MODEL is no runner, tier or model id of $REPO ($(model_choices "$conf"))" "$E_USAGE"
+  [ "$ML_KIND" != runner ] || [ "$(jq -r '.models.external != false' <<<"$conf")" = true ] \
+    || die "models.external is false for $REPO: no runner, nothing leaves this machine" "$E_POLICY"
+  model="$ML_MODEL" cli="$ML_CLI" base_url="$ML_ENDPOINT" token_env="$ML_TOKEN_ENV"
+fi
+
 . "$(dirname "$0")/_headless.sh"
 jq -n --arg m "$model" --arg why "$why" --slurpfile result "$tmp/answer" --argjson meta "$meta" --argjson cost "$cost" '
   {model: $m} + (if $why == "" then {result: $result[0]} + $meta else {failed: $why} end) + $cost'

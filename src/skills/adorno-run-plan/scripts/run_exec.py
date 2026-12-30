@@ -105,6 +105,8 @@ class Executor:
         models = self.conf.get("models", {})
         self.models = reg.get("declared_models", {}) | models.get("agents", {})
         self.tiers = reg.get("tiers", {}).get("claude", {}) | models.get("tiers", {}).get("claude", {})
+        # A forced run (run-model) has one model: every headless call goes to it, whatever the plan or the panel said.
+        self.forced = os.getenv("ADORNO_FORCE_MODEL") or ""
         self.status = checked(folder / "status.md")
         self.state = checked(folder / "state.json")
         self.plan = checked(folder / "run-plan.yaml")
@@ -159,24 +161,27 @@ class Executor:
         if agent == "from_plan" and previous:
             configured = next((t for t in TIERS if previous == self.tiers.get(t)), previous)
         if isinstance(configured, dict):
-            if configured.get("route"):
+            if configured.get("route") and not self.forced:
                 return dict(round=used + 1, cap=cap, route=True)
             configured = configured.get("model", configured.get("tier"))
         tier = step.get("model", step.get("tier"))
         if tier is not None and tier not in TIERS:
             raise ValueError("expected a model tier")
         tier = tier or configured
-        if tier == "inherit":
+        if tier == "inherit" and not self.forced:
             return dict(round=used + 1, cap=cap, route=True)
         result = dict(round=used + 1, cap=cap)
         if step.get("effort") == "high":
             result["effort"] = "high"
         if used:
-            if used + 1 == cap and tier in TIERS[:-1] and self.tiers.get(tier) in ("haiku", "sonnet", "opus"):
+            # No tier climb in a forced run: the model stays, the last round raises the effort instead.
+            if not self.forced and used + 1 == cap and tier in TIERS[:-1] and self.tiers.get(tier) in ("haiku", "sonnet", "opus"):
                 tier = TIERS[TIERS.index(tier) + 1]
             else:
                 result["effort"] = "high"
-        if tier:
+        if self.forced:
+            result["model"] = self.forced
+        elif tier:
             result["model"] = self.tiers.get(tier) if tier in TIERS else tier
         return result
 
@@ -447,7 +452,8 @@ class Executor:
     def cost(self, job, answer):
         if job["agent"].startswith("agent:"):
             cost = answer.get("cost_usd")
-            source = "runner (diff sent to provider)" if "runner" in job else "native CLI"
+            source = ("runner (diff sent to provider)" if "runner" in job
+                      else "forced model" if self.forced else "native CLI")
             self.note(f"{job['agent']} · {job['model']} · {source} outside run-budget · "
                       + ("cost unavailable" if cost is None else f"USD {cost}"))
 
@@ -514,6 +520,9 @@ class Executor:
                     if not re.fullmatch(r"agent:review:[a-z0-9-]+", agent) or not re.fullmatch(
                             r"reviews/[\w.@+-]+\.json", item["file"]):
                         raise ValueError("invalid review-panel entry")
+                    # One model, one provider: _run-agent looks the forced name up itself, review-run is never called.
+                    if self.forced:
+                        item = {k: v for k, v in item.items() if k != "runner"}
                     job = dict(item, path=checked(out.parent / item["file"]))
                     if job["model"] is None:
                         job.update(self.round(dict(step, agent=agent, loop={})))
