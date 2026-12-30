@@ -9,8 +9,10 @@
 # when it exists). A usage that cannot be read is written as {source: "error"} and said on stderr, the run still ends.
 # `overlap: true` when another run of the same session counts the same messages: one still active, or one in
 # runs/usage.jsonl that ended after this one started. Both say it; the cost is not split. No session: false.
-# Prints {ended, workflow, dir, usage_file, usage (the cost line), session_notice?, status (status.md or null),
-# memory? (the vault push result when this run recorded occurrences or checks)}.
+# Prints {ended, workflow, dir, usage_file, usage (the cost line), session_notice?, model_notice?, status (status.md or
+# null), memory? (the vault push result when this run recorded occurrences or checks)}.
+# A forced run (run-model: its grant holds `forced_model`) says `Model: forced <name>` instead of any session
+# advisory: one `Model:` line in the report and in status.md, never a `Session:` one.
 . "$(dirname "$0")/_lib.sh"
 
 id="${1:-}" outcome="" status="" rc=0
@@ -91,13 +93,20 @@ overlap="$(jq -nR --argjson run "$run" --argjson active "$(active_runs)" '
                   or any(inputs | fromjson? | select(type == "object");
                          .id != $run.id and .session == $s and (.ended | type == "string" and . > $run.started)))' "$index")"
 # A later prompt can switch models. Prefer the launch observation and report at most one warning.
-notice="$(jq -r -L "$ADORNO_GITHUB_DIR" --argjson run "$run" '
-  include "session-tier";
-  $run.session_check as $check | select($check)
-  | ($check.above // first(._session_models[]? | above_tier($check.tier; $check.aliases) | select(.))) as $model
-  | ($run.workflow | ltrimstr("workflow:") | gsub(":"; "-")) as $slug
-  | "Session: \($model), declared \($check.tier): start it with /adorno-\($slug) or set the scheduler\u0027s model"' \
-  <<<"$usage")" || { log "session model unavailable"; notice=""; }
+# A forced run (run-model) has one model for the whole session: its report names it, no session advisory.
+forced="$(jq -r '.forced_model // empty' <<<"$run")"
+notice="" model_notice=""
+if [ -n "$forced" ]; then
+  model_notice="Model: forced $forced"
+else
+  notice="$(jq -r -L "$ADORNO_GITHUB_DIR" --argjson run "$run" '
+    include "session-tier";
+    $run.session_check as $check | select($check)
+    | ($check.above // first(._session_models[]? | above_tier($check.tier; $check.aliases) | select(.))) as $model
+    | ($run.workflow | ltrimstr("workflow:") | gsub(":"; "-")) as $slug
+    | "Session: \($model), declared \($check.tier): start it with /adorno-\($slug) or set the scheduler\u0027s model"' \
+    <<<"$usage")" || { log "session model unavailable"; notice=""; }
+fi
 usage="$(jq --argjson o "$overlap" 'del(._session_models) + {overlap: $o}' <<<"$usage")"
 mkdir -p "$dir"
 usage_file="$dir/usage.json"
@@ -119,7 +128,8 @@ jq -c --argjson run "$run" --arg usage_file "$usage_file" \
   tokens: .totals.tokens, agents: [(.agents // [])[] | {type, model, usd}]}' <<<"$usage" >>"$index"
 line="Cost: $(jq -r '.summary' <<<"$usage")"
 [ -n "$status" ] || { [ -f "$dir/status.md" ] && status="$dir/status.md"; }
-[ -z "$status" ] || printf '\n%s\n' "${notice:+$notice$'\n'}$line" >>"$status"
+note="${model_notice:-$notice}"
+[ -z "$status" ] || printf '\n%s\n' "${note:+$note$'\n'}$line" >>"$status"
 
 # The private receipt belongs to this grant, never to the workspace or to the most recent run.
 receipt="$journal/memory-seen.json"
@@ -148,8 +158,10 @@ if [ "${ADORNO_JOURNAL:-1}" != 0 ] && [ -n "$journal" ] && [ -f "$journal/events
   "$ADORNO_GITHUB_DIR/../../adorno-recall/scripts/run-index" --journal "$journal" >/dev/null 2>&1 \
     || log "run-index failed for run $id; retry run-index after checking SQLite FTS5"
 fi
-jq --arg line "$line" --arg notice "$notice" --arg status "$status" --arg usage_file "$usage_file" --argjson memory "$memory" \
+jq --arg line "$line" --arg notice "$notice" --arg model_notice "$model_notice" --arg status "$status" \
+  --arg usage_file "$usage_file" --argjson memory "$memory" \
   '{ended: .id, workflow, dir, usage_file: $usage_file, usage: $line, status: (if $status == "" then null else $status end)}
    + (if $memory then {memory:$memory} else {} end)
-   + (if $notice != "" then {session_notice: $notice} else {} end)' <<<"$run"
+   + (if $notice != "" then {session_notice: $notice} else {} end)
+   + (if $model_notice != "" then {model_notice: $model_notice} else {} end)' <<<"$run"
 exit "$rc"

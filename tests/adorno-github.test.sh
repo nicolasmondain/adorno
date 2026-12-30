@@ -521,6 +521,34 @@ expect_jq "the agent counts towards usage but never triggers a session advisory"
   '.session_notice == null and (.usage | contains("opus"))'
 reg "$ROOT/tests/fixtures/repos.json"
 
+echo "runs: a forced run says its model"
+# The session's transcript opens on opus, above the workflow's balanced tier: a session advisory is due.
+head -1 "$project/sess-usage.jsonl" >"$turn"
+forced_run() {
+  env CLAUDE_CODE_SESSION_ID=sess-tier ADORNO_FORCE_MODEL="$1" "$S/run-begin" --mode report --level L0 \
+    --workflow workflow:feature:build --repo acme/docs
+}
+expect_exit 0 "a forced run opens" -- forced_run deepseek
+forced_id="$(jq -r .id <<<"$out")"; forced_journal="$(jq -r .journal <<<"$out")"
+expect_jq "run-begin prints the forced model" '.forced_model == "deepseek"'
+jq -e '.forced_model == "deepseek"' "$KH/runs/active/$forced_id.json" >/dev/null \
+  && ok "the active run holds the forced model" || ko "the active run holds the forced model"
+jq -e 'select(.type == "run.begin") | .forced_model == "deepseek"' "$forced_journal/events.jsonl" >/dev/null \
+  && ok "the journal's run.begin names the forced model" || ko "the journal's run.begin names the forced model"
+expect_exit 0 "... and the journal is valid" -- \
+  python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$forced_journal/events.jsonl"
+forced_status="$TMP/forced/status.md"; mkdir -p "$TMP/forced"; printf '# Status\n' >"$forced_status"
+expect_exit 0 "close the forced run" -- "$S/run-end" "$forced_id" --status "$forced_status"
+expect_jq "the report names the forced model, no session advisory" \
+  '.model_notice == "Model: forced deepseek" and .session_notice == null and (.usage | startswith("Cost: "))'
+grep -Fxq "Model: forced deepseek" "$forced_status" && [ "$(grep -c '^Model:' "$forced_status")" = 1 ] \
+  && ! grep -q '^Session:' "$forced_status" && tail -1 "$forced_status" | grep -q '^Cost: ' \
+  && ok "one model line in status.md, before the cost, no Session: line" || ko "model line in status.md"
+expect_exit 0 "a run without a forced model" -- tier_run workflow:feature:build acme/docs
+expect_jq "no forced model recorded" 'has("forced_model") | not'
+expect_exit 0 "... closes as before" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "no model line either" '.model_notice == null'
+
 # The overlap tests compare dates: pin them, never read the wall clock.
 pin_started() { jq --arg t "$2" '.started = $t' "$KH/runs/active/$1.json" >"$TMP/pin.json" && mv "$TMP/pin.json" "$KH/runs/active/$1.json"; }  # pin_started ID ISO
 pin_ended() { jq -c --arg id "$1" --arg t "$2" 'if .id == $id then .ended = $t else . end' "$KH/runs/usage.jsonl" >"$TMP/pin.jsonl" && mv "$TMP/pin.jsonl" "$KH/runs/usage.jsonl"; }  # pin_ended ID ISO: in runs/usage.jsonl

@@ -10,6 +10,8 @@
 # expires_at}. max_usd: the run's cost cap, set once here (the smallest `max_usd` of this workflow over its repos; a repo
 # unregistered (exit 3) or whose cap is off brings none, one in the implicit scope brings the defaults'), replaced by
 # --max-usd N or removed by --max-usd off; null = no cap.
+# A forced run (run-model: ADORNO_FORCE_MODEL set) has one model for the whole session: the grant and its run.begin
+# record that model as `forced_model` (as typed), no session tier is checked, and run-end reports it.
 # A repo in the implicit scope (declared nowhere, no personal layer) opens only a report run, or a pending run of a
 # workflow in the registry's implicit.pending; any other run is refused (4) before it is recorded.
 # End with run-end. Also opens the run's journal (skill adorno-journal: `journal` in the output), private and always
@@ -125,7 +127,9 @@ session_check() {
     | select($tier != null and ($aliases[$tier] | type == "string" and . != "inherit" and test("\\S")))
     | {tier:$tier, aliases:$aliases, above: above_tier($tier; $aliases)}'
 }
-check="$(session_check)" || { log "session model unavailable"; check=""; }
+# A forced run (run-model) has one model for the whole session: there is no tier to compare it to.
+check=""
+if [ -z "${ADORNO_FORCE_MODEL:-}" ]; then check="$(session_check)" || { log "session model unavailable"; check=""; }; fi
 # the run's journal (adorno-journal) is private: always under ~/.adorno/runs, even when --dir is inside a workspace
 journal="$(kit_home)/runs/$slug-$id"
 # the run's own folder is its journal's, private; with --dir, the writer makes the journal folder (private too) on
@@ -135,14 +139,15 @@ mkdir -p "$dir" "$(runs_dir)"
 case "$ttl" in *m) secs=$(( ${ttl%m} * 60 )) ;; *h) secs=$(( ${ttl%h} * 3600 )) ;; esac
 jq -n --arg id "$id" --arg w "$workflow" --arg m "$mode" --arg l "$level" --arg d "$deny" --argjson dry "$dry" \
   --arg dir "$dir" --arg journal "$journal" --arg session "$session" --argjson check "${check:-null}" --argjson exp "$(( $(date +%s) + secs ))" \
-  --argjson watch "$watch" --argjson cap "$cap" --args '
+  --argjson watch "$watch" --argjson cap "$cap" --arg forced "${ADORNO_FORCE_MODEL:-}" --args '
   {id: $id, session: $session, workflow: $w, mode: $m, level: $l, deny: ($d | split(",") | map(select(. != "")) | unique),
    dry_run: $dry, repos: $ARGS.positional, max_usd: $cap, dir: $dir, journal: $journal, started: (now | todate),
    expires: $exp}
   + (if $watch then {watch: true} else {} end)
-  + (if $check then {session_check: $check} else {} end)' \
+  + (if $check then {session_check: $check} else {} end)
+  + (if $forced == "" then {} else {forced_model: $forced} end)' \
   ${repos[@]+"${repos[@]}"} >"$(runs_dir)/.$id.tmp"
 mv "$(runs_dir)/.$id.tmp" "$(runs_dir)/$id.json"
 jq 'del(.session_check) + {expires_at: (.expires | todate)}' "$(runs_dir)/$id.json"
-journal_event run.begin "$(jq '{workflow, mode, level, repos, dir, deny, dry_run}' "$(runs_dir)/$id.json")" --run "$id"
+journal_event run.begin "$(jq '{workflow, mode, level, repos, dir, deny, dry_run} + (if .forced_model then {forced_model} else {} end)' "$(runs_dir)/$id.json")" --run "$id"
 ! journal_on || python3 "$JOURNAL_PY" prune || true  # old journals go as new ones come
