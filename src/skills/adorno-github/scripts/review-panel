@@ -4,9 +4,9 @@
 # reviewers the panel multiplies, once otherwise. Panel: --panel, else the repo's review.workflows.<ID>.panel, else
 # review.panel, else none; `off` or [] = none. ADORNO_FORCE_MODEL set (a run started by run-model): no panel, whatever
 # they say, one run per reviewer, one line on stderr. Multiplied: review.agents, else areas.always.review (only those
-# pr-areas selected). An entry is a tier, which becomes the Claude model of models.tiers.claude, else of the registry's tier map
-# (bin/kit install); else a runner of the repo's models.runners: `model` is its name and `runner` its entry ({cli,
-# model, base_url?, token_env?}). models.external false: runner entries dropped, one line on stderr.
+# pr-areas selected). An entry is a tier, which becomes the Claude model of models.tiers.claude, else of the registry's
+# tier map (bin/kit install); else a runner of the repo's models.runners: `model` is its name and `runner` its entry
+# ({cli, model, base_url?, token_env?}). models.external false: runner entries dropped, one line on stderr.
 # Prints JSON [{agent, model, runner?, file, skills, ponytail}] in pr-areas' order: `model` null and file
 # reviews/<slug>.json for a single run (slug: the id without `agent:`, `:` → `-`), else reviews/<slug>@<model>.json,
 # then -2, -3… for a model met again. `skills` and `ponytail` are pr-areas' own. pr-areas' JSON: --areas FILE, else

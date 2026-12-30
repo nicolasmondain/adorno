@@ -1556,8 +1556,8 @@ if [ -f "$REAL" ]; then
   expect_jq "... no panel either" 'length == 3 and all(.[]; .model == null and (has("runner") | not))'
   expect_exit 0 "models.external: false, forced" -- \
     env ADORNO_FORCE_MODEL=deepseek "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
-  expect_jq "... no panel, and no dropped-runner line" 'length == 3 and all(.[]; .model == null)'
-  grep -q "runners dropped" "$TMP/err" && ko "... no dropped-runner line" "$(cat "$TMP/err")" || ok "... no dropped-runner line"
+  expect_jq "... no panel, the tiers of the panel gone too" 'length == 3 and all(.[]; .model == null)'
+  [ "$(grep -c . "$TMP/err")" = 1 ] && ok "... one stderr line, no dropped-runner one" || ko "... one stderr line, no dropped-runner one" "$(cat "$TMP/err")"
   echo "run-model: one model for a whole session"
   RM="$S/run-model"
   mkdir -p "$TMP/rm-bin" "$TMP/rm-noclaude"
