@@ -12,10 +12,6 @@ E_USAGE=2 E_UNCONFIGURED=3 E_REFUSED=4 E_UNKNOWN=6
 # work without one: a missing setting is empty, never an error.
 CONF="$HOME/.adorno/registry.json"
 conf_value() { jq -r "$1 // empty" "$CONF" 2>/dev/null || true; }   # conf_value .slack.workspace
-# The runs run-begin opens and the guard reads: a watch run open in this session narrows what a send may write to.
-# Read here, never in the scripts: guard_bash.py scans the script a command names for the registry's path.
-RUNS_DIR="$HOME/.adorno/runs/active"
-
 die() { printf '%s: %s\n' "$SELF" "$1" >&2; exit "${2:-1}"; }
 command -v jq >/dev/null 2>&1 || die "missing dependency: jq"
 command -v python3 >/dev/null 2>&1 || die "missing dependency: python3"

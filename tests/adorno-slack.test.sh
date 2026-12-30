@@ -616,6 +616,17 @@ expect_exit 2 "no --text-file" -- "$S/slack-send" --to C0POST
 expect_exit 2 "the text as an argument" -- "$S/slack-send" --to C0POST "hello"
 grep -q "never from an argument" "$TMP/err" && ok "stderr says the text is read from a file" || ko "stderr says the text is read from a file" "$(cat "$TMP/err")"
 expect_exit 2 "an unknown option" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --nope
+# the policy is read from your home alone: no flag points it at another registry, another runs folder, another session
+jq '.slack.post_channels = ["C0OTHER"]' "$ROOT/tests/fixtures/watch/adorno.json" >"$TMP/other-registry.json"
+expect_exit 2 "no --registry" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --registry "$TMP/other-registry.json"
+expect_exit 2 "no --runs-dir" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --runs-dir "$TMP/runs"
+expect_exit 2 "no --session" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --session sess-watch
+expect_exit 2 "slack_send.py itself takes no --registry" -- \
+  python3 "$S/slack_send.py" --to C0POST --text-file "$TMP/text.txt" --registry "$TMP/other-registry.json"
+expect_exit 2 "slack_send.py itself takes no --runs-dir" -- \
+  python3 "$S/slack_send.py" --to C0POST --text-file "$TMP/text.txt" --runs-dir "$TMP/runs"
+expect_exit 2 "slack_send.py itself takes no --session" -- \
+  python3 "$S/slack_send.py" --to C0POST --text-file "$TMP/text.txt" --session sess-watch
 expect_exit 2 "--to without a value" -- "$S/slack-send" --to
 expect_exit 2 "--text-file without a value" -- "$S/slack-send" --to C0POST --text-file
 expect_exit 2 "--thread-ts without a value" -- "$S/slack-send" --to C0POST --text-file "$TMP/text.txt" --thread-ts

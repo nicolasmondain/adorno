@@ -45,7 +45,8 @@ else
 fi
 [ -s "$tmp/text" ] || die "the text is empty: nothing to send" "$E_USAGE"
 
-args=(--to "$to" --text-file "$tmp/text" --registry "$CONF" --runs-dir "$RUNS_DIR" --session "${CLAUDE_CODE_SESSION_ID:-}")
+# The registry, the runs folder and the session are read inside slack_send.py: no flag can point the policy elsewhere.
+args=(--to "$to" --text-file "$tmp/text")
 [ -z "$thread_ts" ] || args+=(--thread-ts "$thread_ts")
 [ -z "$dry" ] || args+=(--dry-run)
 rc=0
