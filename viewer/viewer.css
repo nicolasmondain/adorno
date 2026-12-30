@@ -103,6 +103,40 @@ code, pre, time, output, small, .count { font-family: var(--font-mono); font-siz
 }
 .input::placeholder { color: var(--color-muted); opacity: 1; }
 .input:disabled { opacity: 0.5; pointer-events: none; }
+/* Select: a real <select>, its menu drawn like the frame's other menus instead of the system's */
+select, select::picker(select) { appearance: base-select; }
+select {
+  --glyph: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>');
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 28px; padding: 0 8px 0 10px;
+  background: transparent; font-size: var(--text-small-size); white-space: nowrap;
+}
+select::picker-icon { content: ""; flex: none; width: 16px; height: 16px; background: var(--color-muted); mask: var(--glyph) center / contain no-repeat; transition: rotate var(--duration-fast) var(--ease-out); }
+select:open::picker-icon { rotate: 180deg; }
+select::picker(select) {
+  width: max-content; min-width: anchor-size(width); max-height: 296px; margin: 4px 0; padding: 4px; overflow-y: auto;
+  border: var(--rule) solid var(--color-hairline); border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-md);
+}
+option {
+  --glyph: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>');
+  display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 8px; border-radius: var(--radius-xs); font-size: var(--text-small-size); cursor: default;
+}
+option:is(:hover, :focus-visible) { outline: none; background: var(--color-floor-hover); }
+option::checkmark { content: ""; order: 1; flex: none; width: 14px; height: 14px; margin-left: auto; background: var(--color-attention-ink); mask: var(--glyph) center / contain no-repeat; }
+/* Slider */
+input[type="range"] { appearance: none; height: 16px; background: transparent; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--edge); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--color-ink); }
+/* Fold: a chevron instead of the browser's triangle (.worked draws its own) */
+details:not(.worked) > summary {
+  --glyph: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>');
+  display: flex; align-items: center; gap: 6px; list-style: none; cursor: pointer;
+}
+details:not(.worked) > summary::-webkit-details-marker { display: none; }
+details:not(.worked) > summary::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--color-muted); mask: var(--glyph) center / contain no-repeat; transition: rotate var(--duration-fast) var(--ease-out); }
+details[open]:not(.worked) > summary::before { rotate: 90deg; }
+@media (forced-colors: active) {
+  select::picker-icon, option::checkmark, details:not(.worked) > summary::before, input[type="range"]::-webkit-slider-runnable-track, input[type="range"]::-webkit-slider-thumb { forced-color-adjust: none; background: var(--forced-ink); }
+}
 /* Tooltip (ui.js › tooltips): ink, surface text, 12 px; on hover and on keyboard focus, Escape dismisses it */
 .tooltip {
   position: fixed; z-index: 50; max-width: 320px; padding: 5px 8px; border-radius: var(--radius-control);
@@ -840,6 +874,6 @@ button.sq:hover { border-color: var(--color-ink); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mark, .shaft, .btn, .input, .tab-strip [role=tab]::after, .worked > summary > .icon { transition: none; }
+  .mark, .shaft, .btn, .input, .tab-strip [role=tab]::after, .worked > summary > .icon, select::picker-icon, details:not(.worked) > summary::before { transition: none; }
   .status-dot.pulse { animation: none; }
 }
