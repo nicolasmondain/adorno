@@ -309,7 +309,8 @@ check "... nor an implicit scope in its fallback registry" 'jq -e "has(\"implici
 if [ "${KIT[0]##*/}" = uv ]; then YPY=("${KIT[0]}" run --quiet --with pyyaml python3); else YPY=("${KIT[0]}"); fi
 # shellcheck disable=SC2034  # TIERS_WANT is read by check's eval in the next checks
 TIERS_WANT="$("${YPY[@]}" -c 'import json, sys, yaml
-t = yaml.safe_load(open(sys.argv[1]))["targets"]
+a = yaml.safe_load(open(sys.argv[1]))
+t = a["targets"] | a["hosts"]
 print(json.dumps({k: v["models"] for k, v in t.items() if v.get("models")}))' "$ROOT/adapters/targets.yaml")"
 check "the registry carries the tier map of every tool that has one" \
   'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w and (.tiers.claude.deep | type) == \"string\"" "$ADORNO_HOME/registry.json" >/dev/null'
@@ -354,6 +355,10 @@ check "inside a run the installed hook records the tool call" '[ "$got" = 0 ] &&
 printf '%s' "$PAYLOAD" | PATH=/nonexistent /bin/sh -c "$JHOOK" 2>/dev/null; got=$?
 check "without python3 the journal hook lets the session go on (exit 0): it records, it does not guard" '[ "$got" = 0 ]'
 rm -rf "$ADORNO_HOME/runs"
+check "n8n Werk is a host, never an install target" '{ "${KIT[@]}" install "$A" --targets werk 2>&1 || true; } | grep "unknown target .werk." >/dev/null'
+check "the registry carries Werk's default effort and the declared ones" 'jq -e ".efforts.werk == \"medium\" and .declared_efforts[\"agent:core:router\"] == \"low\"" "$ADORNO_HOME/registry.json" >/dev/null'
+check "a workflow shipped as a skill opens on the Werk rule, with its own id" 'grep -q "agent-model owner/repo workflow:pr:review --host werk" "$A/.agents/skills/adorno-pr-review/SKILL.md"'
+check "... a Claude command does not" '[ -f "$A/.claude/commands/adorno-pr-review.md" ] && ! grep -q "In n8n Werk" "$A/.claude/commands/adorno-pr-review.md"'
 check "tiers become Claude models" 'grep -q "^model: opus" "$A/.claude/agents/adorno-agent-review-back.md"'
 # the public defaults: dist/claude-plugin (committed) is built without the personal layer, whose models.agents would
 # mask a lowered tier
@@ -396,11 +401,17 @@ echo "per-repo models"
 # a layer with no defaults: only the repo's own models.agents can move review:mongodb off its family tier (deep)
 ML="$TMP/models-layer"; mkdir -p "$ML"
 printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  acme/models:\n    models: {agents: {agent:review:mongodb: balanced}, workflows: {workflow:feature:build: deep}}\n' >"$ML/adorno.yaml"
+mkdir -p "$ML/src/agents/review"
+printf -- '---\ndescription: A private reviewer.\ntools: [read]\nmodel: fast\neffort: high\n---\n\nReview.\n' >"$ML/src/agents/review/secret.md"
 M="$TMP/code/acme/models"; mkrepo "$M" acme/models
 expect_exit 0 "install with a repo-level models override" -- env ADORNO_LOCAL="$ML" "${KIT[@]}" install "$M" --targets claude
 check "a repo's models.agents tier reaches the installed agent" \
   'grep -q "^model: sonnet" "$M/.claude/agents/adorno-agent-review-mongodb.md" && grep -q "^model: opus" "$M/.claude/agents/adorno-agent-review-back.md"'
 check "the repo's workflow override reaches the installed command" '[ "$(fm_model "$M/.claude/commands/adorno-feature-build.md")" = opus ]'
+check "a private agent's model and effort reach the owner's registry" \
+  'jq -e ".declared_models[\"agent:review:secret\"] == \"fast\" and .declared_efforts[\"agent:review:secret\"] == \"high\"" "$ADORNO_HOME/registry.json" >/dev/null'
+check "... never the fallback registry in the repo" \
+  'jq -e "[.declared_models, .declared_efforts] | all(.[]; has(\"agent:core:router\") and (has(\"agent:review:secret\") | not))" "$M/.claude/skills/adorno-github/repos.json" >/dev/null'
 ADORNO_LOCAL="$ML" "${KIT[@]}" uninstall "$M" --force >/dev/null
 rm -rf "$ML" "$M"
 

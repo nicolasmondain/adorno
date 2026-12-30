@@ -91,7 +91,7 @@ overlap="$(jq -nR --argjson run "$run" --argjson active "$(active_runs)" '
                   or any(inputs | fromjson? | select(type == "object");
                          .id != $run.id and .session == $s and (.ended | type == "string" and . > $run.started)))' "$index")"
 # A later prompt can switch models. Prefer the launch observation and report at most one warning.
-notice="$(jq -r -L "$ADORNO_GITHUB_DIR" --argjson run "$run" '
+notice="$(jq_lib -r --argjson run "$run" '
   include "session-tier";
   $run.session_check as $check | select($check)
   | ($check.above // first(._session_models[]? | above_tier($check.tier; $check.aliases) | select(.))) as $model

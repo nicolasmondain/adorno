@@ -46,6 +46,7 @@ command.
      without the flag, that is one run per `review` agent of `pr-areas`, on its own tier, into `reviews/<agent>.json`:
      nothing changes. All the runs in the same turn, read-only, each reviewer given its `file` (its output) as `<run folder>/<file>` (absolute, never the bare `reviews/…`) and its
      `skills`, and the Agent tool's `model` set to the run's `model` (`null`: the agent's own tier, nothing passed).
+     n8n Werk (tools `spawn_agent` and `run_script`): `review-panel … --host werk`, then the run's `model` and `effort` on each call and resume.
      On Codex and Gemini (no `model` per delegation) the panel reduces to one run per reviewer on the session's
      model: one line in the report. A run with a `runner` key (a Codex or a Claude-compatible endpoint) is not an Agent
      call: start it in the same turn, in the background, through `adorno-github/scripts/review-run <model> <agent>
