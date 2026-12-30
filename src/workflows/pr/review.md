@@ -48,6 +48,7 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    on its own tier, into `reviews/<agent>.json`, as before. All the runs in the same turn, in review mode, each with the
    workspace, `diffBase`, `untrusted` and `mine` (from `pr-workspace`), the description, the files of its area (all of them for `review:code`),
    its `skills`, its output `file` (as `<run folder>/<file>`, absolute, never the bare `reviews/…`), and the Agent tool's `model` set to the run's `model` (`null`: nothing passed).
+   n8n Werk (`spawn_agent`): `review-panel … --host werk`, then the run's `model` and `effort` on each call and resume.
    Codex and Gemini (no `model` per delegation): one run per agent on the session's model, one line in the report.
    A run with a `runner` key is not an Agent call: start it in the same turn, in the background, through
    `adorno-github/scripts/review-run <model> <agent> <run folder>/<file> <run folder>/brief-<agent slug>@<model>.md

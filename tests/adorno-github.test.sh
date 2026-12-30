@@ -1538,6 +1538,68 @@ if [ -f "$REAL" ]; then
      and ([.[] | select(.agent == "agent:review:memory")] | length) == 1 and length == 8'
   expect_exit 0 "a repo of the same vault without a folder" -- "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
   expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory")'
+  echo "review-panel --host werk and agent-model: a model and an effort per delegation"
+  printf '%s\n' '{"review": ["agent:review:code", "agent:review:api", "agent:review:tests"], "skills": [], "ponytail": "lite"}' >"$TMP/rp-werk-areas.json"
+  jq '.repos = {"acme/app": {},
+        "acme/mine": {"models": {"tiers": {"werk": {"deep": "Claude Opus 5.5"}}, "efforts": {"werk": "high"},
+                                 "agents": {"agent:review:api": "deep", "agent:review:tests": "claude-x-1", "agent:core:router": "inherit",
+                                            "agent:core:triage": {"route": "small"}},
+                                 "routes": {"small": {"base_url": "https://llm.example/v1", "model": "m"}}}}}
+      | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"}}' "$REAL" >"$TMP/rp-werk.json"
+  reg "$TMP/rp-werk.json"
+  AM="$S/agent-model"
+  expect_exit 0 "without --host" -- "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-werk-areas.json"
+  expect_jq "... no model, no effort key" 'all(.[]; .model == null and (keys_unsorted == ["agent", "model", "file", "skills", "ponytail"]))'
+  expect_exit 0 "--host werk" -- "$RP" acme/app --workflow workflow:pr:ship --host werk <"$TMP/rp-werk-areas.json"
+  expect_jq "... each reviewer on its own tier, effort medium, today's files" \
+    'map([.model, .effort, .file]) == [["Claude Opus 5.6", "medium", "reviews/review-code.json"],
+       ["Claude Sonnet 5.6", "medium", "reviews/review-api.json"], ["Claude Sonnet 5.6", "medium", "reviews/review-tests.json"]]'
+  expect_exit 0 "--host werk, personal overrides" -- "$RP" acme/mine --workflow workflow:pr:ship --host werk <"$TMP/rp-werk-areas.json"
+  expect_jq "... the repo's map, tier, native id and effort" 'map([.model, .effort]) == [["Claude Opus 5.5", "high"], ["Claude Opus 5.5", "high"], ["claude-x-1", "high"]]'
+  expect_exit 0 "--host werk, an explicit panel with a runner" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel deep,deep,frontier,astra <"$TMP/rp-werk-areas.json"
+  expect_jq "... Werk's names, file tags without spaces, the runner untouched" \
+    '[.[] | select(.agent == "agent:review:code") | [.model, .effort, .file]] == [
+       ["Claude Opus 5.6", "medium", "reviews/review-code@claude-opus-5.6.json"], ["Claude Opus 5.6", "medium", "reviews/review-code@claude-opus-5.6-2.json"],
+       ["Claude Fable 5.2", "medium", "reviews/review-code@claude-fable-5.2.json"], ["astra", null, "reviews/review-code@astra.json"]]
+     and all(.[]; (.runner == null) == has("effort"))'
+  printf '%s\n' "$out" >"$TMP/rp-werk-panel.json"; mkdir -p "$TMP/rp-werk/reviews"
+  for f in review-code@claude-opus-5.6 review-code@claude-opus-5.6-2; do
+    printf '%s\n' '{"agent": "agent:review:code", "verdict": "pass", "findings": [{"severity": "minor", "title": "t", "file": "a", "line": 1}]}' >"$TMP/rp-werk/reviews/$f.json"
+  done
+  expect_exit 0 "review-merge on these runs" -- "$S/review-merge" --expect "$TMP/rp-werk-panel.json" "$TMP/rp-werk/reviews"
+  expect_jq "... raised_by: the model's name, the second run by its tag" \
+    '.findings[0].raised_by == ["agent:review:code@Claude Opus 5.6", "agent:review:code@claude-opus-5.6-2"]'
+  expect_exit 2 "--host without a value" -- "$RP" acme/app --workflow workflow:pr:ship --host <"$TMP/rp-werk-areas.json"
+  for want in "core:router|fast|Claude Haiku 5.5|low" "review:tests|balanced|Claude Sonnet 5.6|medium" \
+              "review:code|deep|Claude Opus 5.6|medium" "core:planner|frontier|Claude Fable 5.2|medium"; do
+    expect_exit 0 "agent-model agent:${want%%|*}" -- "$AM" acme/app "agent:${want%%|*}" --host werk
+    expect_jq "... $want" "[.agent, .tier, .model, .effort] == (\"agent:$want\" | split(\"|\"))"
+  done
+  expect_exit 0 "agent-model on a workflow" -- "$AM" acme/app workflow:pr:review --host werk
+  expect_jq "... the thread's model" '.model == "Claude Sonnet 5.6"'
+  expect_exit 0 "agent-model, a middle round" -- "$AM" acme/app agent:fix:patch --host werk --round 2 --cap 3
+  expect_jq "... same tier, effort high" '[.tier, .effort] == ["deep", "high"]'
+  expect_exit 0 "agent-model, the last round" -- "$AM" acme/app agent:fix:patch --host werk --round 3 --cap 3
+  expect_jq "... one tier up" '[.tier, .model, .effort] == ["frontier", "Claude Fable 5.2", "medium"]'
+  expect_exit 0 "agent-model, a native model id" -- "$AM" acme/mine agent:review:tests --host werk
+  expect_jq "... as is, without a tier" '[.tier, .model] == [null, "claude-x-1"]'
+  expect_exit 0 "agent-model, an external route" -- "$AM" acme/mine agent:core:triage --host werk --round 2 --cap 2
+  expect_jq "... its host tier, no climb" '[.tier, .model] == ["fast", "Claude Haiku 5.5"]'
+  expect_exit 0 "agent-model, inherit" -- "$AM" acme/mine agent:core:router --host werk
+  expect_jq "... no model" '.tier == "inherit" and .model == null'
+  [ ! -s "$TMP/err" ] && ok "... and nothing on stderr" || ko "... and nothing on stderr" "$(cat "$TMP/err")"
+  expect_exit 2 "agent-model, an unknown agent" -- "$AM" acme/app agent:review:ghost --host werk
+  expect_exit 2 "agent-model without --host" -- "$AM" acme/app agent:review:code
+  expect_exit 2 "agent-model, a round past the cap" -- "$AM" acme/app agent:fix:patch --host werk --round 3 --cap 2
+  jq 'del(.tiers.werk)' "$TMP/rp-werk.json" >"$TMP/rp-werk-stale.json"; reg "$TMP/rp-werk-stale.json"
+  for panel in off deep; do
+    expect_exit 0 "no werk map, --panel $panel: never a failure" -- "$RP" acme/app --workflow workflow:pr:ship --host werk --panel "$panel" <"$TMP/rp-werk-areas.json"
+    expect_jq "... model null" 'all(.[]; .model == null) and length == 3'
+    [ "$(grep -c "no werk model for" "$TMP/err")" = 1 ] && ok "... one line on stderr" || ko "... one line on stderr" "$(cat "$TMP/err")"
+  done
+  expect_exit 0 "agent-model, no werk map" -- "$AM" acme/app agent:review:code --host werk
+  expect_jq "... model null" '.model == null and .tier == "deep"'
+  grep -q "no werk model for agent:review:code" "$TMP/err" && ok "... said on stderr" || ko "... said on stderr" "$(cat "$TMP/err")"
   reg "$ROOT/tests/fixtures/repos.json"
 else
   ko "pr-areas tests need dist/ — run bin/kit build first"

@@ -508,6 +508,12 @@
     },
     "gemini": {
       "inherit": "inherit"
+    },
+    "werk": {
+      "fast": "Claude Haiku 5.5",
+      "balanced": "Claude Sonnet 5.6",
+      "deep": "Claude Opus 5.6",
+      "frontier": "Claude Fable 5.2"
     }
   },
   "declared_models": {
@@ -567,5 +573,13 @@
     "workflow:slack:mentions": "balanced",
     "workflow:slack:watch": "balanced",
     "workflow:spec:new": "balanced"
+  },
+  "efforts": {
+    "werk": "medium"
+  },
+  "declared_efforts": {
+    "agent:core:router": "low",
+    "agent:core:triage": "low",
+    "workflow:pr:status": "low"
   }
 }

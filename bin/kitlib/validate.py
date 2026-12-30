@@ -476,6 +476,9 @@ def validate_models(m, where: str, agent_ids: set, delegable: set) -> list[str]:
         for tier in (tiers or {}):
             if tier not in TIERS:
                 errors.append(f"{where}.tiers.{target}.{tier}: tiers are {', '.join(TIERS)}")
+    for host, effort in (m.get("efforts") or {}).items():
+        if effort not in EFFORTS:
+            errors.append(f"{where}.efforts.{host}: effort '{effort}' must be one of {list(EFFORTS)}")
     routes = m.get("routes") or {}
     for name, r in routes.items():
         if not isinstance(r, dict) or not r.get("base_url") or not r.get("model"):
