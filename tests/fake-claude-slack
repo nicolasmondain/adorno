@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Stand-in for `claude -p` in the adorno-slack tests: no network, no connector, no model.
+# It logs every call to FAKE_SLACK_LOG (one JSON object per line: args, the four session variables, cwd) and writes
+# the stream-json lines of one read on stdout: the tool_use of the tool named in --allowedTools, its tool_result, and
+# the final result line. The connector's answer text is FAKE_SLACK_DIR/<n>.txt, n being the call's number since the
+# log was last cleared.
+# FAKE_SLACK_MODE: ok (default), no-call (the model calls nothing), no-result (a call, no result), other-input (the
+# call asks another channel: FAKE_SLACK_OTHER_CHANNEL), tool-error (is_error, the file's text), oversized (the
+# result replaced by the path FAKE_SLACK_OVERSIZED_PATH), sleep (never answers). FAKE_SLACK_COST: total_cost_usd.
+set -euo pipefail
+
+cost="${FAKE_SLACK_COST:-0.0117}"
+mode="${FAKE_SLACK_MODE:-ok}"
+n=1
+if [ -n "${FAKE_SLACK_LOG:-}" ]; then
+  jq -cn --argjson args "$(jq -cn '$ARGS.positional' --args -- "$@")" --arg cwd "$PWD" \
+    '{args: $args, cwd: $cwd,
+      env: (env | {CLAUDECODE, CLAUDE_CODE_SESSION_ID, ELECTRON_RUN_AS_NODE, NODE_OPTIONS})}' >>"$FAKE_SLACK_LOG"
+  n="$(grep -c '' "$FAKE_SLACK_LOG")"
+fi
+[ "$mode" != sleep ] || { sleep 60; exit 0; }
+if [ "$mode" = no-call ]; then
+  jq -cn --argjson cost "$cost" \
+    '{type: "result", subtype: "success", is_error: false, result: "I could not call the tool.",
+      total_cost_usd: $cost, session_id: "fake-session"}'
+  exit 0
+fi
+
+tool=""; prompt=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --allowedTools) tool="$2"; shift ;;
+    -p) prompt="$2"; shift ;;
+  esac
+  shift
+done
+input="$(printf '%s' "$prompt" | sed -n 's/.*call it exactly once with \(.*\), then answer.*/\1/p')"
+[ -n "$input" ] && jq -e 'type == "object"' >/dev/null <<<"$input" || { echo "fake-claude-slack: no input in the prompt" >&2; exit 2; }
+[ "$mode" != other-input ] || input="$(jq -c --arg c "${FAKE_SLACK_OTHER_CHANNEL:-C0OTHER}" '.channel_id = $c' <<<"$input")"
+answer="$(cat "${FAKE_SLACK_DIR:-/nonexistent}/$n.txt")"
+
+jq -cn --arg tool "$tool" --argjson input "$input" \
+  '{type: "assistant", message: {content: [{type: "tool_use", id: "toolu_fake_1", name: $tool, input: $input}]}}'
+if [ "$mode" != no-result ]; then
+  case "$mode" in
+    tool-error)
+      jq -cn --arg text "$answer" \
+        '{type: "user", message: {content: [{type: "tool_result", tool_use_id: "toolu_fake_1", is_error: true, content: $text}]}}' ;;
+    oversized)
+      jq -cn --arg p "${FAKE_SLACK_OVERSIZED_PATH:?}" \
+        '{type: "user", message: {content: [{type: "tool_result", tool_use_id: "toolu_fake_1",
+          content: "<persisted-output>\nOutput has been saved to: \($p)\n"}]}}' ;;
+    *)
+      jq -cn --arg text "$answer" \
+        '{type: "user", message: {content: [{type: "tool_result", tool_use_id: "toolu_fake_1",
+          content: [{type: "text", text: $text}]}]}}' ;;
+  esac
+fi
+jq -cn --argjson cost "$cost" \
+  '{type: "result", subtype: "success", is_error: false, result: "OK", total_cost_usd: $cost, session_id: "fake-session"}'
