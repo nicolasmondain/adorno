@@ -9,7 +9,8 @@
 # FAKE_SLACK_SENT (one JSON object per call), and FAKE_SLACK_SETTINGS receives a copy of the settings file.
 # FAKE_SLACK_MODE: ok (default), no-call (the model calls nothing), no-result (a call, no result), other-input (the
 # call asks another channel: FAKE_SLACK_OTHER_CHANNEL), altered-text (the message has " (edited)" added), extra-key
-# (the call carries a draft_id), two-calls (a second, altered call after the first), tool-error (is_error, the file's
+# (the call carries a draft_id), two-calls (a second, altered call after the first), two-calls-any (the same, the hook
+# never consulted: a claude that ignores --settings), tool-error (is_error, the file's
 # text), oversized (the result replaced by the path FAKE_SLACK_OVERSIZED_PATH), sleep (never answers).
 set -euo pipefail
 
@@ -65,7 +66,7 @@ call() {  # call ID TOOL_INPUT — one tool_use line, then its tool_result unles
   local got decision reason
   jq -cn --arg tool "$tool" --argjson input "$2" --arg id "$1" \
     '{type: "assistant", message: {content: [{type: "tool_use", id: $id, name: $tool, input: $input}]}}'
-  got="$(hook "$2")"
+  if [ "$mode" = two-calls-any ]; then got='{"decision":"allow","reason":""}'; else got="$(hook "$2")"; fi
   decision="$(jq -r '.decision' <<<"$got")"
   reason="$(jq -r '.reason' <<<"$got")"
   if [ "$decision" = deny ]; then
@@ -90,8 +91,8 @@ call() {  # call ID TOOL_INPUT — one tool_use line, then its tool_result unles
   esac
 }
 call toolu_fake_1 "$input"
-if [ "$mode" = two-calls ]; then
-  call toolu_fake_2 "$(jq -c '.message = (.message + " again")' <<<"$input")"
-fi
+case "$mode" in two-calls|two-calls-any)
+  call toolu_fake_2 "$(jq -c '.message = (.message + " again")' <<<"$input")" ;;
+esac
 jq -cn --argjson cost "$cost" \
   '{type: "result", subtype: "success", is_error: false, result: "OK", total_cost_usd: $cost, session_id: "fake-session"}'

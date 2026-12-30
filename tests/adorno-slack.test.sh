@@ -610,6 +610,9 @@ expect_exit 2 "a text file that does not exist" -- "$S/slack-send" --to C0POST -
 expect_exit 2 "an empty text file" -- "$S/slack-send" --to C0POST --text-file "$TMP/empty.txt"
 grep -q "empty" "$TMP/err" && ok "stderr says the text is empty" || ko "stderr says the text is empty" "$(cat "$TMP/err")"
 expect_exit 2 "an empty stdin" -- sh -c "\"$S/slack-send\" --to C0POST --text-file - </dev/null"
+python3 -c "open('$TMP/bad-utf8.txt','wb').write(b'no \\xff\\n')"
+expect_exit 2 "a text that is not UTF-8" -- "$S/slack-send" --to C0POST --text-file "$TMP/bad-utf8.txt"
+grep -q "UTF-8" "$TMP/err" && ok "stderr says the text is not UTF-8" || ko "stderr says the text is not UTF-8" "$(cat "$TMP/err")"
 [ ! -s "$FAKE_SLACK_LOG" ] && ok "no child started" || ko "no child started" "$(cat "$FAKE_SLACK_LOG")"
 
 echo "slack-send: the registry decides who may be written to"
@@ -809,6 +812,12 @@ expect_jq "sent once" '.sent and .channel_id == "C0POST"'
 out="$(cat "$FAKE_SLACK_SENT")"
 expect_jq "the exact message, not the altered one" '. == {channel_id: "C0POST", message: "hello\n"}'
 [ "$(grep -c '' "$FAKE_SLACK_LOG")" = 1 ] && ok "one child call" || ko "one child call" "$(cat "$FAKE_SLACK_LOG")"
+rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
+expect_exit 1 "a hook that does not hold: two calls went through" -- env FAKE_SLACK_DIR="$TMP/send" \
+  FAKE_SLACK_MODE=two-calls-any "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+[ -z "$out" ] && ok "nothing on stdout" || ko "nothing on stdout" "$out"
+grep -q "hook denied none" "$TMP/err" && ok "stderr says the hook did not hold" || ko "stderr says the hook did not hold" "$(cat "$TMP/err")"
+[ "$(grep -c '' "$FAKE_SLACK_SENT")" = 2 ] && ok "the two calls the fake made" || ko "the two calls the fake made" "$(cat "$FAKE_SLACK_SENT")"
 
 echo "slack-send: the three outcomes"
 rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
@@ -840,6 +849,12 @@ expect_exit 6 "a child that never answers" -- env FAKE_SLACK_DIR="$TMP/send" ADO
 grep -q "may have gone out, check before sending again" "$TMP/err" && ok "stderr says it may have gone out" \
   || ko "stderr says it may have gone out" "$(cat "$TMP/err")"
 [ "$(grep -c '' "$FAKE_SLACK_LOG")" = 1 ] && ok "one child call, no retry" || ko "one child call, no retry" "$(cat "$FAKE_SLACK_LOG")"
+mkdir -p "$TMP/send-nolink"
+printf '{"ok": true}\n' >"$TMP/send-nolink/1.txt"
+rm -f "$FAKE_SLACK_LOG" "$FAKE_SLACK_SENT"
+expect_exit 0 "a send the connector confirms without a link" -- env FAKE_SLACK_DIR="$TMP/send-nolink" \
+  "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
+expect_jq "sent, with no link read" '.sent and .channel_id == "C0POST" and .message_link == null'
 expect_exit 3 "claude absent" -- env PATH="$TMP/noclaude:/usr/bin:/bin" "$S/slack-send" --to C0POST --text-file "$TMP/text.txt"
 grep -q "claude" "$TMP/err" && ok "stderr says claude is missing" || ko "stderr says claude is missing" "$(cat "$TMP/err")"
 

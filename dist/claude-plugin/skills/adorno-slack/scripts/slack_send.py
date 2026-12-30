@@ -103,6 +103,8 @@ def write_settings(folder, tool):
     return path
 
 
+# shortcut: the send's answer shape is unverified (no real message was sent in this build): message_link, else
+# permalink, else null. Read a real answer before widening this.
 def link_of(text):
     """The message link the connector's answer carries (message_link, else permalink), else None."""
     try:
@@ -138,6 +140,8 @@ def outcome(to, calls, results, said):
 
 def send(to, text, thread_ts):
     """One child, one call: the hook it is given allows the message asked for once and denies anything else."""
+    # shortcut: no claude --version check: the --settings PreToolUse hook is assumed (present in 2.1.358). Add a
+    # version guard here when a CLI that ignores --settings is met in the wild.
     claude = shutil.which("claude")
     if not claude:
         return fail("claude (Claude Code) is not installed: this command sends Slack through its connector",
