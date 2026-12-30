@@ -11,7 +11,8 @@
 # reviews/<slug>.json for a single run (slug: the id without `agent:`, `:` → `-`), else reviews/<slug>@<model>.json,
 # then -2, -3… for a model met again. `skills` and `ponytail` are pr-areas' own. pr-areas' JSON: --areas FILE, else
 # stdin (a run's guard reads a file argument, never a `<` redirect).
-# A repo with memory gets one more run, last: agent:review:memory, the only reviewer that reads the owner's notes.
+# A repo with memory gets one more run, last: agent:review:memory, the only reviewer that reads the owner's notes;
+# in a forced run only when the forced model's provider is in the repo's models.memory_providers (the provider rule).
 . "$(dirname "$0")/_lib.sh"
 
 usage="usage: review-panel owner/repo --workflow ID [--panel ENTRY,ENTRY…|off] [--areas FILE] (or < pr-areas.json)"
@@ -69,8 +70,14 @@ for t in $entries; do
 done
 [ -z "$dropped" ] || echo "review-panel: models.external is false for $REPO: runners dropped: $dropped" >&2
 
+# A forced run reads the repo's memory only on a provider models.memory_providers allows: no memory reviewer
+# otherwise, and run-end says the run left it out.
 memory=false
 if has_memory "$conf"; then memory=true; fi
+if [ -n "${ADORNO_FORCE_MODEL:-}" ]; then
+  model_provider "$ADORNO_FORCE_MODEL" "$conf"
+  [ "$MP_ALLOWED" = true ] || memory=false
+fi
 jq --argjson conf "$conf" --argjson models "$models" --argjson memory "$memory" '
   ($conf.review.agents // $conf.areas.always.review // []) as $multi
   # each panel entry: its model and its file tag, the model again with -2, -3… when the panel names it twice

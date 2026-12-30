@@ -549,6 +549,39 @@ expect_jq "no forced model recorded" 'has("forced_model") | not'
 expect_exit 0 "... closes as before" -- "$S/run-end" "$(jq -r .id <<<"$out")"
 expect_jq "no model line either" '.model_notice == null'
 
+echo "runs: a forced run says when memory was left out"
+mkdir -p "$TMP/fm-vault/repos/app"
+jq --arg v "$TMP/fm-vault" '.defaults = {owner: {memory: $v}, models: {memory_providers: ["openai"]}}
+   | .repos["acme/app"] = {}' "$ROOT/tests/fixtures/repos.json" >"$TMP/fm-left.json"; reg "$TMP/fm-left.json"
+forced_memory_run() {
+  env CLAUDE_CODE_SESSION_ID=sess-tier ADORNO_FORCE_MODEL="$1" "$S/run-begin" --mode report --level L0 \
+    --workflow workflow:feature:build --repo acme/app
+}
+expect_exit 0 "a forced run on a repo with memory, its provider not in the list" -- forced_memory_run deepseek
+fm_status="$TMP/fm/status.md"; mkdir -p "$TMP/fm"; printf '# Status\n' >"$fm_status"
+expect_exit 0 "close it" -- "$S/run-end" "$(jq -r .id <<<"$out")" --status "$fm_status"
+expect_jq "... the report names the model and says memory was left out, the provider rule's reason as is" \
+  '.model_notice == "Model: forced deepseek" and .memory_notice == "Memory: left out, provider anthropic is not in models.memory_providers"'
+grep -Fxq "Memory: left out, provider anthropic is not in models.memory_providers" "$fm_status" \
+  && tail -1 "$fm_status" | grep -q '^Cost: ' \
+  && ok "... one memory line in status.md, before the cost" || ko "... memory line in status.md" "$(cat "$fm_status")"
+jq '.defaults.models.memory_providers = ["anthropic"]' "$TMP/fm-left.json" >"$TMP/fm-kept.json"; reg "$TMP/fm-kept.json"
+expect_exit 0 "a forced run whose provider is in the list" -- forced_memory_run deepseek
+fm_status="$TMP/fm-kept/status.md"; mkdir -p "$TMP/fm-kept"; printf '# Status\n' >"$fm_status"
+expect_exit 0 "close it" -- "$S/run-end" "$(jq -r .id <<<"$out")" --status "$fm_status"
+expect_jq "... no memory notice" 'has("memory_notice") | not'
+grep -q '^Memory:' "$fm_status" && ko "... nothing in status.md" "$(cat "$fm_status")" || ok "... nothing in status.md"
+jq '.defaults.models.runners = {gw: {cli: "claude", model: "m", base_url: "https://gw.example/api"}}' \
+  "$TMP/fm-kept.json" >"$TMP/fm-unknown.json"; reg "$TMP/fm-unknown.json"
+expect_exit 0 "a forced gateway runner with no provider:" -- forced_memory_run gw
+expect_exit 0 "close it" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "... the provider is unknown" '.memory_notice == "Memory: left out, the provider of gw is unknown"'
+expect_exit 0 "a run without a forced model on the same repo" -- \
+  env CLAUDE_CODE_SESSION_ID=sess-tier "$S/run-begin" --mode report --level L0 --workflow workflow:feature:build --repo acme/app
+expect_exit 0 "... closes" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "... no memory notice outside a forced run" 'has("memory_notice") | not'
+reg "$ROOT/tests/fixtures/repos.json"
+
 # The overlap tests compare dates: pin them, never read the wall clock.
 pin_started() { jq --arg t "$2" '.started = $t' "$KH/runs/active/$1.json" >"$TMP/pin.json" && mv "$TMP/pin.json" "$KH/runs/active/$1.json"; }  # pin_started ID ISO
 pin_ended() { jq -c --arg id "$1" --arg t "$2" 'if .id == $id then .ended = $t else . end' "$KH/runs/usage.jsonl" >"$TMP/pin.jsonl" && mv "$TMP/pin.jsonl" "$KH/runs/usage.jsonl"; }  # pin_ended ID ISO: in runs/usage.jsonl
@@ -1586,6 +1619,38 @@ if [ -f "$REAL" ]; then
     env ADORNO_FORCE_MODEL=deepseek "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
   expect_jq "... no panel, the tiers of the panel gone too" 'length == 3 and all(.[]; .model == null)'
   [ "$(grep -c . "$TMP/err")" = 1 ] && ok "... one stderr line, no dropped-runner one" || ko "... one stderr line, no dropped-runner one" "$(cat "$TMP/err")"
+  echo "review-panel: a forced run keeps the memory reviewer only for an allowed provider"
+  reg "$TMP/rp-memory.json"
+  expect_exit 0 "forced astra (a codex runner: openai, in the list)" -- \
+    env ADORNO_FORCE_MODEL=astra "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... one memory reviewer, last, native, no panel" \
+    '.[-1] == {agent: "agent:review:memory", model: null, file: "reviews/review-memory.json", skills: .[0].skills, ponytail: .[0].ponytail}
+     and ([.[] | select(.agent == "agent:review:memory")] | length) == 1 and length == 4 and all(.[]; .model == null)'
+  expect_exit 0 "forced deep (a tier: anthropic)" -- \
+    env ADORNO_FORCE_MODEL=deep "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... the memory reviewer last" '.[-1].agent == "agent:review:memory" and length == 4'
+  expect_exit 0 "forced deepseek, a gateway with no provider:" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no memory reviewer, its provider is unknown" 'all(.[]; .agent != "agent:review:memory") and length == 3'
+  jq '.defaults.models.runners.deepseek.provider = "deepseek"' "$TMP/rp-memory.json" >"$TMP/rp-memory-provider.json"
+  reg "$TMP/rp-memory-provider.json"
+  expect_exit 0 "forced deepseek declaring provider: deepseek" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... the memory reviewer last" '.[-1].agent == "agent:review:memory" and length == 4'
+  jq '.defaults.models.memory_providers = []' "$TMP/rp-memory-provider.json" >"$TMP/rp-memory-none.json"
+  reg "$TMP/rp-memory-none.json"
+  expect_exit 0 "forced deepseek, memory_providers: []" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory") and length == 3'
+  jq '.defaults.models.memory_providers = ["anthropic"]' "$TMP/rp-memory-provider.json" >"$TMP/rp-memory-one.json"
+  reg "$TMP/rp-memory-one.json"
+  expect_exit 0 "forced deepseek, a list without deepseek" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory") and length == 3'
+  expect_exit 0 "forced deep on that same list" -- \
+    env ADORNO_FORCE_MODEL=deep "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... the memory reviewer still last" '.[-1].agent == "agent:review:memory" and length == 4'
+  reg "$ROOT/tests/fixtures/repos.json"
   echo "run-model: one model for a whole session"
   RM="$S/run-model"
   mkdir -p "$TMP/rm-bin" "$TMP/rm-noclaude"
