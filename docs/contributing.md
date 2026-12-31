@@ -37,6 +37,7 @@ tests/adorno-flow.test.sh    # tests of a run's flow (adorno-flow): ascii, merma
 tests/kit-serve.test.sh      # tests of the journals' local server
 tests/journal-viewer.test.sh # tests of the viewer, in Chromium when Playwright is there (with axe-playwright-python, test only)
 tests/adorno-watch.test.sh   # tests of the watch scripts, no connector
+tests/adorno-slack.test.sh   # tests of the Slack read and send commands, no connector
 tests/adorno-llm.test.sh     # tests of the call to an external model, no network
 tests/kit.test.sh            # tests of bin/kit: validation, install, uninstall
 tests/adorno-setup.test.sh   # tests of the setup (adorno source, voice samples)

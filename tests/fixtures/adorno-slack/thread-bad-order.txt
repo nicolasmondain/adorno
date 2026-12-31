@@ -1,0 +1,13 @@
+Channel: #example-alerts (C0TEST)
+
+=== THREAD PARENT MESSAGE ===
+From: Build Bot (B01EXAMPLE)
+Time: 2026-12-30 15:37:52 CET
+Message TS: 1798641472.906389
+> *build failed* on branch main
+
+--- Reply 2 of 2 ---
+From: Ada Example <ada@example.com> (U02EXAMPLE)
+Time: 2026-12-30 15:39:10 CET
+Message TS: 1798642000.100000
+> rerunning it
