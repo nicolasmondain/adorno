@@ -26,7 +26,8 @@
 # (report, L0, no repo, no cost cap). While it is open, the guard hook lets Slack and Notion tools read only, and send
 # or draft only to your own DM (slack.user_id) or the Slack user ids given with --dm (user ids only: a channel, a D…
 # conversation id or a bot id is refused; every id must be in the registry's slack.dm_allow, the owner's allowed
-# recipients).
+# recipients). A second --watch --dm in a session that already has an open watch run is refused (exit 4): end the
+# first watch run.
 . "$(dirname "$0")/_lib.sh"
 
 workflow="" mode="" level="" deny="" dry=false ttl="" dir="" watch=false max_usd="" model_arg="" dm="" dm_set=false; repos=()
@@ -64,6 +65,22 @@ if $dm_set; then
       *" $id "*) ;;
       *) die "--dm: $id is not in slack.dm_allow of the registry (the owner's allowed recipients)" "$E_USAGE" ;;
     esac
+  done
+fi
+# The session and the active-runs folder are read once: the refusal below and the grant write use the same pair.
+session="$(session_id)"
+runs="$(runs_dir)"
+if $watch && $dm_set; then
+  now="$(date +%s)"
+  for f in "$runs"/*.json; do
+    [ -e "$f" ] || continue
+    if jq -e --argjson now "$now" --arg s "$session" \
+      'type == "object" and .watch == true and (.expires | type) == "number" and .expires > $now and (.session // "") == $s' \
+      "$f" >/dev/null 2>&1; then
+      open_id="$(jq -r '.id // empty' "$f" 2>/dev/null)" || open_id=""
+      [ -n "$open_id" ] || open_id="$(basename "$f" .json)"
+      die "this session already has an open watch run ($open_id): end it with run-end $open_id before opening another --watch --dm (end the first watch run)" "$E_POLICY"
+    fi
   done
 fi
 case "$mode" in report|draft|pending|comment|auto) ;; *) die "--mode report, draft, pending, comment or auto" "$E_USAGE" ;; esac
@@ -128,7 +145,6 @@ id="$(date -u +%Y%m%dT%H%M%S)-$$-$RANDOM"
 slug="$(printf '%s' "$workflow" | sed 's/^workflow://; s/:/-/g')"
 
 # The command's model can change on the next prompt. Capture the main session now, before any agents run.
-session="$(session_id)"
 session_check() {
   local file main="" models=null
   [[ "$session" =~ ^[A-Za-z0-9_-]+$ ]] || return 0
@@ -170,7 +186,7 @@ journal="$(kit_home)/runs/$slug-$id"
 # the run's own folder is its journal's, private; with --dir, the writer makes the journal folder (private too) on
 # its first event, so a run that records nothing leaves no empty folder behind
 if [ -z "$dir" ]; then dir="$journal"; (umask 077; mkdir -p "$dir"); fi
-mkdir -p "$dir" "$(runs_dir)"
+mkdir -p "$dir" "$runs"
 case "$ttl" in *m) secs=$(( ${ttl%m} * 60 )) ;; *h) secs=$(( ${ttl%h} * 3600 )) ;; esac
 jq -n --arg id "$id" --arg w "$workflow" --arg m "$mode" --arg l "$level" --arg d "$deny" --argjson dry "$dry" \
   --arg dir "$dir" --arg journal "$journal" --arg session "$session" --argjson check "${check:-null}" --argjson exp "$(( $(date +%s) + secs ))" \
@@ -183,8 +199,8 @@ jq -n --arg id "$id" --arg w "$workflow" --arg m "$mode" --arg l "$level" --arg 
   + (if $check then {session_check: $check} else {} end)
   + (if $forced == "" then {} else {forced_model: $forced} end)
   + (if $model == "" then {} else {model: $model} end)' \
-  ${repos[@]+"${repos[@]}"} >"$(runs_dir)/.$id.tmp"
-mv "$(runs_dir)/.$id.tmp" "$(runs_dir)/$id.json"
-jq 'del(.session_check) + {expires_at: (.expires | todate)}' "$(runs_dir)/$id.json"
-journal_event run.begin "$(jq '{workflow, mode, level, repos, dir, deny, dry_run} + (if .forced_model then {forced_model} else {} end) + (if .model then {model} else {} end)' "$(runs_dir)/$id.json")" --run "$id"
+  ${repos[@]+"${repos[@]}"} >"$runs/.$id.tmp"
+mv "$runs/.$id.tmp" "$runs/$id.json"
+jq 'del(.session_check) + {expires_at: (.expires | todate)}' "$runs/$id.json"
+journal_event run.begin "$(jq '{workflow, mode, level, repos, dir, deny, dry_run} + (if .forced_model then {forced_model} else {} end) + (if .model then {model} else {} end)' "$runs/$id.json")" --run "$id"
 ! journal_on || python3 "$JOURNAL_PY" prune || true  # old journals go as new ones come

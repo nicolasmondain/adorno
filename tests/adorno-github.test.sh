@@ -3917,12 +3917,6 @@ endrun() {  # endrun WANT SESSION COMMAND [MODE] — the decision for a shell co
     '{tool_name: "Bash", tool_input: {command: $c}, session_id: $s, permission_mode: $m}')")"
   if [ "$got" = "$1" ]; then ok "end: $1 · $3${4:+ ($4)}"; else ko "end: $1 · $3" "got $got"; fi
 }
-begin() {  # begin WANT SESSION COMMAND [MODE] — the decision for a shell command that may open a watch run
-  local got
-  got="$(hook "$(jq -n --arg c "$3" --arg s "$2" --arg m "${4:-default}" \
-    '{tool_name: "Bash", tool_input: {command: $c}, session_id: $s, permission_mode: $m}')")"
-  if [ "$got" = "$1" ]; then ok "begin: $1 · $3${4:+ ($4)}"; else ko "begin: $1 · $3" "got $got"; fi
-}
 SEND=mcp__claude_ai_Slack__slack_send_message DRAFT=mcp__claude_ai_Slack__slack_send_message_draft
 expect_exit 2 "a watch run names no repo" -- "$S/run-begin" --workflow workflow:slack:watch --watch --repo acme/docs
 expect_exit 2 "a watch run has no level of its own" -- "$S/run-begin" --workflow workflow:slack:watch --watch --level L3
@@ -3969,6 +3963,11 @@ endrun ask sess-w "$S/run-end 20260101T000000-1-1; $S/run-end \"\$ID\""
 endrun ask sess-w "$S/run-end \"${WATCH:0:4}\"${WATCH:4} 20260101T000000-1-1"
 endrun ask sess-w "$S/run-e\"\"nd 20260101T000000-1-1"
 endrun ask sess-w "$S/run-e\\nd 20260101T000000-1-1"
+NL='
+'
+endrun ask sess-w "run-\\${NL}end $WATCH"
+endrun ask sess-other "run-\\${NL}end $WATCH"
+endrun ask sess-w "run-end \\${NL}$WATCH"
 endrun deny sess-w "cd ~/.adorno/runs && rm -f active/*"  # the state rule already refuses it
 endrun pass sess-w "printf x > ~/.adorno/runs/slack-mentions-1-2/report.md"
 endrun pass sess-w "rm -rf .agent-run/old"
@@ -4084,10 +4083,10 @@ OTHER="$(jq -r .id <<<"$out")"
 mcp deny sess-dm2 "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
 mcp pass sess-dm2 "$SEND" '{"channel_id": "U0SELF", "message": "report"}'
 # an expired dm grant grants nothing; a plain watch run of the session keeps only the owner's DM
-expect_exit 0 "a plain watch run beside a --dm one" -- env CLAUDE_CODE_SESSION_ID=sess-dm3 "$S/run-begin" --workflow workflow:slack:watch --watch
-PLAIN3="$(jq -r .id <<<"$out")"
 expect_exit 0 "... the --dm one" -- env CLAUDE_CODE_SESSION_ID=sess-dm3 "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
 DM3="$(jq -r .id <<<"$out")"
+expect_exit 0 "a plain watch run beside a --dm one" -- env CLAUDE_CODE_SESSION_ID=sess-dm3 "$S/run-begin" --workflow workflow:slack:watch --watch
+PLAIN3="$(jq -r .id <<<"$out")"
 jq '.expires = 1' "$KH/runs/active/$DM3.json" >"$TMP/expired-dm.json" && cp "$TMP/expired-dm.json" "$KH/runs/active/$DM3.json"
 mcp deny sess-dm3 "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
 mcp pass sess-dm3 "$SEND" '{"channel_id": "U0SELF", "message": "report"}'
@@ -4123,14 +4122,17 @@ for bad in '{"U0PEER": true}' '"U0PEER"'; do
   mcp pass sess-dm-mal "$SEND" '{"channel_id": "U0SELF", "message": "report"}'
 done
 rm -f "$KH/runs/active/zz-dm-malformed.json"
-# two open --dm grants of one session: the union of their recipients
+# two open --dm grants of one session: the union of their recipients (the second grant is built by hand:
+# run-begin refuses a second --watch --dm in the session)
 expect_exit 0 "a --dm watch run (first)" -- env CLAUDE_CODE_SESSION_ID=sess-dm-union "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
 U1="$(jq -r .id <<<"$out")"
-expect_exit 0 "a --dm watch run (second)" -- env CLAUDE_CODE_SESSION_ID=sess-dm-union "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER2
-U2="$(jq -r .id <<<"$out")"
+jq -n --argjson exp "$(( $(date +%s) + 3600 ))" '{id: "20260101T000003-9-9", session: "sess-dm-union",
+   workflow: "workflow:slack:watch", mode: "report", level: "L0", repos: [], deny: [], dry_run: true, watch: true,
+   expires: $exp, dm: ["U0PEER2"]}' >"$KH/runs/active/zz-dm-union.json"
 mcp pass sess-dm-union "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
 mcp pass sess-dm-union "$SEND" '{"channel_id": "U0PEER2", "message": "hi"}'
 mcp deny sess-dm-union "$SEND" '{"channel_id": "U0456", "message": "hi"}'
+rm -f "$KH/runs/active/zz-dm-union.json"
 # an Enterprise Grid user id (W…) is a Slack user id too
 expect_exit 0 "a --dm watch run with a W… user id" -- env CLAUDE_CODE_SESSION_ID=sess-dm-grid "$S/run-begin" --workflow workflow:slack:watch --watch --dm W0GRID
 GRID="$(jq -r .id <<<"$out")"
@@ -4149,64 +4151,48 @@ mcp deny sess-dm-nouser "$SEND" '{"channel_id": "U0SELF", "message": "hi"}'
 mcp deny sess-dm-nouser "$SEND" '{"channel_id": "U0PEER", "message": "x", "draft_id": "Dr0123"}'
 "$S/run-end" "$NOUSERDM" >/dev/null
 reg "$TMP/reg-slack.json"
-# a watching session cannot open another watch run (it would widen the recipients): ask, denied where nobody answers
-begin ask sess-dm "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER"
-begin deny sess-dm "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER" bypassPermissions
-begin ask sess-dm "$S/run-begin --workflow workflow:slack:watch --watch"
-begin deny sess-dm "$S/run-begin --workflow workflow:slack:watch --watch" bypassPermissions
-begin ask sess-dm "$S/run-begin --workflow workflow:slack:watch --dm U0PEER"
-begin ask sess-dm "$S/run-begin --workflow workflow:slack:watch --wa\"\"tch"
-# a shell wrapper, a combined -c flag, nesting, eval, env, xargs, a substitution, a heredoc or a backslash-newline
-# does not hide the second watch run
-NL='
-'
-OPEN_CASES=(
-  "bash -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
-  "sh -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
-  "zsh -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
-  "bash -lc '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
-  "bash -c \"sh -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'\""
-  "eval '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
-  "env X=1 $S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER"
-  "xargs -I{} $S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER"
-  "echo \"\$($S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER)\""
-  "bash <<'EOF'
-$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER
-EOF"
-  "$S/run-begin --workflow workflow:slack:watch \\${NL}  --watch --dm U0PEER"
-  "$S/run-begin --workflow workflow:slack:watch --wa\\${NL}tch --dm U0PEER"
-  "$S/run-begin --workflow workflow:slack:watch --d\\${NL}m U0PEER"
-)
-for c in "${OPEN_CASES[@]}"; do
-  begin ask sess-dm "$c"
-  begin deny sess-dm "$c" bypassPermissions
-done
-# an unreadable command that mentions the words still refuses
-begin ask sess-dm 'run-begin --watch "unclosed'
-begin deny sess-dm 'run-begin --watch "unclosed' bypassPermissions
-# words that only mention run-begin --watch/--dm are text, not an invocation
-begin pass sess-dm "grep -n -- --watch $S/run-begin"
-begin pass sess-dm "echo run-begin --watch --dm U0PEER"
-begin pass sess-dm "git commit -m 'run-begin --watch --dm U0PEER'"
-# a session that is not watching opens its first watch run, even wrapped, unattended
-begin pass sess-dm-open "bash -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
-begin pass sess-dm-open "bash -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'" bypassPermissions
-begin pass sess-dm "$S/run-begin --workflow workflow:pr:ship --mode auto --level L3 --repo acme/docs"
-begin pass sess-dm-open "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER"
-begin pass sess-dm-open "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER" bypassPermissions
-for mode in default bypassPermissions; do
-  got="$(printf '%s' "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"run-begin --workflow workflow:slack:watch --watch --dm U0PEER\"}, \"session_id\": \"sess-dm\", \"permission_mode\": \"$mode\"}" | python3 -c '
-import sys
-sys.path.insert(0, sys.argv[1])
-import guard_bash as g
-def boom(*a):
-    raise RuntimeError("boom")
-g.watch_runs = boom
-sys.argv = sys.argv[:1]
-g.main()' "$S" | jq -r '.hookSpecificOutput.permissionDecision')"
-  want=ask; [ "$mode" = bypassPermissions ] && want=deny
-  [ "$got" = "$want" ] && ok "the watch-open check fails: run-begin $want ($mode)" || ko "the watch-open check fails: run-begin $want ($mode)" "got $got"
-done
+# run-begin refuses a second --watch --dm in a session that already has an open watch run
+runs_count() { ls "$KH/runs/active" 2>/dev/null | wc -l | tr -d ' '; }
+before="$(runs_count)"
+expect_exit 4 "a second --watch --dm is refused (the first has --dm)" -- env CLAUDE_CODE_SESSION_ID=sess-dm \
+  "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER2
+[ "$(runs_count)" = "$before" ] && ok "the refused run leaves no grant" || ko "the refused run leaves no grant" "$before -> $(runs_count)"
+before="$(runs_count)"
+expect_exit 4 "a second --watch --dm is refused (the first has no --dm)" -- env CLAUDE_CODE_SESSION_ID=sess-dm-plain \
+  "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
+[ "$(runs_count)" = "$before" ] && ok "the refused run leaves no grant (plain first)" || ko "the refused run leaves no grant (plain first)" "$before -> $(runs_count)"
+# the wording does not matter: the refusal is in run-begin
+before="$(runs_count)"
+expect_exit 4 "a second --watch --dm through bash -c" -- env CLAUDE_CODE_SESSION_ID=sess-dm \
+  bash -c "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER2"
+expect_exit 4 "a second --watch --dm through a pipe to sh" -- env CLAUDE_CODE_SESSION_ID=sess-dm \
+  sh -c "echo '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER2' | sh"
+printf '#!/bin/sh\n%s --workflow workflow:slack:watch --watch --dm U0PEER2\n' "$S/run-begin" >"$TMP/again.sh"
+chmod +x "$TMP/again.sh"
+expect_exit 4 "a second --watch --dm through a script file" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$TMP/again.sh"
+[ "$(runs_count)" = "$before" ] && ok "the refused wrappers leave no grant" || ko "the refused wrappers leave no grant" "$before -> $(runs_count)"
+# a second --watch without --dm is allowed; a plain run-begin is allowed
+expect_exit 0 "a second --watch without --dm" -- env CLAUDE_CODE_SESSION_ID=sess-dm-plain \
+  "$S/run-begin" --workflow workflow:slack:watch --watch
+PLAIN2="$(jq -r .id <<<"$out")"
+"$S/run-end" "$PLAIN2" >/dev/null
+expect_exit 0 "a plain run-begin in a watching session" -- env CLAUDE_CODE_SESSION_ID=sess-dm \
+  "$S/run-begin" --workflow workflow:pr:ship --mode report --level L0 --repo acme/docs
+PLAINRUN="$(jq -r .id <<<"$out")"
+"$S/run-end" "$PLAINRUN" >/dev/null
+# another session's watch run changes nothing
+expect_exit 0 "another session's watch run does not block the first --dm" -- env CLAUDE_CODE_SESSION_ID=sess-dm-free \
+  "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
+FREE="$(jq -r .id <<<"$out")"
+"$S/run-end" "$FREE" >/dev/null
+# an expired watch run does not block a --dm one
+expect_exit 0 "an expired watch run" -- env CLAUDE_CODE_SESSION_ID=sess-dm-exp "$S/run-begin" --workflow workflow:slack:watch --watch
+EXP1="$(jq -r .id <<<"$out")"
+jq '.expires = 1' "$KH/runs/active/$EXP1.json" >"$TMP/expired-exp.json" && cp "$TMP/expired-exp.json" "$KH/runs/active/$EXP1.json"
+expect_exit 0 "... the --dm one after expiry" -- env CLAUDE_CODE_SESSION_ID=sess-dm-exp "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
+EXP2="$(jq -r .id <<<"$out")"
+"$S/run-end" "$EXP2" >/dev/null
+rm -f "$KH/runs/active/$EXP1.json"
 # usage errors: --dm is a comma-separated list of Slack user ids, only with --watch
 expect_exit 2 "--dm only with --watch" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$S/run-begin" \
   --workflow workflow:slack:watch --mode report --level L0 --repo acme/docs --dm U0PEER
@@ -4224,7 +4210,11 @@ expect_exit 2 "--dm refuses an id not in slack.dm_allow" -- env CLAUDE_CODE_SESS
 expect_exit 0 "the --dm watch run ends" -- "$S/run-end" "$DM1"
 mcp ask sess-dm "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
 mcp pass sess-dm "$SEND" '{"channel_id": "U0SELF", "message": "report"}'
-for id in "$PLAIN" "$OTHER" "$PLAIN3" "$DM3" "$W4" "$U1" "$U2" "$GRID"; do "$S/run-end" "$id" >/dev/null; done
+expect_exit 0 "after ending the watch run, --watch --dm is allowed again" -- env CLAUDE_CODE_SESSION_ID=sess-dm \
+  "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
+REOPEN="$(jq -r .id <<<"$out")"
+"$S/run-end" "$REOPEN" >/dev/null
+for id in "$PLAIN" "$OTHER" "$PLAIN3" "$DM3" "$W4" "$U1" "$GRID"; do "$S/run-end" "$id" >/dev/null; done
 reg "$ROOT/tests/fixtures/repos.json"
 
 echo "a registry older than the personal layer"
