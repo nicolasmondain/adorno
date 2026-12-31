@@ -305,6 +305,7 @@ bad "a non-model key variable" $'  ghost/repo:\n    models: {routes: {r: {base_u
 bad "a non-delegable agent on a route" $'  ghost/repo:\n    models: {routes: {r: {base_url: "https://x.example/v1", model: m}}, agents: {agent:adorno: {route: r}}}' "not .delegable."
 bad "slack trusted_authors that is not a list" $'  ghost/repo: {}\nslack:\n  user_id: U0\n  watches:\n    w: {channels: ["#x"], includes: [a], action: {trusted_authors: U1}}' "trusted_authors must be a list of non-empty strings"
 bad "slack post_channels given by name" $'  ghost/repo: {}\nslack:\n  post_channels: ["#deploys"]' "post_channels must be a list of channel ids"
+bad "slack dm_allow given by channel id" $'  ghost/repo: {}\nslack:\n  dm_allow: ["C0123WXYZ"]' "dm_allow must be a list of Slack user ids"
 bad "slack workspace over plain http" $'  ghost/repo: {}\nslack:\n  workspace: http://example.slack.com' "slack.workspace must be https://<host> without a path"
 bad "slack workspace with a path" $'  ghost/repo: {}\nslack:\n  workspace: https://example.slack.com/archives/C0123WXYZ' "slack.workspace must be https://<host> without a path"
 bad "slack workspace with a query string" $'  ghost/repo: {}\nslack:\n  workspace: https://example.slack.com?x=1' "slack.workspace must be https://<host> without a path"
@@ -314,7 +315,7 @@ bad "slack trusted_authors with an empty id" $'  ghost/repo: {}\nslack:\n  user_
 bad "notion trusted_authors that is not a list" $'  ghost/repo: {}\nnotion:\n  assigned: {trusted_authors: N1}' "trusted_authors must be a list of non-empty strings"
 bad "notion trusted_authors with an empty id" $'  ghost/repo: {}\nnotion:\n  assigned: {trusted_authors: ["N1", ""]}' "trusted_authors must be a list of non-empty strings"
 bad "notion trusted_authors with a number" $'  ghost/repo: {}\nnotion:\n  assigned: {trusted_authors: [1]}' "trusted_authors must be a list of non-empty strings"
-printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo: {}\nslack:\n  post_channels: [C0123WXYZ]\n  workspace: https://example.slack.com\n  watches:\n    w: {channels: ["#x"], includes: [a], action: {agent: agent:adorno, trusted_authors: [U1]}}\nnotion:\n  assigned: {trusted_authors: [N1, N2]}\n' >"$OKP/adorno.yaml"
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo: {}\nslack:\n  post_channels: [C0123WXYZ]\n  dm_allow: [U0PEER, W0GRID]\n  workspace: https://example.slack.com\n  watches:\n    w: {channels: ["#x"], includes: [a], action: {agent: agent:adorno, trusted_authors: [U1]}}\nnotion:\n  assigned: {trusted_authors: [N1, N2]}\n' >"$OKP/adorno.yaml"
 expect_exit 0 "trusted_authors, post_channels ids and a workspace URL are accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
 
 echo "install into a repo"

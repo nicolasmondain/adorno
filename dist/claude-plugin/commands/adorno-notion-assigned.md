@@ -30,8 +30,9 @@ notion:
 Run: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:notion:assigned --watch` opens it and prints its folder
 (`dir`); `run-end <id>` closes it at the end, failure included (the guard asks you to confirm it; where nobody
 answers, the run ends on its TTL, 24h). While it is open, the guard hook lets Notion and Slack
-read only, and sends or drafts only to `slack.user_id` (pass it as `channel_id`). Every connector call of the run, at
-any step: skill `adorno-watch` › Connector failure (no `touch`, report at the top with the replay command).
+read only, and sends or drafts only to `slack.user_id` or the Slack user ids given with `--dm` (pass it as
+`channel_id`; user ids only, never a channel). Every connector call of the run, at any step: skill `adorno-watch` ›
+Connector failure (no `touch`, report at the top with the replay command).
 
 When dispatched by `workflow:day:triage`, keep the watch run and recheck only its selected page in steps 2–3.
 Skip a stale ID. Keep all trust checks. Use `--mode report` and `notify: none` regardless of configured defaults.
