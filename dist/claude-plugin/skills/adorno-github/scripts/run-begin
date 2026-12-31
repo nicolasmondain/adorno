@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: run-begin --workflow ID --mode report|draft|pending|comment|auto --level L0..L3 --repo owner/repo [--repo …]
 #                  [--deny a,b] [--dry-run] [--dir PATH] [--ttl 2h] [--max-usd N|off] [--model NAME]
-#        run-begin --workflow ID --watch [--dir PATH] [--ttl 24h]
+#        run-begin --workflow ID --watch [--dir PATH] [--ttl 24h] [--dm U…,U…]
 # Starts a run: records what this workflow execution is granted, in ~/.adorno/runs/active/<id>.json, and creates its
 # run folder (PATH, e.g. <workspace>/.agent-run/review-<date>, else under ~/.adorno/runs/). Every write script reads
 # it (require_level): a run applies only to the repos it names (at least one); no run for a repo → L0, every write
@@ -24,10 +24,11 @@
 # the conversation does not (reply, comment, resolve, rerequest, review, submit, ci_rerun denied).
 # --watch (workflow:slack:*, workflow:notion:assigned): a run that reads Slack and Notion and writes to GitHub nowhere
 # (report, L0, no repo, no cost cap). While it is open, the guard hook lets Slack and Notion tools read only, and send
-# or draft to your own DM only (slack.user_id).
+# or draft to your own DM only (slack.user_id) and to the Slack user ids given with --dm (user ids only: a channel, a
+# D… conversation id or a bot id is refused).
 . "$(dirname "$0")/_lib.sh"
 
-workflow="" mode="" level="" deny="" dry=false ttl="" dir="" watch=false max_usd="" model_arg=""; repos=()
+workflow="" mode="" level="" deny="" dry=false ttl="" dir="" watch=false max_usd="" model_arg="" dm="" dm_set=false; repos=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --workflow) workflow="${2:-}"; shift 2 ;;
@@ -36,6 +37,8 @@ while [ $# -gt 0 ]; do
     --deny) deny="${2:-}"; shift 2 ;;
     --dry-run) dry=true; shift ;;
     --watch) watch=true; shift ;;
+    --dm) [ $# -ge 2 ] || die "--dm: comma-separated Slack user ids (U… or W…)" "$E_USAGE"
+          dm="$2" dm_set=true; shift 2 ;;
     --repo) split_repo "${2:-}"; repos+=("$REPO"); shift 2 ;;
     --ttl) ttl="${2:-}"; shift 2 ;;
     --dir) dir="${2:-}"; shift 2 ;;
@@ -50,6 +53,10 @@ if $watch; then
     || die "--watch: no --mode, --level, --deny, --repo, --max-usd or --model" "$E_USAGE"
   [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] || die "--watch: only inside a Claude Code session (CLAUDE_CODE_SESSION_ID): the guard enforces it per session" "$E_USAGE"
   mode="report" level="L0"
+fi
+if $dm_set; then
+  $watch || die "--dm: only with --watch" "$E_USAGE"
+  [[ "$dm" =~ ^[UW][A-Z0-9]+(,[UW][A-Z0-9]+)*$ ]] || die "--dm: comma-separated Slack user ids (U… or W…, no spaces)" "$E_USAGE"
 fi
 case "$mode" in report|draft|pending|comment|auto) ;; *) die "--mode report, draft, pending, comment or auto" "$E_USAGE" ;; esac
 case "$level" in
@@ -159,11 +166,12 @@ mkdir -p "$dir" "$(runs_dir)"
 case "$ttl" in *m) secs=$(( ${ttl%m} * 60 )) ;; *h) secs=$(( ${ttl%h} * 3600 )) ;; esac
 jq -n --arg id "$id" --arg w "$workflow" --arg m "$mode" --arg l "$level" --arg d "$deny" --argjson dry "$dry" \
   --arg dir "$dir" --arg journal "$journal" --arg session "$session" --argjson check "${check:-null}" --argjson exp "$(( $(date +%s) + secs ))" \
-  --argjson watch "$watch" --argjson cap "$cap" --arg forced "${ADORNO_FORCE_MODEL:-}" --arg model "$model" --args '
+  --argjson watch "$watch" --argjson cap "$cap" --arg forced "${ADORNO_FORCE_MODEL:-}" --arg model "$model" --arg dm "$dm" --args '
   {id: $id, session: $session, workflow: $w, mode: $m, level: $l, deny: ($d | split(",") | map(select(. != "")) | unique),
    dry_run: $dry, repos: $ARGS.positional, max_usd: $cap, dir: $dir, journal: $journal, started: (now | todate),
    expires: $exp}
   + (if $watch then {watch: true} else {} end)
+  + (if $watch and $dm != "" then {dm: ($dm | split(",") | unique)} else {} end)
   + (if $check then {session_check: $check} else {} end)
   + (if $forced == "" then {} else {forced_model: $forced} end)
   + (if $model == "" then {} else {model: $model} end)' \

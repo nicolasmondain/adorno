@@ -26,10 +26,11 @@ actions, no dry run). That is how a repo's own commit_skill and pr_skill push an
 other flag or shape: the decision above, unchanged.
 
 Slack and Notion connector tools (Claude Code only): while a watch run of the session is open (run-begin --watch:
-workflow:slack:*, workflow:notion:assigned), they read only, and send or draft to your own DM only (channel_id ==
-slack.user_id of the registry, no draft_id; without it, no recipient is you): anything else is denied, the workflows
-the watch launches included. Ending a watch run asks (run-end on its id; in a watching session, any run-end but an
-ordinary run's alone by its literal id), so a planted instruction to run run-end does not lift it; where nobody
+workflow:slack:*, workflow:notion:assigned), they read only, and send or draft to your own DM and to the Slack user
+ids the run was opened with (run-begin --dm; channel_id == slack.user_id of the registry or one of those user ids,
+never a channel or a D… id, no draft_id; without slack.user_id, only the listed ids): anything else is denied, the
+workflows the watch launches included. Ending a watch run asks (run-end on its id; in a watching session, any run-end
+but an ordinary run's alone by its literal id), so a planted instruction to run run-end does not lift it; where nobody
 answers, it ends on its TTL. A deliberate shell evasion (a glob for the name, deleting the run file, code that builds a
 path) is not stopped: the guard is not a sandbox. Outside one, a Slack message sent to someone else asks (denied where
 nobody answers): drafts over sends; except slack_send_message to a channel of the registry's slack.post_channels,
@@ -1064,8 +1065,10 @@ SLACK_READS = ("slack_read_", "slack_search_", "slack_list_", "slack_get_reactio
 NOTION_READS = ("notion-fetch", "notion-search", "notion-get-", "notion-query-", "notion-list-", "notion-view-",
                 "notion-connector-search", "notion-memory-search")
 MCP_MESSAGES = {
-    "watch-send": "a watch run (workflow:slack:*, workflow:notion:assigned) sends and drafts to your own DM only: "
-                  "channel_id must be your slack.user_id; a reply to someone else stays in the report",
+    "watch-send": "a watch run (workflow:slack:*, workflow:notion:assigned) sends and drafts to your own DM and to "
+                  "the Slack user ids it was opened with (run-begin --dm): channel_id must be your slack.user_id or "
+                  "one of those user ids, never a channel, and no draft_id; a message to anyone else stays in the "
+                  "report",
     "watch-write": "a watch run reads Slack and Notion, it never writes there (no post, reaction, canvas, list, "
                    "Notion edit or comment)",
     "send": "a Slack message to someone else: drafts over sends, it goes only on your explicit confirmation",
@@ -1087,9 +1090,9 @@ def mcp_tool(name):
     return None
 
 
-def watch_runs():
-    """-> {id: session} of the open watch runs (run-begin --watch), expired and unreadable files skipped."""
-    now, out = time.time(), {}
+def open_watch_runs():
+    """The open watch grants (run-begin --watch): watch true, expires in the future, unreadable files skipped."""
+    now, out = time.time(), []
     for path in glob.glob(os.path.join(os.path.expanduser("~"), ".adorno", "runs", "active", "*.json")):
         try:
             with open(path) as f:
@@ -1098,8 +1101,24 @@ def watch_runs():
             continue
         if (isinstance(run, dict) and run.get("watch") is True
                 and isinstance(run.get("expires"), (int, float)) and run["expires"] > now):
-            out[str(run.get("id") or "")] = str(run.get("session") or "")
+            out.append(run)
     return out
+
+
+def watch_runs():
+    """-> {id: session} of the open watch runs (run-begin --watch), expired and unreadable files skipped."""
+    return {str(run.get("id") or ""): str(run.get("session") or "") for run in open_watch_runs()}
+
+
+DM_ID = re.compile(r"[UW][A-Z0-9]+")  # a Slack user id: U… or W… (Enterprise Grid); never a channel, D… or bot
+
+
+def watch_dms(session):
+    """The Slack user ids the open watch runs of this session were opened with (run-begin --dm). Each entry is
+    revalidated against the user-id pattern: a hand-edited or malformed grant cannot widen the guard."""
+    return {i for run in open_watch_runs() if str(run.get("session") or "") == session
+            and isinstance(run.get("dm"), list)
+            for i in run["dm"] if isinstance(i, str) and DM_ID.fullmatch(i)}
 
 
 # The one run-end that goes through in a watching session: an ordinary run's, alone, by its literal id (the workflows a
@@ -1140,7 +1159,8 @@ def check_mcp(kind, tool, tool_input, session):
     to_self = me is not None and tool_input.get("channel_id") == me
     if session in watch_runs().values():
         if tool in SLACK_SENDS:  # draft_id: a send that would also delete a draft, possibly another channel's
-            return None if to_self and not tool_input.get("draft_id") else ("deny", "watch-send")
+            allowed = to_self or tool_input.get("channel_id") in watch_dms(session)
+            return None if allowed and not tool_input.get("draft_id") else ("deny", "watch-send")
         if tool.startswith(SLACK_READS if kind == "slack" else NOTION_READS):
             return None
         return "deny", "watch-write"

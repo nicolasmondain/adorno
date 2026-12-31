@@ -4043,6 +4043,82 @@ mcp deny sess-n "$SEND" '{"channel_id": "U0SELF", "message": "report"}'
 mcp ask sess-x "$SEND" '{"channel_id": "U0SELF", "message": "hi"}'
 "$S/run-end" "$NOUSER" >/dev/null
 
+echo "run-begin --watch --dm: a watch run writes to the owner and to the named Slack users"
+reg "$TMP/reg-slack.json"
+expect_exit 0 "a watch run with --dm" -- \
+  env CLAUDE_CODE_SESSION_ID=sess-dm "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER,U0PEER2,U0PEER
+expect_jq "the grant records the user ids, deduplicated and sorted" '.dm == ["U0PEER","U0PEER2"]'
+DM1="$(jq -r .id <<<"$out")"
+expect_exit 0 "a watch run without --dm" -- env CLAUDE_CODE_SESSION_ID=sess-dm-plain "$S/run-begin" --workflow workflow:slack:watch --watch
+expect_jq "... records no dm key" 'has("dm") | not'
+PLAIN="$(jq -r .id <<<"$out")"
+mcp pass sess-dm "$SEND" '{"channel_id": "U0PEER", "message": "report"}'
+mcp pass sess-dm "$DRAFT" '{"channel_id": "U0PEER", "message": "draft"}'
+mcp pass sess-dm mcp__claude_ai_Slack__slack_schedule_message '{"channel_id": "U0PEER2", "message": "later"}'
+mcp pass sess-dm "$SEND" '{"channel_id": "U0SELF", "message": "report"}'
+mcp deny sess-dm "$SEND" '{"channel_id": "U0456", "message": "hi"}'
+mcp deny sess-dm "$DRAFT" '{"channel_id": "U0456", "message": "draft"}'
+mcp deny sess-dm "$SEND" '{"channel_id": "C0123", "message": "hi"}'
+mcp deny sess-dm "$SEND" '{"channel_id": "G0123", "message": "hi"}'
+mcp deny sess-dm "$SEND" '{"channel_id": "D0123", "message": "hi"}'
+mcp deny sess-dm "$SEND" '{"channel_id": "B0123", "message": "hi"}'
+mcp deny sess-dm "$SEND" '{"channel_id": "U0PEER", "message": "x", "draft_id": "Dr0123"}'
+mcp deny sess-dm "$SEND" '{"channel_id": "U0SELF", "message": "x", "draft_id": "Dr0123"}'
+mcp deny sess-dm mcp__claude_ai_Slack__slack_add_reaction '{"channel_id": "U0PEER", "timestamp": "1.2", "name": "eyes"}'
+mcp deny sess-dm mcp__notion__notion-update-page '{"page_id": "p1"}'
+mcp pass sess-dm mcp__claude_ai_Slack__slack_read_thread '{"channel_id": "U0PEER", "message_ts": "1.2"}'
+mcp pass sess-dm mcp__notion__notion-fetch '{"id": "p1"}'
+printf 'not json' >"$KH/runs/active/zz-unreadable.json"
+mcp pass sess-dm "$SEND" '{"channel_id": "U0PEER", "message": "report"}'
+mcp deny sess-dm "$SEND" '{"channel_id": "U0456", "message": "hi"}'
+rm -f "$KH/runs/active/zz-unreadable.json"
+# another session gets nothing from this session's dm grant
+expect_exit 0 "a watch run in another session" -- env CLAUDE_CODE_SESSION_ID=sess-dm2 "$S/run-begin" --workflow workflow:slack:watch --watch
+OTHER="$(jq -r .id <<<"$out")"
+mcp deny sess-dm2 "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
+mcp pass sess-dm2 "$SEND" '{"channel_id": "U0SELF", "message": "report"}'
+# an expired dm grant grants nothing; a plain watch run of the session keeps only the owner's DM
+expect_exit 0 "a plain watch run beside a --dm one" -- env CLAUDE_CODE_SESSION_ID=sess-dm3 "$S/run-begin" --workflow workflow:slack:watch --watch
+PLAIN3="$(jq -r .id <<<"$out")"
+expect_exit 0 "... the --dm one" -- env CLAUDE_CODE_SESSION_ID=sess-dm3 "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
+DM3="$(jq -r .id <<<"$out")"
+jq '.expires = 1' "$KH/runs/active/$DM3.json" >"$TMP/expired-dm.json" && cp "$TMP/expired-dm.json" "$KH/runs/active/$DM3.json"
+mcp deny sess-dm3 "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
+mcp pass sess-dm3 "$SEND" '{"channel_id": "U0SELF", "message": "report"}'
+# a non-watch grant carrying dm grants nothing
+expect_exit 0 "a watch run of the session" -- env CLAUDE_CODE_SESSION_ID=sess-dm4 "$S/run-begin" --workflow workflow:slack:watch --watch
+W4="$(jq -r .id <<<"$out")"
+jq -n --argjson exp "$(( $(date +%s) + 3600 ))" '{id: "20260101T000000-9-9", session: "sess-dm4", workflow: "workflow:pr:review",
+   mode: "auto", level: "L3", repos: ["acme/docs"], deny: [], dry_run: false, expires: $exp, dm: ["U0PEER"]}' \
+  >"$KH/runs/active/zz-dm-nonwatch.json"
+mcp deny sess-dm4 "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
+rm -f "$KH/runs/active/zz-dm-nonwatch.json"
+# the guard revalidates every dm entry: only a Slack user id is kept
+jq -n --argjson exp "$(( $(date +%s) + 3600 ))" '{id: "20260101T000001-9-9", session: "sess-dm5",
+   workflow: "workflow:slack:watch", mode: "report", level: "L0", repos: [], deny: [], dry_run: true, watch: true,
+   expires: $exp, dm: ["U0PEER", "C0123", "D0123", "u0bad", "", "7", 7]}' >"$KH/runs/active/zz-dm-synthetic.json"
+mcp pass sess-dm5 "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
+mcp deny sess-dm5 "$SEND" '{"channel_id": "C0123", "message": "hi"}'
+mcp deny sess-dm5 "$SEND" '{"channel_id": "D0123", "message": "hi"}'
+mcp deny sess-dm5 "$SEND" '{"channel_id": "u0bad", "message": "hi"}'
+mcp deny sess-dm5 "$SEND" '{"channel_id": "", "message": "hi"}'
+mcp deny sess-dm5 "$SEND" '{"channel_id": "7", "message": "hi"}'
+mcp deny sess-dm5 "$SEND" '{"channel_id": 7, "message": "hi"}'
+rm -f "$KH/runs/active/zz-dm-synthetic.json"
+# usage errors: --dm is a comma-separated list of Slack user ids, only with --watch
+expect_exit 2 "--dm only with --watch" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$S/run-begin" \
+  --workflow workflow:slack:watch --mode report --level L0 --repo acme/docs --dm U0PEER
+for bad in C0123 G0123 D0123 B0123 u0peer "U0PEER, U0PEER2" "U0PEER,,U0PEER2" ""; do
+  expect_exit 2 "--dm refuses '$bad'" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$S/run-begin" \
+    --workflow workflow:slack:watch --watch --dm "$bad"
+done
+expect_exit 2 "--dm refuses a missing value" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$S/run-begin" \
+  --workflow workflow:slack:watch --watch --dm
+expect_exit 2 "--watch --dm takes no --model" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$S/run-begin" \
+  --workflow workflow:slack:watch --watch --dm U0PEER --model opus
+for id in "$DM1" "$PLAIN" "$OTHER" "$PLAIN3" "$DM3" "$W4"; do "$S/run-end" "$id" >/dev/null; done
+reg "$ROOT/tests/fixtures/repos.json"
+
 echo "a registry older than the personal layer"
 mkdir -p "$TMP/layer/src/skills/x"
 printf 'repos: {}\n' >"$TMP/layer/adorno.yaml"

@@ -1,6 +1,6 @@
 ---
 name: adorno-watch
-description: The owner's Slack and Notion watches — settings of each watch (channels, pattern, period, maximum messages, action, notification), deterministic filtering of Slack messages, and memory of what is already processed so nothing is handled twice. Reading goes through the Slack and Notion connectors (read-only); the only write is the report sent to the owner themself. Use in workflow:slack:watch, workflow:slack:mentions and workflow:notion:assigned.
+description: The owner's Slack and Notion watches — settings of each watch (channels, pattern, period, maximum messages, action, notification), deterministic filtering of Slack messages, and memory of what is already processed so nothing is handled twice. Reading goes through the Slack and Notion connectors (read-only); the only writes are the report to the owner themself and, when the run was opened with --dm, messages to the listed Slack user ids. Use in workflow:slack:watch, workflow:slack:mentions and workflow:notion:assigned.
 ---
 
 # adorno-watch
@@ -18,7 +18,8 @@ never scrape, never ask for a token.
 
 - **Read-only** on Slack and Notion: never post in a channel or a thread, never react, never edit a Notion page.
 - **One write**: the report to the owner themself, as their `notify` setting says — sent with
-  `channel_id` = `slack.user_id` (their own DM), never a channel or a `D…` id; any doubt → a draft instead:
+  `channel_id` = `slack.user_id` (their own DM), never a channel or a `D…` id; when the watch run was opened with
+  `--dm`, also to the Slack user ids it names (user ids only); any doubt → a draft instead:
   - `dm` (default) — a direct message to themself (their own Slack user, `slack.user_id`);
   - `draft` — a Slack draft in their DM to themself, not sent;
   - `none` — the report stays in the run folder and in the answer.
@@ -26,7 +27,8 @@ never scrape, never ask for a token.
 - **Enforced, not only asked**: each watch workflow opens a watch run (`adorno-github/scripts/run-begin --workflow
   <id> --watch`, `run-end <id>` at the end, failure included). While it is open, the guard hook (Claude Code) denies
   every Slack tool named `slack_*` and Notion tool named `notion-*` that writes, and every message or draft whose
-  `channel_id` is not `slack.user_id` (`slack.user_id` missing → none goes out), for the whole session: the
+  `channel_id` is neither `slack.user_id` nor a Slack user id given with `--dm` on that run (user ids only, never a
+  channel or a `D…` id; `slack.user_id` missing → only the listed ids go out), for the whole session: the
   workflows a watch launches write nothing to Notion either: each refused update (page, what it would set) is listed
   in the report, for you to apply. Ending the run (`run-end` on it) asks you; unattended, the run ends on its TTL
   (24h). It stops a planted instruction to post, react, edit, or run `run-end`; it is not a sandbox. Not covered: a

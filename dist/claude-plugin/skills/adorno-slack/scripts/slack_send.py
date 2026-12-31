@@ -229,7 +229,8 @@ def main(argv):
     thread_ts = args.thread_ts or None
 
     # The recipient policy, before anything else: the same rule guard_bash.py applies to a connector send, and the
-    # watch rule of that guard (a watch run writes to your own DM only) though this child is another session.
+    # watch rule of that guard (a watch run writes to your own DM or the user ids given with --dm only) though this
+    # child is another session.
     if watching and args.to != user:
         return fail(f"a watch run of this session is open: it may write to slack.user_id ({user or 'unset'}) only, "
                     f"not to '{args.to}'", E_REFUSED)

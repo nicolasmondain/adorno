@@ -624,7 +624,8 @@ def guards(dest: Path, global_: bool, targets: list[str], plan: dict) -> dict[st
     out: dict[str, dict] = {}
     if "claude" in targets and (g := guard_path(plan, "claude")):
         settings_rel = str(settings_path(dest, global_).relative_to(dest))
-        # the Slack and Notion connectors too: a watch run writes to your own DM only (guard_bash.py › check_mcp)
+        # the Slack and Notion connectors too: a watch run writes to your own DM or the user ids given with --dm only
+        # (guard_bash.py › check_mcp)
         out[settings_rel] = {"event": "PreToolUse", "matcher": CLAUDE_GUARD_MATCHER, "timeout": CLAUDE_GUARD_TIMEOUT,
                              "command": guard_command(dest / g, "ask" if global_ else "deny", "claude")}
     if global_:
