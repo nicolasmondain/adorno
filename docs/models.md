@@ -68,6 +68,21 @@ Reviewers follow the guide only where `bench/` measured it: `review:api` and `re
 other reviewers stay on `deep` (table in [Measuring](#measuring)). A test keeps `review:code`, `review:security` and
 `agent:adorno` on `deep` or above.
 
+## One model for a whole run
+
+`--model NAME` in a workflow's input forces one model on every agent the run starts: a tier (`deep`), which becomes
+its Claude model, or a native model id (`opus`). **The reviewers are the exception**: `agent:review:*` keeps its
+tier and the review panel keeps its models, so a review stays a cross-check between models.
+
+- `run-begin --model NAME` records the native name in the run's grant (`model`) and prints it; `run-exec` gives it
+  to its headless calls and returns it to the session, with no tier climb on a loop's last round.
+- In the session, pass it to each agent you start (Claude Code: the `model` of the Agent tool), never to a reviewer.
+- A workflow called by another reuses the run, so its model; pass `--model NAME` on to the workflows the run
+  launches, like `--unattended`.
+- `agent:adorno` follows the run's model: it speaks in the owner's name, it is not a reviewer.
+- A runner of `models.runners` is refused: its endpoint cannot reach the session's own subagents. `run-model NAME --
+  "/adorno-…"` starts a whole session on it instead ([setup](setup.md#9-models-and-providers)).
+
 ## Step by step
 
 | Workflow | Session | Steps (agent → tier) |

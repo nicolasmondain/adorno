@@ -631,6 +631,15 @@ loop's last round climbs one tier (`adorno-run-plan` › Loops).
 status file when present. It never stops the run. Missing transcripts or ambiguous mappings can leave the
 comparison inconclusive. If the registry predates workflow declarations, rerun your usual `bin/kit install`.
 
+**One model for a whole run.** `--model NAME` in a workflow's input (`--model opus`, `--model deep`) forces that
+model on every agent the run starts, the reviewers excepted: `agent:review:*` keeps its tier and the review panel
+keeps its models, so a review stays a cross-check between models. `run-begin --model NAME` records the native name
+in the run's grant and prints it; `run-exec` gives it to its headless calls, and the session passes it to each agent
+it starts. A workflow called by another reuses the run, so its model; pass `--model NAME` on to the workflows the run
+launches. No session tier is checked in such a run, and `run-end` reports one `Model: forced <name>, the review on
+its own models` line. A runner of `models.runners` is refused there: its endpoint cannot reach the session's own
+subagents; for that, `run-model NAME -- "/adorno-…"` starts a whole session on it.
+
 **Setting it**, at any level of `local/adorno.yaml` (defaults, preset, workspace, repo):
 
 ```yaml

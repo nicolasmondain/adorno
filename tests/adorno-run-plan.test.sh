@@ -935,3 +935,29 @@ jq -e '.runs.ok[0].model == "forced-model"' review.json
 grep -q 'forced model' status.md
 if grep -q 'forced-secret' status.md state.json "$FAKE_CLAUDE_DIR/planner.prompt" "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
 "$S/run-end" "$rid" "done" >/dev/null
+
+echo "a run opened with --model forces its model on its agents, the reviewers keep theirs"
+mkdir "$TMP/slices/run-model"
+cd "$TMP/slices/run-model"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: plan, agent: agent:core:planner, out: plan.md}
+  - {id: review, needs: [plan], parallel: [agent:review:code], merge: strictest}
+YAML
+echo '# Plan' >"$FAKE_CLAUDE_DIR/planner.message"
+echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+rid="$("$S/run-begin" --dir "$PWD" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs --model balanced | jq -r .id)"
+: >"$FAKE_CLAUDE_LOG"
+"$EXEC" . --review-panel off | jq -e '.done'
+jq -se 'length == 2 and (.[0] | index("sonnet")) and (.[1] | index("opus"))' "$FAKE_CLAUDE_LOG"
+jq -e '.steps[0].model == "sonnet" and .steps[1].model == "opus"' state.json
+"$S/run-end" "$rid" "done" >/dev/null
+mkdir "$TMP/slices/run-model-build"
+cd "$TMP/slices/run-model-build"
+echo 'steps: [{id: build, agent: agent:feat:api, model: fast, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+rid="$("$S/run-begin" --dir "$PWD" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs --model opus | jq -r .id)"
+"$EXEC" . | jq -e '.stopped == "needs-session" and .model == "opus" and .round == 1'
+mark step-begin 1 build
+mark round 2 3 --open 3 --step 1
+"$EXEC" . | jq -e '.model == "opus" and .effort == "high"'
+"$S/run-end" "$rid" stopped >/dev/null

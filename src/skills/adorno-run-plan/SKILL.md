@@ -10,6 +10,9 @@ description: How the main session executes a run-plan.yaml written by agent:core
    Inspect interrupted work before marking or retrying it, especially commits and PR creation.
 1. Run `adorno-run-plan/scripts/run-exec <folder> [--only-read-only] [--max-parallel N] [--review-panel VALUE]`
    from that worktree. Only the main session does this. Forward the workflow's panel override, including `off`.
+   A run opened with `--model NAME` (the grant's `model`): the executor's headless calls and the `model` it returns
+   use that model, with no tier climb on a loop's last round; the reviewers keep their tiers and their panel, and
+   the session passes that model to every agent it starts for the run except them.
    Both modes are read-only. The default batch limit is four. Without a plan, the router returns YAML for validation
    before the first mark. If handed back to the session, route once without marking the router and run the executor
    again. With a plan, the executor uses the same scheduler as `plan-next` and skips finished work.

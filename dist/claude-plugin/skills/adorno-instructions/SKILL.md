@@ -192,6 +192,14 @@ and the choice for each step: `docs/models.md` in the adorno repo. For that choi
 - **Delegate** each step of a workflow to its agent (subagent), rather than doing it in the orchestrating session: it
   is the only way it runs on the intended model. The mechanical parts (list, filter, publish) stay with the scripts,
   which cost no tokens.
+- **One model for a whole run** (`--model NAME` in the workflow's input): every agent the run starts runs on that
+  model, a tier (`deep`) or a native model id (`opus`), the reviewers (`agent:review:*`) excepted: they keep their
+  tiers and their panel, so the review stays multi-model. `run-begin --model NAME` records the native name in the
+  grant (`model`) and prints it; `adorno-run-plan/scripts/run-exec` returns it and gives it to its headless calls,
+  with no tier climb on a loop's last round. In the session, pass it to each agent you start (Claude Code: the `model` of the Agent tool),
+  never to a reviewer. Pass `--model NAME` on to every workflow the run launches, like `--unattended`: a workflow
+  called by another reuses the run, so its model. A runner is refused (its endpoint cannot reach the session's own
+  subagents): `run-model NAME -- "…"` starts a whole session on it. It changes models, never rights.
 - **Minimal context**: an agent only receives the deliverable of the previous step and the files of its area, never the
   whole history.
 - **Skills by area**: when you delegate to an agent, pass it the `skills` that `pr-areas` returns for the files it works

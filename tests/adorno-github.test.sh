@@ -549,6 +549,42 @@ expect_jq "no forced model recorded" 'has("forced_model") | not'
 expect_exit 0 "... closes as before" -- "$S/run-end" "$(jq -r .id <<<"$out")"
 expect_jq "no model line either" '.model_notice == null'
 
+echo "runs: --model forces a model on the run's agents, the reviewers excepted"
+reg "$TMP/declared.json"
+# The session's transcript opens on opus, above the workflow's balanced tier: a session advisory would be due.
+head -1 "$project/sess-usage.jsonl" >"$turn"
+model_run() {
+  env CLAUDE_CODE_SESSION_ID=sess-tier "$S/run-begin" --mode report --level L0 \
+    --workflow workflow:feature:build --repo acme/docs "$@"
+}
+expect_exit 0 "--model opus" -- model_run --model opus
+expect_jq "run-begin prints the native name in \`model\`, no forced_model" '.model == "opus" and (has("forced_model") | not)'
+mid="$(jq -r .id <<<"$out")"; mjournal="$(jq -r .journal <<<"$out")"
+jq -e '.model == "opus"' "$KH/runs/active/$mid.json" >/dev/null \
+  && ok "the active run holds the model" || ko "the active run holds the model"
+jq -e 'select(.type == "run.begin") | .model == "opus"' "$mjournal/events.jsonl" >/dev/null \
+  && ok "the journal's run.begin names the model" || ko "the journal's run.begin names the model"
+expect_exit 0 "... and the journal is valid" -- \
+  python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$mjournal/events.jsonl"
+mstatus="$TMP/mforced/status.md"; mkdir -p "$TMP/mforced"; printf '# Status\n' >"$mstatus"
+expect_exit 0 "close the --model run" -- "$S/run-end" "$mid" --status "$mstatus"
+expect_jq "the report names the model and the review's own, no session advisory" \
+  '.model_notice == "Model: forced opus, the review on its own models" and .session_notice == null'
+grep -Fxq "Model: forced opus, the review on its own models" "$mstatus" && ! grep -q '^Session:' "$mstatus" \
+  && tail -1 "$mstatus" | grep -q '^Cost: ' && ok "one model line in status.md, no Session: line" || ko "model line in status.md"
+expect_exit 0 "--model deep: a tier becomes its Claude model" -- model_run --model deep
+expect_jq "... the native model, not the tier" '.model == "opus"'
+expect_exit 0 "... closes" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_exit 2 "--model that is no tier nor model id" -- model_run --model 'nope!'
+grep -q "is no tier nor model id of acme/docs (tiers: " "$TMP/err" && ok "... names the tiers" || ko "... names the tiers" "$(cat "$TMP/err")"
+jq '.defaults.models.runners = {gw: {cli: "claude", model: "m", base_url: "https://gw.example/api"}}' \
+  "$TMP/declared.json" >"$TMP/m-runner.json"; reg "$TMP/m-runner.json"
+expect_exit 2 "--model refuses a runner" -- model_run --model gw
+grep -q "run-model gw -- " "$TMP/err" && ok "... points to run-model" || ko "... points to run-model" "$(cat "$TMP/err")"
+expect_exit 2 "a watch run takes no --model" -- \
+  env CLAUDE_CODE_SESSION_ID=sess-usage "$S/run-begin" --workflow workflow:slack:watch --watch --model opus
+reg "$ROOT/tests/fixtures/repos.json"
+
 echo "runs: a forced run says when memory was left out"
 mkdir -p "$TMP/fm-vault/repos/app"
 jq --arg v "$TMP/fm-vault" '.defaults = {owner: {memory: $v}, models: {memory_providers: ["openai"]}}

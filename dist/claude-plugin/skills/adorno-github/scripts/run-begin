@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: run-begin --workflow ID --mode report|draft|pending|comment|auto --level L0..L3 --repo owner/repo [--repo …]
-#                  [--deny a,b] [--dry-run] [--dir PATH] [--ttl 2h] [--max-usd N|off]
+#                  [--deny a,b] [--dry-run] [--dir PATH] [--ttl 2h] [--max-usd N|off] [--model NAME]
 #        run-begin --workflow ID --watch [--dir PATH] [--ttl 24h]
 # Starts a run: records what this workflow execution is granted, in ~/.adorno/runs/active/<id>.json, and creates its
 # run folder (PATH, e.g. <workspace>/.agent-run/review-<date>, else under ~/.adorno/runs/). Every write script reads
@@ -12,6 +12,10 @@
 # --max-usd N or removed by --max-usd off; null = no cap.
 # A forced run (run-model: ADORNO_FORCE_MODEL set) has one model for the whole session: the grant and its run.begin
 # record that model as `forced_model` (as typed), no session tier is checked, and run-end reports it.
+# --model NAME (a tier of the repo's tier map, or a native model id; never a runner, which run-model starts a session
+# on) forces that model on every agent of the run except the reviewers, which keep their tiers and their panel: the
+# grant records the native model as `model`, printed with the rest, no session tier is checked, and run-exec, the
+# session and the workflows the run launches read it from the grant.
 # A repo in the implicit scope (declared nowhere, no personal layer) opens only a report run, or a pending run of a
 # workflow in the registry's implicit.pending; any other run is refused (4) before it is recorded.
 # End with run-end. Also opens the run's journal (skill adorno-journal: `journal` in the output), private and always
@@ -23,7 +27,7 @@
 # or draft to your own DM only (slack.user_id).
 . "$(dirname "$0")/_lib.sh"
 
-workflow="" mode="" level="" deny="" dry=false ttl="" dir="" watch=false max_usd=""; repos=()
+workflow="" mode="" level="" deny="" dry=false ttl="" dir="" watch=false max_usd="" model_arg=""; repos=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --workflow) workflow="${2:-}"; shift 2 ;;
@@ -36,13 +40,14 @@ while [ $# -gt 0 ]; do
     --ttl) ttl="${2:-}"; shift 2 ;;
     --dir) dir="${2:-}"; shift 2 ;;
     --max-usd) max_usd="${2:-}"; shift 2 ;;
+    --model) model_arg="${2:-}"; shift 2 ;;
     *) die "unknown option $1" "$E_USAGE" ;;
   esac
 done
 [[ "$workflow" =~ ^[a-z0-9:_-]+$ ]] || die "--workflow: a workflow id like workflow:pr:review" "$E_USAGE"
 if $watch; then
-  [ -z "$mode$level$deny$max_usd" ] && [ "${#repos[@]}" -eq 0 ] \
-    || die "--watch: no --mode, --level, --deny, --repo or --max-usd" "$E_USAGE"
+  [ -z "$mode$level$deny$max_usd$model_arg" ] && [ "${#repos[@]}" -eq 0 ] \
+    || die "--watch: no --mode, --level, --deny, --repo, --max-usd or --model" "$E_USAGE"
   [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] || die "--watch: only inside a Claude Code session (CLAUDE_CODE_SESSION_ID): the guard enforces it per session" "$E_USAGE"
   mode="report" level="L0"
 fi
@@ -83,6 +88,21 @@ for r in ${repos[@]+"${repos[@]}"}; do
     || die "$r is declared nowhere (implicit scope): a $mode run of $workflow is refused there (only report, or pending for the workflows of implicit.pending); run the adorno-setup skill to declare it and unlock replies, pushes and PRs" "$E_POLICY"
   log "$r: implicit scope, zero config: reports and pending reviews only"
 done
+
+# --model NAME: one model for every agent of the run but the reviewers, read from the first repo's resolved config
+# (a tier of the tier map, else a native model id). A runner is refused: its endpoint cannot reach the session's own
+# subagents, and run-model starts a whole session on it.
+model=""
+if [ -n "$model_arg" ]; then
+  rc=0; conf="$(repo_conf "${repos[0]}" 2>/dev/null)" || rc=$?
+  [ "$rc" = 0 ] || conf='{}'
+  model_lookup "$model_arg" "$conf"
+  case "$ML_KIND" in
+    tier|native) model="$ML_MODEL" ;;
+    runner) die "--model: '${model_arg}' is a runner of models.runners: its endpoint cannot be given to the session's own subagents (run-model ${model_arg} -- \"…\" starts a session on it)" "$E_USAGE" ;;
+    *) die "--model: '${model_arg}' is no tier nor model id of ${repos[0]} ($(model_choices "$conf"))" "$E_USAGE" ;;
+  esac
+fi
 
 case "$mode" in
   report) level="L0"; dry=true ;;
@@ -127,9 +147,9 @@ session_check() {
     | select($tier != null and ($aliases[$tier] | type == "string" and . != "inherit" and test("\\S")))
     | {tier:$tier, aliases:$aliases, above: above_tier($tier; $aliases)}'
 }
-# A forced run (run-model) has one model for the whole session: there is no tier to compare it to.
+# A forced run (run-model, or --model) has one model of its own: there is no tier to compare the session to.
 check=""
-if [ -z "${ADORNO_FORCE_MODEL:-}" ]; then check="$(session_check)" || { log "session model unavailable"; check=""; }; fi
+if [ -z "${ADORNO_FORCE_MODEL:-}$model" ]; then check="$(session_check)" || { log "session model unavailable"; check=""; }; fi
 # the run's journal (adorno-journal) is private: always under ~/.adorno/runs, even when --dir is inside a workspace
 journal="$(kit_home)/runs/$slug-$id"
 # the run's own folder is its journal's, private; with --dir, the writer makes the journal folder (private too) on
@@ -139,15 +159,16 @@ mkdir -p "$dir" "$(runs_dir)"
 case "$ttl" in *m) secs=$(( ${ttl%m} * 60 )) ;; *h) secs=$(( ${ttl%h} * 3600 )) ;; esac
 jq -n --arg id "$id" --arg w "$workflow" --arg m "$mode" --arg l "$level" --arg d "$deny" --argjson dry "$dry" \
   --arg dir "$dir" --arg journal "$journal" --arg session "$session" --argjson check "${check:-null}" --argjson exp "$(( $(date +%s) + secs ))" \
-  --argjson watch "$watch" --argjson cap "$cap" --arg forced "${ADORNO_FORCE_MODEL:-}" --args '
+  --argjson watch "$watch" --argjson cap "$cap" --arg forced "${ADORNO_FORCE_MODEL:-}" --arg model "$model" --args '
   {id: $id, session: $session, workflow: $w, mode: $m, level: $l, deny: ($d | split(",") | map(select(. != "")) | unique),
    dry_run: $dry, repos: $ARGS.positional, max_usd: $cap, dir: $dir, journal: $journal, started: (now | todate),
    expires: $exp}
   + (if $watch then {watch: true} else {} end)
   + (if $check then {session_check: $check} else {} end)
-  + (if $forced == "" then {} else {forced_model: $forced} end)' \
+  + (if $forced == "" then {} else {forced_model: $forced} end)
+  + (if $model == "" then {} else {model: $model} end)' \
   ${repos[@]+"${repos[@]}"} >"$(runs_dir)/.$id.tmp"
 mv "$(runs_dir)/.$id.tmp" "$(runs_dir)/$id.json"
 jq 'del(.session_check) + {expires_at: (.expires | todate)}' "$(runs_dir)/$id.json"
-journal_event run.begin "$(jq '{workflow, mode, level, repos, dir, deny, dry_run} + (if .forced_model then {forced_model} else {} end)' "$(runs_dir)/$id.json")" --run "$id"
+journal_event run.begin "$(jq '{workflow, mode, level, repos, dir, deny, dry_run} + (if .forced_model then {forced_model} else {} end) + (if .model then {model} else {} end)' "$(runs_dir)/$id.json")" --run "$id"
 ! journal_on || python3 "$JOURNAL_PY" prune || true  # old journals go as new ones come

@@ -11,9 +11,10 @@
 # runs/usage.jsonl that ended after this one started. Both say it; the cost is not split. No session: false.
 # Prints {ended, workflow, dir, usage_file, usage (the cost line), session_notice?, model_notice?, memory_notice?, status
 # (status.md or null), memory? (the vault push result when this run recorded occurrences or checks)}.
-# A forced run (run-model: its grant holds `forced_model`) says `Model: forced <name>` instead of any session
-# advisory: one `Model:` line in the report and in status.md, never a `Session:` one. When the run's repo has a
-# memory vault the forced model's provider may not read, one `Memory: left out, <reason>` line says so.
+# A forced run (run-model: its grant holds `forced_model`; a run opened with `--model`: `model`) says `Model: forced
+# <name>` instead of any session advisory: one `Model:` line in the report and in status.md, never a `Session:` one.
+# With `--model` the line adds that the review ran on its own models. When the run's repo has a memory vault the
+# forced model's provider may not read, one `Memory: left out, <reason>` line says so.
 . "$(dirname "$0")/_lib.sh"
 
 id="${1:-}" outcome="" status="" rc=0
@@ -94,11 +95,14 @@ overlap="$(jq -nR --argjson run "$run" --argjson active "$(active_runs)" '
                   or any(inputs | fromjson? | select(type == "object");
                          .id != $run.id and .session == $s and (.ended | type == "string" and . > $run.started)))' "$index")"
 # A later prompt can switch models. Prefer the launch observation and report at most one warning.
-# A forced run (run-model) has one model for the whole session: its report names it, no session advisory.
-forced="$(jq -r '.forced_model // empty' <<<"$run")"
+# A forced run (run-model, or --model) has one model of its own: its report names it, no session advisory. run-model
+# forces it on the reviewers too; a run's --model leaves them their tiers and their panel.
+forced="$(jq -r '.forced_model // .model // empty' <<<"$run")"
 notice="" model_notice=""
-if [ -n "$forced" ]; then
+if [ -n "$(jq -r '.forced_model // empty' <<<"$run")" ]; then
   model_notice="Model: forced $forced"
+elif [ -n "$forced" ]; then
+  model_notice="Model: forced $forced, the review on its own models"
 else
   notice="$(jq -r -L "$ADORNO_GITHUB_DIR" --argjson run "$run" '
     include "session-tier";
@@ -110,6 +114,7 @@ else
 fi
 # A forced run reads the repo's memory only on a provider models.memory_providers allows: said once, with the
 # reason of the provider rule, when the run's repo has a vault the forced model may not read.
+# (A --model name is a tier or a native id: anthropic, allowed unless models.memory_providers drops it.)
 memory_left=""
 if [ -n "$forced" ]; then
   for r in $(jq -r '.repos[]?' <<<"$run"); do

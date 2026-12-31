@@ -107,6 +107,9 @@ class Executor:
         self.tiers = reg.get("tiers", {}).get("claude", {}) | models.get("tiers", {}).get("claude", {})
         # A forced run (run-model) has one model: every headless call goes to it, whatever the plan or the panel said.
         self.forced = os.getenv("ADORNO_FORCE_MODEL") or ""
+        # A run opened with --model (the grant's `model`) does the same, the reviewers excepted: they keep their
+        # tiers and their panel. run-model's forced model wins over it.
+        self.model = "" if self.forced else (self.run.get("model") or "")
         self.status = checked(folder / "status.md")
         self.state = checked(folder / "state.json")
         self.plan = checked(folder / "run-plan.yaml")
@@ -142,8 +145,19 @@ class Executor:
             print(json.dumps(dict(stopped=heading, code=check.returncode)))
             raise SystemExit(check.returncode)
 
+    def forced_model(self, step, agent=None):
+        """The one model this run forces on this step: run-model's (the whole session, reviewers included) or the
+        run's --model (every agent but the reviewers, who keep their tiers and their panel). Empty: none."""
+        if self.forced:
+            return self.forced
+        if not self.model:
+            return ""
+        agents = reviewers(step) or ([agent] if agent else [])
+        return "" if any(str(a).startswith("agent:review:") for a in agents) else self.model
+
     def round(self, step, used=0, previous=None):
         agent = step.get("agent")
+        forced = self.forced_model(step, agent)
         loop = step.get("loop", {})
         if not isinstance(loop, dict):
             raise ValueError("loop must be a mapping")
@@ -161,26 +175,26 @@ class Executor:
         if agent == "from_plan" and previous:
             configured = next((t for t in TIERS if previous == self.tiers.get(t)), previous)
         if isinstance(configured, dict):
-            if configured.get("route") and not self.forced:
+            if configured.get("route") and not forced:
                 return dict(round=used + 1, cap=cap, route=True)
             configured = configured.get("model", configured.get("tier"))
         tier = step.get("model", step.get("tier"))
         if tier is not None and tier not in TIERS:
             raise ValueError("expected a model tier")
         tier = tier or configured
-        if tier == "inherit" and not self.forced:
+        if tier == "inherit" and not forced:
             return dict(round=used + 1, cap=cap, route=True)
         result = dict(round=used + 1, cap=cap)
         if step.get("effort") == "high":
             result["effort"] = "high"
         if used:
             # No tier climb in a forced run: the model stays, the last round raises the effort instead.
-            if not self.forced and used + 1 == cap and tier in TIERS[:-1] and self.tiers.get(tier) in ("haiku", "sonnet", "opus"):
+            if not forced and used + 1 == cap and tier in TIERS[:-1] and self.tiers.get(tier) in ("haiku", "sonnet", "opus"):
                 tier = TIERS[TIERS.index(tier) + 1]
             else:
                 result["effort"] = "high"
-        if self.forced:
-            result["model"] = self.forced
+        if forced:
+            result["model"] = forced
         elif tier:
             result["model"] = self.tiers.get(tier) if tier in TIERS else tier
         return result
