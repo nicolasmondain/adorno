@@ -33,10 +33,11 @@ never scrape, never ask for a token.
   workflows a watch launches write nothing to Notion either: each refused update (page, what it would set) is listed
   in the report, for you to apply. Ending the run (`run-end` on it) asks you; unattended, the run ends on its TTL
   (24h). It stops a planted instruction to post, react, edit, run `run-end`, or open another watch run with `--dm`
-  (widening the recipients); it is not a sandbox. Not covered: a deliberate shell evasion (a glob for `run-end`, a
-  computed flag, deleting the run file, code that builds a path), a session that is not watching yet (the owner or
-  the scheduler opens the first watch run; its `--dm` ids are still bounded by `slack.dm_allow`), another Slack or
-  Notion server (other tool names), a session Takt starts
+  (widening the recipients), including through a shell wrapper, `eval`, `env`, `xargs`, `$( … )`, a shell heredoc or a
+  backslash-newline; it is not a sandbox. Not covered: a deliberate shell evasion (a glob for `run-end`, a computed
+  flag, a path in a variable, a script file, deleting the run file, code that builds a path), a session that is not
+  watching yet (the owner or the scheduler opens the first watch run; its `--dm` ids are still bounded by
+  `slack.dm_allow`), another Slack or Notion server (other tool names), a session Takt starts
   (it has no watch run), Codex and Gemini (they do not pass connector calls to the hook): there the rule above is the
   only barrier.
 

@@ -4156,6 +4156,41 @@ begin ask sess-dm "$S/run-begin --workflow workflow:slack:watch --watch"
 begin deny sess-dm "$S/run-begin --workflow workflow:slack:watch --watch" bypassPermissions
 begin ask sess-dm "$S/run-begin --workflow workflow:slack:watch --dm U0PEER"
 begin ask sess-dm "$S/run-begin --workflow workflow:slack:watch --wa\"\"tch"
+# a shell wrapper, a combined -c flag, nesting, eval, env, xargs, a substitution, a heredoc or a backslash-newline
+# does not hide the second watch run
+NL='
+'
+OPEN_CASES=(
+  "bash -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
+  "sh -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
+  "zsh -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
+  "bash -lc '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
+  "bash -c \"sh -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'\""
+  "eval '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
+  "env X=1 $S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER"
+  "xargs -I{} $S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER"
+  "echo \"\$($S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER)\""
+  "bash <<'EOF'
+$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER
+EOF"
+  "$S/run-begin --workflow workflow:slack:watch \\${NL}  --watch --dm U0PEER"
+  "$S/run-begin --workflow workflow:slack:watch --wa\\${NL}tch --dm U0PEER"
+  "$S/run-begin --workflow workflow:slack:watch --d\\${NL}m U0PEER"
+)
+for c in "${OPEN_CASES[@]}"; do
+  begin ask sess-dm "$c"
+  begin deny sess-dm "$c" bypassPermissions
+done
+# an unreadable command that mentions the words still refuses
+begin ask sess-dm 'run-begin --watch "unclosed'
+begin deny sess-dm 'run-begin --watch "unclosed' bypassPermissions
+# words that only mention run-begin --watch/--dm are text, not an invocation
+begin pass sess-dm "grep -n -- --watch $S/run-begin"
+begin pass sess-dm "echo run-begin --watch --dm U0PEER"
+begin pass sess-dm "git commit -m 'run-begin --watch --dm U0PEER'"
+# a session that is not watching opens its first watch run, even wrapped, unattended
+begin pass sess-dm-open "bash -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'"
+begin pass sess-dm-open "bash -c '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER'" bypassPermissions
 begin pass sess-dm "$S/run-begin --workflow workflow:pr:ship --mode auto --level L3 --repo acme/docs"
 begin pass sess-dm-open "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER"
 begin pass sess-dm-open "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER" bypassPermissions

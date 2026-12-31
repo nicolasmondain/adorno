@@ -32,9 +32,11 @@ slack.user_id of the registry or one of those user ids, never a channel or a D�
 slack.user_id, only the listed ids): anything else is denied, the workflows the watch launches included. Ending a watch run asks (run-end on its id; in a watching session, any run-end
 but an ordinary run's alone by its literal id), and so does opening another one in a watching session (run-begin with
 --watch or --dm: it would widen the recipients; a plain run-begin passes, and a session that is not watching may open
-the first watch run, as the owner or the scheduler does), so a planted instruction neither lifts the watch nor widens
-it; where nobody answers, the run ends on its TTL. A deliberate shell evasion (a glob for the name, a computed flag,
-deleting the run file, code that builds a path) is not stopped: the guard is not a sandbox. Outside one, a Slack
+the first watch run, as the owner or the scheduler does; the command is read as check() reads it, through shell -c,
+eval, env, xargs, $( … ), a shell heredoc and a backslash-newline), so a planted instruction neither lifts the watch
+nor widens it; where nobody answers, the run ends on its TTL. A deliberate shell evasion (a glob for the name, a
+computed flag, a path in a variable, a script file, deleting the run file, code that builds a path) is not stopped:
+the guard is not a sandbox. Outside one, a Slack
 message sent to someone else asks (denied where nobody answers): drafts over sends; except slack_send_message to a
 channel of the registry's slack.post_channels,
 without draft_id (a send would delete that draft, possibly another channel's), which passes. Drafts and Notion pass. Only tools named slack_* and notion-* are read: another
@@ -1154,26 +1156,57 @@ def lifts_watch(command, session):
     return session in runs.values() and not OWN_RUN_END.fullmatch(command)
 
 
-# run-begin with --watch or --dm in a watching session: a second watch run would widen the guard's recipients.
-RUN_BEGIN = re.compile(r"(?:^|[\s;|&()<>/])run-begin(?:$|[\s;|&()<>])")
-WATCH_OPEN = re.compile(r"(?:^|[\s;|&()<>])--(?:watch|dm)(?:$|[\s;|&()<>])")
+def watch_commands(command, depth=0):
+    """Yield (program, args) for every simple command check() would read, going into the same wrappers: a heredoc fed
+    to a shell, $( … ), a shell -c body (combined flags too), eval, and the wrappers strip() removes (env, xargs…).
+    It follows check()'s reading so the two do not drift; a script file is not read, as check() does."""
+    if depth > 4:
+        raise ValueError("nested too deep")
+    command, bodies = heredocs(command)
+    for prog, body, quoted in bodies:
+        if prog in SHELLS:
+            yield from watch_commands(body, depth + 1)
+        elif prog not in INTERPRETERS and not quoted:
+            for inner in substitutions(body, quotes=False):
+                yield from watch_commands(inner, depth + 1)
+    for inner in substitutions(command):
+        yield from watch_commands(inner, depth + 1)
+    for cmd in simple_commands(words(command), operators=True):
+        if isinstance(cmd, str):
+            continue
+        _, ws = strip(cmd)
+        if not ws:
+            continue
+        prog, args = program(ws[0]), ws[1:]
+        if prog in SHELLS:
+            inline = next((args[j + 1] for j, a in enumerate(args)
+                           if re.match(r"^-[a-z]*c[a-z]*$", a) and j + 1 < len(args)), None)
+            if inline is not None:
+                yield from watch_commands(inline, depth + 1)
+            continue
+        if prog == "eval":
+            yield from watch_commands(" ".join(args), depth + 1)
+            continue
+        yield prog, args
 
 
 def opens_watch(command, session):
     """True when, in a session already watching, the command runs run-begin with --watch or --dm: a second watch run
     would add recipients to the guard. A plain run-begin passes, and so does a session that is not watching (the owner
-    or the scheduler opens the first watch run). Like lifts_watch, it does not stop a deliberate shell evasion (a
-    computed flag, a variable as path): the guard is not a sandbox."""
+    or the scheduler opens the first watch run). It reads the command as check() does (shell -c, eval, env, xargs,
+    $( … ), a shell heredoc, backslash-newline), and refuses when it cannot read a command that mentions the words. Like
+    lifts_watch, it does not stop a deliberate shell evasion (a computed flag, a path in a variable, a script file):
+    the guard is not a sandbox."""
+    command = re.sub(r"\\\r?\n", "", command)
     flat = re.sub(r"[\"'\\]", "", command)
-    if not (RUN_BEGIN.search(flat) and WATCH_OPEN.search(flat)):
+    if "run-begin" not in flat or not ("--watch" in flat or "--dm" in flat):
         return False
     if session not in watch_runs().values():
         return False
     try:
-        for cmd in simple_commands(words(command)):
-            for i, word in enumerate(cmd):
-                if os.path.basename(word) == "run-begin" and any(a in ("--watch", "--dm") for a in cmd[i + 1:]):
-                    return True
+        for prog, args in watch_commands(command):
+            if prog == "run-begin" and any(a in ("--watch", "--dm") for a in args):
+                return True
         return False
     except Exception:
         return True
