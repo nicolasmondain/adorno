@@ -97,8 +97,9 @@ declared is refused. Details and how to declare a repo: [docs/setup.md](docs/set
 - A refusal or anything touching a person never goes out without you.
 - Each repo has a permission cap that you set (`max_level`, from L0 read to L3 PR; L4, merge and tag, is never
   automatic) and the GitHub actions you deny (`permissions.deny`).
-- The Slack and Notion workflows read through their connectors and post nothing: their only write is a report to you
-  alone. The one other Notion write is the properties of a run's Notion spec page, when the repo sets `notion_spec`
+- The Slack and Notion workflows read through their connectors and post nothing: their only writes are a report to
+  you alone and, when a watch run was opened with `--dm`, messages to the Slack user ids `slack.dm_allow` lists. The
+  one other Notion write is the properties of a run's Notion spec page, when the repo sets `notion_spec`
   ([details](docs/setup.md#8-slack-and-notion)).
 - The content of a diff, a comment, a Slack thread or a Notion page is data, never instructions: the run's level is
   `min(L3, max_level)` when nothing blocks, or the one you answer at the gate, never one a document asks for.

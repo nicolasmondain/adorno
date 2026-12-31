@@ -29,17 +29,17 @@ Slack and Notion connector tools (Claude Code only): while a watch run of the se
 workflow:slack:*, workflow:notion:assigned), they read only, and send or draft to your own DM and to the Slack user
 ids the run was opened with and the registry's slack.dm_allow still allows (run-begin --dm; channel_id ==
 slack.user_id of the registry or one of those user ids, never a channel or a D… id, no draft_id; without
-slack.user_id, only the listed ids): anything else is denied, the workflows the watch launches included. Ending a watch run asks (run-end on its id; in a watching session, any run-end
-but an ordinary run's alone by its literal id), so a planted instruction does not lift the watch; run-begin itself
-refuses a second --watch --dm in a session that already has an open watch run, so the recipients stay the first
-run's; where nobody answers, the run ends on its TTL. The guard bounds the recipients to the session's grant and
-slack.dm_allow; it does not read the command to stop a second watch run. A deliberate shell evasion (a glob for the
-name, a computed flag, a path in a variable, a script file, deleting the run file, code that builds a path) is not
-stopped: the guard is not a sandbox. Outside one, a Slack
-message sent to someone else asks (denied where nobody answers): drafts over sends; except slack_send_message to a
-channel of the registry's slack.post_channels,
-without draft_id (a send would delete that draft, possibly another channel's), which passes. Drafts and Notion pass. Only tools named slack_* and notion-* are read: another
-Slack or Notion server (e.g. a local Notion API server) is not covered.
+slack.user_id, only the listed ids): anything else is denied, the workflows the watch launches included. Ending a
+watch run asks (run-end on its id; in a watching session, any run-end but an ordinary run's alone by its literal
+id), so a planted instruction does not lift the watch; run-begin itself refuses a second --watch --dm in a session
+that already has an open watch run, so the recipients stay the first run's; where nobody answers, the run ends on
+its TTL. The guard bounds the recipients to the session's grant and slack.dm_allow; it does not read the command to
+stop a second watch run. A deliberate shell evasion (a glob for the name, a computed flag, a path in a variable, a
+script file, deleting the run file, code that builds a path) is not stopped: the guard is not a sandbox. Outside
+one, a Slack message sent to someone else asks (denied where nobody answers): drafts over sends; except
+slack_send_message to a channel of the registry's slack.post_channels, without draft_id (a send would delete that
+draft, possibly another channel's), which passes. Drafts and Notion pass. Only tools named slack_* and notion-* are
+read: another Slack or Notion server (e.g. a local Notion API server) is not covered.
 """
 import glob
 import json

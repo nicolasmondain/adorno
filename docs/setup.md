@@ -539,13 +539,14 @@ only aggregates: no personal data ends up on a PR.
 ## 8. Slack and Notion
 
 Three workflows read Slack and Notion through their connectors (in Claude: connect Slack and Notion). They post
-nothing, react to nothing and modify no page: their only write is the report they
-**send to you**, according to `notify` (`dm` message to yourself, `draft` unsent draft, `none` nothing). Each one
-remembers what it has already processed (`~/.adorno/state/`): rerun every hour, it only processes what is new.
+nothing, react to nothing and modify no page: their only writes are the report they **send to you**, according to
+`notify` (`dm` message to yourself, `draft` unsent draft, `none` nothing), and, when the run was opened with `--dm`,
+messages to the Slack user ids given there that `slack.dm_allow` lists. Each one remembers what it has already
+processed (`~/.adorno/state/`): rerun every hour, it only processes what is new.
 
 ```mermaid
 flowchart LR
-  S["Slack / Notion<br/>read-only"] --> F["filter<br/>rule, period, already seen"] --> A["agent or workflow<br/>analysis, action"] --> D(("Adorno")) --> M["message<br/>to you alone"]
+  S["Slack / Notion<br/>read-only"] --> F["filter<br/>rule, period, already seen"] --> A["agent or workflow<br/>analysis, action"] --> D(("Adorno")) --> M["report<br/>to you"]
 ```
 
 | Workflow | Settings (`local/adorno.yaml`) | What you receive |

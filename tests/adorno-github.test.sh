@@ -3968,6 +3968,7 @@ NL='
 endrun ask sess-w "run-\\${NL}end $WATCH"
 endrun ask sess-other "run-\\${NL}end $WATCH"
 endrun ask sess-w "run-end \\${NL}$WATCH"
+endrun pass sess-w "$S/run-end \\${NL}20260101T000000-1-1"
 endrun deny sess-w "cd ~/.adorno/runs && rm -f active/*"  # the state rule already refuses it
 endrun pass sess-w "printf x > ~/.adorno/runs/slack-mentions-1-2/report.md"
 endrun pass sess-w "rm -rf .agent-run/old"
@@ -4152,7 +4153,7 @@ mcp deny sess-dm-nouser "$SEND" '{"channel_id": "U0PEER", "message": "x", "draft
 "$S/run-end" "$NOUSERDM" >/dev/null
 reg "$TMP/reg-slack.json"
 # run-begin refuses a second --watch --dm in a session that already has an open watch run
-runs_count() { ls "$KH/runs/active" 2>/dev/null | wc -l | tr -d ' '; }
+runs_count() { find "$KH/runs/active" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' '; }
 before="$(runs_count)"
 expect_exit 4 "a second --watch --dm is refused (the first has --dm)" -- env CLAUDE_CODE_SESSION_ID=sess-dm \
   "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER2
@@ -4166,7 +4167,7 @@ before="$(runs_count)"
 expect_exit 4 "a second --watch --dm through bash -c" -- env CLAUDE_CODE_SESSION_ID=sess-dm \
   bash -c "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER2"
 expect_exit 4 "a second --watch --dm through a pipe to sh" -- env CLAUDE_CODE_SESSION_ID=sess-dm \
-  sh -c "echo '$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER2' | sh"
+  sh -c "echo 'bash $S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER2' | sh"
 printf '#!/bin/sh\n%s --workflow workflow:slack:watch --watch --dm U0PEER2\n' "$S/run-begin" >"$TMP/again.sh"
 chmod +x "$TMP/again.sh"
 expect_exit 4 "a second --watch --dm through a script file" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$TMP/again.sh"
@@ -4185,6 +4186,18 @@ expect_exit 0 "another session's watch run does not block the first --dm" -- env
   "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
 FREE="$(jq -r .id <<<"$out")"
 "$S/run-end" "$FREE" >/dev/null
+# an ordinary run of the session does not block a --dm watch run
+expect_exit 0 "an ordinary run of the session" -- env CLAUDE_CODE_SESSION_ID=sess-dm-ordinary "$S/run-begin" --workflow workflow:pr:ship --mode report --level L0 --repo acme/docs
+ORD="$(jq -r .id <<<"$out")"
+expect_exit 0 "... does not block a --dm watch run" -- env CLAUDE_CODE_SESSION_ID=sess-dm-ordinary "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
+ORDW="$(jq -r .id <<<"$out")"
+"$S/run-end" "$ORDW" >/dev/null; "$S/run-end" "$ORD" >/dev/null
+# an unreadable grant file is skipped by the refusal check
+printf 'not json' >"$KH/runs/active/zz-unreadable.json"
+expect_exit 0 "an unreadable grant file does not block the first --dm" -- env CLAUDE_CODE_SESSION_ID=sess-dm-bad "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
+BADRUN="$(jq -r .id <<<"$out")"
+"$S/run-end" "$BADRUN" >/dev/null
+rm -f "$KH/runs/active/zz-unreadable.json"
 # an expired watch run does not block a --dm one
 expect_exit 0 "an expired watch run" -- env CLAUDE_CODE_SESSION_ID=sess-dm-exp "$S/run-begin" --workflow workflow:slack:watch --watch
 EXP1="$(jq -r .id <<<"$out")"

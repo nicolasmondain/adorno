@@ -70,19 +70,6 @@ fi
 # The session and the active-runs folder are read once: the refusal below and the grant write use the same pair.
 session="$(session_id)"
 runs="$(runs_dir)"
-if $watch && $dm_set; then
-  now="$(date +%s)"
-  for f in "$runs"/*.json; do
-    [ -e "$f" ] || continue
-    if jq -e --argjson now "$now" --arg s "$session" \
-      'type == "object" and .watch == true and (.expires | type) == "number" and .expires > $now and (.session // "") == $s' \
-      "$f" >/dev/null 2>&1; then
-      open_id="$(jq -r '.id // empty' "$f" 2>/dev/null)" || open_id=""
-      [ -n "$open_id" ] || open_id="$(basename "$f" .json)"
-      die "this session already has an open watch run ($open_id): end it with run-end $open_id before opening another --watch --dm (end the first watch run)" "$E_POLICY"
-    fi
-  done
-fi
 case "$mode" in report|draft|pending|comment|auto) ;; *) die "--mode report, draft, pending, comment or auto" "$E_USAGE" ;; esac
 case "$level" in
   L0|L1|L2|L3) ;;
@@ -94,6 +81,19 @@ $watch || [ "${#repos[@]}" -gt 0 ] || die "--repo owner/repo is required (once p
 # a watch run ends on its TTL where nobody can confirm run-end: long enough for its launched workflows (it grants nothing)
 if [ -z "$ttl" ]; then if $watch; then ttl="24h"; else ttl="2h"; fi; fi
 [[ "$ttl" =~ ^[0-9]+[mh]$ ]] || die "--ttl: like 90m or 6h" "$E_USAGE"
+if $watch && $dm_set; then
+  now="$(date +%s)"
+  for f in "$runs"/*.json; do
+    [ -e "$f" ] || continue
+    if jq -e --argjson now "$now" --arg s "$session" \
+      'type == "object" and .watch == true and (.expires | type) == "number" and .expires > $now and (.session // "") == $s' \
+      "$f" >/dev/null 2>&1; then
+      open_id="$(jq -r '.id // empty' "$f" 2>/dev/null)" || open_id=""
+      [ -n "$open_id" ] || open_id="$(basename "$f" .json)"
+      die "this session already has an open watch run ($open_id): end it with run-end $open_id before opening another --watch --dm" "$E_POLICY"
+    fi
+  done
+fi
 case "$max_usd" in
   off) cap="null" ;;
   "")
