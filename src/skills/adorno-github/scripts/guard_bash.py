@@ -30,10 +30,13 @@ workflow:slack:*, workflow:notion:assigned), they read only, and send or draft t
 ids the run was opened with (run-begin --dm; channel_id == slack.user_id of the registry or one of those user ids,
 never a channel or a D… id, no draft_id; without slack.user_id, only the listed ids): anything else is denied, the
 workflows the watch launches included. Ending a watch run asks (run-end on its id; in a watching session, any run-end
-but an ordinary run's alone by its literal id), so a planted instruction to run run-end does not lift it; where nobody
-answers, it ends on its TTL. A deliberate shell evasion (a glob for the name, deleting the run file, code that builds a
-path) is not stopped: the guard is not a sandbox. Outside one, a Slack message sent to someone else asks (denied where
-nobody answers): drafts over sends; except slack_send_message to a channel of the registry's slack.post_channels,
+but an ordinary run's alone by its literal id), and so does opening another one in a watching session (run-begin with
+--watch or --dm: it would widen the recipients; a plain run-begin passes, and a session that is not watching may open
+the first watch run, as the owner or the scheduler does), so a planted instruction neither lifts the watch nor widens
+it; where nobody answers, the run ends on its TTL. A deliberate shell evasion (a glob for the name, a computed flag,
+deleting the run file, code that builds a path) is not stopped: the guard is not a sandbox. Outside one, a Slack
+message sent to someone else asks (denied where nobody answers): drafts over sends; except slack_send_message to a
+channel of the registry's slack.post_channels,
 without draft_id (a send would delete that draft, possibly another channel's), which passes. Drafts and Notion pass. Only tools named slack_* and notion-* are read: another
 Slack or Notion server (e.g. a local Notion API server) is not covered.
 """
@@ -1075,6 +1078,9 @@ MCP_MESSAGES = {
     "error": "adorno's guard failed on this Slack or Notion write: refused rather than let through",
     "watch-end": "this may end a watch run, which lifts its guard on Slack and Notion: only you end it (where "
                  "nobody answers, it ends on its TTL)",
+    "watch-open": "this may open another watch run in a session already watching (run-begin --watch or --dm), which "
+                  "widens who the guard lets Slack messages go to: only you open a watch run (where nobody answers, "
+                  "it stays denied)",
 }
 RUN_ID = re.compile(r"\d{8}T\d{6}-\d+-\d+")
 
@@ -1139,6 +1145,22 @@ def lifts_watch(command, session):
     if any(i in runs for i in RUN_ID.findall(flat)):
         return True
     return session in runs.values() and not OWN_RUN_END.fullmatch(command)
+
+
+# run-begin with --watch or --dm in a watching session: a second watch run would widen the guard's recipients.
+RUN_BEGIN = re.compile(r"(?:^|[\s;|&()<>/])run-begin(?:$|[\s;|&()<>])")
+WATCH_OPEN = re.compile(r"(?:^|[\s;|&()<>])--(?:watch|dm)(?:$|[\s;|&()<>])")
+
+
+def opens_watch(command, session):
+    """True when, in a session already watching, the command runs run-begin with --watch or --dm: a second watch run
+    would add recipients to the guard. A plain run-begin passes, and so does a session that is not watching (the owner
+    or the scheduler opens the first watch run). Like lifts_watch, it does not stop a deliberate shell evasion (a
+    computed flag, a variable as path): the guard is not a sandbox."""
+    if session not in watch_runs().values():
+        return False
+    flat = re.sub(r"[\"'\\]", "", command)
+    return bool(RUN_BEGIN.search(flat) and WATCH_OPEN.search(flat))
 
 
 def own_user():
@@ -1258,9 +1280,13 @@ def main():
         try:
             if lifts_watch(command, session):
                 decision, reason = "ask", MCP_MESSAGES["watch-end"]
+            elif opens_watch(command, session):
+                decision, reason = "ask", MCP_MESSAGES["watch-open"]
         except Exception:
-            if "run-" in command:
+            if "run-end" in command:
                 decision, reason = "ask", MCP_MESSAGES["watch-end"]
+            elif "run-begin" in command:
+                decision, reason = "ask", MCP_MESSAGES["watch-open"]
     if decision == "ask" and unattended:
         decision = "deny"
     if decision:
