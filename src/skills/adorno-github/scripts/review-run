@@ -9,8 +9,8 @@
 # stripped), the session's brief BRIEF_FILE, --spec, `git -C WORKTREE diff REF...HEAD`, then
 # references/review-prompt.md (the review format, the JSON alone).
 # The provider's CLI reads the worktree and adorno's skills only. The memory vault, the run's folder, `.agent-run/`, the
-# profile and the voice are denied. With repository memory or an earlier handoff, the brief stays local and --spec is
-# reduced to its acceptance criteria.
+# profile and the voice are denied. With repository memory or an earlier handoff, the brief and the whole --spec go only
+# to a runner whose provider the repo's models.memory_providers allows; any other gets the acceptance criteria alone.
 # cli codex: `codex exec` under a permission profile built here, --ignore-user-config --ignore-rules --ephemeral, in a
 # home holding the login only (auth.json), the answer read from -o LAST. Before it starts, `codex sandbox` must refuse a
 # witness file and every private path under that same profile, else the marker "isolation unavailable".

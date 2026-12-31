@@ -6,10 +6,14 @@
 # The key is read from the environment variable named by --key-env (default OPENROUTER_API_KEY), never from a file
 # or an argument, and only to a route declared in your local config (models.routes, in ~/.adorno/registry.json) with
 # that same key variable: an agent cannot send a key to a host of its choosing. ADORNO_DRY_RUN=1 prints the request (without the key) instead of sending it.
-# Exit codes: 2 usage, 3 missing key, 4 refused (http on a non-local host, undeclared route), 6 the endpoint failed.
+# Exit codes: 2 usage, 3 missing key, 4 refused (http on a non-local host, undeclared route, a forced run),
+# 6 the endpoint failed.
 set -euo pipefail
 SELF="$(basename "$0")"
 die() { printf '%s: %s\n' "$SELF" "$1" >&2; exit "${2:-1}"; }
+# ADORNO_FORCE_MODEL set (a run started by run-model): no second provider, the agent does the work in the host
+[ -z "${ADORNO_FORCE_MODEL:-}" ] \
+  || die "ADORNO_FORCE_MODEL=$ADORNO_FORCE_MODEL: a forced run calls no second provider, do the task in the host" 4
 for dep in curl jq; do command -v "$dep" >/dev/null 2>&1 || die "missing dependency: $dep"; done
 
 base="" model="" key_env="OPENROUTER_API_KEY" system="" max_tokens="" temperature="" timeout=300 prompt=""

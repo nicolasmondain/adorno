@@ -15,7 +15,7 @@ reg() { rm -f "$KH/registry.json"; cp "$1" "$KH/registry.json"; chmod 400 "$KH/r
 reg "$ROOT/tests/fixtures/repos.json"
 git config --global user.email t@t; git config --global user.name t
 export FAKE_FIX="$ROOT/tests/fixtures" FAKE_LOG="$TMP/gh.log" ADORNO_POLL=0
-unset ADORNO_LEVEL ADORNO_DRY_RUN
+unset ADORNO_LEVEL ADORNO_DRY_RUN ADORNO_FORCE_MODEL  # a forced session never changes what a test runs
 
 pass=0 fail=0
 ok()   { pass=$((pass + 1)); printf '  ok   %s\n' "$1"; }
@@ -519,6 +519,114 @@ head -1 "$project/sess-usage.jsonl" | jq -c '.timestamp = (now | todate)' >"$pro
 expect_exit 0 "only an expensive subagent" -- "$S/run-end" "$tier_id"
 expect_jq "the agent counts towards usage but never triggers a session advisory" \
   '.session_notice == null and (.usage | contains("opus"))'
+reg "$ROOT/tests/fixtures/repos.json"
+
+echo "runs: a forced run says its model"
+# The session's transcript opens on opus, above the workflow's balanced tier: a session advisory is due.
+head -1 "$project/sess-usage.jsonl" >"$turn"
+forced_run() {
+  env CLAUDE_CODE_SESSION_ID=sess-tier ADORNO_FORCE_MODEL="$1" "$S/run-begin" --mode report --level L0 \
+    --workflow workflow:feature:build --repo acme/docs
+}
+expect_exit 0 "a forced run opens" -- forced_run deepseek
+forced_id="$(jq -r .id <<<"$out")"; forced_journal="$(jq -r .journal <<<"$out")"
+expect_jq "run-begin prints the forced model" '.forced_model == "deepseek"'
+jq -e '.forced_model == "deepseek"' "$KH/runs/active/$forced_id.json" >/dev/null \
+  && ok "the active run holds the forced model" || ko "the active run holds the forced model"
+jq -e 'select(.type == "run.begin") | .forced_model == "deepseek"' "$forced_journal/events.jsonl" >/dev/null \
+  && ok "the journal's run.begin names the forced model" || ko "the journal's run.begin names the forced model"
+expect_exit 0 "... and the journal is valid" -- \
+  python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$forced_journal/events.jsonl"
+forced_status="$TMP/forced/status.md"; mkdir -p "$TMP/forced"; printf '# Status\n' >"$forced_status"
+expect_exit 0 "close the forced run" -- "$S/run-end" "$forced_id" --status "$forced_status"
+expect_jq "the report names the forced model, no session advisory" \
+  '.model_notice == "Model: forced deepseek" and .session_notice == null and (.usage | startswith("Cost: "))'
+grep -Fxq "Model: forced deepseek" "$forced_status" && [ "$(grep -c '^Model:' "$forced_status")" = 1 ] \
+  && ! grep -q '^Session:' "$forced_status" && tail -1 "$forced_status" | grep -q '^Cost: ' \
+  && ok "one model line in status.md, before the cost, no Session: line" || ko "model line in status.md"
+expect_exit 0 "a run without a forced model" -- tier_run workflow:feature:build acme/docs
+expect_jq "no forced model recorded" 'has("forced_model") | not'
+expect_exit 0 "... closes as before" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "no model line either" '.model_notice == null'
+
+echo "runs: --model forces a model on the run's agents, the reviewers excepted"
+reg "$TMP/declared.json"
+# The session's transcript opens on opus, above the workflow's balanced tier: a session advisory would be due.
+head -1 "$project/sess-usage.jsonl" >"$turn"
+model_run() {
+  env CLAUDE_CODE_SESSION_ID=sess-tier "$S/run-begin" --mode report --level L0 \
+    --workflow workflow:feature:build --repo acme/docs "$@"
+}
+expect_exit 0 "--model opus" -- model_run --model opus
+expect_jq "run-begin prints the native name in \`model\`, no forced_model" '.model == "opus" and (has("forced_model") | not)'
+mid="$(jq -r .id <<<"$out")"; mjournal="$(jq -r .journal <<<"$out")"
+jq -e '.model == "opus"' "$KH/runs/active/$mid.json" >/dev/null \
+  && ok "the active run holds the model" || ko "the active run holds the model"
+jq -e 'select(.type == "run.begin") | .model == "opus"' "$mjournal/events.jsonl" >/dev/null \
+  && ok "the journal's run.begin names the model" || ko "the journal's run.begin names the model"
+expect_exit 0 "... and the journal is valid" -- \
+  python3 "$ROOT/src/skills/adorno-journal/scripts/journal.py" validate "$mjournal/events.jsonl"
+mstatus="$TMP/mforced/status.md"; mkdir -p "$TMP/mforced"; printf '# Status\n' >"$mstatus"
+expect_exit 0 "close the --model run" -- "$S/run-end" "$mid" --status "$mstatus"
+expect_jq "the report names the model and the review's own, no session advisory" \
+  '.model_notice == "Model: forced opus, the review on its own models" and .session_notice == null'
+grep -Fxq "Model: forced opus, the review on its own models" "$mstatus" && ! grep -q '^Session:' "$mstatus" \
+  && tail -1 "$mstatus" | grep -q '^Cost: ' && ok "one model line in status.md, no Session: line" || ko "model line in status.md"
+expect_exit 0 "--model deep: a tier becomes its Claude model" -- model_run --model deep
+expect_jq "... the native model, not the tier" '.model == "opus"'
+expect_exit 0 "... closes" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_exit 2 "--model that is no tier nor model id" -- model_run --model 'nope!'
+grep -q "is no tier nor model id of acme/docs (tiers: " "$TMP/err" && ok "... names the tiers" || ko "... names the tiers" "$(cat "$TMP/err")"
+jq '.defaults.models.runners = {gw: {cli: "claude", model: "m", base_url: "https://gw.example/api"}}' \
+  "$TMP/declared.json" >"$TMP/m-runner.json"; reg "$TMP/m-runner.json"
+expect_exit 2 "--model refuses a runner" -- model_run --model gw
+grep -q "run-model gw -- " "$TMP/err" && ok "... points to run-model" || ko "... points to run-model" "$(cat "$TMP/err")"
+expect_exit 2 "a watch run takes no --model" -- \
+  env CLAUDE_CODE_SESSION_ID=sess-usage "$S/run-begin" --workflow workflow:slack:watch --watch --model opus
+reg "$ROOT/tests/fixtures/repos.json"
+
+echo "runs: a forced run says when memory was left out"
+mkdir -p "$TMP/fm-vault/repos/app"
+jq --arg v "$TMP/fm-vault" '.defaults = {owner: {memory: $v}, models: {memory_providers: ["openai"]}}
+   | .repos["acme/app"] = {}' "$ROOT/tests/fixtures/repos.json" >"$TMP/fm-left.json"; reg "$TMP/fm-left.json"
+forced_memory_run() {
+  env CLAUDE_CODE_SESSION_ID=sess-tier ADORNO_FORCE_MODEL="$1" "$S/run-begin" --mode report --level L0 \
+    --workflow workflow:feature:build --repo acme/app
+}
+expect_exit 0 "a forced run on a repo with memory, its provider not in the list" -- forced_memory_run deepseek
+fm_status="$TMP/fm/status.md"; mkdir -p "$TMP/fm"; printf '# Status\n' >"$fm_status"
+expect_exit 0 "close it" -- "$S/run-end" "$(jq -r .id <<<"$out")" --status "$fm_status"
+expect_jq "... the report names the model and says memory was left out, the provider rule's reason as is" \
+  '.model_notice == "Model: forced deepseek" and .memory_notice == "Memory: left out, provider anthropic is not in models.memory_providers"'
+grep -Fxq "Memory: left out, provider anthropic is not in models.memory_providers" "$fm_status" \
+  && tail -1 "$fm_status" | grep -q '^Cost: ' \
+  && ok "... one memory line in status.md, before the cost" || ko "... memory line in status.md" "$(cat "$fm_status")"
+jq '.defaults.models.memory_providers = ["anthropic"]' "$TMP/fm-left.json" >"$TMP/fm-kept.json"; reg "$TMP/fm-kept.json"
+expect_exit 0 "a forced run whose provider is in the list" -- forced_memory_run deepseek
+fm_status="$TMP/fm-kept/status.md"; mkdir -p "$TMP/fm-kept"; printf '# Status\n' >"$fm_status"
+expect_exit 0 "close it" -- "$S/run-end" "$(jq -r .id <<<"$out")" --status "$fm_status"
+expect_jq "... no memory notice" 'has("memory_notice") | not'
+grep -q '^Memory:' "$fm_status" && ko "... nothing in status.md" "$(cat "$fm_status")" || ok "... nothing in status.md"
+jq '.defaults.models.runners = {gw: {cli: "claude", model: "m", base_url: "https://gw.example/api"}}' \
+  "$TMP/fm-kept.json" >"$TMP/fm-unknown.json"; reg "$TMP/fm-unknown.json"
+expect_exit 0 "a forced gateway runner with no provider:" -- forced_memory_run gw
+expect_exit 0 "close it" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "... the provider is unknown" '.memory_notice == "Memory: left out, the provider of gw is unknown"'
+expect_exit 0 "a run without a forced model on the same repo" -- \
+  env CLAUDE_CODE_SESSION_ID=sess-tier "$S/run-begin" --mode report --level L0 --workflow workflow:feature:build --repo acme/app
+expect_exit 0 "... closes" -- "$S/run-end" "$(jq -r .id <<<"$out")"
+expect_jq "... no memory notice outside a forced run" 'has("memory_notice") | not'
+# A --model run never closed the vault (only ADORNO_FORCE_MODEL gates it): there is nothing to say about memory.
+jq '.defaults.models = {external: false, memory_providers: ["openai"]}' "$TMP/fm-left.json" >"$TMP/fm-model.json"
+reg "$TMP/fm-model.json"
+expect_exit 0 "a --model run on a repo with memory and models.external false" -- \
+  env CLAUDE_CODE_SESSION_ID=sess-tier "$S/run-begin" --mode report --level L0 \
+  --workflow workflow:feature:build --repo acme/app --model opus
+fm_status="$TMP/fm-model/status.md"; mkdir -p "$TMP/fm-model"; printf '# Status\n' >"$fm_status"
+expect_exit 0 "close it" -- "$S/run-end" "$(jq -r .id <<<"$out")" --status "$fm_status"
+expect_jq "... no memory notice: nothing gated that run's vault" 'has("memory_notice") | not'
+grep -q '^Memory:' "$fm_status" && ko "... nothing in status.md" "$(cat "$fm_status")" \
+  || ok "... nothing in status.md"
 reg "$ROOT/tests/fixtures/repos.json"
 
 # The overlap tests compare dates: pin them, never read the wall clock.
@@ -1538,6 +1646,234 @@ if [ -f "$REAL" ]; then
      and ([.[] | select(.agent == "agent:review:memory")] | length) == 1 and length == 8'
   expect_exit 0 "a repo of the same vault without a folder" -- "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
   expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory")'
+  echo "review-panel: a forced run has no panel"
+  reg "$TMP/rp-runners.json"
+  expect_exit 0 "ADORNO_FORCE_MODEL set, a config panel [astra, frontier, deepseek]" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... one run per reviewer, model null, no runner" \
+    'map([.agent, .model, .file]) == [["agent:review:code", null, "reviews/review-code.json"],
+       ["agent:review:ponytail", null, "reviews/review-ponytail.json"],
+       ["agent:review:back", null, "reviews/review-back.json"]] and all(.[]; has("runner") | not)'
+  [ "$(grep -c . "$TMP/err")" = 1 ] && grep -qx "review-panel: ADORNO_FORCE_MODEL=deepseek: no panel, one run per reviewer" "$TMP/err" \
+    && ok "... one line on stderr" || ko "... one line on stderr" "$(cat "$TMP/err")"
+  expect_exit 0 "--panel deep,deepseek, forced" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship --panel deep,deepseek <"$TMP/rp-areas.json"
+  expect_jq "... no panel, whatever --panel says" 'length == 3 and all(.[]; .model == null and (has("runner") | not))'
+  expect_exit 0 "a workflow's own panel, forced" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:feature:build <"$TMP/rp-areas.json"
+  expect_jq "... no panel either" 'length == 3 and all(.[]; .model == null and (has("runner") | not))'
+  expect_exit 0 "models.external: false, forced" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/closed --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no panel, the tiers of the panel gone too" 'length == 3 and all(.[]; .model == null)'
+  [ "$(grep -c . "$TMP/err")" = 1 ] && ok "... one stderr line, no dropped-runner one" || ko "... one stderr line, no dropped-runner one" "$(cat "$TMP/err")"
+  echo "review-panel: a forced run keeps the memory reviewer only for an allowed provider"
+  reg "$TMP/rp-memory.json"
+  expect_exit 0 "forced astra (a codex runner: openai, in the list)" -- \
+    env ADORNO_FORCE_MODEL=astra "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... one memory reviewer, last, native, no panel" \
+    '.[-1] == {agent: "agent:review:memory", model: null, file: "reviews/review-memory.json", skills: .[0].skills, ponytail: .[0].ponytail}
+     and ([.[] | select(.agent == "agent:review:memory")] | length) == 1 and length == 4 and all(.[]; .model == null)'
+  expect_exit 0 "forced deep (a tier: anthropic)" -- \
+    env ADORNO_FORCE_MODEL=deep "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... the memory reviewer last" '.[-1].agent == "agent:review:memory" and length == 4'
+  expect_exit 0 "forced deepseek, a gateway with no provider:" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no memory reviewer, its provider is unknown" 'all(.[]; .agent != "agent:review:memory") and length == 3'
+  jq '.defaults.models.runners.deepseek.provider = "deepseek"' "$TMP/rp-memory.json" >"$TMP/rp-memory-provider.json"
+  reg "$TMP/rp-memory-provider.json"
+  expect_exit 0 "forced deepseek declaring provider: deepseek" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... the memory reviewer last" '.[-1].agent == "agent:review:memory" and length == 4'
+  jq '.defaults.models.memory_providers = []' "$TMP/rp-memory-provider.json" >"$TMP/rp-memory-none.json"
+  reg "$TMP/rp-memory-none.json"
+  expect_exit 0 "forced deepseek, memory_providers: []" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory") and length == 3'
+  jq '.defaults.models.memory_providers = ["anthropic"]' "$TMP/rp-memory-provider.json" >"$TMP/rp-memory-one.json"
+  reg "$TMP/rp-memory-one.json"
+  expect_exit 0 "forced deepseek, a list without deepseek" -- \
+    env ADORNO_FORCE_MODEL=deepseek "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... no memory reviewer" 'all(.[]; .agent != "agent:review:memory") and length == 3'
+  expect_exit 0 "forced deep on that same list" -- \
+    env ADORNO_FORCE_MODEL=deep "$RP" acme/app --workflow workflow:pr:ship <"$TMP/rp-areas.json"
+  expect_jq "... the memory reviewer still last" '.[-1].agent == "agent:review:memory" and length == 4'
+  reg "$ROOT/tests/fixtures/repos.json"
+  echo "run-model: one model for a whole session"
+  RM="$S/run-model"
+  mkdir -p "$TMP/rm-bin" "$TMP/rm-noclaude"
+  ln -sf "$ROOT/tests/fake-claude" "$TMP/rm-bin/claude"
+  ln -sf "$ROOT/tests/fake-codex" "$TMP/rm-bin/codex"
+  ln -sf "$ROOT/tests/fake-gh" "$TMP/rm-noclaude/gh"
+  unset OPENROUTER_API_KEY
+  jq '.repos = {"acme/app": {}, "acme/closed": {"models": {"external": false}},
+          "acme/mine": {"models": {"tiers": {"claude": {"fast": "claude-haiku-9-9"}}}}}
+      | .defaults.models.runners = {"astra": {"cli": "codex", "model": "gpt-6.2-astra"},
+          "deepseek": {"cli": "claude", "model": "@preset/dev-deepseek", "base_url": "https://llm.example/api",
+                       "token_env": "OPENROUTER_API_KEY"}}
+      | del(.implicit)' "$REAL" >"$TMP/rm-reg.json"
+  reg "$TMP/rm-reg.json"
+  export FAKE_CLAUDE_DIR="$TMP/rm-claude" FAKE_CLAUDE_LOG="$TMP/rm-claude.log"
+  export FAKE_CODEX_DIR="$TMP/rm-codex" FAKE_CODEX_LOG="$TMP/rm-codex.log"
+  rm_case() { rm -rf "$FAKE_CLAUDE_DIR" "$FAKE_CLAUDE_LOG" "$FAKE_CODEX_DIR" "$FAKE_CODEX_LOG"
+              mkdir -p "$FAKE_CLAUDE_DIR" "$FAKE_CODEX_DIR"; : >"$FAKE_CLAUDE_LOG"; : >"$FAKE_CODEX_LOG"; }
+  # a launched session: the fakes record the argv and the environment they were given, start no model
+  rm_run() { env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY=rm-caller-key \
+                 PATH="$TMP/rm-bin:$PATH" "$RM" "$@" </dev/null; }
+  rm_key() { OPENROUTER_API_KEY=rm-runner-key rm_run "$@"; }
+  rm_in() { local d="$1"; shift; (cd "$d" && rm_run "$@"); }
+
+  rm_case
+  expect_exit 0 "a tier" -- rm_run fast --repo acme/app -- "/adorno-pr-review acme/app#1"
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... claude --model and the prompt as its first message, no permission flag nor setting file" \
+    '. == ["--model", "haiku", "/adorno-pr-review acme/app#1"]
+     and all(.[]; test("permission-mode|dangerously|--settings|bypassPermissions") | not)'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... every slot on that model, ADORNO_FORCE_MODEL as typed, no endpoint of the script's, the caller's key" \
+    '.model == "haiku" and .slots == {haiku: "haiku", sonnet: "haiku", opus: "haiku", fable: "haiku"}
+     and .subagent == "haiku" and .subagent_force == "1" and .forced == "fast"
+     and .base_url == "" and .api_key == "rm-caller-key"'
+  [ "$(jq -r .pwd "$FAKE_CLAUDE_DIR/env")" = "$PWD" ] && ok "... in the current folder" || ko "... in the current folder"
+
+  rm_case
+  expect_exit 0 "a native model id, several words after --" -- rm_run claude-opus-5-5 --repo acme/app -- fix the flaky test
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... the id as typed, the words joined by spaces" '. == ["--model", "claude-opus-5-5", "fix the flaky test"]'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... every slot, ADORNO_FORCE_MODEL the id as typed" \
+    '.model == "claude-opus-5-5" and .slots == {haiku: "claude-opus-5-5", sonnet: "claude-opus-5-5",
+       opus: "claude-opus-5-5", fable: "claude-opus-5-5"} and .subagent == "claude-opus-5-5"
+     and .forced == "claude-opus-5-5" and .base_url == ""'
+
+  rm_case
+  expect_exit 0 "--repo: the repo's own models.tiers.claude over the registry's" -- rm_run fast --repo acme/mine -- x
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... that tier's model in every slot" '.model == "claude-haiku-9-9" and .slots.fable == "claude-haiku-9-9"'
+
+  mkdir -p "$TMP/rm-wt"; git -C "$TMP/rm-wt" init -q; git -C "$TMP/rm-wt" remote add origin git@github.com:acme/app.git
+  rm_case
+  expect_exit 0 "the repo of the current folder, no --repo" -- rm_in "$TMP/rm-wt" fast -- x
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... the session in that folder" ".pwd == \"$TMP/rm-wt\""
+
+  # a runner: its cli, its model, its endpoint and its key — the key reaches the CLI through its environment only
+  rm_case
+  expect_exit 0 "a claude runner" -- rm_key deepseek --repo acme/app -- "/adorno-pr-review acme/app#1"
+  rm_out="$out"
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... claude --model on the runner's model, the prompt unchanged, no permission flag nor setting file" \
+    '. == ["--model", "@preset/dev-deepseek", "/adorno-pr-review acme/app#1"]
+     and all(.[]; test("permission-mode|dangerously|--settings|bypassPermissions") | not)'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... its endpoint, its key as the token, no API key, every slot and the subagent on its model" \
+    '.model == "@preset/dev-deepseek" and .base_url == "https://llm.example/api" and .token == "rm-runner-key"
+     and .api_key == "" and .slots == {haiku: "@preset/dev-deepseek", sonnet: "@preset/dev-deepseek",
+     opus: "@preset/dev-deepseek", fable: "@preset/dev-deepseek"}
+     and .subagent == "@preset/dev-deepseek" and .subagent_force == "1" and .forced == "deepseek"'
+  printf '%s' "$rm_out" >"$TMP/rm-stdout"
+  grep -rq "rm-runner-key" "$FAKE_CLAUDE_LOG" "$TMP/err" "$TMP/rm-stdout" "$KH" \
+    && ko "... the key in no argv, no output line and no file of the run" \
+    || ok "... the key in no argv, no output line and no file of the run"
+  [ "$(wc -l <"$FAKE_CLAUDE_LOG" | tr -d ' ')" = 1 ] && ok "... claude started once" || ko "... claude started once"
+
+  rm_case
+  expect_exit 0 "a codex runner" -- rm_run astra --repo acme/app -- "review acme/app#1"
+  out="$(head -n 1 "$FAKE_CODEX_LOG")"
+  expect_jq "... codex -m on the runner's model, the prompt unchanged, no permission flag nor setting file" \
+    '. == ["-m", "gpt-6.2-astra", "review acme/app#1"]
+     and all(.[]; test("dangerously|permission-mode|--settings") | not)'
+  out="$(cat "$FAKE_CODEX_DIR/env")"
+  expect_jq "... no Anthropic variable set by the script" \
+    '.base_url == "" and .token == "" and .api_key == "rm-caller-key"'
+  [ "$(wc -l <"$FAKE_CODEX_LOG" | tr -d ' ')" = 1 ] && ok "... codex started once" || ko "... codex started once"
+
+  rm_case
+  expect_exit 0 "--print on a tier: claude -p" -- rm_run fast --print --repo acme/app -- x
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... headless, the same slot model" '. == ["-p", "--model", "haiku", "x"]'
+
+  rm_case
+  expect_exit 0 "--print on a claude runner: claude -p, its endpoint and key still" -- rm_key deepseek --print --repo acme/app -- x
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... headless on the runner's model" '. == ["-p", "--model", "@preset/dev-deepseek", "x"]'
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... the runner's endpoint and key" '.base_url == "https://llm.example/api" and .token == "rm-runner-key"'
+
+  rm_case
+  expect_exit 0 "--print on a codex runner: codex exec" -- rm_run astra --print --repo acme/app -- x
+  out="$(head -n 1 "$FAKE_CODEX_LOG")"
+  expect_jq "... headless on the runner's model" '. == ["exec", "-m", "gpt-6.2-astra", "x"]'
+
+  rm_case
+  expect_exit 4 "a runner on a repo with models.external: false" -- rm_key deepseek --repo acme/closed -- x
+  grep -q "models.external is false for acme/closed" "$TMP/err" \
+    && ok "... says so" || ko "... says so" "$(cat "$TMP/err")"
+  expect_exit 4 "a token_env whose variable is unset" -- rm_run deepseek --repo acme/app -- x
+  grep -q 'OPENROUTER_API_KEY is not set in this environment (token_env not set)' "$TMP/err" \
+    && ok "... names the variable" || ko "... names the variable" "$(cat "$TMP/err")"
+  jq '.repos = {"acme/app": {}} | .defaults.models.runners = {
+        "loose": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api"},
+        "keyonly": {"cli": "claude", "model": "m", "token_env": "OPENROUTER_API_KEY"},
+        "anthkey": {"cli": "claude", "model": "m", "base_url": "https://llm.example/api",
+                    "token_env": "ANTHROPIC_API_KEY"},
+        "odd": {"cli": "gemini", "model": "m"}} | del(.implicit)' "$REAL" >"$TMP/rm-reg2.json"
+  reg "$TMP/rm-reg2.json"
+  expect_exit 4 "a base_url without token_env (a hand-edited registry)" -- rm_key loose --repo acme/app -- x
+  expect_exit 4 "a token_env without base_url" -- rm_key keyonly --repo acme/app -- x
+  expect_exit 2 "a runner whose cli is neither claude nor codex" -- rm_key odd --repo acme/app -- x
+  rm_case
+  expect_exit 0 "a token_env naming ANTHROPIC_API_KEY itself" -- rm_run anthkey --repo acme/app -- x
+  out="$(cat "$FAKE_CLAUDE_DIR/env")"
+  expect_jq "... the variable it names keeps the key, and the token is the same: a headless call finds its token" \
+    '.token == "rm-caller-key" and .api_key == "rm-caller-key"'
+  reg "$TMP/rm-reg.json"
+
+  rm_case
+  expect_exit 2 "a MODEL that is no runner, tier nor model id" -- rm_run ghost/thing --repo acme/app -- x
+  grep -q "tiers: fast, balanced, deep, frontier; runners: astra, deepseek" "$TMP/err" \
+    && ok "... names the tiers and the repo's runners" || ko "... names the tiers and the repo's runners" "$(cat "$TMP/err")"
+  expect_exit 2 "no prompt" -- rm_run fast
+  expect_exit 2 "no prompt after --" -- rm_run fast --
+  expect_exit 2 "an empty prompt" -- rm_run fast -- ""
+  expect_exit 2 "no MODEL" -- rm_run -- x
+  expect_exit 2 "a prompt starting with -" -- rm_run fast -- -x
+  expect_exit 2 "an unknown flag" -- rm_run fast --bogus -- x
+  expect_exit 2 "--repo without a value" -- rm_run fast --repo
+  expect_exit 3 "an undeclared repo" -- rm_run fast --repo nobody/repo -- x
+  [ ! -s "$FAKE_CLAUDE_LOG" ] && [ ! -s "$FAKE_CODEX_LOG" ] && ok "... no CLI started on any refusal" || ko "... no CLI started on any refusal"
+
+  # the helper slices 2, 4, 5, 7 and 9 reuse: name and resolved config in, kind, model, endpoint, cli and key out
+  out="$(bash -c 'set -euo pipefail; . "$1/_lib.sh"; conf="$(repo_conf acme/app)"; model_lookup deepseek "$conf"
+    jq -n --arg kind "$ML_KIND" --arg model "$ML_MODEL" --arg endpoint "$ML_ENDPOINT" --arg cli "$ML_CLI" \
+      --arg token_env "$ML_TOKEN_ENV" "{kind: \$kind, model: \$model, endpoint: \$endpoint, cli: \$cli, token_env: \$token_env}"' _ "$S")"
+  expect_jq "model_lookup: a runner's kind, model, endpoint, cli and token_env" \
+    '. == {kind: "runner", model: "@preset/dev-deepseek", endpoint: "https://llm.example/api", cli: "claude",
+           token_env: "OPENROUTER_API_KEY"}'
+
+  # the provider rule: name and resolved config in, provider, whether the repo's list lets it read the repo's memory,
+  # and the reason out. The table is shared with memory_lib.py's twin (tests/adorno-memory.test.sh).
+  echo "the provider rule: who may read the repo's memory"
+  PROV_TABLE="$ROOT/tests/fixtures/memory-providers.json"
+  i=0; n="$(jq 'length' "$PROV_TABLE")"
+  while [ "$i" -lt "$n" ]; do
+    row="$(jq -c ".[$i]" "$PROV_TABLE")"
+    got="$(bash -c 'set -euo pipefail; . "$1/_lib.sh"; model_provider "$2" "$3"
+      printf "%s|%s|%s\n" "$MP_PROVIDER" "$MP_ALLOWED" "$MP_REASON"' _ "$S" "$(jq -r .name <<<"$row")" \
+      "$(jq -c '{models}' <<<"$row")" 2>"$TMP/prov-err")"
+    want="$(jq -r '"\(.provider // "")|\(.allowed)|\(.reason // "")"' <<<"$row")"
+    if [ "$got" = "$want" ]; then ok "provider: $(jq -r .why <<<"$row")"
+    else ko "provider: $(jq -r .why <<<"$row")" "got '$got', want '$want': $(cat "$TMP/prov-err")"; fi
+    i=$((i + 1))
+  done
+
+  rm_case
+  expect_exit 1 "claude not installed" -- env -u ANTHROPIC_BASE_URL PATH="$TMP/rm-noclaude:/usr/bin:/bin" "$RM" fast --repo acme/app -- x
+  grep -q "missing dependency: claude" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"
+  expect_exit 1 "codex not installed" -- env -u ANTHROPIC_BASE_URL PATH="$TMP/rm-noclaude:/usr/bin:/bin" "$RM" astra --repo acme/app -- x
+  grep -q "missing dependency: codex" "$TMP/err" && ok "... named" || ko "... named" "$(cat "$TMP/err")"
+  [ ! -s "$FAKE_CLAUDE_LOG" ] && [ ! -s "$FAKE_CODEX_LOG" ] && ok "... nothing started" || ko "... nothing started"
+  unset FAKE_CLAUDE_DIR FAKE_CLAUDE_LOG FAKE_CODEX_DIR FAKE_CODEX_LOG
+
   echo "review-panel --host werk and agent-model: a model and an effort per delegation"
   printf '%s\n' '{"review": ["agent:review:code", "agent:review:api", "agent:review:tests"], "skills": [], "ponytail": "lite"}' >"$TMP/rp-werk-areas.json"
   jq '.repos = {"acme/app": {},
@@ -1888,6 +2224,50 @@ if [ -x "$RR" ]; then
   expect_exit 0 "ADORNO_DRY_RUN=1" -- env ADORNO_DRY_RUN=1 OPENROUTER_API_KEY="$RC_TOKEN" PATH="$TMP/rr-bin:$PATH" "$RR" "${RCA[@]}"
   expect_jq "... prints the command, without the token" ".argv[0:2] == [\"claude\", \"-p\"] and (tostring | contains(\"$RC_TOKEN\") | not)"
   [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... writes nothing, starts nothing" || ko "... writes nothing, starts nothing"
+
+  echo "review-run: on a repo with memory, the brief and the whole spec follow the provider list"
+  mkdir -p "$TMP/rr-vault/repos/memory"
+  jq --arg v "$TMP/rr-vault" '.repos["acme/memory"] = {} | .defaults.owner.memory = $v
+    | .defaults.models.memory_providers = ["anthropic", "openai", "deepseek"]' "$TMP/rr-reg.json" >"$TMP/rr-mem.json"
+  reg "$TMP/rr-mem.json"
+  printf '%s\n' '# RR_MEM_SPEC' '' '## Acceptance criteria' '' '1. RR_CRITERION holds.' '' '## Assumptions' 'RR_ASSUMPTION' >"$TMP/rr-mem-spec.md"
+  RMM=(agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/memory --dir "$W" --base "$RR_BASE" --spec "$TMP/rr-mem-spec.md")
+
+  rr_case
+  printf '{"verdict": "pass", "findings": []}\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "a codex runner (openai) in the list" -- rr astra "${RMM[@]}"
+  stdin_text="$(cat "$FAKE_CODEX_DIR/stdin")"
+  case "$stdin_text" in *RR_BRIEF_TEXT*RR_MEM_SPEC*RR_CRITERION*RR_ASSUMPTION*)
+    ok "... the brief and the whole spec on stdin" ;;
+    *) ko "... the brief and the whole spec on stdin" "$(head -c 200 <<<"$stdin_text")" ;; esac
+  grep -qx "$TMP/rr-vault" "$FAKE_CODEX_DIR/sandbox" && ok "... the vault stays denied to its sandbox" \
+    || ko "... the vault stays denied to its sandbox"
+
+  rc_case
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "a claude runner on a gateway with no provider:" -- rc deepseek "${RMM[@]}"
+  claude_stdin="$(cat "$FAKE_CLAUDE_DIR/stdin")"
+  case "$claude_stdin" in *RR_CRITERION*) ok "... the acceptance criteria alone" ;;
+    *) ko "... the acceptance criteria alone" ;; esac
+  if grep -Eq 'RR_BRIEF_TEXT|RR_MEM_SPEC|RR_ASSUMPTION' <<<"$claude_stdin"; then
+    ko "... the brief and the spec stay local"
+  else ok "... the brief and the spec stay local"; fi
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... the profile stays denied to its CLI" 'index("--restricted") != null
+    and ((.[index("--settings") + 1] | fromjson).permissions.deny | any(.[]; endswith("/adorno-profile/**)")))'
+
+  jq '.defaults.models.memory_providers = []' "$TMP/rr-mem.json" >"$TMP/rr-mem-none.json"
+  reg "$TMP/rr-mem-none.json"
+  rr_case
+  printf '{"verdict": "pass", "findings": []}\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "memory_providers: [] takes it back" -- rr astra "${RMM[@]}"
+  case "$(cat "$FAKE_CODEX_DIR/stdin")" in *RR_BRIEF_TEXT*|*RR_MEM_SPEC*|*RR_ASSUMPTION*)
+    ko "... the acceptance criteria alone" ;; *) ok "... the acceptance criteria alone" ;; esac
+
+  reg "$TMP/rr-mem.json"
+  expect_exit 4 "models.external: false, whatever the list" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" \
+    --repo acme/closed --dir "$W" --base "$RR_BASE" --spec "$TMP/rr-mem-spec.md"
+  reg "$TMP/rr-reg.json"
 
   echo "review-merge: a runner's cost"
   rm -rf "$TMP/rm-cost"; mkdir -p "$TMP/rm-cost"
@@ -3427,6 +3807,15 @@ guard pass ".claude/skills/adorno-github/scripts/run-end 2026-x"
 guard pass "npm test"
 guard ask "echo 'unbalanced"
 guard deny "CLAUDE_CODE_SESSION_ID=other .claude/skills/adorno-github/scripts/pr-comment acme/docs#42 f.md"
+guard deny "ADORNO_FORCE_MODEL=deepseek .claude/skills/adorno-github/scripts/run-begin --workflow workflow:pr:review"
+guard deny "export ADORNO_FORCE_MODEL=deepseek"
+guard deny "unset ADORNO_FORCE_MODEL"
+guard pass "echo \$ADORNO_FORCE_MODEL"
+guard deny "env -u ADORNO_FORCE_MODEL claude -p hi"
+guard deny "export ADORNO_FORCE_MODEL"
+guard deny "export -n ADORNO_FORCE_MODEL"
+guard deny "env -i .claude/skills/adorno-github/scripts/run-begin --workflow workflow:pr:review"
+guard pass "env -u SOME_OTHER_VAR npm test"
 guard deny 'echo "$(git push)"'
 guard deny "echo \`gh pr merge 1\`"
 guard deny "git -c alias.up=push up"

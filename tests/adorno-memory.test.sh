@@ -224,6 +224,68 @@ ln -s "$app" "$vault/repos/empty"
 "$S/repo-recall" example/empty | jq -e '. == {memory:null}'
 echo "ok no symlinks followed"
 
+echo "the provider rule: who may read the repo's memory (same table as _lib.sh › model_provider)"
+python3 -B - "$S" "$ROOT/tests/fixtures/memory-providers.json" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import memory_lib
+
+with open(sys.argv[2], encoding="utf-8") as handle:
+    cases = json.load(handle)
+bad = 0
+for case in cases:
+    got = memory_lib.model_provider(case["name"], {"models": case["models"]})
+    want = (case["provider"], case["allowed"], case["reason"])
+    if got != want:
+        bad += 1
+        print(f"FAIL provider: {case['why']}: got {got}, want {want}", file=sys.stderr)
+if bad:
+    sys.exit(1)
+print(f"ok provider rule, {len(cases)} cases")
+PY
+
+echo "a forced run reads the vault only on a provider models.memory_providers allows"
+mkdir -p "$vault/repos/other/rules"
+printf '%s\n' '---' 'rule: Keep the invoice in cents.' 'tags: [billing]' 'seen: 2' '---' >"$vault/repos/other/rules/one.md"
+jq '.repos["example/other"] = {memory_dir:"other", models:{memory_providers:["deepseek"], runners:{
+      ds:{cli:"claude", model:"deepseek-chat", base_url:"https://openrouter.ai/api", provider:"deepseek"},
+      gw:{cli:"claude", model:"m", base_url:"https://openrouter.ai/api"}}}}
+    | .repos["example/none"] = {memory_dir:"other", models:{memory_providers:[],
+        runners:.repos["example/other"].models.runners}}
+    | .repos["example/local"] = {memory_dir:"other", models:{external:false, memory_providers:["anthropic"]}}
+    | .repos["example/openai"] = {memory_dir:"other", models:{memory_providers:["openai"],
+        runners:{astra:{cli:"codex", model:"gpt-6.2-astra"}}}}
+    | .repos["example/anth"] = {memory_dir:"other", models:{memory_providers:["anthropic"]}}' \
+  "$HOME/.adorno/registry.json" >"$TMP/registry"
+mv "$TMP/registry" "$HOME/.adorno/registry.json"
+"$S/repo-recall" example/other --tags billing >"$TMP/plain"
+ADORNO_FORCE_MODEL=ds "$S/repo-recall" example/other --tags billing >"$TMP/forced"
+cmp "$TMP/plain" "$TMP/forced"
+jq -e '.memory != null and [.confirmed[].id] == ["other/rules#one"]' "$TMP/forced" >/dev/null
+# AC 12: a codex runner (astra, openai) and a tier (anthropic), their provider in the list: as today
+while IFS=: read -r model repo; do
+  "$S/repo-recall" "$repo" --tags billing >"$TMP/plain-$model"
+  ADORNO_FORCE_MODEL="$model" "$S/repo-recall" "$repo" --tags billing >"$TMP/forced-$model"
+  cmp "$TMP/plain-$model" "$TMP/forced-$model"
+  jq -e --arg id "${repo#*/}/rules#one" '.memory != null and [.confirmed[].id] == [$id]' "$TMP/forced-$model" >/dev/null
+done <<'CASES'
+astra:example/openai
+fast:example/anth
+CASES
+# The notes stay unreadable to a forced model that may not read the vault: no note is opened, the reason, exit 0.
+chmod a-r "$vault/repos/other/rules/"*.md
+while IFS=: read -r model repo reason; do
+  ADORNO_FORCE_MODEL="$model" "$S/repo-recall" "$repo" --tags billing |
+    jq -e --arg reason "$reason" '. == {memory:null, reason:$reason}' >/dev/null
+done <<'CASES'
+gw:example/other:the provider of gw is unknown
+fast:example/other:provider anthropic is not in models.memory_providers
+ds:example/none:provider deepseek is not in models.memory_providers
+fast:example/local:models.external is false
+CASES
+chmod u+r "$vault/repos/other/rules/"*.md
+echo "ok a forced run reads the vault only on a provider models.memory_providers allows"
+
 /bin/bash "$ROOT/tests/adorno-memory-sync.sh"
 /bin/bash "$ROOT/tests/adorno-memory-profile.sh"
 /bin/bash "$ROOT/tests/adorno-memory-verify.sh"

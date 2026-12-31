@@ -40,6 +40,9 @@ base='{"v":1,"t":"2026-01-01T10:00:00.000Z","run":"20260101T100000-1-1","session
 bad() { printf '%s\n' "$base,$2}" >"$TMP/bad.jsonl"; expect_exit 1 "refused: $1" -- valid "$TMP/bad.jsonl"; }
 bad "a type without its required fields" '"type":"guard","decision":"deny"'
 bad "an unknown field" '"type":"loop","round":1,"cap":2,"oops":true'
+bad "a forced model that is not a string" '"type":"run.begin","workflow":"workflow:test:run","mode":"auto","level":"L1","repos":["acme/app"],"dir":"/synthetic","forced_model":7'
+printf '%s\n' "$base,"'"type":"run.begin","workflow":"workflow:test:run","mode":"auto","level":"L1","repos":["acme/app"],"dir":"/synthetic","forced_model":"deepseek"}' >"$TMP/forced.jsonl"
+expect_exit 0 "a forced run's run.begin names the forced model" -- valid "$TMP/forced.jsonl"
 bad "an unknown type" '"type":"nope"'
 bad "a value outside its enum" '"type":"guard","decision":"allow","reason":"r","command":"c"'
 bad "a wrong value type" '"type":"script.call","script":"x","exit":"0"'

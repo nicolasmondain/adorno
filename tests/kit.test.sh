@@ -269,6 +269,27 @@ expect_jq "... runners resolved, the panel kept in its order" \
 printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/other:\n    models: {runners: {astra: {cli: codex, model: m}}}\n  ghost/repo:\n    review: {panel: [astra]}\n' >"$OKP/adorno.yaml"
 expect_exit 0 "a panel naming a runner of another repo's scope is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
 check "... with a warning" 'grep -q "runner .astra. is not declared in a scope this one sees" "$TMP/err"'
+echo "memory_providers"
+expect_exit 0 "conf of a repo with no memory_providers override" -- "${KIT[@]}" conf acme/web
+expect_jq "... the public default list" '.models.memory_providers == ["anthropic","openai","deepseek"]'
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    models: {memory_providers: [openai]}\n  ghost/none:\n    models: {memory_providers: []}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "a repo's own memory_providers list is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+expect_exit 0 "conf of a repo with its own memory_providers" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/repo
+expect_jq "... the repo's list replaces the public default" '.models.memory_providers == ["openai"]'
+expect_exit 0 "conf of a repo with memory_providers: []" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/none
+expect_jq "... an empty list replaces the default too" '.models.memory_providers == []'
+bad "memory_providers that is not a list" $'  ghost/repo:\n    models: {memory_providers: deepseek}' "memory_providers must be a list of lowercase provider names"
+bad "an uppercase name in memory_providers" $'  ghost/repo:\n    models: {memory_providers: [DeepSeek]}' "memory_providers must be a list of lowercase provider names"
+bad "a runner provider that is not a lowercase name" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, provider: DeepSeek}}}' "runners.ds.provider must be a lowercase provider name"
+bad "a provider on a codex runner" $'  ghost/repo:\n    models: {runners: {astra: {cli: codex, model: m, provider: openai}}}' "runners.astra.provider: only a claude runner takes it"
+bad "a provider that contradicts api.anthropic.com" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "https://api.anthropic.com", token_env: ANTHROPIC_API_KEY, provider: deepseek}}}' "contradicts base_url api.anthropic.com"
+bad "a provider that contradicts api.openai.com" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "https://api.openai.com/v1", token_env: OPENAI_API_KEY, provider: anthropic}}}' "contradicts base_url api.openai.com"
+bad "a provider that contradicts api.deepseek.com" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "https://api.deepseek.com/anthropic", token_env: DEEPSEEK_API_KEY, provider: openai}}}' "contradicts base_url api.deepseek.com"
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    models:\n      runners:\n        ds: {cli: claude, model: m, base_url: "https://api.deepseek.com/anthropic", token_env: DEEPSEEK_API_KEY, provider: deepseek}\n        gw: {cli: claude, model: m, base_url: "https://openrouter.ai/api", token_env: OPENROUTER_API_KEY, provider: deepseek}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "a provider matching its official host, and one on a gateway, are accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+expect_exit 0 "conf of a repo with runner providers" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/repo
+expect_jq "... provider resolved next to base_url and token_env" \
+  '.models.runners.gw.provider == "deepseek" and .models.runners.ds.base_url == "https://api.deepseek.com/anthropic"'
 bad "a negative price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: -1}' "prices.claude-x: numbers >= 0"
 bad "an incomplete price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: 1, output: 5}' "prices.claude-x: numbers >= 0"
 bad "an unknown tier" $'  ghost/repo:\n    models: {tiers: {claude: {huge: x}}}' "tiers are inherit, fast, balanced, deep, frontier"

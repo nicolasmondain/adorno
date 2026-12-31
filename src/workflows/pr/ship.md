@@ -57,7 +57,8 @@ command.
      or the `failed` marker itself: never rerun it; a call refused (exit non-zero) or that left no file → you write
      the marker at its `file`. Its CLI reads the worktree and adorno's skills, never the vault, the run's folder,
      `.agent-run/` nor your profile. The diff, agent instructions, brief and spec go to the provider. With memory
-     enabled or a handoff in this run, the brief stays here and the spec is cut to its acceptance criteria.
+     enabled or a handoff in this run, they go whole only to a runner whose provider is in the repo's
+     `models.memory_providers`; any other gets the acceptance criteria of the spec alone.
      Report the runners and inputs once with the
      `review-panel` stderr line when it dropped runners (`models.external: false`). A run that fails (Agent error, no file) or that `review-merge` lists in `invalid`
      is rerun **once**, on the same model (a runner run: never, see above); still failing → you write `{"agent", "model", "failed": "<reason>"}` at

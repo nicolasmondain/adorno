@@ -23,6 +23,7 @@
     "dir": {"type": "string"},
     "deny": {"type": "array", "items": {"type": "string"}},
     "dry_run": {"type": "boolean"},
+    "forced_model": {"type": "string"},
     "outcome": {"type": "string"},
     "untrusted": {"type": "boolean"},
     "shared": {"type": "boolean"},

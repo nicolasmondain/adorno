@@ -23,6 +23,13 @@
       "workflow:pr:ship": 15,
       "workflow:ci:red": 10
     },
+    "models": {
+      "memory_providers": [
+        "anthropic",
+        "openai",
+        "deepseek"
+      ]
+    },
     "permissions": {
       "deny": [],
       "claude": {

@@ -856,6 +856,25 @@ for kind in missing linked; do
   mv "$TMP/app" "$TMP/vault/repos/app"
 done
 
+echo "a runner whose provider is in the list gets the brief and the whole spec"
+cp "$HOME/.adorno/registry.json" "$TMP/registry-unlisted"
+jq '.defaults.models.memory_providers = ["anthropic"]' "$TMP/registry-unlisted" >"$HOME/.adorno/registry.json"
+mkdir ../allowed-provider
+cd ../allowed-provider
+cp ../with-memory/run-plan.yaml ../with-memory/spec.md .
+echo 'PRIVATE_DIAGNOSIS' >diagnosis.md
+begin
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.step.id == "build"'
+mark step-begin 2 build
+mark step-end 2 build
+: >"$FAKE_CLAUDE_LOG"
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+grep -q 'PRIVATE_DIAGNOSIS' "$FAKE_CLAUDE_DIR/runner.brief"
+grep -q 'PRIVATE_SPEC' "$FAKE_CLAUDE_DIR/code.prompt"
+if grep -Eq 'docs/rules#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
+"$S/run-end" "$rid" "done" >/dev/null
+cp "$TMP/registry-unlisted" "$HOME/.adorno/registry.json"
+
 echo "missing or linked memory skips sync even with a wrong vault branch"
 git -C "$TMP/vault" symbolic-ref HEAD refs/heads/wrong
 mv "$TMP/vault/repos/app" "$TMP/app"
@@ -872,3 +891,142 @@ for kind in missing linked; do
   if grep -Eq 'docs/rules#|/vault/' "$FAKE_CLAUDE_DIR/planner.prompt" || grep -q 'Memory sync' status.md; then exit 1; fi
   "$S/run-end" "$rid" "done" >/dev/null
 done
+echo "a forced run keeps one model: every headless call, no tier climb, no review-run"
+jq '.defaults.models.runners.forcedrun = {cli: "claude", model: "forced-model",
+  base_url: "https://api.deepseek.com/anthropic", token_env: "FORCED_RUN_KEY"}' \
+  "$HOME/.adorno/registry.json" >"$TMP/registry-forced"
+cp "$TMP/registry-forced" "$HOME/.adorno/registry.json"
+export FORCED_RUN_KEY=forced-secret
+mkdir "$TMP/slices/forced"
+cd "$TMP/slices/forced"
+echo 'steps: [{id: build, agent: agent:feat:api, model: balanced, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+begin
+mark step-begin 1 build
+mark round 1 3 --open 4 --step 1
+mark round 2 3 --open 3 --step 1
+"$EXEC" . | jq -e '.round == 3 and .model == "opus" and (has("effort") | not)'
+ADORNO_FORCE_MODEL=forcedrun "$EXEC" . | jq -e '.round == 3 and .model == "forcedrun" and .effort == "high"'
+"$S/run-end" "$rid" stopped >/dev/null
+agent_run="$TMP/kit/skills/adorno-github/scripts/_run-agent"
+mv "$agent_run" "$agent_run.original"
+cat >"$agent_run" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "$2" >>"$FAKE_CLAUDE_DIR/forced.agents"
+exec "$0.original" "$@"
+SH
+chmod +x "$agent_run"
+cat >"$TMP/kit/skills/adorno-github/scripts/review-run" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+: >"$FAKE_CLAUDE_DIR/review-run.called"
+exit 1
+SH
+chmod +x "$TMP/kit/skills/adorno-github/scripts/review-run"
+cat >"$TMP/capture/claude" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n%s\n%s\n' "${ANTHROPIC_BASE_URL:-}" "${ANTHROPIC_AUTH_TOKEN:-}" "${ANTHROPIC_API_KEY:-}" \
+  >"$FAKE_CLAUDE_DIR/forced.env"
+IFS= read -r role
+{ echo "$role"; cat; } | tee "$FAKE_CLAUDE_DIR/${role##*:}.prompt" | "$FAKE_CLAUDE_DIR/../bin/claude" "$@"
+SH
+chmod +x "$TMP/capture/claude"
+mkdir "$TMP/slices/forced-run"
+cd "$TMP/slices/forced-run"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: plan, agent: agent:core:planner, out: plan.md}
+  - {id: review, needs: [plan], parallel: [agent:review:code], merge: strictest}
+YAML
+echo '# Plan' >"$FAKE_CLAUDE_DIR/planner.message"
+echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+begin
+: >"$FAKE_CLAUDE_LOG"
+ADORNO_FORCE_MODEL=forcedrun PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+[ "$(sort -u "$FAKE_CLAUDE_DIR/forced.agents")" = forcedrun ]
+[ ! -e "$FAKE_CLAUDE_DIR/review-run.called" ]
+[ "$(sed -n 1p "$FAKE_CLAUDE_DIR/forced.env")" = "https://api.deepseek.com/anthropic" ]
+[ "$(sed -n 2p "$FAKE_CLAUDE_DIR/forced.env")" = "forced-secret" ]
+[ -z "$(sed -n 3p "$FAKE_CLAUDE_DIR/forced.env")" ]
+jq -se 'length == 2 and all(.[]; index("forced-model") and index(["--tools","Read,Grep,Glob"]))' "$FAKE_CLAUDE_LOG"
+jq -e '.runs.ok[0].model == "forced-model"' review.json
+grep -q 'forced model' status.md
+if grep -q 'forced-secret' status.md state.json "$FAKE_CLAUDE_DIR/planner.prompt" "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
+jrun="$(jq -r .journal "$HOME/.adorno/runs/active/$rid.json")"  # the token in no journal event either
+[ -s "$jrun/events.jsonl" ] && ! grep -rq 'forced-secret' "$jrun"
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "a forced run refuses a name that is no model of the repo, and a runner when models.external is false"
+mkdir "$TMP/slices/forced-refuse"
+cd "$TMP/slices/forced-refuse"
+echo 'steps: [{id: plan, agent: agent:core:planner, out: plan.md}]' >run-plan.yaml
+begin
+: >"$FAKE_CLAUDE_LOG"
+reject 2 env ADORNO_FORCE_MODEL=ghost/thing PATH="$TMP/capture:$PATH" "$EXEC" .
+grep -q 'ADORNO_FORCE_MODEL=ghost/thing is no runner, tier or model id of acme/docs' "$TMP/err"
+[ ! -s "$FAKE_CLAUDE_LOG" ]
+"$S/run-end" "$rid" failed >/dev/null
+jq '.defaults.models.external = false' "$TMP/registry-forced" >"$TMP/registry-noext"
+cp "$TMP/registry-noext" "$HOME/.adorno/registry.json"
+mkdir "$TMP/slices/forced-refuse-ext"
+cd "$TMP/slices/forced-refuse-ext"
+echo 'steps: [{id: plan, agent: agent:core:planner, out: plan.md}]' >run-plan.yaml
+begin
+: >"$FAKE_CLAUDE_LOG"
+reject 4 env ADORNO_FORCE_MODEL=forcedrun PATH="$TMP/capture:$PATH" "$EXEC" .
+grep -q 'models.external is false for acme/docs: no runner, nothing leaves this machine' "$TMP/err"
+[ ! -s "$FAKE_CLAUDE_LOG" ]
+"$S/run-end" "$rid" failed >/dev/null
+cp "$TMP/registry-forced" "$HOME/.adorno/registry.json"
+
+echo "a forced run keeps its model on an agent a route or inherit would send elsewhere"
+mkdir "$TMP/slices/forced-route"
+cd "$TMP/slices/forced-route"
+echo 'steps: [{id: build, agent: agent:feat:api, model: balanced, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+jq '.defaults.models.agents["agent:feat:api"] = {route: "custom"}
+    | .defaults.models.routes.custom = {base_url: "https://llm.example/v1", model: "m"}' \
+  "$TMP/registry-forced" >"$TMP/registry-route"
+cp "$TMP/registry-route" "$HOME/.adorno/registry.json"
+begin
+mark step-begin 1 build
+"$EXEC" . | jq -e '.route == true'
+ADORNO_FORCE_MODEL=forcedrun "$EXEC" . | jq -e '.model == "forcedrun" and (has("route") | not)'
+"$S/run-end" "$rid" stopped >/dev/null
+jq '.defaults.models.agents["agent:feat:api"] = "inherit"' "$TMP/registry-forced" >"$TMP/registry-inherit"
+cp "$TMP/registry-inherit" "$HOME/.adorno/registry.json"
+mkdir "$TMP/slices/forced-inherit"
+cd "$TMP/slices/forced-inherit"
+echo 'steps: [{id: build, agent: agent:feat:api, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+begin
+mark step-begin 1 build
+"$EXEC" . | jq -e '.route == true'
+ADORNO_FORCE_MODEL=forcedrun "$EXEC" . | jq -e '.model == "forcedrun" and (has("route") | not)'
+"$S/run-end" "$rid" stopped >/dev/null
+cp "$TMP/registry-forced" "$HOME/.adorno/registry.json"
+
+echo "a run opened with --model forces its model on its agents, the reviewers keep theirs"
+mkdir "$TMP/slices/run-model"
+cd "$TMP/slices/run-model"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: plan, agent: agent:core:planner, out: plan.md}
+  - {id: review, needs: [plan], parallel: [agent:review:code], merge: strictest}
+YAML
+echo '# Plan' >"$FAKE_CLAUDE_DIR/planner.message"
+echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+rid="$("$S/run-begin" --dir "$PWD" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs --model balanced | jq -r .id)"
+: >"$FAKE_CLAUDE_LOG"
+"$EXEC" . --review-panel off | jq -e '.done'
+jq -se 'length == 2 and (.[0] | index("sonnet")) and (.[1] | index("opus"))' "$FAKE_CLAUDE_LOG"
+jq -e '.steps[0].model == "sonnet" and .steps[1].model == "opus"' state.json
+"$S/run-end" "$rid" "done" >/dev/null
+mkdir "$TMP/slices/run-model-build"
+cd "$TMP/slices/run-model-build"
+echo 'steps: [{id: build, agent: agent:feat:api, model: fast, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+rid="$("$S/run-begin" --dir "$PWD" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs --model opus | jq -r .id)"
+"$EXEC" . | jq -e '.stopped == "needs-session" and .model == "opus" and .round == 1'
+mark step-begin 1 build
+mark round 2 3 --open 3 --step 1
+"$EXEC" . | jq -e '.model == "opus" and .effort == "high"'
+"$S/run-end" "$rid" stopped >/dev/null

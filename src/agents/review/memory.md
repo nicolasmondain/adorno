@@ -1,5 +1,5 @@
 ---
-description: Memory reviewer — compares a diff with the repository's own rules and past decisions recalled from the owner's vault, checks each rule against the current code before citing it, and proposes to demote the ones the code has outgrown. The only reviewer that reads the memory, always on a native model. Runs beside the panel on every review of a repo with memory.
+description: Memory reviewer — compares a diff with the repository's own rules and past decisions recalled from the owner's vault, checks each rule against the current code before citing it, and proposes to demote the ones the code has outgrown. The only reviewer that reads the memory, on a native model, or on the forced model of a forced run whose provider the repo's `models.memory_providers` allows. Runs beside the panel on every review of a repo with memory.
 delegable: false
 entry: [workflow:pr:review, workflow:pr:ship]
 ---

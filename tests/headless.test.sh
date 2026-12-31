@@ -106,7 +106,10 @@ echo 'DIFF_ONLY' >invoice.ts
 git add invoice.ts
 git -c user.email=t@t -c user.name=t commit -qm change
 jq --arg vault "$TMP/vault" '.defaults.owner.memory = $vault
-  | .defaults.models.runners.second = {cli:"codex",model:"other"}' \
+  | .defaults.models.memory_providers = ["anthropic"]
+  | .defaults.models.runners.second = {cli:"codex",model:"other"}
+  | .defaults.models.runners.gateway = {cli:"claude",model:"gateway-model",base_url:"https://openrouter.ai/api",
+      token_env:"OPENROUTER_API_KEY"}' \
   "$ROOT/tests/fixtures/repos.json" | jq '.defaults.models.runners.fixture = {cli:"claude",model:"standard"}' >"$HOME/.adorno/registry.json"
 opts=(agent:review:code "$TMP/run/mixed.json" .agent-run/brief.md --repo acme/docs --dir "$PWD" --base HEAD^
   --spec .agent-run/spec.md --run "$id")
@@ -145,7 +148,8 @@ for input in brief spec; do
 done
 mkdir "$TMP/vault/repos/docs"
 echo "providers keep the code and lose the notes with missing and linked vaults, per-PR handoffs and retries"
-mkdir -p "$TMP/kit/skills/adorno-profile/references"
+mkdir -p "$TMP/kit/skills/adorno-profile/references" "$TMP/kit/skills/adorno-voice"
+export OPENROUTER_API_KEY=rr-gateway-token  # gateway's token_env
 printf '%s\n' '# PRIVATE_SPEC' '' '## Acceptance criteria' '' '1. The PUBLIC_CRITERION holds.' '' '## Assumptions' 'PRIVATE_ASSUMPTION' >.agent-run/spec.md
 echo 'PRIVATE_BRIEF' >.agent-run/brief.md
 ln -s "$ROOT/tests/fake-codex" "$TMP/runner/codex"
@@ -186,7 +190,8 @@ for folder in present missing linked history stale standalone standalone_history
   esac
   : >"$FAKE_CLAUDE_LOG"
   echo 0 >"$TMP/calls"
-  "$S/review-run" fixture "${opts[@]}" | jq -e '.cost_usd == 0.04'
+  # gateway is a claude runner on an OpenRouter gateway, declaring no provider: its provider is unknown
+  "$S/review-run" gateway "${opts[@]}" | jq -e '.cost_usd == 0.04'
   jq -se --arg skills "$(cd "$TMP/kit/skills" && pwd -P)" --arg dir "$PWD" 'length == 2 and all(.[];
     index(["--tools","Read,Grep,Glob"]) and index("--restricted") and index(["--add-dir",$skills])
     and ((.[index("--settings") + 1] | fromjson).permissions.deny
@@ -202,6 +207,21 @@ for folder in present missing linked history stale standalone standalone_history
   if grep -Eq 'PRIVATE_|/vault/' "$TMP/codex/stdin"; then exit 1; fi
   grep -q 'PUBLIC_CRITERION' "$TMP/codex/stdin"
 done
+
+echo "a runner whose provider is in the list gets the brief and the whole spec, its denials kept"
+: >"$FAKE_CLAUDE_LOG"
+echo 0 >"$TMP/calls"
+"$S/review-run" fixture "${opts[@]}" | jq -e '.cost_usd == 0.04'
+for n in 1 2; do
+  grep -q 'PRIVATE_BRIEF' "$TMP/$n.stdin"
+  grep -q 'PRIVATE_SPEC' "$TMP/$n.stdin"
+  grep -q 'PRIVATE_ASSUMPTION' "$TMP/$n.stdin"
+  if grep -Eq '/vault/' "$TMP/$n.stdin"; then exit 1; fi
+done
+jq -se --arg skills "$(cd "$TMP/kit/skills" && pwd -P)" --arg dir "$PWD" 'length == 2 and all(.[];
+  index("--restricted") and ((.[index("--settings") + 1] | fromjson).permissions.deny
+    | index("Read(/\($dir)/.agent-run/**)") and index("Read(/\($dir)/.agent-run/brief.md)")
+      and index("Read(/\($skills)/adorno-profile/**)") and index("Read(/\($skills)/adorno-voice/**)")))' "$FAKE_CLAUDE_LOG"
 
 echo "codex starts only when its sandbox refuses the witness, the vault and every private folder"
 grep -q '/witness$' "$TMP/codex/sandbox"

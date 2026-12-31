@@ -5,28 +5,79 @@ from datetime import date, datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 
 
-def memory_dir(repo):
+def config(repo):
+    """The repo's resolved settings (resolve.jq on the registry), or None when no scope of it declares the repo."""
     # Use repo-conf's resolver directly. repo-conf itself may fetch a missing default branch.
     github = Path(__file__).absolute().parents[2] / "adorno-github"
     registry = Path.home() / ".adorno/registry.json"
     if not registry.is_file():
         registry = github / "repos.json"
-    config = subprocess.check_output(["jq", "--arg", "r", repo, "-f", github / "scripts/resolve.jq", registry])
-    if not config.strip():
+    out = subprocess.check_output(["jq", "--arg", "r", repo, "-f", github / "scripts/resolve.jq", registry])
+    return json.loads(out) if out.strip() else None
+
+
+def memory_dir(repo, conf=None):
+    conf = config(repo) if conf is None else conf
+    if conf is None:
         print(f"{repo} is not registered", file=sys.stderr)
         sys.exit(3)
-    directory = json.loads(config)["memory"]
+    directory = conf["memory"]
     if directory:
         path = Path(directory)
         if not any(p.is_symlink() for p in (path.parent.parent, path.parent, path)) and path.is_dir():
             return path
     return None
+
+
+# Who serves a model, and whether the repo's `models.memory_providers` lets it read the repo's memory: the twin of
+# `_lib.sh` › model_provider, both tested on tests/fixtures/memory-providers.json. A tier, a native model id and a
+# `claude` runner without `base_url` are anthropic (its own endpoint: a `provider:` there is ignored); a `codex`
+# runner is openai; a runner calling api.anthropic.com, api.openai.com or api.deepseek.com is that provider; else the
+# `provider:` it declares, a declaration and never a check; anything else is unknown. `models.external: false` wins:
+# nothing leaves, whatever the list. No list at all allows nobody.
+OFFICIAL_PROVIDERS = {"api.anthropic.com": "anthropic", "api.openai.com": "openai", "api.deepseek.com": "deepseek"}
+NATIVE_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
+
+
+def model_provider(name, conf):
+    """(provider, allowed, reason) for the model NAME designates — a runner of models.runners, a tier or a native
+    model id — read from the repo's resolved config CONF. reason says why not, and is None when allowed."""
+    models = conf.get("models") or {}
+    runner = (models.get("runners") or {}).get(name)
+    if isinstance(runner, dict):
+        base_url = runner.get("base_url") or ""
+        host = re.sub(r"^https?://([^/:]+).*$", r"\1", base_url).lower()
+        if runner.get("cli") == "codex":
+            provider = "openai"
+        elif not base_url:
+            provider = "anthropic" if runner.get("cli") == "claude" else None
+        else:
+            provider = OFFICIAL_PROVIDERS.get(host) or runner.get("provider") or None
+    elif NATIVE_MODEL_ID.fullmatch(name):
+        provider = "anthropic"
+    else:
+        provider = None
+    if models.get("external") is False:
+        return provider, False, "models.external is false"
+    if not provider:
+        return None, False, f"the provider of {name} is unknown"
+    if provider not in (models.get("memory_providers") or []):
+        return provider, False, f"provider {provider} is not in models.memory_providers"
+    return provider, True, None
+
+
+def vault_reason(conf):
+    """Why the forced model (ADORNO_FORCE_MODEL, a run started by run-model) may not read this repo's vault: the
+    provider rule above, on the repo's resolved config CONF. None when it may, and outside a forced run."""
+    forced = os.environ.get("ADORNO_FORCE_MODEL", "")
+    return model_provider(forced, conf)[2] if forced else None
 
 
 STALE_DAYS = 90
@@ -285,7 +336,14 @@ def main():
         parser.error("--limit must be positive")
     if args.diff is not None and (not args.diff or args.diff.startswith("-")):
         parser.error("invalid base")
-    root = memory_dir(args.repo)
+    conf = config(args.repo)
+    # shortcut: repo-check (the reviewers' checklist) reads the same vault and is not gated; gate it if the rule
+    # is extended to it
+    reason = vault_reason(conf) if conf is not None and not check else None
+    if reason:
+        # A forced run reads the vault only on a provider the repo's models.memory_providers allows: no vault read.
+        return {"memory": None, "reason": reason}
+    root = memory_dir(args.repo, conf)
     if root is None:
         return [] if check else {"memory": None}
     repo = args.repo.split("/")[1]

@@ -54,7 +54,8 @@ Run folder: `<workspace>/.agent-run/review-<date>/` (excluded from git by `pr-wo
    guard lets the call through, leaves the owner's notes out; `--untrusted` from `pr-workspace`; a codex runner has
    no tool-less mode and returns an `untrusted` marker on a fork), one literal program per call.
    Its CLI reads the workspace and adorno's skills, never the vault, the run's folder nor your profile. The diff,
-   agent instructions and brief go to the provider, the brief excepted with memory enabled or a handoff in this run.
+   agent instructions and brief go to the provider; with memory enabled or a handoff in this run, only when the
+   runner's provider is in the repo's `models.memory_providers` (the acceptance criteria of the spec alone otherwise).
    With memory the panel ends with `agent:review:memory`, the only one given `memory-review-memory.json`. Report the inputs once with
    the `review-panel` stderr line when it dropped runners (`models.external: false`).
    `untrusted: true`: the panel changes models only, the code is still read, never run.

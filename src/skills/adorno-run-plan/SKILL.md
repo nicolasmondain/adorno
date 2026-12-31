@@ -10,6 +10,11 @@ description: How the main session executes a run-plan.yaml written by agent:core
    Inspect interrupted work before marking or retrying it, especially commits and PR creation.
 1. Run `adorno-run-plan/scripts/run-exec <folder> [--only-read-only] [--max-parallel N] [--review-panel VALUE]`
    from that worktree. Only the main session does this. Forward the workflow's panel override, including `off`.
+   A run opened with `--model NAME` (the grant's `model`): the executor's headless calls and the `model` it returns
+   use that model, with no tier climb on a loop's last round; the reviewers keep their tiers and their panel, and
+   the session passes that model to every agent it starts for the run except them. A forced session
+   (`ADORNO_FORCE_MODEL`, started by `run-model`) has one model for the whole session: every headless call uses it,
+   the reviewers and the panel included, and `review-run` is never called.
    Both modes are read-only. The default batch limit is four. Without a plan, the router returns YAML for validation
    before the first mark. If handed back to the session, route once without marking the router and run the executor
    again. With a plan, the executor uses the same scheduler as `plan-next` and skips finished work.
@@ -27,8 +32,9 @@ description: How the main session executes a run-plan.yaml written by agent:core
    Before native planning the executor also queries past runs for the grant's repository, even without a vault.
    It ranks by checkpoint areas when available, then recency. On a planner handoff, follow `adorno-recall`
    to refresh `past-runs.json` with known areas and non-sensitive search terms.
-   With a vault, a `memory-*.json` marker or a `past-runs.json` marker, the brief stays local and external reviewers
-   get the acceptance criteria of the spec. This includes earlier runs under the worktree's `.agent-run/`.
+   With a vault, a `memory-*.json` marker or a `past-runs.json` marker, a runner gets the brief and the whole spec
+   only when its provider is in the repo's `models.memory_providers`, the acceptance criteria of the spec alone
+   otherwise. This includes earlier runs under the worktree's `.agent-run/`.
    Keep markers on resume even if the vault or index disappears. No reviewer but `agent:review:memory` gets notes.
    A CLI unable to keep its commands inside the worktree returns a failed marker.
    On `partial: true`, inspect the interrupted panel and complete the missing reviews before deciding

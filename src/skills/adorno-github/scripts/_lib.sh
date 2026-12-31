@@ -266,6 +266,91 @@ conf_get() { repo_conf "$1" | jq -r --arg k "$2" '.[$k] // empty | if type == "a
 
 level_num() { case "$1" in L0) echo 0;; L1) echo 1;; L2) echo 2;; L3) echo 3;; L4) echo 4;; *) echo -1;; esac; }
 
+# ── one model for a whole run: which model a name designates ───────────────────────────────────────────────────────
+# model_lookup NAME CONF — the model NAME designates, read from the repo's resolved config CONF (never from a second
+# variable a session could set): first match, a runner of models.runners, a tier of the tier map (the repo's
+# models.tiers.claude over the registry's tiers.claude, `inherit` excluded), else a native model id (letters, digits,
+# `.`, `_`, `:`, `-`, not starting with a `-`). Sets, for its caller (run-model, and review-panel, _headless.sh,
+# run-begin and the provider rule once ADORNO_FORCE_MODEL is set):
+#   ML_KIND      runner | tier | native | none (NAME matched none of the three)
+#   ML_MODEL     the model the CLI runs on: a tier's Claude model, a runner's `model`, a native id as typed
+#   ML_ENDPOINT  the endpoint: a runner's `base_url`, empty for the native one (a tier, a native id, none declared)
+#   ML_CLI       the CLI to start: a runner's `cli`; claude for a tier or a native id
+#   ML_TOKEN_ENV the variable holding the runner's key, empty without a runner
+# It never dies: the caller decides what an unknown NAME means (run-model refuses it, listing model_choices).
+model_lookup() {
+  local map entry
+  ML_KIND=none ML_MODEL="" ML_ENDPOINT="" ML_CLI="" ML_TOKEN_ENV=""
+  entry="$(jq -c --arg n "$1" '.models.runners[$n] // empty' <<<"$2")"
+  if [ -n "$entry" ]; then
+    ML_KIND=runner ML_MODEL="$(jq -r .model <<<"$entry")" ML_CLI="$(jq -r .cli <<<"$entry")"
+    ML_ENDPOINT="$(jq -r '.base_url // empty' <<<"$entry")"
+    ML_TOKEN_ENV="$(jq -r '.token_env // empty' <<<"$entry")"
+    return 0
+  fi
+  map="$(jq -c --argjson conf "$2" '(.tiers.claude // {}) + ($conf.models.tiers.claude // {}) | del(.inherit)' "$REGISTRY")"
+  ML_MODEL="$(jq -r --arg n "$1" '.[$n] // empty' <<<"$map")"
+  if [ -n "$ML_MODEL" ]; then ML_KIND=tier ML_CLI=claude; return 0; fi
+  ML_MODEL=""
+  if [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]]; then ML_KIND=native ML_MODEL="$1" ML_CLI=claude; fi
+}
+
+# model_choices CONF — what model_lookup takes, for a refusal message: "tiers: fast, …; runners: astra, …"
+model_choices() {
+  local tiers runners
+  tiers="$(jq -r --argjson conf "$1" '(.tiers.claude // {}) + ($conf.models.tiers.claude // {}) | del(.inherit)
+    | keys_unsorted | join(", ")' "$REGISTRY")"
+  runners="$(jq -r '(.models.runners // {}) | keys_unsorted | join(", ")' <<<"$1")"
+  printf 'tiers: %s; runners: %s' "${tiers:-none}" "${runners:-none}"
+}
+
+# model_provider NAME CONF — who serves the model NAME designates (a runner of models.runners, a tier, a native
+# model id: model_lookup) and whether the repo's `models.memory_providers` lets it read the repo's memory. One rule,
+# the twin of memory_lib.py › model_provider; both are tested on tests/fixtures/memory-providers.json:
+#   a tier, a native id, a `claude` runner without `base_url` → anthropic (its own endpoint: a `provider:` there is
+#     ignored, there is nothing else to call)
+#   a `codex` runner → openai
+#   a runner calling api.anthropic.com, api.openai.com or api.deepseek.com → that provider
+#   a runner declaring a `provider:` → that name (a declaration, never a check: a gateway sees what it relays)
+#   anything else (a gateway without `provider:`, a local host, a name that is none of the three) → unknown, no memory
+# `models.external: false` wins: nothing leaves, whatever the list. No list at all (a registry older than the
+# setting) allows nobody. Sets, for its caller (review-panel, review-run, _headless.sh, memory-sync, repo-recall):
+#   MP_PROVIDER  the provider, empty when unknown
+#   MP_ALLOWED   true | false
+#   MP_REASON    why not, for a refusal or an empty recall; empty when allowed
+# It never dies: an unknown NAME is an unknown provider, not an error.
+model_provider() {
+  local host
+  model_lookup "$1" "$2"
+  MP_PROVIDER="" MP_ALLOWED=false MP_REASON=""
+  case "$ML_KIND" in
+    tier|native) MP_PROVIDER=anthropic ;;
+    runner)
+      if [ "$ML_CLI" = codex ]; then
+        MP_PROVIDER=openai
+      elif [ -z "$ML_ENDPOINT" ]; then
+        if [ "$ML_CLI" = claude ]; then MP_PROVIDER=anthropic; fi
+      else
+        host="$(printf '%s' "${ML_ENDPOINT#*://}" | cut -d/ -f1 | cut -d: -f1 | tr '[:upper:]' '[:lower:]')"
+        case "$host" in
+          api.anthropic.com) MP_PROVIDER=anthropic ;;
+          api.openai.com)    MP_PROVIDER=openai ;;
+          api.deepseek.com)  MP_PROVIDER=deepseek ;;
+          *) MP_PROVIDER="$(jq -r --arg n "$1" '.models.runners[$n].provider // empty' <<<"$2")" ;;
+        esac
+      fi ;;
+  esac
+  if [ "$(jq -r '.models.external != false' <<<"$2")" != true ]; then
+    MP_REASON="models.external is false"
+  elif [ -z "$MP_PROVIDER" ]; then
+    MP_REASON="the provider of $1 is unknown"
+  elif ! jq -e --arg p "$MP_PROVIDER" '(.models.memory_providers // []) | index([$p])' >/dev/null <<<"$2"; then
+    MP_REASON="provider $MP_PROVIDER is not in models.memory_providers"
+  else
+    MP_ALLOWED=true
+  fi
+}
+
 # require_level owner/repo L3 [action] — every one of these must allow it: the repo's max_level, the level granted to
 # the active run (run-begin; none → L0), the repo's `permissions.deny`, the run's denied actions, and the run's repos
 # when it named some. Actions: push, reply, comment, resolve, rerequest, review, submit, open_pr, ci_rerun.
