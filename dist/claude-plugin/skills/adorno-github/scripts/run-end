@@ -104,7 +104,7 @@ if [ -n "$(jq -r '.forced_model // empty' <<<"$run")" ]; then
 elif [ -n "$forced" ]; then
   model_notice="Model: forced $forced, the review on its own models"
 else
-  notice="$(jq -r -L "$ADORNO_GITHUB_DIR" --argjson run "$run" '
+  notice="$(jq_lib -r --argjson run "$run" '
     include "session-tier";
     $run.session_check as $check | select($check)
     | ($check.above // first(._session_models[]? | above_tier($check.tier; $check.aliases) | select(.))) as $model

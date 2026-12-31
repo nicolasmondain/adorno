@@ -32,7 +32,7 @@ for f in "$dir"/review-log/*.json "$dir"/review-*/review-log/*.json; do [ ! -f "
 
 # Findings keep the order of their first merge, so a ref never changes when a round is added; the highest severity met
 # stays. A file or line of another type is dropped, an absolute path keeps its last name only.
-merged="$(jq -L "$(dirname "$0")" -cs '
+merged="$(jq_lib -cs '
   include "_reviews";
   def rank: {"blocker": 3, "major": 2, "minor": 1, "question": 0}[.];
   sort_by(.at) as $logs
@@ -87,7 +87,7 @@ if [ -n "$run_id" ]; then
   [ -f "$run" ] || die "no active run $run_id" "$E_USAGE"
   if u="$(ADORNO_JOURNAL=0 "$(dirname "$0")/run-usage" collect --session "$(jq -r '.session // ""' "$run")" \
       --since "$(jq -r .started "$run")" --until "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"; then
-    used="$(jq -L "$(dirname "$0")" -c 'include "_reviews"; [(.agents // [])[] | {models, name: ((.type // "") | agent_id)}]
+    used="$(jq_lib -c 'include "_reviews"; [(.agents // [])[] | {models, name: ((.type // "") | agent_id)}]
       | group_by(.name) | map({key: .[0].name, value: (map(.models[]) | unique)}) | from_entries' <<<"$u")"
   else log "usage unreadable: models not recorded"; fi
 fi

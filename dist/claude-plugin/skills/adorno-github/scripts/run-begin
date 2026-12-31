@@ -127,7 +127,7 @@ session_check() {
     models="$(jq -c '.models | {workflows, tiers}' <<<"$conf")"
   fi
   # shortcut: the last 256 KiB may miss a very large turn. Prefer a live model field if Claude exposes one.
-  tail -c 262144 "${main:-/dev/null}" | jq -cnR -L "$ADORNO_GITHUB_DIR" --slurpfile registry "$REGISTRY" \
+  tail -c 262144 "${main:-/dev/null}" | jq_lib -cnR --slurpfile registry "$REGISTRY" \
     --argjson models "$models" --arg workflow "$workflow" '
     include "session-tier";
     $registry[0] as $reg

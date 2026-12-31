@@ -23,6 +23,7 @@ review_option() {
   [ "$#" -ge "$consumed" ] || die "$usage" 2
   file="${!consumed}"
   [ -f "$file" ] && [ ! -L "$file" ] || die "$usage" 2
+  case "$file" in /*) ;; *) file="$PWD/$file" ;; esac  # jq_lib runs from another folder
   review_sources+=(--slurpfile "$agent" "$file")
 }
 
@@ -52,7 +53,7 @@ review_context() {  # [owner/repo] on analysis. Merge has only the repository na
     *) die "several runs in this session, select one with --run ID" 2 ;;
   esac
   [ "${#review_sources[@]}" -gt 0 ] || return 0
-  recalled="$(jq -L "$(dirname "$0")" -cne --arg repo "${repo#*/}" --argjson repos "$repos" \
+  recalled="$(jq_lib -cne --arg repo "${repo#*/}" --argjson repos "$repos" \
     --argjson count "$((${#review_sources[@]} / 3))" "${review_sources[@]}" '
       include "_memory";
       $ARGS.named | del(.repo, .repos, .count) | select(length == $count)

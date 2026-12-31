@@ -18,7 +18,7 @@ ago() { jq -nr --argjson days "$1" 'now - $days * 86400 | strftime("%Y-%m-%d")';
 mkdir -p "$HOME/.adorno" "$tmp/bin" "$rules"
 ln -s "$root/tests/fake-gh" "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH"
-for name in one two three four five six seven eight nine; do
+for name in one two three four five six seven eight nine ten; do
   printf '%s\n' '---' "rule: Rule $name." 'seen: 1' "last: $(ago 400)" '---' '' "Why $name." >"$rules/$name.md"
 done
 printf -- '---\r\nrule: Rule crlf.\r\nseen: 1\r\n---\r\nWhy.\r\n' >"$rules/crlf.md"
@@ -152,10 +152,48 @@ git -C "$vault" switch -qc elsewhere
 reject 3 verify
 git -C "$vault" switch -q memory
 untouched
+
+echo "a note the owner is editing is skipped and left as is, the others are dated"
 echo edit >>"$rules/five.md"
-reject 4 verify
+verify | jq -e '.changed == false and .verified == []
+  and .skipped == [{rule:"app/rules#five",reason:"the note has local changes"}]'
+[ "$(tip)" = "$before" ]
+echo edit >>"$rules/one.md"
+entries 'five src/pay.ts:1' 'ten src/pay.ts:2' 'five src/pay.ts:3' 'one src/pay.ts:1'
+verify | jq -e '.changed and .verified == ["app/rules#ten","app/rules#one"]
+  and .skipped == [{rule:"app/rules#five",reason:"the note has local changes"}]'
+[ "$(commits)" = 1 ]
+[ "$(git -C "$vault" diff --name-only "$before" HEAD)" = repos/app/rules/ten.md ]
+[ "$(git -C "$vault" log -1 --format=%b)" = 'app/rules#ten src/pay.ts:2' ]
+grep -qx "verified: $today" "$rules/ten.md"
 grep -qx edit "$rules/five.md"
-git -C "$vault" restore repos/app/rules/five.md
+if grep -q '^verified:' "$rules/five.md"; then exit 1; fi
+git -C "$vault" restore repos/app/rules/five.md repos/app/rules/one.md
+
+echo "a rule linked to a file outside the vault is neither written nor listed"
+printf '%s\n' '---' 'rule: Rule outside.' 'seen: 3' "last: $(ago 400)" '---' '' 'Why outside.' >"$tmp/outside.md"
+cp "$tmp/outside.md" "$rules/hard.md"
+ln -s "$tmp/outside.md" "$rules/soft.md"
+git -C "$vault" add repos
+git -C "$vault" commit -qm links
+ln "$rules/hard.md" "$tmp/alias.md"
+before="$(tip)"
+entries 'hard src/pay.ts:1' 'soft src/pay.ts:1'
+verify | jq -e '.changed == false and .verified == [] and [.skipped[].rule] == ["app/rules#hard","app/rules#soft"]
+  and all(.skipped[]; .reason == "unknown rule or malformed note")'
+cmp "$tmp/outside.md" "$tmp/alias.md"
+if grep -q '^verified:' "$tmp/outside.md"; then exit 1; fi
+"$note" list example/app >"$tmp/list"
+jq -e '.purge | length > 0' "$tmp/list"
+if grep -Eq 'rules#(hard|soft)' "$tmp/list"; then exit 1; fi
+untouched
+mv "$rules" "$tmp/rules"
+ln -s "$tmp/rules" "$rules"
+reject 4 verify
+reject 4 "$note" list example/app
+grep -q 'unsafe rules folder' "$tmp/err"
+rm "$rules"
+mv "$tmp/rules" "$rules"
 untouched
 
 echo "run-end pushes the dates once, and only when a call recorded some"

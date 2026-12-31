@@ -36,7 +36,8 @@ Name each rule you used in the finding's `rules`. Keep note text, links and vaul
 demotions you propose. A demotion is the owner's decision (`/adorno-repo-learn`), never yours.
 
 Your review file has one more key, `verified`: each stale rule you answered `true`, with the line of current code outside
-the diff that shows it. The session dates these rules, so they stop expiring. Leave out a rule answered `false` or
+the diff that shows it. The session dates these rules, so they stop expiring, except an applied rule, which only its
+owner renews in `/adorno-repo-learn`. Leave out a rule answered `false` or
 `unverifiable`, and one that the diff merely respects. Nothing to list → no key.
 
 ```json

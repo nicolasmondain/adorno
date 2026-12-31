@@ -330,7 +330,8 @@ check "... nor an implicit scope in its fallback registry" 'jq -e "has(\"implici
 if [ "${KIT[0]##*/}" = uv ]; then YPY=("${KIT[0]}" run --quiet --with pyyaml python3); else YPY=("${KIT[0]}"); fi
 # shellcheck disable=SC2034  # TIERS_WANT is read by check's eval in the next checks
 TIERS_WANT="$("${YPY[@]}" -c 'import json, sys, yaml
-t = yaml.safe_load(open(sys.argv[1]))["targets"]
+a = yaml.safe_load(open(sys.argv[1]))
+t = a["targets"] | a["hosts"]
 print(json.dumps({k: v["models"] for k, v in t.items() if v.get("models")}))' "$ROOT/adapters/targets.yaml")"
 check "the registry carries the tier map of every tool that has one" \
   'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w and (.tiers.claude.deep | type) == \"string\"" "$ADORNO_HOME/registry.json" >/dev/null'
@@ -375,6 +376,10 @@ check "inside a run the installed hook records the tool call" '[ "$got" = 0 ] &&
 printf '%s' "$PAYLOAD" | PATH=/nonexistent /bin/sh -c "$JHOOK" 2>/dev/null; got=$?
 check "without python3 the journal hook lets the session go on (exit 0): it records, it does not guard" '[ "$got" = 0 ]'
 rm -rf "$ADORNO_HOME/runs"
+check "n8n Werk is a host, never an install target" '{ "${KIT[@]}" install "$A" --targets werk 2>&1 || true; } | grep "unknown target .werk." >/dev/null'
+check "the registry carries Werk's default effort and the declared ones" 'jq -e ".efforts.werk == \"medium\" and .declared_efforts[\"agent:core:router\"] == \"low\"" "$ADORNO_HOME/registry.json" >/dev/null'
+check "a workflow shipped as a skill opens on the Werk rule, with its own id" 'grep -q "agent-model owner/repo workflow:pr:review --host werk" "$A/.agents/skills/adorno-pr-review/SKILL.md"'
+check "... a Claude command does not" '[ -f "$A/.claude/commands/adorno-pr-review.md" ] && ! grep -q "In n8n Werk" "$A/.claude/commands/adorno-pr-review.md"'
 check "tiers become Claude models" 'grep -q "^model: opus" "$A/.claude/agents/adorno-agent-review-back.md"'
 # the public defaults: dist/claude-plugin (committed) is built without the personal layer, whose models.agents would
 # mask a lowered tier
@@ -417,11 +422,17 @@ echo "per-repo models"
 # a layer with no defaults: only the repo's own models.agents can move review:mongodb off its family tier (deep)
 ML="$TMP/models-layer"; mkdir -p "$ML"
 printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  acme/models:\n    models: {agents: {agent:review:mongodb: balanced}, workflows: {workflow:feature:build: deep}}\n' >"$ML/adorno.yaml"
+mkdir -p "$ML/src/agents/review"
+printf -- '---\ndescription: A private reviewer.\ntools: [read]\nmodel: fast\neffort: high\n---\n\nReview.\n' >"$ML/src/agents/review/secret.md"
 M="$TMP/code/acme/models"; mkrepo "$M" acme/models
 expect_exit 0 "install with a repo-level models override" -- env ADORNO_LOCAL="$ML" "${KIT[@]}" install "$M" --targets claude
 check "a repo's models.agents tier reaches the installed agent" \
   'grep -q "^model: sonnet" "$M/.claude/agents/adorno-agent-review-mongodb.md" && grep -q "^model: opus" "$M/.claude/agents/adorno-agent-review-back.md"'
 check "the repo's workflow override reaches the installed command" '[ "$(fm_model "$M/.claude/commands/adorno-feature-build.md")" = opus ]'
+check "a private agent's model and effort reach the owner's registry" \
+  'jq -e ".declared_models[\"agent:review:secret\"] == \"fast\" and .declared_efforts[\"agent:review:secret\"] == \"high\"" "$ADORNO_HOME/registry.json" >/dev/null'
+check "... never the fallback registry in the repo" \
+  'jq -e "[.declared_models, .declared_efforts] | all(.[]; has(\"agent:core:router\") and (has(\"agent:review:secret\") | not))" "$M/.claude/skills/adorno-github/repos.json" >/dev/null'
 ADORNO_LOCAL="$ML" "${KIT[@]}" uninstall "$M" --force >/dev/null
 rm -rf "$ML" "$M"
 
@@ -1034,6 +1045,23 @@ check "agent commands are kept out of the list, workflow commands stay" \
 check "no _family.md hard-codes typescript-pro" '! grep -l "typescript-pro" "$ROOT"/src/agents/*/_family.md'
 check "the skills-by-area rule appears once in the orchestration instructions" \
   '[ "$(grep -c "Skills by area" "$ROOT"/src/instructions/10-orchestration.md)" = 1 ]'
+# the shared temp folder and the ~ form of a script's path: in the rendered instructions, and never as $HOME/ in src
+TMP_RULE='Scratch files (notes, dumps, generated probes) go to `~/.agent-tmp/<project>/<thread or run>/`'
+TMP_FALLBACK='.agent-run/<run>/tmp'
+# shellcheck disable=SC2088  # the literal ~ is the spelling the test looks for
+TILDE_SCRIPT='~/.agents/skills/adorno-github/scripts/'
+tmp_and_tilde_rendered() {  # once each in dist/AGENTS.md and in the plugin's instructions skill; $HOME/ nowhere in src
+  local f want n hits
+  for f in "$SB/dist/AGENTS.md" "$PINS"; do
+    n="$(tr -s "\n " "  " <"$f")"
+    for want in "$TMP_RULE" "$TMP_FALLBACK" "$TILDE_SCRIPT"; do
+      [ "$(grep -oF "$want" <<<"$n" | wc -l)" -eq 1 ] || { echo "  ${f#"$SB"/}: $want, not exactly once"; return 1; }
+    done
+  done
+  hits="$(grep -rnF '$HOME/' "$ROOT/src/instructions" || true)"
+  [ -z "$hits" ] || { echo '  $HOME/ in src/instructions:'; echo "$hits"; return 1; }
+}
+check "the shared temp folder and the ~ script path are in the rendered instructions, no \$HOME/ in src/instructions" tmp_and_tilde_rendered
 
 echo "import --check and --update"
 # an upstream git repo and a minimal kit importing from it over file://
