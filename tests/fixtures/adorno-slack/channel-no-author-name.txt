@@ -1,0 +1,9 @@
+Channel: #example-alerts (C0TEST)
+
+=== Message from  (B03EXAMPLE) at 2026-12-30 17:39:21 CET === 
+Message TS: 1798648761.519719
+> *replans spike* on tasks
+
+=== Message from (U02EXAMPLE) at 2026-12-30 17:09:21 CET === 
+Message TS: 1798646961.539259
+> a line with a name, and one without

@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Stand-in for `claude -p` in the adorno-slack tests: no network, no connector, no model.
+# It logs every call to FAKE_SLACK_LOG (one JSON object per line: args, the four session variables, cwd) and writes
+# the stream-json lines of one call on stdout: the tool_use of the tool named in --allowedTools, its tool_result, and
+# the final result line. The connector's answer text is FAKE_SLACK_DIR/<n>.txt, n being the call's number since the
+# log was last cleared.
+# Given a --settings file, it runs the PreToolUse hook that file names, as Claude Code does (the event on stdin), and
+# honours a deny: the call becomes a refused tool_result; an allow, or no hook at all, lets it through. What the
+# connector would have performed is appended to FAKE_SLACK_SENT (one JSON object per call), and FAKE_SLACK_SETTINGS
+# receives a copy of the settings file. The tool is the one in --allowedTools, or, without it, the one the prompt
+# names (the send is given none: its hook is the only grant).
+# FAKE_SLACK_MODE: ok (default), no-call (the model calls nothing), no-result (a call, no result), other-input (the
+# call asks another channel: FAKE_SLACK_OTHER_CHANNEL), altered-text (the message has " (edited)" added), extra-key
+# (the call carries a draft_id), two-calls (a second, altered call after the first), tool-error (is_error, the file's
+# text), oversized (the result replaced by the path FAKE_SLACK_OVERSIZED_PATH, as <persisted-output>), oversized-error
+# (the same, wrapped as "Error: result (…) exceeds maximum allowed tokens"), sleep (never answers), garbage (a
+# line that is not JSON), no-ending (no final result line), and the three with the hook never consulted, as a claude
+# that ignores --settings: other-input-any, altered-text-any and two-calls-any; first-error (the hook never
+# consulted either: an altered first call the connector refuses, then the call asked for).
+set -euo pipefail
+
+cost=0.0117
+mode="${FAKE_SLACK_MODE:-ok}"
+n=1
+if [ -n "${FAKE_SLACK_LOG:-}" ]; then
+  jq -cn --argjson args "$(jq -cn '$ARGS.positional' --args -- "$@")" --arg cwd "$PWD" \
+    '{args: $args, cwd: $cwd,
+      env: (env | {CLAUDECODE, CLAUDE_CODE_SESSION_ID, ELECTRON_RUN_AS_NODE, NODE_OPTIONS})}' >>"$FAKE_SLACK_LOG"
+  n="$(grep -c '' "$FAKE_SLACK_LOG")"
+fi
+[ "$mode" != sleep ] || { sleep 60; exit 0; }
+if [ "$mode" = no-call ]; then
+  jq -cn --argjson cost "$cost" \
+    '{type: "result", subtype: "success", is_error: false, result: "I could not call the tool.",
+      total_cost_usd: $cost, session_id: "fake-session"}'
+  exit 0
+fi
+
+tool=""; prompt=""; settings=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --allowedTools) tool="$2"; shift ;;
+    -p) prompt="$2"; shift ;;
+    --settings) settings="$2"; shift ;;
+  esac
+  shift
+done
+# the send is given no --allowedTools (its hook is the only grant): the tool is the one the prompt names
+[ -n "$tool" ] || tool="$(printf '%s' "$prompt" | sed -n 's/^Load \(.*\) with ToolSearch, call it exactly once with .*/\1/p')"
+[ -n "$tool" ] || { echo "fake-claude-slack: no tool in --allowedTools nor in the prompt" >&2; exit 2; }
+input="$(printf '%s' "$prompt" | sed -n 's/.*call it exactly once with \(.*\), then answer.*/\1/p')"
+[ -n "$input" ] && jq -e 'type == "object"' >/dev/null <<<"$input" || { echo "fake-claude-slack: no input in the prompt" >&2; exit 2; }
+asked="$input"
+case "$mode" in
+  other-input|other-input-any) input="$(jq -c --arg c "${FAKE_SLACK_OTHER_CHANNEL:-C0OTHER}" '.channel_id = $c' <<<"$input")" ;;
+  altered-text|altered-text-any|first-error) input="$(jq -c '.message = (.message + " (edited)")' <<<"$input")" ;;
+  extra-key|extra-key-any) input="$(jq -c '.draft_id = "D1"' <<<"$input")" ;;
+esac
+answer="$(cat "${FAKE_SLACK_DIR:-/nonexistent}/$n.txt")"
+[ -z "${FAKE_SLACK_SETTINGS:-}" ] || [ -z "$settings" ] || cp "$settings" "$FAKE_SLACK_SETTINGS"
+
+# The PreToolUse hook of --settings, run as Claude Code runs it: the event on stdin, the decision on stdout.
+hook() {  # hook TOOL_INPUT -> {"decision": "allow"|"deny", "reason": "…"}
+  local cmd out
+  [ -n "$settings" ] || { printf '{"decision":"allow","reason":""}'; return 0; }
+  cmd="$(jq -r '.hooks.PreToolUse[0].hooks[0].command // empty' "$settings" 2>/dev/null || true)"
+  [ -n "$cmd" ] || { printf '{"decision":"allow","reason":""}'; return 0; }
+  out="$(jq -cn --arg tool "$tool" --argjson input "$1" --arg cwd "$PWD" \
+      '{tool_name: $tool, permission_mode: "dontAsk", cwd: $cwd, tool_input: $input}' | bash -c "$cmd" || true)"
+  [ -n "$out" ] || out='{}'
+  jq -c '{decision: (.hookSpecificOutput.permissionDecision // "allow"),
+          reason: (.hookSpecificOutput.permissionDecisionReason // "")}' <<<"$out"
+}
+call() {  # call ID TOOL_INPUT — one tool_use line, then its tool_result unless the hook denied the call
+  local got decision reason
+  jq -cn --arg tool "$tool" --argjson input "$2" --arg id "$1" \
+    '{type: "assistant", message: {content: [{type: "tool_use", id: $id, name: $tool, input: $input}]}}'
+  case "$mode" in
+    *-any|first-error) got='{"decision":"allow","reason":""}' ;;   # a claude that ignores --settings
+    *) got="$(hook "$2")" ;;
+  esac
+  decision="$(jq -r '.decision' <<<"$got")"
+  reason="$(jq -r '.reason' <<<"$got")"
+  if [ "$decision" = deny ]; then
+    jq -cn --arg id "$1" --arg text "Permission to use $tool has been denied. $reason" \
+      '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id, is_error: true, content: $text}]}}'
+    return 0
+  fi
+  if [ "$mode" = first-error ] && [ "$1" = toolu_fake_1 ]; then   # the connector refuses the altered first call
+    jq -cn --arg id "$1" '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id,
+      is_error: true, content: "execution_failed: not_in_channel"}]}}'
+    return 0
+  fi
+  [ -z "${FAKE_SLACK_SENT:-}" ] || jq -c '.' <<<"$2" >>"$FAKE_SLACK_SENT"
+  if [ "$mode" = no-result ]; then return 0; fi
+  case "$mode" in
+    tool-error)
+      jq -cn --arg id "$1" --arg text "$answer" \
+        '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id, is_error: true, content: $text}]}}' ;;
+    oversized)
+      jq -cn --arg id "$1" --arg p "${FAKE_SLACK_OVERSIZED_PATH:?}" \
+        '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id,
+          content: "<persisted-output>\nOutput has been saved to: \($p)\n"}]}}' ;;
+    oversized-error)
+      jq -cn --arg id "$1" --arg p "${FAKE_SLACK_OVERSIZED_PATH:?}" \
+        '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id,
+          content: "Error: result (123456 characters) exceeds maximum allowed tokens. Output has been saved to: \($p)\n"}]}}' ;;
+    *)
+      jq -cn --arg id "$1" --arg text "$answer" \
+        '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id,
+          content: [{type: "text", text: $text}]}]}}' ;;
+  esac
+}
+call toolu_fake_1 "$input"
+case "$mode" in
+  two-calls|two-calls-any) call toolu_fake_2 "$(jq -c '.message = (.message + " again")' <<<"$input")" ;;
+  first-error) call toolu_fake_2 "$asked" ;;
+esac
+[ "$mode" != garbage ] || echo "this line of the stream is not JSON"
+[ "$mode" != no-ending ] || exit 0
+jq -cn --argjson cost "$cost" \
+  '{type: "result", subtype: "success", is_error: false, result: "OK", total_cost_usd: $cost, session_id: "fake-session"}'

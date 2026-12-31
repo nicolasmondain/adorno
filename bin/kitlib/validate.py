@@ -328,6 +328,8 @@ def validate_areas(conf: dict, where: str, scope: str, agent_ids: set, skill_nam
 WATCH_NOTIFY = ("dm", "draft", "none")
 SINCE_RE = re.compile(r"^(\d+[mhd]|\d{4}-\d{2}-\d{2}(T[\d:]+Z?)?)$")
 SLACK_CHANNEL_RE = re.compile(r"^[CG][A-Z0-9]{2,}$")
+# adorno-slack builds a permalink by appending /archives/<channel id>/p<ts> to it: a path or a query would break it
+SLACK_WORKSPACE_RE = re.compile(r"^https://[^/\s?#]+$")
 
 
 def validate_journal(reg: dict, where: str) -> list[str]:
@@ -375,6 +377,9 @@ def validate_watches(reg: dict, where: str, agent_ids: set) -> list[str]:
         if posts is not None and not (isinstance(posts, list)
                                       and all(isinstance(c, str) and SLACK_CHANNEL_RE.match(c) for c in posts)):
             errors.append(f"{where}: slack.post_channels must be a list of channel ids (C… or G…), not names")
+        workspace = slack.get("workspace")
+        if workspace is not None and not (isinstance(workspace, str) and SLACK_WORKSPACE_RE.match(workspace)):
+            errors.append(f"{where}: slack.workspace must be https://<host> without a path (the base of a message permalink)")
         for name, w in (slack.get("watches") or {}).items():
             scope = f"slack.watches.{name}"
             if not isinstance(w, dict):
