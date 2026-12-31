@@ -957,6 +957,54 @@ jrun="$(jq -r .journal "$HOME/.adorno/runs/active/$rid.json")"  # the token in n
 [ -s "$jrun/events.jsonl" ] && ! grep -rq 'forced-secret' "$jrun"
 "$S/run-end" "$rid" "done" >/dev/null
 
+echo "a forced run refuses a name that is no model of the repo, and a runner when models.external is false"
+mkdir "$TMP/slices/forced-refuse"
+cd "$TMP/slices/forced-refuse"
+echo 'steps: [{id: plan, agent: agent:core:planner, out: plan.md}]' >run-plan.yaml
+begin
+: >"$FAKE_CLAUDE_LOG"
+reject 2 env ADORNO_FORCE_MODEL=ghost/thing PATH="$TMP/capture:$PATH" "$EXEC" .
+grep -q 'ADORNO_FORCE_MODEL=ghost/thing is no runner, tier or model id of acme/docs' "$TMP/err"
+[ ! -s "$FAKE_CLAUDE_LOG" ]
+"$S/run-end" "$rid" failed >/dev/null
+jq '.defaults.models.external = false' "$TMP/registry-forced" >"$TMP/registry-noext"
+cp "$TMP/registry-noext" "$HOME/.adorno/registry.json"
+mkdir "$TMP/slices/forced-refuse-ext"
+cd "$TMP/slices/forced-refuse-ext"
+echo 'steps: [{id: plan, agent: agent:core:planner, out: plan.md}]' >run-plan.yaml
+begin
+: >"$FAKE_CLAUDE_LOG"
+reject 4 env ADORNO_FORCE_MODEL=forcedrun PATH="$TMP/capture:$PATH" "$EXEC" .
+grep -q 'models.external is false for acme/docs: no runner, nothing leaves this machine' "$TMP/err"
+[ ! -s "$FAKE_CLAUDE_LOG" ]
+"$S/run-end" "$rid" failed >/dev/null
+cp "$TMP/registry-forced" "$HOME/.adorno/registry.json"
+
+echo "a forced run keeps its model on an agent a route or inherit would send elsewhere"
+mkdir "$TMP/slices/forced-route"
+cd "$TMP/slices/forced-route"
+echo 'steps: [{id: build, agent: agent:feat:api, model: balanced, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+jq '.defaults.models.agents["agent:feat:api"] = {route: "custom"}
+    | .defaults.models.routes.custom = {base_url: "https://llm.example/v1", model: "m"}' \
+  "$TMP/registry-forced" >"$TMP/registry-route"
+cp "$TMP/registry-route" "$HOME/.adorno/registry.json"
+begin
+mark step-begin 1 build
+"$EXEC" . | jq -e '.route == true'
+ADORNO_FORCE_MODEL=forcedrun "$EXEC" . | jq -e '.model == "forcedrun" and (has("route") | not)'
+"$S/run-end" "$rid" stopped >/dev/null
+jq '.defaults.models.agents["agent:feat:api"] = "inherit"' "$TMP/registry-forced" >"$TMP/registry-inherit"
+cp "$TMP/registry-inherit" "$HOME/.adorno/registry.json"
+mkdir "$TMP/slices/forced-inherit"
+cd "$TMP/slices/forced-inherit"
+echo 'steps: [{id: build, agent: agent:feat:api, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+begin
+mark step-begin 1 build
+"$EXEC" . | jq -e '.route == true'
+ADORNO_FORCE_MODEL=forcedrun "$EXEC" . | jq -e '.model == "forcedrun" and (has("route") | not)'
+"$S/run-end" "$rid" stopped >/dev/null
+cp "$TMP/registry-forced" "$HOME/.adorno/registry.json"
+
 echo "a run opened with --model forces its model on its agents, the reviewers keep theirs"
 mkdir "$TMP/slices/run-model"
 cd "$TMP/slices/run-model"
