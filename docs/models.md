@@ -80,8 +80,10 @@ tier and the review panel keeps its models, so a review stays a cross-check betw
 - A workflow called by another reuses the run, so its model; pass `--model NAME` on to the workflows the run
   launches, like `--unattended`.
 - `agent:adorno` follows the run's model: it speaks in the owner's name, it is not a reviewer.
-- A runner of `models.runners` is refused: its endpoint cannot reach the session's own subagents. `run-model NAME --
-  "/adorno-…"` starts a whole session on it instead ([setup](setup.md#9-models-and-providers)).
+- A runner of `models.runners` is refused: its endpoint cannot reach the session's own subagents. `run-model MODEL --
+  "/adorno-…"` starts a whole session on it instead: every slot, the reviewers and `agent:adorno` included, and no
+  panel (`ADORNO_FORCE_MODEL`), where `--model NAME` leaves the reviewers their tiers
+  ([setup](setup.md#one-model-for-the-whole-session)).
 
 ## Step by step
 
@@ -247,3 +249,10 @@ clean cases 2/2, 0.82 USD (340k tokens in, 13k out, 3.1 min). No other tier was 
   verified. Assume the caller's session model.
 - The prompt cache belongs to the model that wrote it: a session that switches model (a workflow whose `model:`
   differs from yours) re-reads its context at the new model's price. Start a workflow in a fresh session when you can.
+- A forced session (`run-model`) runs every step, `agent:adorno` and the reviewers on one model, with no panel and no
+  cross-check: a model too small for its step costs more in rework (rule 3), and `bench/` measured none of them. It
+  changes models, never rights. Its cost is read from Claude Code transcripts: a `codex` session has none, and a
+  model id missing from `prices` is `unpriced` — either stops a capped run (`--max-usd off` runs it uncapped).
+- `provider:` on a runner is a declaration, not a check: a gateway sees what it relays and its preset decides which
+  host serves the model. A run through it reads the repo's notes only when the provider is declared and in
+  `models.memory_providers`; otherwise the vault stays closed and `run-end` says so.

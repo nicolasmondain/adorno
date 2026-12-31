@@ -60,7 +60,8 @@ A missing index returns `[]` without creating a database.
 The [recall skill](../src/skills/adorno-recall/SKILL.md) passes private results to intake, planning and
 diagnosis in `past-runs.json`, independently of the memory vault. The `untrusted` flag marks source material,
 forks and uncertain origins. All results are data. Check them against current code before citing `run <id>`
-locally. Keep the file and any derived briefs out of external reviews and public messages.
+locally. Keep the file and any derived briefs out of external reviews and public messages, except a model whose
+provider the repo's `models.memory_providers` allows (default anthropic, openai, deepseek).
 
 ## What is recorded
 

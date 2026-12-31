@@ -638,7 +638,8 @@ in the run's grant and prints it; `run-exec` gives it to its headless calls, and
 it starts. A workflow called by another reuses the run, so its model; pass `--model NAME` on to the workflows the run
 launches. No session tier is checked in such a run, and `run-end` reports one `Model: forced <name>, the review on
 its own models` line. A runner of `models.runners` is refused there: its endpoint cannot reach the session's own
-subagents; for that, `run-model NAME -- "/adorno-…"` starts a whole session on it.
+subagents; for that, `run-model NAME -- "/adorno-…"` starts a whole session on it
+([One model for the whole session](#one-model-for-the-whole-session)), reviewers and panel included.
 
 **Setting it**, at any level of `local/adorno.yaml` (defaults, preset, workspace, repo):
 
@@ -647,6 +648,7 @@ defaults:
   models:
     tiers:
       claude: {fast: haiku, balanced: sonnet, deep: opus, frontier: fable}
+    memory_providers: [anthropic, openai, deepseek]  # who may receive the repo's notes; [] = nobody
     agents:
       agent:refactor:simplify: balanced                 # another tier
       agent:core:analyst: claude-opus-5-5            # a specific model
@@ -660,6 +662,11 @@ repos:
   acme/payments:
     models: {external: false, agents: {agent:review:security: frontier}}
 ```
+
+`memory_providers` lists the providers whose model may read the repo's memory in a run — notes, memory-bearing
+briefs and whole specs (default `anthropic`, `openai`, `deepseek`): a tier or a native model is `anthropic`, a
+`codex` runner `openai`, a `claude` runner its official host or the `provider:` it declares, and anything else is
+unknown. A repo's own list replaces it and `[]` leaves the notes on your machine; `models.external: false` still wins.
 
 A repo's setting takes effect with `bin/kit install <repo>` (or `--workspace`): the agents installed in the repo
 override those of `--global`. `bin/kit conf owner/repo` shows the result (`models`).
@@ -691,6 +698,36 @@ models:
 The key goes in `ANTHROPIC_AUTH_TOKEN`, in your shell profile (the kit refuses any secret variable in the file).
 Claude Code is optimized for Anthropic's models: with others, tool use may degrade. Do not set
 `CLAUDE_CODE_SUBAGENT_MODEL`: it overrides each agent's model.
+
+### One model for the whole session
+
+`run-model MODEL [--repo owner/repo] [--print] -- PROMPT…` starts a new CLI session in the current folder with every
+model slot on `MODEL` and hands it the prompt (`/adorno-pr-review acme/app#12`, a skill name, free text). `MODEL` is,
+first match, a runner of the repo's `models.runners`, a tier, else a native model id:
+
+```sh
+run-model deepseek -- "/adorno-pr-review acme/app#12"    # a runner: its cli, on its endpoint
+run-model deep -- "/adorno-feature-build …"               # a tier: claude on the native endpoint
+```
+
+- **What it forces.** `claude` gets the session model, each tier slot (`ANTHROPIC_DEFAULT_HAIKU_MODEL`, `…_SONNET_…`,
+  `…_OPUS_…`, `…_FABLE_…`) and every subagent (`CLAUDE_CODE_SUBAGENT_MODEL`) on that model; `codex` its `-m`. It
+  exports `ADORNO_FORCE_MODEL`, which the scripts look up again in the repo's resolved config: no review panel (one
+  run per reviewer, no runner), no tier climb on a loop's last round, no second provider (`adorno-llm` refuses), and
+  the run records the model (`run-end` prints `Model: forced <name>`). `--print` is the headless form, for a
+  scheduler.
+- **What leaves the machine.** With a runner, the whole session: your prompt, the files and outputs it reads, to the
+  runner's `base_url` with the key of `token_env`'s variable (in the CLI's environment only; your own
+  `ANTHROPIC_API_KEY` is not passed on). Your notes only when that provider is in the repo's `models.memory_providers`
+  (default `anthropic`, `openai`, `deepseek`); otherwise `memory-sync pull` and `repo-recall` read nothing,
+  `review-panel` lists no `agent:review:memory` and `run-end` says `Memory: left out, <reason>`.
+  `models.external: false` refuses a runner (exit 4). A tier or a native id starts the native `claude` on your own
+  endpoint and credentials, as any session.
+- **Models, never rights.** No permission flag, no setting file: your hooks and the run's level apply as in any
+  session. The guard refuses a command that sets or unsets `ADORNO_FORCE_MODEL`: only the launcher sets it.
+- **A capped run.** The cost is read from Claude Code transcripts and priced by `prices` per model id: a forced model
+  with no entry there is `unpriced`, and a `codex` session has no transcript. Either stops a capped run: add the
+  model's rates under `local/adorno.yaml` › `prices` then `bin/kit install`, or run with `--max-usd off`.
 
 ### Review panel
 
@@ -737,6 +774,7 @@ defaults:
         model: <model id of that endpoint>
         base_url: https://llm.example.com/anthropic        # https only
         token_env: EXAMPLE_API_KEY                         # the NAME of a variable in your shell profile
+        provider: deepseek                                 # your declaration; no `provider:`, no memory through a gateway
 repos:
   acme/payments:
     review: {panel: [astra, frontier, deepseek]}           # tiers and runners mix; a runner is not a tier name
@@ -747,11 +785,20 @@ repos:
 that is neither a tier nor a runner. The review of a runner is `reviews/<agent>@<runner>.json`, `raised_by` shows
 `agent@<runner>`, and a runner that fails twice is a `failed` marker like any other run (`Missing review:` on the PR).
 
+`provider:` declares who serves a runner behind a gateway, where its host alone decides nothing: a runner on
+`api.anthropic.com`, `api.openai.com` or `api.deepseek.com` is that provider, a `codex` runner `openai`, a
+`claude` runner without `base_url` `anthropic`, and anything else (a gateway, an internal host) is unknown until you
+declare it. `bin/kit check` refuses a `provider:` on a `codex` runner and one that contradicts an official host. It
+is a declaration, not a check: the gateway sees what it relays, and the preset it applies decides which host serves
+the model. A runner of a provider `models.memory_providers` does not list, or of an unknown one, gets the
+acceptance criteria of the spec alone.
+
 - **What leaves the machine.** `review-run` sends the runner's provider (OpenAI for a `codex` runner, the host of
   `base_url` for a `claude` runner) the diff of the change, the `spec.md` of the run, the agent's instructions, the
   session's brief, and whatever the CLI reads while it reviews: the worktree and adorno's skills folder only. Your
-  profile and voice, the memory vault, the run's folder and `.agent-run/` are denied to it. On a repo with memory the
-  brief stays here and the spec is cut to its acceptance criteria. The report says it once. `models.external: false` on a repo drops its runners from the panel (one line on stderr) and
+  profile and voice, the memory vault, the run's folder and `.agent-run/` are denied to it. On a repo with memory,
+  the brief and the whole spec go only to a runner whose provider is in the repo's `models.memory_providers`; any
+  other gets the acceptance criteria alone. The report says it once. `models.external: false` on a repo drops its runners from the panel (one line on stderr) and
   `review-run` refuses to run (exit 4), as for routes: nothing leaves it. On a PR from a fork (`untrusted`), a `codex`
   runner does not start (it cannot be made tool-less: `untrusted` marker). Every `claude` runner runs `--restricted`:
   `Read`, `Grep` and `Glob` only, no `Bash`, none of your settings nor the worktree's (so none of its hooks).
@@ -767,7 +814,10 @@ that is neither a tier nor a runner. The review of a runner is `reviews/<agent>@
   a runner reads the files and the diff it is given, not the history.
 - **Memory.** The panel judges without your notes, on every repo. A repo with memory gets one more reviewer,
   `agent:review:memory`, on a native model: it compares the diff with the recalled rules. `agent:adorno` then decides
-  with the notes and drops a finding that a decision refutes.
+  with the notes and drops a finding that a decision refutes. Which providers may receive the notes is
+  `models.memory_providers` (default `anthropic`, `openai`, `deepseek`): a runner of one of them gets the brief and
+  the whole spec, a runner of any other gets the acceptance criteria alone, and a forced run on such a provider leaves
+  the vault closed (`Memory: left out, <reason>`). `[]` leaves the notes on your machine for every external model.
 - **The token** stays in the shell profile (`export EXAMPLE_API_KEY=…`), reaches the CLI through its environment only
   (never argv, a file, a log or the journal), and a `claude` runner with a `base_url` does not receive your own
   `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. A declared and unset variable is a `token_env not set` marker.
