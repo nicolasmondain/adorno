@@ -103,8 +103,10 @@ delegating. Reuse it across steps, retries and child workflows in this run.
   bias them all.
 - Save each non-null result as `memory-<agent slug>.json` in the run folder (per PR in a batch).
   Refresh on scope changes. Pass native agents only a local reference to their file. Preserve `memory-adorno.json` for
-  citation checks. External routes get neither the file nor a brief that quotes it. `review-run` closes the vault, the
-  run's folder and `.agent-run/` to a provider's CLI and cuts the spec to its acceptance criteria. Keep IDs, note content, links and vault paths out of public answers.
+  citation checks. External models get the file or a brief that quotes it only when their provider is in the repo's
+  `models.memory_providers` (default: anthropic, openai, deepseek). `review-run` closes the vault, the run's folder
+  and `.agent-run/` to a provider's CLI either way, and gives it the brief and the whole spec only on such a provider,
+  the acceptance criteria alone otherwise. Keep IDs, note content, links and vault paths out of public answers.
   Keep the sync and handoff files for the run, including per-PR folders. They preserve provider
   isolation on resume even if the vault becomes unavailable.
 - With a run open, record each native handoff that includes rules via
