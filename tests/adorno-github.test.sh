@@ -1763,6 +1763,7 @@ if [ -f "$REAL" ]; then
   grep -rq "rm-runner-key" "$FAKE_CLAUDE_LOG" "$TMP/err" "$TMP/rm-stdout" "$KH" \
     && ko "... the key in no argv, no output line and no file of the run" \
     || ok "... the key in no argv, no output line and no file of the run"
+  [ "$(wc -l <"$FAKE_CLAUDE_LOG" | tr -d ' ')" = 1 ] && ok "... claude started once" || ko "... claude started once"
 
   rm_case
   expect_exit 0 "a codex runner" -- rm_run astra --repo acme/app -- "review acme/app#1"
@@ -1773,6 +1774,7 @@ if [ -f "$REAL" ]; then
   out="$(cat "$FAKE_CODEX_DIR/env")"
   expect_jq "... no Anthropic variable set by the script" \
     '.base_url == "" and .token == "" and .api_key == "rm-caller-key"'
+  [ "$(wc -l <"$FAKE_CODEX_LOG" | tr -d ' ')" = 1 ] && ok "... codex started once" || ko "... codex started once"
 
   rm_case
   expect_exit 0 "--print on a tier: claude -p" -- rm_run fast --print --repo acme/app -- x

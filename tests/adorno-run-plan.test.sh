@@ -953,6 +953,8 @@ jq -se 'length == 2 and all(.[]; index("forced-model") and index(["--tools","Rea
 jq -e '.runs.ok[0].model == "forced-model"' review.json
 grep -q 'forced model' status.md
 if grep -q 'forced-secret' status.md state.json "$FAKE_CLAUDE_DIR/planner.prompt" "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
+jrun="$(jq -r .journal "$HOME/.adorno/runs/active/$rid.json")"  # the token in no journal event either
+[ -s "$jrun/events.jsonl" ] && ! grep -rq 'forced-secret' "$jrun"
 "$S/run-end" "$rid" "done" >/dev/null
 
 echo "a run opened with --model forces its model on its agents, the reviewers keep theirs"

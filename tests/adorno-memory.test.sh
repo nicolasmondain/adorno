@@ -252,13 +252,26 @@ jq '.repos["example/other"] = {memory_dir:"other", models:{memory_providers:["de
       gw:{cli:"claude", model:"m", base_url:"https://openrouter.ai/api"}}}}
     | .repos["example/none"] = {memory_dir:"other", models:{memory_providers:[],
         runners:.repos["example/other"].models.runners}}
-    | .repos["example/local"] = {memory_dir:"other", models:{external:false, memory_providers:["anthropic"]}}' \
+    | .repos["example/local"] = {memory_dir:"other", models:{external:false, memory_providers:["anthropic"]}}
+    | .repos["example/openai"] = {memory_dir:"other", models:{memory_providers:["openai"],
+        runners:{astra:{cli:"codex", model:"gpt-6.2-astra"}}}}
+    | .repos["example/anth"] = {memory_dir:"other", models:{memory_providers:["anthropic"]}}' \
   "$HOME/.adorno/registry.json" >"$TMP/registry"
 mv "$TMP/registry" "$HOME/.adorno/registry.json"
 "$S/repo-recall" example/other --tags billing >"$TMP/plain"
 ADORNO_FORCE_MODEL=ds "$S/repo-recall" example/other --tags billing >"$TMP/forced"
 cmp "$TMP/plain" "$TMP/forced"
 jq -e '.memory != null and [.confirmed[].id] == ["other/rules#one"]' "$TMP/forced" >/dev/null
+# AC 12: a codex runner (astra, openai) and a tier (anthropic), their provider in the list: as today
+while IFS=: read -r model repo; do
+  "$S/repo-recall" "$repo" --tags billing >"$TMP/plain-$model"
+  ADORNO_FORCE_MODEL="$model" "$S/repo-recall" "$repo" --tags billing >"$TMP/forced-$model"
+  cmp "$TMP/plain-$model" "$TMP/forced-$model"
+  jq -e --arg id "${repo#*/}/rules#one" '.memory != null and [.confirmed[].id] == [$id]' "$TMP/forced-$model" >/dev/null
+done <<'CASES'
+astra:example/openai
+fast:example/anth
+CASES
 # The notes stay unreadable to a forced model that may not read the vault: no note is opened, the reason, exit 0.
 chmod a-r "$vault/repos/other/rules/"*.md
 while IFS=: read -r model repo reason; do
