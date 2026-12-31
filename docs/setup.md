@@ -726,7 +726,8 @@ run-model deep -- "/adorno-feature-build …"               # a tier: claude on 
   scheduler.
 - **What leaves the machine.** With a runner, the whole session: your prompt, the files and outputs it reads, to the
   runner's `base_url` with the key of `token_env`'s variable (in the CLI's environment only; your own
-  `ANTHROPIC_API_KEY` is not passed on). Your notes only when that provider is in the repo's `models.memory_providers`
+  `ANTHROPIC_API_KEY` is not passed on, unless `token_env` names it: it is then the host's key, kept because the
+  run's headless calls read it back by name). Your notes only when that provider is in the repo's `models.memory_providers`
   (default `anthropic`, `openai`, `deepseek`); otherwise `memory-sync pull` and `repo-recall` read nothing,
   `review-panel` lists no `agent:review:memory` and `run-end` says `Memory: left out, <reason>`.
   `models.external: false` refuses a runner (exit 4). A tier or a native id starts the native `claude` on your own
@@ -828,7 +829,8 @@ acceptance criteria of the spec alone.
   the vault closed (`Memory: left out, <reason>`). `[]` leaves the notes on your machine for every external model.
 - **The token** stays in the shell profile (`export EXAMPLE_API_KEY=…`), reaches the CLI through its environment only
   (never argv, a file, a log or the journal), and a `claude` runner with a `base_url` does not receive your own
-  `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. A declared and unset variable is a `token_env not set` marker.
+  `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` (unless `token_env` names one of them: that variable is then the
+  host's key, kept for the run's headless calls). A declared and unset variable is a `token_env not set` marker.
 - **Cost.** A `claude` runner reports `cost_usd` (the endpoint's price): the `Panel:` line sums it. It is outside
   `run-budget`'s cap, which counts the session's own transcripts. A `codex` runner reports no cost.
 

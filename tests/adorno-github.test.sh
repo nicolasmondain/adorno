@@ -616,6 +616,17 @@ expect_exit 0 "a run without a forced model on the same repo" -- \
   env CLAUDE_CODE_SESSION_ID=sess-tier "$S/run-begin" --mode report --level L0 --workflow workflow:feature:build --repo acme/app
 expect_exit 0 "... closes" -- "$S/run-end" "$(jq -r .id <<<"$out")"
 expect_jq "... no memory notice outside a forced run" 'has("memory_notice") | not'
+# A --model run never closed the vault (only ADORNO_FORCE_MODEL gates it): there is nothing to say about memory.
+jq '.defaults.models = {external: false, memory_providers: ["openai"]}' "$TMP/fm-left.json" >"$TMP/fm-model.json"
+reg "$TMP/fm-model.json"
+expect_exit 0 "a --model run on a repo with memory and models.external false" -- \
+  env CLAUDE_CODE_SESSION_ID=sess-tier "$S/run-begin" --mode report --level L0 \
+  --workflow workflow:feature:build --repo acme/app --model opus
+fm_status="$TMP/fm-model/status.md"; mkdir -p "$TMP/fm-model"; printf '# Status\n' >"$fm_status"
+expect_exit 0 "close it" -- "$S/run-end" "$(jq -r .id <<<"$out")" --status "$fm_status"
+expect_jq "... no memory notice: nothing gated that run's vault" 'has("memory_notice") | not'
+grep -q '^Memory:' "$fm_status" && ko "... nothing in status.md" "$(cat "$fm_status")" \
+  || ok "... nothing in status.md"
 reg "$ROOT/tests/fixtures/repos.json"
 
 # The overlap tests compare dates: pin them, never read the wall clock.
@@ -1813,8 +1824,8 @@ if [ -f "$REAL" ]; then
   rm_case
   expect_exit 0 "a token_env naming ANTHROPIC_API_KEY itself" -- rm_run anthkey --repo acme/app -- x
   out="$(cat "$FAKE_CLAUDE_DIR/env")"
-  expect_jq "... read before the unset: its value is the token, and no API key is passed on" \
-    '.token == "rm-caller-key" and .api_key == ""'
+  expect_jq "... the variable it names keeps the key, and the token is the same: a headless call finds its token" \
+    '.token == "rm-caller-key" and .api_key == "rm-caller-key"'
   reg "$TMP/rm-reg.json"
 
   rm_case
@@ -3800,6 +3811,11 @@ guard deny "ADORNO_FORCE_MODEL=deepseek .claude/skills/adorno-github/scripts/run
 guard deny "export ADORNO_FORCE_MODEL=deepseek"
 guard deny "unset ADORNO_FORCE_MODEL"
 guard pass "echo \$ADORNO_FORCE_MODEL"
+guard deny "env -u ADORNO_FORCE_MODEL claude -p hi"
+guard deny "export ADORNO_FORCE_MODEL"
+guard deny "export -n ADORNO_FORCE_MODEL"
+guard deny "env -i .claude/skills/adorno-github/scripts/run-begin --workflow workflow:pr:review"
+guard pass "env -u SOME_OTHER_VAR npm test"
 guard deny 'echo "$(git push)"'
 guard deny "echo \`gh pr merge 1\`"
 guard deny "git -c alias.up=push up"

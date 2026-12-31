@@ -10,7 +10,8 @@
 # CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1: without it the `model:` of an agent's own definition wins) on that one model.
 # A runner: its `cli` (claude or codex) on its `model`; a claude runner gets ANTHROPIC_BASE_URL = its `base_url` and
 # ANTHROPIC_AUTH_TOKEN = the value of the variable `token_env` names, in the CLI's environment only (env(1) would put
-# the key in argv), and the caller's own ANTHROPIC_API_KEY never goes to that host. A codex session is single-model by
+# the key in argv), and the caller's own ANTHROPIC_API_KEY never goes to that host (unless `token_env` names that
+# variable itself: it is then the host's key, kept for the run's headless calls). A codex session is single-model by
 # nature: `-m` and nothing else. `--print`: the headless form of either CLI (`claude -p`, `codex exec`).
 # Exports ADORNO_FORCE_MODEL=MODEL as typed: the scripts of the run look the name up in the resolved config again.
 # No permission flag, no setting file: the user's hooks and the run's level apply as in any session.
@@ -62,8 +63,13 @@ need "$ML_CLI"
 
 export ADORNO_FORCE_MODEL="$model"
 if [ "$ML_CLI" = claude ]; then
-  # a runner's endpoint and key, in the CLI's environment only; the caller's own credentials never go to another host
-  if [ -n "$ML_ENDPOINT" ]; then unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; export ANTHROPIC_BASE_URL="$ML_ENDPOINT"; fi
+  # a runner's endpoint and key, in the CLI's environment only; the caller's own credentials never go to another
+  # host. The variable token_env names keeps its key: a headless call of the run reads it back by name.
+  if [ -n "$ML_ENDPOINT" ]; then
+    [ "$ML_TOKEN_ENV" = ANTHROPIC_API_KEY ] || unset ANTHROPIC_API_KEY
+    [ "$ML_TOKEN_ENV" = ANTHROPIC_AUTH_TOKEN ] || unset ANTHROPIC_AUTH_TOKEN
+    export ANTHROPIC_BASE_URL="$ML_ENDPOINT"
+  fi
   [ -z "$ML_TOKEN_ENV" ] || export ANTHROPIC_AUTH_TOKEN="$key"
   export ANTHROPIC_DEFAULT_HAIKU_MODEL="$ML_MODEL" ANTHROPIC_DEFAULT_SONNET_MODEL="$ML_MODEL" \
          ANTHROPIC_DEFAULT_OPUS_MODEL="$ML_MODEL" ANTHROPIC_DEFAULT_FABLE_MODEL="$ML_MODEL" \

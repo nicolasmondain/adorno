@@ -13,8 +13,9 @@
 # (status.md or null), memory? (the vault push result when this run recorded occurrences or checks)}.
 # A forced run (run-model: its grant holds `forced_model`; a run opened with `--model`: `model`) says `Model: forced
 # <name>` instead of any session advisory: one `Model:` line in the report and in status.md, never a `Session:` one.
-# With `--model` the line adds that the review ran on its own models. When the run's repo has a memory vault the
-# forced model's provider may not read, one `Memory: left out, <reason>` line says so.
+# With `--model` the line adds that the review ran on its own models. When a run-model run's repo has a memory
+# vault the forced model's provider may not read, one `Memory: left out, <reason>` line says so: that run closed
+# the vault, a `--model` run gates nothing and says nothing about memory.
 . "$(dirname "$0")/_lib.sh"
 
 id="${1:-}" outcome="" status="" rc=0
@@ -112,11 +113,12 @@ else
     | "Session: \($model), declared \($check.tier): start it with /adorno-\($slug) or set the scheduler\u0027s model"' \
     <<<"$usage")" || { log "session model unavailable"; notice=""; }
 fi
-# A forced run reads the repo's memory only on a provider models.memory_providers allows: said once, with the
-# reason of the provider rule, when the run's repo has a vault the forced model may not read.
-# (A --model name is a tier or a native id: anthropic, allowed unless models.memory_providers drops it.)
+# A run-model run (ADORNO_FORCE_MODEL, `.forced_model`) reads the repo's memory only on a provider
+# models.memory_providers allows: said once, with the reason of the provider rule, when the run's repo has a vault
+# that provider may not read. A --model run never closed the vault (memory-sync, repo-recall and review-panel only
+# gate on ADORNO_FORCE_MODEL): the notes were read, there is nothing to say.
 memory_left=""
-if [ -n "$forced" ]; then
+if [ -n "$(jq -r '.forced_model // empty' <<<"$run")" ]; then
   for r in $(jq -r '.repos[]?' <<<"$run"); do
     mrc=0; conf="$(repo_conf "$r" 2>/dev/null)" || mrc=$?
     [ "$mrc" = 0 ] || continue

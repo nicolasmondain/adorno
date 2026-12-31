@@ -559,8 +559,14 @@ def check(command, depth=0, cwd=None):
         if any(e.startswith(("CLAUDE_CODE_SESSION_ID=", "ADORNO_SESSION")) for e in env + exported) \
                 or re.search(r"\bunset\b[^;&|]*\bCLAUDE_CODE_SESSION_ID\b", " ".join(cmd)):
             return "session"
-        if any(e.startswith("ADORNO_FORCE_MODEL=") for e in env + exported) \
-                or re.search(r"\bunset\b[^;&|]*\bADORNO_FORCE_MODEL\b", " ".join(cmd)):
+        # A bare `export`, `export -n`, `env -u/-i` and `exec -c` drop the marker from the child as surely as unset.
+        # shortcut: env -u/-i and exec -c are refused only when the command names adorno or the marker; a bare
+        # `env -i claude -p` passes, upgrade if the guard learns to read the marker a command inherits.
+        if any(e == "ADORNO_FORCE_MODEL" or e.startswith("ADORNO_FORCE_MODEL=") for e in env + exported) \
+                or re.search(r"\bunset\b[^;&|]*\bADORNO_FORCE_MODEL\b", " ".join(cmd)) \
+                or ((whole_mentions_adorno or "ADORNO_FORCE_MODEL" in " ".join(cmd))
+                    and re.search(r"\b(?:env\b[^;&|]*\s(?:-u|--unset|-i|--ignore-environment)|exec\b[^;&|]*\s-c)"
+                                  r"(?:\s|=|$)", " ".join(cmd))):
             return "force-model"
         if not words_:
             continue
