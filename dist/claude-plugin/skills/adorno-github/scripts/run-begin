@@ -25,7 +25,8 @@
 # --watch (workflow:slack:*, workflow:notion:assigned): a run that reads Slack and Notion and writes to GitHub nowhere
 # (report, L0, no repo, no cost cap). While it is open, the guard hook lets Slack and Notion tools read only, and send
 # or draft only to your own DM (slack.user_id) or the Slack user ids given with --dm (user ids only: a channel, a D…
-# conversation id or a bot id is refused).
+# conversation id or a bot id is refused; every id must be in the registry's slack.dm_allow, the owner's allowed
+# recipients).
 . "$(dirname "$0")/_lib.sh"
 
 workflow="" mode="" level="" deny="" dry=false ttl="" dir="" watch=false max_usd="" model_arg="" dm="" dm_set=false; repos=()
@@ -57,6 +58,13 @@ fi
 if $dm_set; then
   $watch || die "--dm: only with --watch" "$E_USAGE"
   [[ "$dm" =~ ^[UW][A-Z0-9]+(,[UW][A-Z0-9]+)*$ ]] || die "--dm: comma-separated Slack user ids (U… or W…, no spaces)" "$E_USAGE"
+  dm_allowed="$(jq -r '(.slack.dm_allow // []) | join(" ")' "$REGISTRY" 2>/dev/null)" || dm_allowed=""
+  for id in ${dm//,/ }; do
+    case " $dm_allowed " in
+      *" $id "*) ;;
+      *) die "--dm: $id is not in slack.dm_allow of the registry (the owner's allowed recipients)" "$E_USAGE" ;;
+    esac
+  done
 fi
 case "$mode" in report|draft|pending|comment|auto) ;; *) die "--mode report, draft, pending, comment or auto" "$E_USAGE" ;; esac
 case "$level" in

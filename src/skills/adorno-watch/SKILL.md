@@ -27,14 +27,16 @@ never scrape, never ask for a token.
 - **Enforced, not only asked**: each watch workflow opens a watch run (`adorno-github/scripts/run-begin --workflow
   <id> --watch`, `run-end <id>` at the end, failure included). While it is open, the guard hook (Claude Code) denies
   every Slack tool named `slack_*` and Notion tool named `notion-*` that writes, and every message or draft whose
-  `channel_id` is neither `slack.user_id` nor a Slack user id given with `--dm` on that run (user ids only, never a
-  channel or a `D…` id; `slack.user_id` missing → only the listed ids go out), for the whole session: the
+  `channel_id` is neither `slack.user_id` nor a Slack user id given with `--dm` on that run that `slack.dm_allow`
+  of the registry lists (user ids only, never a channel or a `D…` id; `slack.user_id` missing → only the listed ids
+  go out), for the whole session: the
   workflows a watch launches write nothing to Notion either: each refused update (page, what it would set) is listed
   in the report, for you to apply. Ending the run (`run-end` on it) asks you; unattended, the run ends on its TTL
   (24h). It stops a planted instruction to post, react, edit, run `run-end`, or open another watch run with `--dm`
   (widening the recipients); it is not a sandbox. Not covered: a deliberate shell evasion (a glob for `run-end`, a
   computed flag, deleting the run file, code that builds a path), a session that is not watching yet (the owner or
-  the scheduler opens the first watch run), another Slack or Notion server (other tool names), a session Takt starts
+  the scheduler opens the first watch run; its `--dm` ids are still bounded by `slack.dm_allow`), another Slack or
+  Notion server (other tool names), a session Takt starts
   (it has no watch run), Codex and Gemini (they do not pass connector calls to the hook): there the rule above is the
   only barrier.
 

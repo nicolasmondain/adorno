@@ -27,9 +27,9 @@ other flag or shape: the decision above, unchanged.
 
 Slack and Notion connector tools (Claude Code only): while a watch run of the session is open (run-begin --watch:
 workflow:slack:*, workflow:notion:assigned), they read only, and send or draft to your own DM and to the Slack user
-ids the run was opened with (run-begin --dm; channel_id == slack.user_id of the registry or one of those user ids,
-never a channel or a D… id, no draft_id; without slack.user_id, only the listed ids): anything else is denied, the
-workflows the watch launches included. Ending a watch run asks (run-end on its id; in a watching session, any run-end
+ids the run was opened with and the registry's slack.dm_allow still allows (run-begin --dm; channel_id ==
+slack.user_id of the registry or one of those user ids, never a channel or a D… id, no draft_id; without
+slack.user_id, only the listed ids): anything else is denied, the workflows the watch launches included. Ending a watch run asks (run-end on its id; in a watching session, any run-end
 but an ordinary run's alone by its literal id), and so does opening another one in a watching session (run-begin with
 --watch or --dm: it would widen the recipients; a plain run-begin passes, and a session that is not watching may open
 the first watch run, as the owner or the scheduler does), so a planted instruction neither lifts the watch nor widens
@@ -1069,9 +1069,9 @@ NOTION_READS = ("notion-fetch", "notion-search", "notion-get-", "notion-query-",
                 "notion-connector-search", "notion-memory-search")
 MCP_MESSAGES = {
     "watch-send": "a watch run (workflow:slack:*, workflow:notion:assigned) sends and drafts to your own DM and to "
-                  "the Slack user ids it was opened with (run-begin --dm): channel_id must be your slack.user_id or "
-                  "one of those user ids, never a channel, and no draft_id; a message to anyone else stays in the "
-                  "report",
+                  "the Slack user ids it was opened with (run-begin --dm) that slack.dm_allow of the registry "
+                  "allows: channel_id must be your slack.user_id or one of those user ids, never a channel, and no "
+                  "draft_id; a message to anyone else stays in the report",
     "watch-write": "a watch run reads Slack and Notion, it never writes there (no post, reaction, canvas, list, "
                    "Notion edit or comment)",
     "send": "a Slack message to someone else: drafts over sends, it goes only on your explicit confirmation",
@@ -1119,12 +1119,19 @@ def watch_runs():
 DM_ID = re.compile(r"[UW][A-Z0-9]+")  # a Slack user id: U… or W… (Enterprise Grid); never a channel, D… or bot
 
 
+def dm_allow():
+    """The Slack user ids the registry lets a watch run message (slack.dm_allow); none without it."""
+    ids = registry_value("slack", "dm_allow")
+    return {i for i in ids if isinstance(i, str) and DM_ID.fullmatch(i)} if isinstance(ids, list) else set()
+
+
 def watch_dms(session):
-    """The Slack user ids the open watch runs of this session were opened with (run-begin --dm). Each entry is
-    revalidated against the user-id pattern: a hand-edited or malformed grant cannot widen the guard."""
+    """The Slack user ids the open watch runs of this session were opened with (run-begin --dm) and the registry's
+    slack.dm_allow still allows. Each entry is revalidated: a hand-edited or malformed grant cannot widen the guard."""
+    allowed = dm_allow()
     return {i for run in open_watch_runs() if str(run.get("session") or "") == session
             and isinstance(run.get("dm"), list)
-            for i in run["dm"] if isinstance(i, str) and DM_ID.fullmatch(i)}
+            for i in run["dm"] if isinstance(i, str) and DM_ID.fullmatch(i) and i in allowed}
 
 
 # The one run-end that goes through in a watching session: an ordinary run's, alone, by its literal id (the workflows a
@@ -1157,10 +1164,19 @@ def opens_watch(command, session):
     would add recipients to the guard. A plain run-begin passes, and so does a session that is not watching (the owner
     or the scheduler opens the first watch run). Like lifts_watch, it does not stop a deliberate shell evasion (a
     computed flag, a variable as path): the guard is not a sandbox."""
+    flat = re.sub(r"[\"'\\]", "", command)
+    if not (RUN_BEGIN.search(flat) and WATCH_OPEN.search(flat)):
+        return False
     if session not in watch_runs().values():
         return False
-    flat = re.sub(r"[\"'\\]", "", command)
-    return bool(RUN_BEGIN.search(flat) and WATCH_OPEN.search(flat))
+    try:
+        for cmd in simple_commands(words(command)):
+            for i, word in enumerate(cmd):
+                if os.path.basename(word) == "run-begin" and any(a in ("--watch", "--dm") for a in cmd[i + 1:]):
+                    return True
+        return False
+    except Exception:
+        return True
 
 
 def own_user():
@@ -1283,10 +1299,13 @@ def main():
             elif opens_watch(command, session):
                 decision, reason = "ask", MCP_MESSAGES["watch-open"]
         except Exception:
-            if "run-end" in command:
+            flat = re.sub(r"[\"'\\]", "", command)
+            if "run-end" in flat:
                 decision, reason = "ask", MCP_MESSAGES["watch-end"]
-            elif "run-begin" in command:
+            elif "run-begin" in flat:
                 decision, reason = "ask", MCP_MESSAGES["watch-open"]
+            elif "run-" in flat:
+                decision, reason = "ask", MCP_MESSAGES["watch-end"]
     if decision == "ask" and unattended:
         decision = "deny"
     if decision:

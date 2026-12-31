@@ -3897,7 +3897,7 @@ out="$(jq -n '{tool_name: "AskUserQuestion", permission_mode: "default", tool_in
 [ -z "$out" ] && ok "a question in an interactive session passes untouched" || ko "a question in an interactive session passes untouched" "$out"
 
 echo "guard_bash: the Slack and Notion connectors"
-jq '. + {slack: {user_id: "U0SELF", post_channels: ["C0POST"]}}' "$ROOT/tests/fixtures/repos.json" >"$TMP/reg-slack.json"
+jq '. + {slack: {user_id: "U0SELF", post_channels: ["C0POST"], dm_allow: ["U0PEER", "U0PEER2", "W0GRID"]}}' "$ROOT/tests/fixtures/repos.json" >"$TMP/reg-slack.json"
 reg "$TMP/reg-slack.json"
 hook() {  # hook EVENT_JSON — the hook's decision (pass = none, crash = the guard failed: the installed hook denies)
   local raw
@@ -4102,7 +4102,7 @@ rm -f "$KH/runs/active/zz-dm-nonwatch.json"
 # the guard revalidates every dm entry: only a Slack user id is kept
 jq -n --argjson exp "$(( $(date +%s) + 3600 ))" '{id: "20260101T000001-9-9", session: "sess-dm5",
    workflow: "workflow:slack:watch", mode: "report", level: "L0", repos: [], deny: [], dry_run: true, watch: true,
-   expires: $exp, dm: ["U0PEER", "C0123", "D0123", "u0bad", "", "7", 7]}' >"$KH/runs/active/zz-dm-synthetic.json"
+   expires: $exp, dm: ["U0PEER", "C0123", "D0123", "u0bad", "", "7", 7, "U0NOTOK", "U0PEER ", "U0PEER!"]}' >"$KH/runs/active/zz-dm-synthetic.json"
 mcp pass sess-dm5 "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
 mcp deny sess-dm5 "$SEND" '{"channel_id": "C0123", "message": "hi"}'
 mcp deny sess-dm5 "$SEND" '{"channel_id": "D0123", "message": "hi"}'
@@ -4110,6 +4110,9 @@ mcp deny sess-dm5 "$SEND" '{"channel_id": "u0bad", "message": "hi"}'
 mcp deny sess-dm5 "$SEND" '{"channel_id": "", "message": "hi"}'
 mcp deny sess-dm5 "$SEND" '{"channel_id": "7", "message": "hi"}'
 mcp deny sess-dm5 "$SEND" '{"channel_id": 7, "message": "hi"}'
+mcp deny sess-dm5 "$SEND" '{"channel_id": "U0NOTOK", "message": "hi"}'
+mcp deny sess-dm5 "$SEND" '{"channel_id": "U0PEER ", "message": "hi"}'
+mcp deny sess-dm5 "$SEND" '{"channel_id": "U0PEER!", "message": "hi"}'
 rm -f "$KH/runs/active/zz-dm-synthetic.json"
 # a hand-edited grant whose dm is not a list grants nothing
 for bad in '{"U0PEER": true}' '"U0PEER"'; do
@@ -4136,7 +4139,8 @@ mcp pass sess-dm-grid "$SEND" '{"channel_id": "W0GRID", "message": "hi"}'
 mcp deny sess-dm-grid "$SEND" '{"channel_id": "W0PEER", "message": "hi"}'
 mcp pass sess-dm-grid "$SEND" '{"channel_id": "U0SELF", "message": "report"}'
 # without slack.user_id, a --dm watch run allows only the listed ids
-reg "$ROOT/tests/fixtures/repos.json"
+jq '. + {slack: {dm_allow: ["U0PEER"]}}' "$ROOT/tests/fixtures/repos.json" >"$TMP/reg-slack-nouser.json"
+reg "$TMP/reg-slack-nouser.json"
 expect_exit 0 "a --dm watch run without slack.user_id" -- env CLAUDE_CODE_SESSION_ID=sess-dm-nouser "$S/run-begin" --workflow workflow:slack:watch --watch --dm U0PEER
 NOUSERDM="$(jq -r .id <<<"$out")"
 mcp pass sess-dm-nouser "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'
@@ -4155,6 +4159,19 @@ begin ask sess-dm "$S/run-begin --workflow workflow:slack:watch --wa\"\"tch"
 begin pass sess-dm "$S/run-begin --workflow workflow:pr:ship --mode auto --level L3 --repo acme/docs"
 begin pass sess-dm-open "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER"
 begin pass sess-dm-open "$S/run-begin --workflow workflow:slack:watch --watch --dm U0PEER" bypassPermissions
+for mode in default bypassPermissions; do
+  got="$(printf '%s' "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"run-begin --workflow workflow:slack:watch --watch --dm U0PEER\"}, \"session_id\": \"sess-dm\", \"permission_mode\": \"$mode\"}" | python3 -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import guard_bash as g
+def boom(*a):
+    raise RuntimeError("boom")
+g.watch_runs = boom
+sys.argv = sys.argv[:1]
+g.main()' "$S" | jq -r '.hookSpecificOutput.permissionDecision')"
+  want=ask; [ "$mode" = bypassPermissions ] && want=deny
+  [ "$got" = "$want" ] && ok "the watch-open check fails: run-begin $want ($mode)" || ko "the watch-open check fails: run-begin $want ($mode)" "got $got"
+done
 # usage errors: --dm is a comma-separated list of Slack user ids, only with --watch
 expect_exit 2 "--dm only with --watch" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$S/run-begin" \
   --workflow workflow:slack:watch --mode report --level L0 --repo acme/docs --dm U0PEER
@@ -4166,6 +4183,8 @@ expect_exit 2 "--dm refuses a missing value" -- env CLAUDE_CODE_SESSION_ID=sess-
   --workflow workflow:slack:watch --watch --dm
 expect_exit 2 "--watch --dm takes no --model" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$S/run-begin" \
   --workflow workflow:slack:watch --watch --dm U0PEER --model opus
+expect_exit 2 "--dm refuses an id not in slack.dm_allow" -- env CLAUDE_CODE_SESSION_ID=sess-dm "$S/run-begin" \
+  --workflow workflow:slack:watch --watch --dm U0NOTOK
 # ending the --dm watch run lifts the permission
 expect_exit 0 "the --dm watch run ends" -- "$S/run-end" "$DM1"
 mcp ask sess-dm "$SEND" '{"channel_id": "U0PEER", "message": "hi"}'

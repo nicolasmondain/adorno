@@ -144,8 +144,8 @@ The recipients are the registry's, read from `~/.adorno/registry.json` alone: `s
 variable widens the list; widening it is a change to your registry.
 
 While a watch run is open in the session (`adorno-github/scripts/run-begin --watch`), `slack-send` accepts
-`slack.user_id` only: the guard also allows the Slack user ids a watch run was opened with (`run-begin --dm`), but
-`slack-send` does not.
+`slack.user_id` only: the guard also allows the Slack user ids a watch run was opened with (`run-begin --dm`) that
+`slack.dm_allow` lists, but `slack-send` does not.
 And **in a watch session `slack-send` never sends**: a watch run is a `report` run, and a report run is always a
 dry run, so even to your own `slack.user_id` it prints `{dry_run: true, …}` and starts no child. The watch's own
 report still reaches you, sent through the connector by the workflow itself.

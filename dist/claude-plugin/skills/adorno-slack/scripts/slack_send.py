@@ -230,11 +230,12 @@ def main(argv):
 
     # The recipient policy, before anything else: the same rule guard_bash.py applies to a connector send, and the
     # watch rule of that guard (a watch run writes to your own DM only here: the guard also allows the user ids a
-    # watch run was opened with, --dm, but slack-send keeps slack.user_id alone) though this child is another session.
+    # watch run was opened with, --dm, that slack.dm_allow lists, but slack-send keeps slack.user_id alone) though
+    # this child is another session.
     if watching and args.to != user:
         return fail(f"a watch run of this session is open: slack-send writes to slack.user_id ({user or 'unset'}) "
-                    f"only, not to '{args.to}' (the guard also allows the user ids given with --dm; slack-send does "
-                    f"not)", E_REFUSED)
+                    f"only, not to '{args.to}' (the guard also allows the user ids given with --dm that "
+                    f"slack.dm_allow lists; slack-send does not)", E_REFUSED)
     if args.to != user and args.to not in channels:
         return fail(f"'{args.to}' is neither slack.user_id ({user or 'unset'}) nor in slack.post_channels "
                     f"({', '.join(sorted(channels)) or 'empty'}) of {REGISTRY}", E_REFUSED)
