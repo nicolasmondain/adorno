@@ -856,6 +856,25 @@ for kind in missing linked; do
   mv "$TMP/app" "$TMP/vault/repos/app"
 done
 
+echo "a runner whose provider is in the list gets the brief and the whole spec"
+cp "$HOME/.adorno/registry.json" "$TMP/registry-unlisted"
+jq '.defaults.models.memory_providers = ["anthropic"]' "$TMP/registry-unlisted" >"$HOME/.adorno/registry.json"
+mkdir ../allowed-provider
+cd ../allowed-provider
+cp ../with-memory/run-plan.yaml ../with-memory/spec.md .
+echo 'PRIVATE_DIAGNOSIS' >diagnosis.md
+begin
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.step.id == "build"'
+mark step-begin 2 build
+mark step-end 2 build
+: >"$FAKE_CLAUDE_LOG"
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+grep -q 'PRIVATE_DIAGNOSIS' "$FAKE_CLAUDE_DIR/runner.brief"
+grep -q 'PRIVATE_SPEC' "$FAKE_CLAUDE_DIR/code.prompt"
+if grep -Eq 'docs/rules#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
+"$S/run-end" "$rid" "done" >/dev/null
+cp "$TMP/registry-unlisted" "$HOME/.adorno/registry.json"
+
 echo "missing or linked memory skips sync even with a wrong vault branch"
 git -C "$TMP/vault" symbolic-ref HEAD refs/heads/wrong
 mv "$TMP/vault/repos/app" "$TMP/app"

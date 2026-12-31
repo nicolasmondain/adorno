@@ -56,10 +56,14 @@ if [ -n "$runner" ] || [[ "$agent" = agent:review:* && "$agent" != agent:review:
 fi
 # shortcut: the whole diff goes in the prompt, uncut; a diff past the runner's context comes back as `tokens` (after
 # its retry): cut or split it when that happens on real PRs.
-# With a vault or a private handoff, the session's brief and spec may quote notes: a provider gets the acceptance
-# criteria alone, and not even those when they name one.
+# With a vault or a private handoff, the session's brief and spec may quote notes: they go only to a runner whose
+# provider the repo's models.memory_providers allows (the vault, the run's folder, .agent-run/, the profile and the
+# voice stay denied to its CLI). Any other gets the acceptance criteria alone, and not even those when they name one.
 private=""
-if [ -n "$runner" ] && { has_memory "$conf" || memory_handoff; }; then private=1; fi
+if [ -n "$runner" ] && { has_memory "$conf" || memory_handoff; }; then
+  model_provider "$runner" "$conf"
+  [ "$MP_ALLOWED" = true ] || private=1
+fi
 criteria() {
   [ -n "$spec" ] || return 0
   awk '/^## / { on = ($0 ~ /^## Acceptance criteria[[:space:]]*$/); next } on' "$spec" >"$tmp/criteria"

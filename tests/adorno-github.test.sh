@@ -2115,6 +2115,50 @@ if [ -x "$RR" ]; then
   expect_jq "... prints the command, without the token" ".argv[0:2] == [\"claude\", \"-p\"] and (tostring | contains(\"$RC_TOKEN\") | not)"
   [ ! -f "$RCF" ] && [ "$(ccalls)" = 0 ] && ok "... writes nothing, starts nothing" || ko "... writes nothing, starts nothing"
 
+  echo "review-run: on a repo with memory, the brief and the whole spec follow the provider list"
+  mkdir -p "$TMP/rr-vault/repos/memory"
+  jq --arg v "$TMP/rr-vault" '.repos["acme/memory"] = {} | .defaults.owner.memory = $v
+    | .defaults.models.memory_providers = ["anthropic", "openai", "deepseek"]' "$TMP/rr-reg.json" >"$TMP/rr-mem.json"
+  reg "$TMP/rr-mem.json"
+  printf '%s\n' '# RR_MEM_SPEC' '' '## Acceptance criteria' '' '1. RR_CRITERION holds.' '' '## Assumptions' 'RR_ASSUMPTION' >"$TMP/rr-mem-spec.md"
+  RMM=(agent:review:code "$RRF" "$TMP/rr-brief.md" --repo acme/memory --dir "$W" --base "$RR_BASE" --spec "$TMP/rr-mem-spec.md")
+
+  rr_case
+  printf '{"verdict": "pass", "findings": []}\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "a codex runner (openai) in the list" -- rr astra "${RMM[@]}"
+  stdin_text="$(cat "$FAKE_CODEX_DIR/stdin")"
+  case "$stdin_text" in *RR_BRIEF_TEXT*RR_MEM_SPEC*RR_CRITERION*RR_ASSUMPTION*)
+    ok "... the brief and the whole spec on stdin" ;;
+    *) ko "... the brief and the whole spec on stdin" "$(head -c 200 <<<"$stdin_text")" ;; esac
+  grep -qx "$TMP/rr-vault" "$FAKE_CODEX_DIR/sandbox" && ok "... the vault stays denied to its sandbox" \
+    || ko "... the vault stays denied to its sandbox"
+
+  rc_case
+  envelope '.result = "{\"verdict\": \"pass\", \"findings\": []}"' >"$FAKE_CLAUDE_DIR/envelope"
+  expect_exit 0 "a claude runner on a gateway with no provider:" -- rc deepseek "${RMM[@]}"
+  claude_stdin="$(cat "$FAKE_CLAUDE_DIR/stdin")"
+  case "$claude_stdin" in *RR_CRITERION*) ok "... the acceptance criteria alone" ;;
+    *) ko "... the acceptance criteria alone" ;; esac
+  if grep -Eq 'RR_BRIEF_TEXT|RR_MEM_SPEC|RR_ASSUMPTION' <<<"$claude_stdin"; then
+    ko "... the brief and the spec stay local"
+  else ok "... the brief and the spec stay local"; fi
+  out="$(head -n 1 "$FAKE_CLAUDE_LOG")"
+  expect_jq "... the profile stays denied to its CLI" 'index("--restricted") != null
+    and ((.[index("--settings") + 1] | fromjson).permissions.deny | any(.[]; endswith("/adorno-profile/**)")))'
+
+  jq '.defaults.models.memory_providers = []' "$TMP/rr-mem.json" >"$TMP/rr-mem-none.json"
+  reg "$TMP/rr-mem-none.json"
+  rr_case
+  printf '{"verdict": "pass", "findings": []}\n' >"$FAKE_CODEX_DIR/answer"
+  expect_exit 0 "memory_providers: [] takes it back" -- rr astra "${RMM[@]}"
+  case "$(cat "$FAKE_CODEX_DIR/stdin")" in *RR_BRIEF_TEXT*|*RR_MEM_SPEC*|*RR_ASSUMPTION*)
+    ko "... the acceptance criteria alone" ;; *) ok "... the acceptance criteria alone" ;; esac
+
+  reg "$TMP/rr-mem.json"
+  expect_exit 4 "models.external: false, whatever the list" -- rr astra agent:review:code "$RRF" "$TMP/rr-brief.md" \
+    --repo acme/closed --dir "$W" --base "$RR_BASE" --spec "$TMP/rr-mem-spec.md"
+  reg "$TMP/rr-reg.json"
+
   echo "review-merge: a runner's cost"
   rm -rf "$TMP/rm-cost"; mkdir -p "$TMP/rm-cost"
   printf '%s\n' '{"agent": "agent:review:code", "model": "astra", "verdict": "fix", "findings": [{"severity": "major", "file": "a.txt", "line": 2, "title": "t"}], "usage": {"model": "gpt-6.2-astra", "input": 10, "output": 5}, "cost_usd": 0.12}' >"$TMP/rm-cost/review-code@astra.json"
