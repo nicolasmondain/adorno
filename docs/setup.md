@@ -105,7 +105,9 @@ repos:
 no Git operations on the folder.
 
 **Automatic push is on by default.** If the folder is a Git worktree, `run-end` calls `memory-sync push`
-once after a run records new occurrences. `/adorno-repo-learn` does the same after the last approved change.
+once after a run records new occurrences or checks. A review records checks by itself: it dates the stale rules that the
+current code still follows (`verified`), so they stop expiring, except an applied rule, which only its owner renews in
+`/adorno-repo-learn`. `/adorno-repo-learn` pushes after the last approved change.
 This sends all pending commits on `owner.memory_branch` to the same branch on the vault's own `origin`,
 including any changes you committed yourself. Keep that remote private and use the same URL for fetching
 and pushing. To keep writes local, set
@@ -132,7 +134,10 @@ Before enabling memory, move any existing `local/src/instructions/20-owner.md` a
 references out of `local/src/`, including the templates created by `bin/kit init`. Keep a backup of any
 extra files such as `product.md`, which only the local profile uses. Unrelated local items stay in place.
 Run `bin/kit check`, then `bin/kit install --global` and reinstall any projects you installed separately.
-`/adorno-profile-learn` applies your approved edits to the selected source.
+`/adorno-profile-learn` applies your approved edits to the selected source. With a memory vault it then commits the
+profile files it changed, and only them, and pushes the branch as above (`memory_push: false` keeps the commit local).
+It refuses to write over a profile file that already has uncommitted changes, and in a fork workspace or a
+restricted run.
 
 `bin/kit conf --memory` returns the resolved root or JSON null. For a registered repo, `repo-conf` and
 `bin/kit conf example/app` expose `memory` as the existing directory `repos/app/` under that root, or
@@ -330,7 +335,8 @@ file: without a run open on the repo, any write there is refused; in `report`, e
 out); in `draft`, the code goes out (commit, push, PR) and the conversation stays local (reply, comment, resolve,
 re-request, review, submit and CI rerun refused), even if a command forgets it. A run belongs to the Claude Code
 session that opened it (`CLAUDE_CODE_SESSION_ID`, set by Claude Code in each command): another
-session does not see it, and cannot lower or raise your permissions. Outside a session (Codex, Gemini, your terminal),
+session does not see it, and cannot lower or raise your permissions. In n8n Werk, which sets no such variable, each
+worktree under `n8n Werk/worktrees/` counts as a session: run the scripts from inside it. Outside a session (Codex, Gemini, your terminal),
 only runs opened outside a session count. After a `/clear`, the session changes: reopen the run.
 Two runs of the same session on the same repo: the strictest wins, and the script says so.
 `ADORNO_LEVEL` can only lower the level. No variable moves `~/.adorno`: the registry and the
@@ -369,7 +375,11 @@ there too, with the `--unattended` rule, so a schedule that forgot the flag goes
 if the hook file is missing, it blocks every shell command, and in Claude Code every question, rather than let
 them through.
 
-**Slack posts.** `slack.post_channels` takes channel ids (`C…` or `G…`; `kit check` refuses names). A `slack_send_message` without `draft_id` to one of them passes the guard without asking; never a scheduled message, never in a watch run (it writes to your DM only). The guard does not answer `allow`: your permission mode still applies, so for no prompt at all in the default mode add your own native `permissions.allow` rule on the Slack send tool.
+**Slack permalinks.** `slack.workspace` is your workspace's URL, `https://<host>` without a path (`kit check` refuses
+anything else). The reads of the `adorno-slack` skill build each message's `permalink` from it, since the connector's
+answer carries no host; without it `permalink` is `null` and the command says so once on stderr.
+
+**Slack posts.** `slack.post_channels` takes channel ids (`C…` or `G…`; `kit check` refuses names). `slack.dm_allow` lists the Slack user ids (`U…` or `W…`) a watch run may message with `--dm`; without it, `--dm` is refused. A `slack_send_message` without `draft_id` to one of them passes the guard without asking; never a scheduled message, never in a watch run (it writes to your DM, or to the Slack user ids given with `--dm` that `slack.dm_allow` lists, only). The guard does not answer `allow`: your permission mode still applies, so for no prompt at all in the default mode add your own native `permissions.allow` rule on the Slack send tool. That rule covers an agent calling the connector directly: `adorno-slack/scripts/slack-send` proves its own hook answers (refusing another channel and another tool) before it starts a child, so a permission rule never widens what it sends.
 
 **Inside a run, no prompt.** The end of a workflow (`workflow:pr:ship`) runs the repo's `commit_skill` and
 `pr_skill` without asking. For Claude Code, the guard answers `allow` to a command made only of `git add` and
@@ -598,13 +608,14 @@ flowchart LR
 ```
 
 **Four neutral tiers.** Each agent and workflow declares `fast`, `balanced`, `deep` or `frontier` (and `inherit` =
-the session's model), and optionally an `effort` (`low` … `max`, Claude Code only). The install translates them for
+the session's model), and optionally an `effort` (`low` … `max`, Claude Code and n8n Werk). The install translates them for
 each tool:
 
 | Tool | Default | Configurable |
 | --- | --- | --- |
 | Claude Code | `haiku`, `sonnet`, `opus`, `fable` (subagents and workflow commands) | `models.tiers.claude`, or a specific identifier per agent |
 | Gemini CLI | the session's model (`inherit`) | `models.tiers.gemini` (e.g. `gemini-2.5-flash` / `gemini-2.5-pro`; a flash model for `balanced` is not measured, see [Known limits](models.md#known-limits)) |
+| n8n Werk | `Claude Haiku 5.5`, `Claude Sonnet 5.6`, `Claude Opus 5.6`, `Claude Fable 5.2`, effort `medium` | `models.tiers.werk` (full names of enabled models) |
 | Codex | the session's model: Codex has no subagents, the agents are skills there | the session's model (`.codex/config.toml`) |
 
 Workflows default to `balanced`, except `workflow:pr:status` (`fast`) and `workflow:profile:learn` (`deep`).
@@ -626,6 +637,22 @@ loop's last round climbs one tier (`adorno-run-plan` › Loops).
 status file when present. It never stops the run. Missing transcripts or ambiguous mappings can leave the
 comparison inconclusive. If the registry predates workflow declarations, rerun your usual `bin/kit install`.
 
+**One model for a whole run.** `--model NAME` in a workflow's input (`--model opus`, `--model deep`) forces that
+model on every agent the run starts, the reviewers excepted: `agent:review:*` keeps its tier and the review panel
+keeps its models, so a review stays a cross-check between models. `run-begin --model NAME` records the native name
+in the run's grant and prints it; `run-exec` gives it to its headless calls, and the session passes it to each agent
+it starts. A workflow called by another reuses the run, so its model; pass `--model NAME` on to the workflows the run
+launches. No session tier is checked in such a run, and `run-end` reports one `Model: forced <name>, the review on
+its own models` line. A runner of `models.runners` is refused there: its endpoint cannot reach the session's own
+subagents; for that, `run-model NAME -- "/adorno-…"` starts a whole session on it
+([One model for the whole session](#one-model-for-the-whole-session)), reviewers and panel included.
+
+**In n8n Werk**, adorno's agents are skills, which carry no model: a subagent runs on the thread's model and effort unless
+the call names others. Each workflow therefore asks `agent-model` or `review-panel --host werk` and passes both, on every
+resume too. An agent that declares no effort gets `medium`, never the thread's. Set the thread
+itself to the workflow's model (`balanced` for most): the workflow says which at its start, and does not stop for it.
+A model id set in `models.agents` is passed to Werk unchanged: prefer a tier there, or a name Werk accepts.
+
 **Setting it**, at any level of `local/adorno.yaml` (defaults, preset, workspace, repo):
 
 ```yaml
@@ -633,6 +660,7 @@ defaults:
   models:
     tiers:
       claude: {fast: haiku, balanced: sonnet, deep: opus, frontier: fable}
+    memory_providers: [anthropic, openai, deepseek]  # who may receive the repo's notes; [] = nobody
     agents:
       agent:refactor:simplify: balanced                 # another tier
       agent:core:analyst: claude-opus-5-5            # a specific model
@@ -646,6 +674,11 @@ repos:
   acme/payments:
     models: {external: false, agents: {agent:review:security: frontier}}
 ```
+
+`memory_providers` lists the providers whose model may read the repo's memory in a run — notes, memory-bearing
+briefs and whole specs (default `anthropic`, `openai`, `deepseek`): a tier or a native model is `anthropic`, a
+`codex` runner `openai`, a `claude` runner its official host or the `provider:` it declares, and anything else is
+unknown. A repo's own list replaces it and `[]` leaves the notes on your machine; `models.external: false` still wins.
 
 A repo's setting takes effect with `bin/kit install <repo>` (or `--workspace`): the agents installed in the repo
 override those of `--global`. `bin/kit conf owner/repo` shows the result (`models`).
@@ -677,6 +710,37 @@ models:
 The key goes in `ANTHROPIC_AUTH_TOKEN`, in your shell profile (the kit refuses any secret variable in the file).
 Claude Code is optimized for Anthropic's models: with others, tool use may degrade. Do not set
 `CLAUDE_CODE_SUBAGENT_MODEL`: it overrides each agent's model.
+
+### One model for the whole session
+
+`run-model MODEL [--repo owner/repo] [--print] -- PROMPT…` starts a new CLI session in the current folder with every
+model slot on `MODEL` and hands it the prompt (`/adorno-pr-review acme/app#12`, a skill name, free text). `MODEL` is,
+first match, a runner of the repo's `models.runners`, a tier, else a native model id:
+
+```sh
+run-model deepseek -- "/adorno-pr-review acme/app#12"    # a runner: its cli, on its endpoint
+run-model deep -- "/adorno-feature-build …"               # a tier: claude on the native endpoint
+```
+
+- **What it forces.** `claude` gets the session model, each tier slot (`ANTHROPIC_DEFAULT_HAIKU_MODEL`, `…_SONNET_…`,
+  `…_OPUS_…`, `…_FABLE_…`) and every subagent (`CLAUDE_CODE_SUBAGENT_MODEL`) on that model; `codex` its `-m`. It
+  exports `ADORNO_FORCE_MODEL`, which the scripts look up again in the repo's resolved config: no review panel (one
+  run per reviewer, no runner), no tier climb on a loop's last round, no second provider (`adorno-llm` refuses), and
+  the run records the model (`run-end` prints `Model: forced <name>`). `--print` is the headless form, for a
+  scheduler.
+- **What leaves the machine.** With a runner, the whole session: your prompt, the files and outputs it reads, to the
+  runner's `base_url` with the key of `token_env`'s variable (in the CLI's environment only; your own
+  `ANTHROPIC_API_KEY` is not passed on, unless `token_env` names it: it is then the host's key, kept because the
+  run's headless calls read it back by name). Your notes only when that provider is in the repo's `models.memory_providers`
+  (default `anthropic`, `openai`, `deepseek`); otherwise `memory-sync pull` and `repo-recall` read nothing,
+  `review-panel` lists no `agent:review:memory` and `run-end` says `Memory: left out, <reason>`.
+  `models.external: false` refuses a runner (exit 4). A tier or a native id starts the native `claude` on your own
+  endpoint and credentials, as any session.
+- **Models, never rights.** No permission flag, no setting file: your hooks and the run's level apply as in any
+  session. The guard refuses a command that sets or unsets `ADORNO_FORCE_MODEL`: only the launcher sets it.
+- **A capped run.** The cost is read from Claude Code transcripts and priced by `prices` per model id: a forced model
+  with no entry there is `unpriced`, and a `codex` session has no transcript. Either stops a capped run: add the
+  model's rates under `local/adorno.yaml` › `prices` then `bin/kit install`, or run with `--max-usd off`.
 
 ### Review panel
 
@@ -723,6 +787,7 @@ defaults:
         model: <model id of that endpoint>
         base_url: https://llm.example.com/anthropic        # https only
         token_env: EXAMPLE_API_KEY                         # the NAME of a variable in your shell profile
+        provider: deepseek                                 # your declaration; no `provider:`, no memory through a gateway
 repos:
   acme/payments:
     review: {panel: [astra, frontier, deepseek]}           # tiers and runners mix; a runner is not a tier name
@@ -733,22 +798,43 @@ repos:
 that is neither a tier nor a runner. The review of a runner is `reviews/<agent>@<runner>.json`, `raised_by` shows
 `agent@<runner>`, and a runner that fails twice is a `failed` marker like any other run (`Missing review:` on the PR).
 
+`provider:` declares who serves a runner behind a gateway, where its host alone decides nothing: a runner on
+`api.anthropic.com`, `api.openai.com` or `api.deepseek.com` is that provider, a `codex` runner `openai`, a
+`claude` runner without `base_url` `anthropic`, and anything else (a gateway, an internal host) is unknown until you
+declare it. `bin/kit check` refuses a `provider:` on a `codex` runner and one that contradicts an official host. It
+is a declaration, not a check: the gateway sees what it relays, and the preset it applies decides which host serves
+the model. A runner of a provider `models.memory_providers` does not list, or of an unknown one, gets the
+acceptance criteria of the spec alone.
+
 - **What leaves the machine.** `review-run` sends the runner's provider (OpenAI for a `codex` runner, the host of
   `base_url` for a `claude` runner) the diff of the change, the `spec.md` of the run, the agent's instructions, the
-  session's brief, and whatever the CLI reads while it reviews: a `claude` runner, the worktree and adorno's skills
-  folder only (your profile included when the agent reads it); a `codex` runner, any file your user can read. The
-  report says it once. `models.external: false` on a repo drops its runners from the panel (one line on stderr) and
+  session's brief, and whatever the CLI reads while it reviews: the worktree and adorno's skills folder only. Your
+  profile and voice, the memory vault, the run's folder and `.agent-run/` are denied to it. On a repo with memory,
+  the brief and the whole spec go only to a runner whose provider is in the repo's `models.memory_providers`; any
+  other gets the acceptance criteria alone. The report says it once. `models.external: false` on a repo drops its runners from the panel (one line on stderr) and
   `review-run` refuses to run (exit 4), as for routes: nothing leaves it. On a PR from a fork (`untrusted`), a `codex`
   runner does not start (it cannot be made tool-less: `untrusted` marker). Every `claude` runner runs `--restricted`:
   `Read`, `Grep` and `Glob` only, no `Bash`, none of your settings nor the worktree's (so none of its hooks).
 - **Never asks for approval.** A runner never stops on a prompt, so a run unattended is not blocked by one:
-  `codex -a never exec -s read-only --ignore-user-config --ignore-rules` (a command the sandbox refuses fails back to
-  the model; none of your `config.toml`: its MCP servers, plugins and trusted projects stay off) and
+  `codex exec` under a permission profile of its own with `--ignore-user-config --ignore-rules` (a command the sandbox
+  refuses fails back to the model; none of your `config.toml`: its MCP servers, plugins and trusted projects stay off,
+  nor your global `AGENTS.md`) and
   `claude -p --permission-mode dontAsk`. Both are read-only on your code and offline: the `codex` sandbox cuts the
   network, and a `claude` runner has no tool that reaches it.
+- **Checked before each start.** Codex permission profiles are in beta. `review-run` first asks `codex sandbox` to read a
+  witness file outside the worktree and each denied path: one that opens, or a codex without profiles, gives the
+  `isolation unavailable` marker and nothing is sent. In a Git worktree the repository's own `.git` folder lies outside, so
+  a runner reads the files and the diff it is given, not the history.
+- **Memory.** The panel judges without your notes, on every repo. A repo with memory gets one more reviewer,
+  `agent:review:memory`, on a native model: it compares the diff with the recalled rules. `agent:adorno` then decides
+  with the notes and drops a finding that a decision refutes. Which providers may receive the notes is
+  `models.memory_providers` (default `anthropic`, `openai`, `deepseek`): a runner of one of them gets the brief and
+  the whole spec, a runner of any other gets the acceptance criteria alone, and a forced run on such a provider leaves
+  the vault closed (`Memory: left out, <reason>`). `[]` leaves the notes on your machine for every external model.
 - **The token** stays in the shell profile (`export EXAMPLE_API_KEY=…`), reaches the CLI through its environment only
   (never argv, a file, a log or the journal), and a `claude` runner with a `base_url` does not receive your own
-  `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. A declared and unset variable is a `token_env not set` marker.
+  `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` (unless `token_env` names one of them: that variable is then the
+  host's key, kept for the run's headless calls). A declared and unset variable is a `token_env not set` marker.
 - **Cost.** A `claude` runner reports `cost_usd` (the endpoint's price): the `Panel:` line sums it. It is outside
   `run-budget`'s cap, which counts the session's own transcripts. A `codex` runner reports no cost.
 

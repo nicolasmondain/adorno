@@ -19,11 +19,13 @@ adorno is a portable, reusable agent setup. Agents, workflows and skills are wri
 | the journals' server or their viewer | `bin/kit_serve.py` + `tests/kit-serve.test.sh` (it computes, read-only, on 127.0.0.1); `viewer/` + `tests/journal-viewer.test.sh` (it draws: no build, no library, colours and fonts in `tokens.css` only) — a tool of this repo, never shipped to `dist/` |
 | a Slack or Notion watch | a workflow `src/workflows/slack/…` or `src/workflows/notion/…`; the deterministic part in `src/skills/adorno-watch/scripts/` + `tests/adorno-watch.test.sh`; read through the connectors, only write: the report to oneself |
 | an agent's or workflow's model | its `model:` tier (`fast`, `balanced`, `deep`, `frontier`) and, if needed, `effort:` (`low` … `max`), chosen by [docs/models.md](docs/models.md); `delegable: true` if it can judge on inputs gathered in advance (external route); the actual choice per tool and per repo is in `local/` › `models` |
+| the models and effort of a host that is no install target (n8n Werk) | `hosts` in `adapters/targets.yaml`; what its session must do: `src/workflows/_werk.md`, put at the top of every workflow shipped as a skill |
 | a repo, a workspace, permissions, a voice, a vision | `local/` (ignored by git; template: `local.example/`) — never in the repo |
 | a default public setting | `repos.yaml` (+ its validation in `bin/kitlib/validate.py` › `validate_registry`) |
 | a change to the kit itself | `bin/kitlib/<module>.py` (`bin/kit` only calls `kitlib.cli.main`); a module imports only from the ones below it: `paths`, `ctx` (per-command state, read as `ctx.X`), `util`, `registry`, `model`, `validate`, `render`, `build`, `commands`, `imports`, `install`, `cli` |
 | a settings resolution rule | `src/skills/adorno-github/scripts/resolve.jq` (shared by the scripts and `kit conf`) + its tests |
-| content from another repo | `imports:` in `kit.yaml`, then `bin/kit import` (`--check`: what changed upstream, writes nothing; `--update`: move the pin, in its own PR) |
+| content from another repo | `imports:` in `kit.yaml`, then `bin/kit import` (`--check`: what changed upstream, changes nothing in the repo; `--update`: move the pin, in its own PR) |
+| a kind of dependency to keep up to date | `bin/deps_update.py` (a PR per group, run by `.github/workflows/deps.yml`) + `tests/deps-update.test.sh` |
 | modifying an imported item | a local file with `extends: <import>/<name>` (never edit in `vendor/`) |
 
 `bin/kit new agent perf:redis` (or `new workflow ci:flaky`, `new skill <name>`) creates a starter file.

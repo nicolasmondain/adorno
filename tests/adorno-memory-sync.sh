@@ -8,7 +8,7 @@ github="$skills/adorno-github/scripts"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file
-unset ADORNO_LEVEL ADORNO_DRY_RUN CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
+unset ADORNO_LEVEL ADORNO_DRY_RUN ADORNO_FORCE_MODEL CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 mkdir -p "$HOME/.adorno" "$tmp/bin"
 ln -s "$skills/../../tests/fake-gh" "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH" ADORNO_JOURNAL=0
@@ -130,6 +130,47 @@ GIT_DIR="$source_repo/.git" GIT_WORK_TREE="$source_repo" "$sync" pull | jq -e '.
 [ "$(cat "$vault/note.md")" = second ]
 [ "$(cat "$vault/unrelated.md")" = ignored ]
 [ ! -e "$vault/hook-ran" ]
+
+echo "a forced run reads the vault only on a provider models.memory_providers allows"
+tip="$(git -C "$vault" rev-parse HEAD)"
+echo forced >"$source_repo/forced.md"
+git -C "$source_repo" add forced.md
+git -C "$source_repo" commit -qm forced
+git -C "$remote" fetch -q "$source_repo" "$branch:$branch"
+remote_tip="$(git -C "$remote" rev-parse HEAD)"
+jq '.repos["example/app"] = {base:"main", models:{memory_providers:["deepseek"], runners:{
+  ds:{cli:"claude", model:"deepseek-chat", base_url:"https://openrouter.ai/api", provider:"deepseek"},
+  gw:{cli:"claude", model:"m", base_url:"https://openrouter.ai/api"}}}}' "$registry" >"$tmp/registry"
+mv "$tmp/registry" "$registry"
+forced_only() {  # MODEL, what: the vault is not fetched and does not move
+  echo "  $2"
+  : >"$tmp/trace"
+  GIT_TRACE="$tmp/trace" ADORNO_FORCE_MODEL="$1" "$sync" pull >"$tmp/out" 2>"$tmp/err"
+  jq -e '.synced == false and (.reason | type == "string" and length > 0)' "$tmp/out" >/dev/null
+  [ ! -s "$tmp/err" ]
+  [ "$(grep -c 'built-in: git \(fetch\|merge\)' "$tmp/trace" || true)" = 0 ]
+  [ "$(git -C "$vault" rev-parse HEAD)" = "$tip" ]
+}
+mkdir "$tmp/plain"
+git init -q "$tmp/checkout"
+git -C "$tmp/checkout" remote add origin https://github.com/example/app.git
+(cd "$tmp/plain" && forced_only ds "no active run and no origin: read nothing")
+jq -e '.reason | contains("repo")' "$tmp/out" >/dev/null
+echo "  the current folder's origin, provider in the list: as today"
+(cd "$tmp/checkout" && ADORNO_FORCE_MODEL=ds "$sync" pull) | jq -e '. == {synced:true}' >/dev/null
+[ "$(git -C "$vault" rev-parse HEAD)" = "$remote_tip" ]
+tip="$remote_tip"
+report="$("$github/run-begin" --workflow workflow:repo:audit --mode report --level L0 --repo example/app | jq -er .id)"
+(cd "$tmp/plain" && forced_only fast "the active run's repo, provider not in the list")
+jq -e '.reason | contains("memory_providers")' "$tmp/out" >/dev/null
+(cd "$tmp/plain" && forced_only gw "unknown provider")
+jq -e '.reason | contains("unknown")' "$tmp/out" >/dev/null
+jq '.repos["example/app"].models.memory_providers = []' "$registry" >"$tmp/registry"
+mv "$tmp/registry" "$registry"
+(cd "$tmp/plain" && forced_only ds "memory_providers: []")
+jq -e '.reason | contains("memory_providers")' "$tmp/out" >/dev/null
+"$github/run-end" "$report" "done" >/dev/null
+configure "$vault"
 
 echo third >"$source_repo/note.md"
 git -C "$source_repo" commit -qam third

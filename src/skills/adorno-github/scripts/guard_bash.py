@@ -26,13 +26,19 @@ actions, no dry run). That is how a repo's own commit_skill and pr_skill push an
 other flag or shape: the decision above, unchanged.
 
 Slack and Notion connector tools (Claude Code only): while a watch run of the session is open (run-begin --watch:
-workflow:slack:*, workflow:notion:assigned), they read only, and send or draft to your own DM only (channel_id ==
-slack.user_id of the registry, no draft_id; without it, no recipient is you): anything else is denied, the workflows
-the watch launches included. Ending a watch run asks (run-end on its id; in a watching session, any run-end but an
-ordinary run's alone by its literal id), so a planted instruction to run run-end does not lift it; where nobody
-answers, it ends on its TTL. A deliberate shell evasion (a glob for the name, deleting the run file, code that builds a
-path) is not stopped: the guard is not a sandbox. Outside one, a Slack message sent to someone else asks (denied where
-nobody answers): drafts over sends; except slack_send_message to a channel of the registry's slack.post_channels,
+workflow:slack:*, workflow:notion:assigned), they read only, and send or draft to your own DM and to the Slack user
+ids the run was opened with and the registry's slack.dm_allow still allows (run-begin --dm; channel_id ==
+slack.user_id of the registry or one of those user ids, never a channel or a D… id, no draft_id; without
+slack.user_id, only the listed ids): anything else is denied, the workflows the watch launches included. Ending a watch run asks (run-end on its id; in a watching session, any run-end
+but an ordinary run's alone by its literal id), and so does opening another one in a watching session (run-begin with
+--watch or --dm: it would widen the recipients; a plain run-begin passes, and a session that is not watching may open
+the first watch run, as the owner or the scheduler does; the command is read as check() reads it, through shell -c,
+eval, env, xargs, $( … ), a shell heredoc and a backslash-newline), so a planted instruction neither lifts the watch
+nor widens it; where nobody answers, the run ends on its TTL. A deliberate shell evasion (a glob for the name, a
+computed flag, a path in a variable, a script file, deleting the run file, code that builds a path) is not stopped:
+the guard is not a sandbox. Outside one, a Slack
+message sent to someone else asks (denied where nobody answers): drafts over sends; except slack_send_message to a
+channel of the registry's slack.post_channels,
 without draft_id (a send would delete that draft, possibly another channel's), which passes. Drafts and Notion pass. Only tools named slack_* and notion-* are read: another
 Slack or Notion server (e.g. a local Notion API server) is not covered.
 """
@@ -79,6 +85,8 @@ MESSAGES = {
     "state": "adorno's registry and run grants (runs/active) are written by bin/kit install and run-begin / run-end only",
     "session": "a run belongs to the session that opened it: CLAUDE_CODE_SESSION_ID is set by Claude Code, not by "
                "a command",
+    "force-model": "the forced model is chosen when the session starts: ADORNO_FORCE_MODEL is set by run-model, not "
+                   "by a command",
     "home": "an adorno script reads its registry and runs from your real ~/.adorno: do not move HOME for it",
 }
 
@@ -495,7 +503,7 @@ def check(command, depth=0, cwd=None):
     tokens = words(command)
     if cwd is None:
         cwd = os.getcwd()
-    whole_mentions_adorno = "adorno" in command or "memory-sync" in command
+    whole_mentions_adorno = any(w in command for w in ("adorno", "memory-sync", "profile-save"))
     loops = {}  # for VAR in WORDS: what $VAR can be, globs expanded
     in_adorno = False
     subshells, dirs = [], ()
@@ -557,6 +565,15 @@ def check(command, depth=0, cwd=None):
         if any(e.startswith(("CLAUDE_CODE_SESSION_ID=", "ADORNO_SESSION")) for e in env + exported) \
                 or re.search(r"\bunset\b[^;&|]*\bCLAUDE_CODE_SESSION_ID\b", " ".join(cmd)):
             return "session"
+        # A bare `export`, `export -n`, `env -u/-i` and `exec -c` drop the marker from the child as surely as unset.
+        # shortcut: env -u/-i and exec -c are refused only when the command names adorno or the marker; a bare
+        # `env -i claude -p` passes, upgrade if the guard learns to read the marker a command inherits.
+        if any(e == "ADORNO_FORCE_MODEL" or e.startswith("ADORNO_FORCE_MODEL=") for e in env + exported) \
+                or re.search(r"\bunset\b[^;&|]*\bADORNO_FORCE_MODEL\b", " ".join(cmd)) \
+                or ((whole_mentions_adorno or "ADORNO_FORCE_MODEL" in " ".join(cmd))
+                    and re.search(r"\b(?:env\b[^;&|]*\s(?:-u|--unset|-i|--ignore-environment)|exec\b[^;&|]*\s-c)"
+                                  r"(?:\s|=|$)", " ".join(cmd))):
+            return "force-model"
         if not words_:
             continue
         prog, args = program(words_[0]), words_[1:]
@@ -636,7 +653,8 @@ def check(command, depth=0, cwd=None):
         redirected = any(t in (">", ">>") for t in cmd) and any(
             ADORNO_STATE.search(cmd[k + 1]) for k, t in enumerate(cmd[:-1]) if t in (">", ">>"))
         is_adorno_script = "adorno-github/scripts/" in words_[0] or "adorno-watch/scripts/" in words_[0] \
-            or "adorno-learn/scripts/" in words_[0] or "adorno-llm/scripts/" in words_[0] or memory_sync(words_, cwd)
+            or "adorno-learn/scripts/" in words_[0] or "adorno-llm/scripts/" in words_[0] or memory_sync(words_, cwd) \
+            or profile_save(words_, cwd)
         if redirected or (writes_state and prog not in READ_ONLY and not is_adorno_script):
             return "state"
         # a cd into ~/.adorno, its runs or their grants is a read; what follows it there may only read, or be an
@@ -682,7 +700,7 @@ GH_VALUED = {"create": {"-t", "--title", "-F", "--body-file", "-b", "--body", "-
 # (opening a run, and its level, is the owner's call), nor the scripts that send data to a destination given as an
 # argument (llm-run --base-url; review-run's runner comes from local/ only) or write local/.
 ALLOWED_SCRIPTS = {"repo-conf", "repo-skill", "run-check", "run-budget", "run-end", "run-mark", "run-resume", "run-usage", "pr-status",
-                   "pr-areas", "pr-shortcuts", "review-panel", "review-run", "review-merge", "refactor-gate", "qa-check",
+                   "pr-areas", "pr-shortcuts", "agent-model", "review-panel", "review-run", "review-merge", "review-report", "refactor-gate", "qa-check",
                    "pr-diff", "pr-feedback-fetch", "issue-fetch", "ci-wait", "ci-failed", "pr-workspace", "git-push", "pr-push",
                    "pr-open", "pr-edit", "pr-ready"}
 
@@ -776,6 +794,15 @@ def memory_sync(ws, cwd):
             return False
     path = os.path.realpath(os.path.join(cwd, os.path.expanduser(ws[0])))
     return path == os.path.join(SKILLS_ROOT, "adorno-memory", "scripts", "memory-sync") and os.path.isfile(path)
+
+
+def profile_save(ws, cwd):
+    """Only the installed sibling script, whose text is then not scanned. Never approved here: the tool's own
+    permissions still apply."""
+    if not ws[0].endswith("/profile-save"):
+        return False
+    path = os.path.realpath(os.path.join(cwd or ".", os.path.expanduser(ws[0])))
+    return path == os.path.join(SKILLS_ROOT, "adorno-memory", "scripts", "profile-save") and os.path.isfile(path)
 
 
 def toplevel(here):
@@ -1043,14 +1070,19 @@ SLACK_READS = ("slack_read_", "slack_search_", "slack_list_", "slack_get_reactio
 NOTION_READS = ("notion-fetch", "notion-search", "notion-get-", "notion-query-", "notion-list-", "notion-view-",
                 "notion-connector-search", "notion-memory-search")
 MCP_MESSAGES = {
-    "watch-send": "a watch run (workflow:slack:*, workflow:notion:assigned) sends and drafts to your own DM only: "
-                  "channel_id must be your slack.user_id; a reply to someone else stays in the report",
+    "watch-send": "a watch run (workflow:slack:*, workflow:notion:assigned) sends and drafts to your own DM and to "
+                  "the Slack user ids it was opened with (run-begin --dm) that slack.dm_allow of the registry "
+                  "allows: channel_id must be your slack.user_id or one of those user ids, never a channel, and no "
+                  "draft_id; a message to anyone else stays in the report",
     "watch-write": "a watch run reads Slack and Notion, it never writes there (no post, reaction, canvas, list, "
                    "Notion edit or comment)",
     "send": "a Slack message to someone else: drafts over sends, it goes only on your explicit confirmation",
     "error": "adorno's guard failed on this Slack or Notion write: refused rather than let through",
     "watch-end": "this may end a watch run, which lifts its guard on Slack and Notion: only you end it (where "
                  "nobody answers, it ends on its TTL)",
+    "watch-open": "this may open another watch run in a session already watching (run-begin --watch or --dm), which "
+                  "widens who the guard lets Slack messages go to: only you open a watch run (where nobody answers, "
+                  "it stays denied)",
 }
 RUN_ID = re.compile(r"\d{8}T\d{6}-\d+-\d+")
 
@@ -1066,9 +1098,9 @@ def mcp_tool(name):
     return None
 
 
-def watch_runs():
-    """-> {id: session} of the open watch runs (run-begin --watch), expired and unreadable files skipped."""
-    now, out = time.time(), {}
+def open_watch_runs():
+    """The open watch grants (run-begin --watch): watch true, expires in the future, unreadable files skipped."""
+    now, out = time.time(), []
     for path in glob.glob(os.path.join(os.path.expanduser("~"), ".adorno", "runs", "active", "*.json")):
         try:
             with open(path) as f:
@@ -1077,8 +1109,31 @@ def watch_runs():
             continue
         if (isinstance(run, dict) and run.get("watch") is True
                 and isinstance(run.get("expires"), (int, float)) and run["expires"] > now):
-            out[str(run.get("id") or "")] = str(run.get("session") or "")
+            out.append(run)
     return out
+
+
+def watch_runs():
+    """-> {id: session} of the open watch runs (run-begin --watch), expired and unreadable files skipped."""
+    return {str(run.get("id") or ""): str(run.get("session") or "") for run in open_watch_runs()}
+
+
+DM_ID = re.compile(r"[UW][A-Z0-9]+")  # a Slack user id: U… or W… (Enterprise Grid); never a channel, D… or bot
+
+
+def dm_allow():
+    """The Slack user ids the registry lets a watch run message (slack.dm_allow); none without it."""
+    ids = registry_value("slack", "dm_allow")
+    return {i for i in ids if isinstance(i, str) and DM_ID.fullmatch(i)} if isinstance(ids, list) else set()
+
+
+def watch_dms(session):
+    """The Slack user ids the open watch runs of this session were opened with (run-begin --dm) and the registry's
+    slack.dm_allow still allows. Each entry is revalidated: a hand-edited or malformed grant cannot widen the guard."""
+    allowed = dm_allow()
+    return {i for run in open_watch_runs() if str(run.get("session") or "") == session
+            and isinstance(run.get("dm"), list)
+            for i in run["dm"] if isinstance(i, str) and DM_ID.fullmatch(i) and i in allowed}
 
 
 # The one run-end that goes through in a watching session: an ordinary run's, alone, by its literal id (the workflows a
@@ -1101,6 +1156,62 @@ def lifts_watch(command, session):
     return session in runs.values() and not OWN_RUN_END.fullmatch(command)
 
 
+def watch_commands(command, depth=0):
+    """Yield (program, args) for every simple command check() would read, going into the same wrappers: a heredoc fed
+    to a shell, $( … ), a shell -c body (combined flags too), eval, and the wrappers strip() removes (env, xargs…).
+    It follows check()'s reading so the two do not drift; a script file is not read, as check() does."""
+    if depth > 4:
+        raise ValueError("nested too deep")
+    command, bodies = heredocs(command)
+    for prog, body, quoted in bodies:
+        if prog in SHELLS:
+            yield from watch_commands(body, depth + 1)
+        elif prog not in INTERPRETERS and not quoted:
+            for inner in substitutions(body, quotes=False):
+                yield from watch_commands(inner, depth + 1)
+    for inner in substitutions(command):
+        yield from watch_commands(inner, depth + 1)
+    for cmd in simple_commands(words(command), operators=True):
+        if isinstance(cmd, str):
+            continue
+        _, ws = strip(cmd)
+        if not ws:
+            continue
+        prog, args = program(ws[0]), ws[1:]
+        if prog in SHELLS:
+            inline = next((args[j + 1] for j, a in enumerate(args)
+                           if re.match(r"^-[a-z]*c[a-z]*$", a) and j + 1 < len(args)), None)
+            if inline is not None:
+                yield from watch_commands(inline, depth + 1)
+            continue
+        if prog == "eval":
+            yield from watch_commands(" ".join(args), depth + 1)
+            continue
+        yield prog, args
+
+
+def opens_watch(command, session):
+    """True when, in a session already watching, the command runs run-begin with --watch or --dm: a second watch run
+    would add recipients to the guard. A plain run-begin passes, and so does a session that is not watching (the owner
+    or the scheduler opens the first watch run). It reads the command as check() does (shell -c, eval, env, xargs,
+    $( … ), a shell heredoc, backslash-newline), and refuses when it cannot read a command that mentions the words. Like
+    lifts_watch, it does not stop a deliberate shell evasion (a computed flag, a path in a variable, a script file):
+    the guard is not a sandbox."""
+    command = re.sub(r"\\\r?\n", "", command)
+    flat = re.sub(r"[\"'\\]", "", command)
+    if "run-begin" not in flat or not ("--watch" in flat or "--dm" in flat):
+        return False
+    if session not in watch_runs().values():
+        return False
+    try:
+        for prog, args in watch_commands(command):
+            if prog == "run-begin" and any(a in ("--watch", "--dm") for a in args):
+                return True
+        return False
+    except Exception:
+        return True
+
+
 def own_user():
     """Your Slack user id (registry › slack.user_id), or None: then no recipient counts as you."""
     user = registry_value("slack", "user_id")
@@ -1119,7 +1230,8 @@ def check_mcp(kind, tool, tool_input, session):
     to_self = me is not None and tool_input.get("channel_id") == me
     if session in watch_runs().values():
         if tool in SLACK_SENDS:  # draft_id: a send that would also delete a draft, possibly another channel's
-            return None if to_self and not tool_input.get("draft_id") else ("deny", "watch-send")
+            allowed = to_self or tool_input.get("channel_id") in watch_dms(session)
+            return None if allowed and not tool_input.get("draft_id") else ("deny", "watch-send")
         if tool.startswith(SLACK_READS if kind == "slack" else NOTION_READS):
             return None
         return "deny", "watch-write"
@@ -1217,8 +1329,15 @@ def main():
         try:
             if lifts_watch(command, session):
                 decision, reason = "ask", MCP_MESSAGES["watch-end"]
+            elif opens_watch(command, session):
+                decision, reason = "ask", MCP_MESSAGES["watch-open"]
         except Exception:
-            if "run-" in command:
+            flat = re.sub(r"[\"'\\]", "", command)
+            if "run-end" in flat:
+                decision, reason = "ask", MCP_MESSAGES["watch-end"]
+            elif "run-begin" in flat:
+                decision, reason = "ask", MCP_MESSAGES["watch-open"]
+            elif "run-" in flat:
                 decision, reason = "ask", MCP_MESSAGES["watch-end"]
     if decision == "ask" and unattended:
         decision = "deny"

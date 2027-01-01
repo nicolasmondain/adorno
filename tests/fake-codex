@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Stand-in for `codex` in review-run tests: calls no model. Logs every call (FAKE_CODEX_LOG: one JSON array of
-# arguments per line), keeps the prompt it got on stdin (FAKE_CODEX_DIR/stdin), and plays the scenario of
+# arguments per line), keeps the prompt it got on stdin (FAKE_CODEX_DIR/stdin) and what it found in its environment
+# (FAKE_CODEX_DIR/env: {pwd, base_url, token, api_key}), and plays the scenario of
 # FAKE_CODEX_DIR for its Nth call, the numbered file first (1.answer), else the plain one (answer):
 #   N.answer | answer   the last message, written to the file of -o
 #   N.fail | fail       its text on stderr, exit 1, no message
 #   N.hang | hang       sleeps that many seconds in a child process (its PID in N.pid), then answers as above
+#   sandbox             `codex sandbox`, review-run's check before a start, is no call: its arguments go to that file, and
+#                       it answers as an isolated sandbox does (42), or with the code of sandbox.exit
 set -euo pipefail
+if [ "${1:-}" = sandbox ]; then
+  printf '%s\n' "$@" >"${FAKE_CODEX_DIR:?}/sandbox"
+  exit "$(cat "$FAKE_CODEX_DIR/sandbox.exit" 2>/dev/null || echo 42)"
+fi
 # The call count and the hang's PID come first, before the slow jq logging: a short --timeout must find them written.
 d="${FAKE_CODEX_DIR:?}"
 n=$(($(cat "$d/calls" 2>/dev/null || echo 0) + 1)); echo "$n" >"$d/calls"
@@ -16,6 +23,10 @@ log="[" sep=""
 for arg in "$@"; do log="$log$sep$(printf '%s' "$arg" | jq -Rs .)"; sep=","; done
 printf '%s]\n' "$log" >>"${FAKE_CODEX_LOG:?}"
 cat >"$d/stdin"
+jq -n --arg pwd "$PWD" --arg b "${ANTHROPIC_BASE_URL:-}" --arg t "${ANTHROPIC_AUTH_TOKEN:-}" --arg k "${ANTHROPIC_API_KEY:-}" \
+  '{pwd: $pwd, base_url: $b, token: $t, api_key: $k}' >"$d/env"
+# FAKE_CODEX_LOGIN: codex renews its login by replacing the file, as the real one does.
+if [ -n "${FAKE_CODEX_LOGIN:-}" ]; then rm -f "$CODEX_HOME/auth.json"; echo "$FAKE_CODEX_LOGIN" >"$CODEX_HOME/auth.json"; fi
 last=""
 while [ $# -gt 0 ]; do
   case "$1" in -o) last="$2"; shift 2 ;; *) shift ;; esac

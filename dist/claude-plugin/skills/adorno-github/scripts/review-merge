@@ -15,6 +15,9 @@
 # --expect did not list, or lists for another agent, gets `expected: false` (counted in the verdict, never for a run);
 # `complete` is false as soon as an expected agent has no matching valid review (without --expect: an agent of a file
 # present has no valid review).
+# With --expect, the output also goes to review-log/<n>.json next to REVIEWS_DIR, with its time and the panel: each
+# round overwrites the reviews, and review-report needs them all. The same merge twice in a row is logged once, so
+# repeating it leaves the report up to date.
 # A finding's optional `rules` become the sorted union of profile IDs and rule IDs recalled via --memory.
 # Any other entry is dropped from the findings and listed once in a top-level `unknown_rules`
 # (the review stays valid). Both keys appear only when non-empty. learn-rules failing for another reason than no
@@ -109,12 +112,11 @@ files="$(jq -c --argjson expect "$expect" --argjson known "$known" --argjson mem
           | ($named | map(select(type == "string" and $k[.])) | unique) as $ids
           | del(.rules) + {_unknown: ($named - $ids)} + (if $ids == [] then {} else {rules:$ids} end))
       end)' <<<"$files")"
-out="$(jq --argjson expect "$expect" '
+out="$(jq_lib --argjson expect "$expect" '
+  include "_reviews";
   def rank: {"blocker": 3, "major": 2, "minor": 1, "question": 0}[.];
   def vrank: {"block": 2, "fix": 1, "pass": 0}[.];
   def implied: if .severity == "blocker" then "block" elif .severity == "major" then "fix" else "pass" end;
-  def key: [(.file // ""), ((.line // 0) | tostring), (.title | ascii_downcase | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" "))];
-  def by: if .model == null then .agent else "\(.agent)@\(.model)" end;
   ($expect // [] | map(.file |= sub("^.*/"; ""))) as $exp
   | (map(if .kind != "invalid" and .model == null
          then .file as $f | .agent as $a | .model = ([$exp[] | select(.file == $f and .agent == $a) | .model][0])
@@ -122,14 +124,12 @@ out="$(jq --argjson expect "$expect" '
   | [$all[] | select(.kind == "ok")
      # matched: the file is one --expect lists, by the agent it expects there; only those stand for a run of the panel
      | .file as $f | ([$exp[] | select(.file == $f)][0]) as $e | ($e.agent == .agent) as $m
-     # a run of the panel twice on the same model (file tag opus-2) is told apart by its tag
-     | ([$f | capture("@(?<t>.+)\\.json$")][0].t) as $t
-     | . + {_matched: $m, _by: (if $m and $t != null and $t != $e.model then "\(.agent)@\($t)" else by end)}] as $ok
+     | . + {_matched: $m, _by: raiser($exp)}] as $ok
   | [$all[] | select(.kind == "failed")] as $failed
   | [$ok[] | ._by as $b | .model as $m | .agent as $a | .review.findings[]
      | . + {agent: $a, _by: $b, _model: $m}] as $found
   # severities: the one of each raiser, only when two raisers that carry a model disagree (without model: unchanged)
-  | ($found | group_by(key) | map(
+  | ($found | group_by(finding_key) | map(
       (group_by(._by) | map(max_by(.severity | rank))) as $per
       | (max_by(.severity | rank) | del(.rules)) + {agents: (map(.agent) | unique), raised_by: (map(._by) | unique)}
       + ([.[].rules[]?] | unique | if . == [] then {} else {rules: .} end)
@@ -152,6 +152,16 @@ out="$(jq --argjson expect "$expect" '
       complete: (if $expect != null then ([$exp[].agent] | unique) - [$ok[] | select(._matched) | .agent]
                  else ([$ok[].agent, $failed[].agent] | unique) - [$ok[].agent] end == []) }
     + (if $unknown == [] then {} else {unknown_rules: $unknown} end)' <<<"$files")"
+if [ "$expect" != null ]; then
+  log_dir="$(cd "$dir/.." && pwd)/review-log"
+  mkdir -p "$log_dir" || die "cannot write $log_dir"
+  n=0; while [ -e "$log_dir/$((n + 1)).json" ]; do n=$((n + 1)); done
+  entry="$(jq -c --argjson panel "$expect" '. + {at: now, panel: [$panel[] | {agent, model, file: (.file | sub("^.*/"; ""))}
+    + (if .runner then {runner: (.runner | {cli, model})} else {} end)]}' <<<"$out")"
+  if [ "$n" = 0 ] || ! jq -e --argjson e "$entry" 'del(.at) == ($e | del(.at))' "$log_dir/$n.json" >/dev/null 2>&1; then
+    printf '%s\n' "$entry" >"$log_dir/$((n + 1)).json" || die "cannot write $log_dir"
+  fi
+fi
 printf '%s\n' "$out"
 if journal_open; then  # the messages are built only for a run that records them
   review_event finding "$(jq -c --argjson merged "$out" '

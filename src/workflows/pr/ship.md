@@ -4,7 +4,7 @@ args: "<owner/repo> <branch> [worktree path] [.agent-run folder] [--review-panel
 roles: [fix, perf, review]
 uses:
   skills: [adorno-github, adorno-commit, adorno-voice, adorno-memory]
-  agents: [agent:adorno, agent:review:code, agent:review:ponytail, agent:review:front, agent:review:back, agent:review:mongodb, agent:review:sql, agent:review:api, agent:review:security, agent:review:tests, agent:fix:patch, agent:refactor:simplify, agent:test:unit, agent:perf:mongodb, agent:perf:nodejs, agent:chore:deps, agent:ci:fix, agent:docs:write, agent:fix:security, agent:test:e2e, agent:perf:front]
+  agents: [agent:adorno, agent:review:code, agent:review:ponytail, agent:review:front, agent:review:back, agent:review:mongodb, agent:review:sql, agent:review:api, agent:review:security, agent:review:tests, agent:review:memory, agent:fix:patch, agent:refactor:simplify, agent:test:unit, agent:perf:mongodb, agent:perf:nodejs, agent:chore:deps, agent:ci:fix, agent:docs:write, agent:fix:security, agent:test:e2e, agent:perf:front]
   workflows: [workflow:pr:open]
 model: balanced
 ---
@@ -40,37 +40,54 @@ command.
    - `pr-areas owner/repo` on that diff, its output saved with your file tool as `<run>/areas.json` (the guard
      refuses `<` and `>` redirects), then `review-panel owner/repo --workflow <the run's workflow, as given to
      run-begin> [--panel <the flag's value>] --areas <run>/areas.json`, its output saved as `<run>/panel.json` →
-     the review runs, `[{agent, model, file, skills, ponytail}]` (`runner` too on a run of a runner of `models.runners`). Without a `review` key in the repo's config and
+     the review runs, `[{agent, model, file, skills, ponytail}]` (`runner` too on a run of a runner of `models.runners`).
+     A repo with memory gets `agent:review:memory` last: give it, and no other reviewer, the reference to
+     `<run>/memory-review-memory.json` (the recall of the whole diff). Without a `review` key in the repo's config and
      without the flag, that is one run per `review` agent of `pr-areas`, on its own tier, into `reviews/<agent>.json`:
      nothing changes. All the runs in the same turn, read-only, each reviewer given its `file` (its output) as `<run folder>/<file>` (absolute, never the bare `reviews/…`) and its
      `skills`, and the Agent tool's `model` set to the run's `model` (`null`: the agent's own tier, nothing passed).
+     n8n Werk (tools `spawn_agent` and `run_script`): `review-panel … --host werk`, then the run's `model` and `effort` on each call and resume.
      On Codex and Gemini (no `model` per delegation) the panel reduces to one run per reviewer on the session's
      model: one line in the report. A run with a `runner` key (a Codex or a Claude-compatible endpoint) is not an Agent
      call: start it in the same turn, in the background, through `adorno-github/scripts/review-run <model> <agent>
      <run folder>/<file> <run folder>/brief-<agent slug>@<model>.md --repo owner/repo --dir <worktree> --base <diffBase>
      --run <id> [--spec <run>/spec.md] [--untrusted]` (`<model>` is the runner's name; the brief, written with your file tool in
      the run folder so the guard lets the call through, includes scope, files of the area and `skills` names.
-     Omit private memory and any memory-bearing `--spec`. Use `--untrusted` when `pr-workspace` says `untrusted: true`), one literal program per call, after `run-budget`. `review-run` already retries once and writes the review
+     Leave the owner's notes out of the brief. Use `--untrusted` when `pr-workspace` says `untrusted: true`), one literal program per call, after `run-budget`. `review-run` already retries once and writes the review
      or the `failed` marker itself: never rerun it; a call refused (exit non-zero) or that left no file → you write
-     the marker at its `file`. With memory enabled or a previous sync or handoff in this run, even after the
-     vault becomes unavailable, the provider receives only the diff and fixed instructions,
-     tool-free. Codex cannot enforce this and returns a failed marker without launching. Otherwise the diff,
-     brief, agent instructions and supplied spec go to the provider. Report the runners and inputs once with the
+     the marker at its `file`. Its CLI reads the worktree and adorno's skills, never the vault, the run's folder,
+     `.agent-run/` nor your profile. The diff, agent instructions, brief and spec go to the provider. With memory
+     enabled or a handoff in this run, they go whole only to a runner whose provider is in the repo's
+     `models.memory_providers`; any other gets the acceptance criteria of the spec alone.
+     Report the runners and inputs once with the
      `review-panel` stderr line when it dropped runners (`models.external: false`). A run that fails (Agent error, no file) or that `review-merge` lists in `invalid`
      is rerun **once**, on the same model (a runner run: never, see above); still failing → you write `{"agent", "model", "failed": "<reason>"}` at
      its `file` with your file tool and go on. Then `review-merge --run <id> --expect <run>/panel.json
-     [--memory <run>/memory-adorno.json [--memory-slice AGENT FILE]…] <run>/reviews` with one slice per
-     native reviewer given a recall in this panel, its
+     [--memory <run>/memory-adorno.json --memory-slice agent:review:memory
+     <run>/memory-review-memory.json] <run>/reviews` (both with memory only), its
      output saved as `<run>/review.json` → the verdict, `raised_by`, `runs`, `complete`;
      then `agent:adorno` (situation 1) rechecks the findings and judges as the owner: the repo's rules and `context`, the
      profile, and **the request** — the run's `spec.md`, the issue or the plan: an acceptance criterion missed or
      half done is a 🟠 anchored on its line there; a spec with § Invariants: one of them broken is a 🟠 too.
+   - With memory, after each merge, record from the worktree the rules `agent:review:memory` checked:
+     `adorno-memory/scripts/repo-note --run <id> verify owner/repo <run>/reviews/review-memory.json`.
+     A refusal or a `skipped` entry is one line of `status.md` (counts and reasons, no rule ID) and stops nothing.
+   - **What the reviews became**: before the PR is opened or updated, `review-report <run>/review.json --list` gives every
+     finding of every round and slice with its `ref`; `agent:adorno` writes `<run>/review-outcomes.json` (format in the
+     script's header): one outcome per `ref`, `fixed` with the commit that fixes it, `open`, or `dropped` with the
+     reason, plus its own findings, without a `ref`. Titles and reasons are published: no secret, real data, private
+     ID, path or note text (`title` rewrites one that has some). Then `review-report <run>/review-outcomes.json --run
+     <id>` writes `<run>/reviews.md`: the reviewers and their models, what each found, what was fixed.
    - A 🔴 or a 🟠 → fixed in the flow: each by `by_area.<a>.fix` (or `.perf` for a performance point; null: `fallbacks.perf`, agent and its `skills`) of its file's
      area (`pr-areas --files <file>`; nit: `fallbacks.nit`, missing test: `fallbacks.test`), with that area's `skills`, tests and lint green, committed with `commit_skill`;
      each fix agent self-reviews its fix before it returns (the rule it carries); the session copies that
      `Self-review` section into `status.md`, as is, and runs `run-mark self-review <agent> <N> --run <id>` (`<N>` from its
-     `Fixed (N):`); then the reviewers again on the new commits and on the points still open. Two fix rounds at most,
-     each opened with `run-mark round <n> 2 "<what is left>" --run <id>` (the run's journal frames it).
+     `Fixed (N):`); then the reviewers again on the new commits and on the points still open. A `Refuted:` returned
+     by a fix agent goes to `agent:adorno` with its test and output: it checks that the test exercises the case of the
+     finding, then drops it (outcome `dropped`, the reason naming the test) or keeps it open. Two fix rounds at most,
+     each opened with `run-mark round <n> 2 "<what is left>" --open <🔴 and 🟠 left> --run <id>` (the run's journal
+     frames it). Exit 4: the last round reduced nothing (orchestration › Runs). `run-mark reject` what it tried, then
+     another diagnosis by `agent:fix:investigate`'s method, or stop as at the cap. The fixers get the `rejected` list.
    - Before each review (so before each batch of runs) and each fix round: `run-budget <id>`. A non-zero exit → stop here, nothing pushed nor opened: the
      commits stay in the worktree on their branch (`Stopped: budget`, orchestration › Runs).
    - Clean (no 🔴 nor 🟠, no open applied rule breach, the request met, `complete: true`) → **ready for review**. `complete: false` (an expected
@@ -166,14 +183,15 @@ command.
    The media go out with the PR, never by hand: `pr-open` / `pr-edit … --attach <file>[#alt]` (`adorno-github`), in
    the `## Proof` section described in `workflow:pr:open` step 3.
 6. **No PR yet** → tell `pr_skill` whether the PR goes out ready or draft. An unresolved verified breach of
-   an applied rule holds draft at any severity, even minor. An ordinary minor alone permits ready for review.
+   an applied rule holds draft at any severity, even minor. A stale rule never holds it alone (❓). An ordinary minor alone permits ready for review.
    For every opening, repair and update, including custom skills, supply only a shareable explanation of each
    assumption. Keep private IDs, links, paths and note text in the local spec or diagnosis.
    - default `adorno-pr-open`: `workflow:pr:open owner/repo <branch> [.agent-run folder]`;
    - a repo skill: run it in the worktree, as it is written. It may push and run `gh pr create` itself: inside the
      run the guard lets `git push origin <branch>` and `gh pr create` through (never forced, never the base, at the
      run's level). Then `pr-status owner/repo` again: no PR for the branch → stop and report what the skill did;
-     its description has no `## Proof`, no `## Behavior preserved` (a run with `qa/refactor-gate.json`), misses a
+     its description has no `## Proof`, no `## Reviews` with the run's `reviews.md` as is, no `## Behavior preserved` (a run with `qa/refactor-gate.json`), misses the
+     `## Not verified` section when there is something to put in it, a
      source of the run's `refs.json` (`## Sources`), the ponytail notes of `status.md` or, when the `## Gate` of
      `spec.md` or `diagnosis.md` reads `auto-continued`, the shareable explanations of their `## Assumptions` (both under Impact / Risks) or a
      marker of `pr-shortcuts` (`## Shortcuts`, all in `workflow:pr:open` step 3; `workflow:pr:open` step 1 does not
@@ -183,18 +201,21 @@ command.
      <run>/refs.json [--withhold <url>]…] --attach …`; opened as draft while the verdict is clean and the proof
      complete, no applied rule breach open and `complete: true` → `pr-ready owner/repo#N`.
 7. **PR already open** → push, update, ready:
-   - push: `pr-push owner/repo#N` (or the repo skill pushes itself, as above);
+   - push: `pr-push owner/repo#N` (or the repo skill pushes itself, as above). Rejected because the branch moved or was
+     rewritten on GitHub: never forced, stop and report the worktree and the SHAs to rebase (`pr-workspace` refuses to
+     move the worktree while it holds them);
    - default update: `agent:adorno` compares the title and description to `git diff origin/<base>...HEAD` and the
      proof to `qa/`, and takes the new ponytail notes of `status.md` into account. The scope moved (a new What or
      How, a new risk, a verification that no longer matches, a marker of `pr-shortcuts` added or gone), new proof or
-     a new ponytail note → new title and description in English, in the owner's voice (`adorno-voice`), keeping the
-     current `## Sources` and `## Behavior preserved` (its gate proof refreshed from `qa/refactor-gate.json`),
-     `## Shortcuts` redone from the whole branch (rewrite `<run>/branch.diff` with
+     a new ponytail note, or a review in this run → new title and description in English, in the owner's voice (`adorno-voice`), keeping the
+     current `## Sources`, the blocks of `## Reviews` left by earlier runs (this run's `reviews.md` added after them,
+     or in place of the block with the same heading) and `## Behavior preserved` (its gate proof refreshed from `qa/refactor-gate.json`),
+     `## Not verified` redone from the whole branch (a point checked since goes away), `## Shortcuts` too (rewrite `<run>/branch.diff` with
      `git diff origin/<base>...HEAD`, run `pr-shortcuts <run>/branch.diff`, never only the new commits), published
      by `pr-edit owner/repo#N "<title>" <file> [--refs <run>/refs.json [--withhold <url>]…] [--attach <new media>]…`
      (`--refs` whenever the run has one). Unchanged → nothing. A repo skill: run it in update mode (it receives
-     `#N`); it may run `gh pr edit` itself, the new proof and the new ponytail notes of `status.md` (Impact / Risks)
-     then go out with `pr-edit`;
+     `#N`); it may run `gh pr edit` itself, the run's `reviews.md` (`## Reviews`, earlier blocks kept as above), the new
+     proof and the new ponytail notes of `status.md` (Impact / Risks) then go out with `pr-edit`;
    - still a draft, the verdict on the whole branch clean (`complete: true`), no applied rule breach open and the proof complete → `pr-ready owner/repo#N`.
 8. **After the PR** — with an `.agent-run` folder (none → skip, one line in the report): the repo's `after_pr` (repo
    skills to run once a PR exists, e.g. filling the Notion ticket of a fixed bug):

@@ -11,8 +11,9 @@ flowchart TD
   C["repo-check"] --> V
   V -->|no| M["Null memory or empty checks"]
   V -->|recall| A["Collect principles and architecture paths"]
-  A --> N["Match rules and decisions by paths or tags"]
-  N --> O["Rank matches, cap groups and flag revisits"]
+  A --> N["Match rules and decisions by paths or tags, broad folders ignored"]
+  N --> Q["Replace superseded decisions, flag stale rules"]
+  Q --> O["Rank by path, rarest tag, then sightings. Cap groups and flag revisits"]
   V -->|checks| P["Read every checklist item and radar line"]
   P --> J["JSON for the caller"]
   O --> J

@@ -30,6 +30,8 @@ get() {
 }
 status() { get "$2" "${@:3}"; if [ "$code" = "$1" ]; then ok "$1 · $2"; else ko "$1 · $2" "got $code: $(head -c 200 <<<"$out")"; fi; }
 header() { grep -i "^$1:" "$TMP/head" | tr -d '\r' | sed 's/^[^:]*: *//'; }
+# the content policy every answer carries, word for word (bin/kit_serve.py › CSP): loosened, it fails here
+CSP="default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 # wait_url FILE — the URL a server printed when it started listening
 wait_url() {
   local tries=0
@@ -132,6 +134,46 @@ print(json.dumps([kit_serve.pr_of(e) for e in (
     [gh(action="review", url="https://github.com/ac\"me/app/pull/6"), gh(action="review", url="https://github.com/acme/a?p=1/pull/6"), gh(action="ready_pr", target="acme/<b>#8")])]))' "$ROOT/bin")"
 [ "$got" = '[{"repo": "acme/app", "number": 12, "url": "https://github.com/acme/app/pull/12"}, {"repo": "acme/lib", "number": 40, "url": "https://github.com/acme/lib/pull/40"}, null, null]' ] \
   && ok "a PR from its URL or its target, the last one named; a branch push, a CI rerun, another event or an owner/repo GitHub could not name names none" || ko "the PR of a run" "$got"
+got="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+gh = lambda **f: dict(type="github", **f)
+print(json.dumps([kit_serve.branch_of(e) for e in (
+    [gh(action="push", target="acme/app@feat/x"), gh(action="open_pr", target="acme/app@fix/y-2", url="https://github.com/acme/app/pull/12"), gh(action="ready_pr", target="acme/app#12")],
+    [gh(action="review", target="acme/app#3"), gh(action="ci_rerun", target="acme/app run 77"), {"type": "tool.call", "target": "acme/app@feat/z"}],
+    [gh(action="push", target="acme/app@feat/a b"), gh(action="push", target="acme/<b>@feat/c"), gh(action="push", target="acme/app@")])]))' "$ROOT/bin")"
+[ "$got" = '["fix/y-2", null, null]' ] \
+  && ok "a branch from an owner/repo@branch target, the last one named; a PR, a CI rerun, another event or a target git could not name names none" || ko "the branch of a run" "$got"
+
+echo "a run's branch and cost"
+status 200 /api/runs
+expect_jq "the branch its GitHub events name; none without an owner/repo@branch target" \
+  '[.runs[].branch] == [null, null, "feat/teams-pagination"]'
+expect_jq "no usage.json: no cost, never 0" '[.runs[].usd] == [null, null, null]'
+status 200 "/api/runs/$F1"
+expect_jq "... one run has them too" '.branch == "feat/teams-pagination" and .usd == null'
+status 200 "/api/runs/$F2"
+expect_jq "... and a run without a branch" '.branch == null and .usd == null'
+priced='{"source":"claude-code","session":"sess-fixture","started":"2026-01-01T10:00:00Z","ended":"2026-01-01T10:17:10Z",
+  "session_usage":{"messages":2,"models":{"claude-sonnet-5-5":{"input":10,"cache_write":0,"cache_read":0,"output":5,"total":15,"usd":0.75}}},
+  "agents":[],"totals":{"agents":0,"messages":2,"usd":0.75,"models":{}},"unpriced":[]}'
+echo "$priced" >"$RUNS/$F1/usage.json"   # after the journal's last write: the list's cached summary must not hide it
+status 200 /api/runs
+expect_jq "a usage.json that lands after the journal: its cost, priced as /api/usage prices it" '[.runs[].usd] == [null, null, 0.75]'
+listed="$out"; status 200 /api/usage
+jq -en --argjson runs "$listed" --argjson usage "$out" '($runs.runs | map(.usd // 0) | add) == $usage.usd and $usage.runs == 1' >/dev/null \
+  && ok "... the runs' costs add up to the usage report's" || ko "a run's cost differs from the usage report" "$(head -c 300 <<<"$out")"
+status 200 "/api/runs/$F1"
+expect_jq "... one run has it too" '.usd == 0.75'
+jq '.unpriced = ["acme-model"]' <<<"$priced" >"$RUNS/$F1/usage.json"
+status 200 /api/runs
+expect_jq "an unpriced model: no cost, never 0" '.runs[2].usd == null'
+echo '{"source":"unavailable","session":"sess-fixture","started":"2026-01-01T10:00:00Z"}' >"$RUNS/$F1/usage.json"
+status 200 /api/runs
+expect_jq "usage not measured: no cost" '.runs[2].usd == null'
+echo '{"totals":{"usd":1}}' >"$RUNS/$F1/usage.json"
+status 200 /api/runs
+expect_jq "a usage.json that does not read: the runs still served, no cost" '[.runs[].usd] == [null, null, null] and .runs[2].branch == "feat/teams-pagination"'
+grep -q 'kit serve: usage: invalid usage.json' "$TMP/serve.err" && ok "... and the cause in the server's log" || ko "a usage.json that does not read is not logged" "$(cat "$TMP/serve.err")"
+rm "$RUNS/$F1/usage.json"
 
 echo "read"
 status 200 "/api/runs/$F1"
@@ -318,12 +360,14 @@ echo "requests"
 status 403 /api/runs -H "Host: evil.test"
 status 403 /api/runs -H "Host: 127.0.0.1:1"
 status 200 /api/runs -H "Host: localhost:$PORT"
+status 200 /fonts/inter-latin-wght-normal.woff2; [ "$(header content-type)" = "font/woff2" ] && cmp -s "$TMP/body" "$ROOT/viewer/fonts/inter-latin-wght-normal.woff2" \
+  && ok "the viewer's Inter, served from viewer/fonts as font/woff2" || ko "the Inter font's type or body"
 for verb in POST PUT DELETE PATCH OPTIONS; do
-  for p in /api/runs "/api/runs/$F1" "/api/runs/$F1/file?path=plan.md" / /icon.svg; do status 405 "$p" -X "$verb"; done
+  for p in /api/runs "/api/runs/$F1" "/api/runs/$F1/file?path=plan.md" / /fonts/inter-latin-wght-normal.woff2; do status 405 "$p" -X "$verb"; done
 done
 get /api/runs -H "Origin: http://evil.test"
 [ -z "$(header access-control-allow-origin)" ] && ok "no CORS header, whoever asks" || ko "CORS header sent"
-[ "$(header cache-control)" = "no-store" ] && [ "$(header referrer-policy)" = "no-referrer" ] && header content-security-policy | grep -q "default-src 'self'" \
+[ "$(header cache-control)" = "no-store" ] && [ "$(header referrer-policy)" = "no-referrer" ] && [ "$(header content-security-policy)" = "$CSP" ] \
   && ok "nothing is cached, nothing leaks through a referrer, nothing loads from elsewhere" || ko "response headers"
 got="$(curl -s --head -o /dev/null -w '%{http_code} %{size_download}' "$URL/api/runs")"
 [ "$got" = "200 0" ] && ok "HEAD answers without a body" || ko "HEAD" "$got"
@@ -339,14 +383,13 @@ ln -s "$TMP/elsewhere/secret.md" "$TMP/viewer/linked.txt"
 python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import kit_serve; sys.exit(kit_serve.serve(0, sys.argv[2], sys.argv[3]))' \
   "$ROOT/bin" "$RUNS" "$TMP/viewer" >"$TMP/url2" 2>"$TMP/serve2.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url2")"
-status 200 /; [ "$(header content-type)" = "text/html; charset=utf-8" ] && header content-security-policy | grep -q "default-src 'self'" \
+status 200 /; [ "$(header content-type)" = "text/html; charset=utf-8" ] && [ "$(header content-security-policy)" = "$CSP" ] \
   && ok "the page, with a policy that loads nothing from elsewhere" || ko "index headers"
 status 200 /index.html
 status 200 /a.css; [ "$(header content-type)" = "text/css; charset=utf-8" ] && ok "css" || ko "css type"
 status 200 /app.js; [ "$(header content-type)" = "text/javascript; charset=utf-8" ] && ok "javascript" || ko "js type"
 status 200 /fonts/f.woff2; [ "$(header content-type)" = "font/woff2" ] && ok "fonts" || ko "font type"
-status 200 /icon.svg; [ "$(header content-type)" = "image/svg+xml" ] && cmp -s "$TMP/body" "$ROOT/docs/assets/icon/adorno.svg" \
-  && ok "the adorno icon, served from its one file in docs/" || ko "icon type or body"
+status 404 /icon.svg; status 404 /favicon.ico   # no icon: the page declares an empty one
 for bad in /.env /linked.txt /fonts /fonts/ /../runs/$F1/plan.md /%2e%2e/bin/kit /index.html/ /nope.js; do status 404 "$bad"; done
 
 echo "a run with many idle gaps"
@@ -447,11 +490,12 @@ HOME="$TMP/memory-home" "$L/learn-note" --kind repo --target example/app --key r
   --observation observed --proposal "Keep repo proposals out of the profile." --evidence https://example.org/1 >/dev/null
 cp -R "$MEMFIX/projects" "$MM"; ln -s "$MM/-synthetic-app/memory/feedback.md" "$MM/-synthetic-lib/memory/linked.md"
 touch "$TMP/stamp-memory"; sleep 1
-"${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
+mkdir -p "$TMP/no-check"   # a home where no `kit import --check` ran
+env HOME="$TMP/no-check" "${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url5")"
 status 200 /api/memory
 expect_jq "the rules: where they are, how they are used" \
-  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["cited", "fallback", "file", "id", "lead", "line", "loaded"])
+  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["accepted", "cited", "fallback", "file", "id", "lead", "line", "loaded"])
    and (.rules[] | select(.id == "process#proof-before-merge")
         | .cited.count == 2 and .loaded.count == 2 and .file == "process.md" and .lead == "Proof before merge")'
 expect_jq "never cited, with the window it is counted over" \
@@ -477,10 +521,10 @@ expect_jq "the graph: every rule, the candidates that landed on one, the runs th
      {from: "run:memory-20260201T100000-4000-1", to: "rule:engineering-scale#tenant-key-first"},
      {from: "run:memory-20260201T100000-4000-1", to: "rule:process#proof-before-merge"},
      {from: "run:memory-20260202T090000-4001-1", to: "rule:personality#opinion-after-the-source"}]'
-"$L/learn-rules" --dir "$MP" >"$TMP/rules.json"; "$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
+HOME="$TMP/memory-home" "$L/learn-rules" --dir "$MP" >"$TMP/rules.json"; "$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
 HOME="$TMP/memory-home" "$L/learn-list" >"$TMP/waiting.json"; HOME="$TMP/memory-home" "$L/learn-list" --ready >"$TMP/ready.json"
 jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/usage.json" --slurpfile w "$TMP/waiting.json" --slurpfile q "$TMP/ready.json" \
-  '[$a.rules[] | {id, file, line, lead, fallback}] == $r[0] and ($a.candidates.items | map(del(.ready))) == $w[0]
+  '[$a.rules[] | {id, file, line, lead, fallback, accepted}] == $r[0] and any($r[0][]; .accepted != null) and ($a.candidates.items | map(del(.ready))) == $w[0]
    and ($a.candidates.items | map(select(.ready == true) | del(.ready))) == $q[0] and all($a.candidates.items[]; .ready | type == "boolean")
    and ($a | del(.candidates, .graph) | .rules |= map({id, loaded, cited}) | .files |= map(del(.size, .modified))) == $u[0]' >/dev/null \
   && ok "the same rules as learn-rules, the same usage as learn-usage, the same points as learn-list, ready exactly as learn-list --ready" \
@@ -498,9 +542,14 @@ out="$memory"
 status 403 /api/memory -H "Host: evil.test"
 for verb in POST PUT DELETE PATCH; do status 405 /api/memory -X "$verb"; done
 status 404 /api/memory/x
+status 200 /api/skills
+expect_jq "the imports of kit.lock and their skills, unknown while no check ran in this home" \
+  '(.imports | length) > 0 and all(.imports[]; .why == "never checked" and (.items | length) > 0 and all(.items[]; .state == "unknown"))'
+status 403 /api/skills -H "Host: evil.test"
+status 405 /api/skills -X POST
 get "/api/memory?q=zq-probe"
 [ "$code" = 200 ] && ! grep -q "zq-probe" "$TMP/body" && [ "$(header cache-control)" = "no-store" ] && [ "$(header x-content-type-options)" = "nosniff" ] \
-  && header content-security-policy | grep -q "default-src 'self'" && ok "the usual headers, and nothing asked is echoed" || ko "memory headers"
+  && [ "$(header content-security-policy)" = "$CSP" ] && ok "the usual headers, and nothing asked is echoed" || ko "memory headers"
 written="$(find "$MH" "$MEMFIX" "$MM" -newer "$TMP/stamp-memory")"
 [ -z "$written" ] && ok "it wrote nothing: runs, candidates, profile, memory" || ko "the server wrote" "$written"
 M3="memory-20260301T090000-4002-1"
@@ -579,7 +628,8 @@ expect_jq "one of them, with its story: each event in its step, where the time w
 [ "${got%% *}" = 200 ] && python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... read in ${took}s" || ko "a large run is slow to read" "${took}s"
 
 echo "read-only"
-[ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3")" ] \
+# what the test itself wrote: F2's and F3's events, F1's usage.json (added then removed, its folder's time with it)
+[ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3" ! -path "$RUNS/$F1")" ] \
   && ok "the server wrote nothing in the runs folder" || ko "the server wrote in the runs folder" "$(find "$RUNS" -newer "$TMP/stamp" | head -5)"
 grep -q 'ThreadingHTTPServer(("127.0.0.1", port)' "$ROOT/bin/kit_serve.py" && ! grep -q '0\.0\.0\.0' "$ROOT/bin/kit_serve.py" \
   && ok "the address it binds is written once, and it is 127.0.0.1" || ko "bind address"

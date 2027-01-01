@@ -13,6 +13,8 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adorno-journal" / "scripts"))
+from journal import session_id  # noqa: E402
 from memory_lib import checks, note, regular
 
 HOME = Path.home() / ".adorno"
@@ -20,8 +22,11 @@ SKILLS = Path(__file__).resolve().parents[2]
 TODAY = datetime.now(timezone.utc).date().isoformat()
 LEARN = "workflow:repo:learn"
 CANDIDATES = SKILLS / "adorno-learn/scripts"
+EVIDENCE = re.compile(r"([^:]+):([1-9][0-9]{0,8})(?:-([1-9][0-9]{0,8}))?")
 LINK = re.compile(r"https?://[^\s<>\x00-\x1f\x7f]+")
 INDEXES = {folder: folder + "-index" for folder in ("rules", "decisions", "feedbacks")}
+RADARS = ("review-radar.md", "review-radar-archive.md")
+LEADING = re.compile(r"(?m)^([-*+] )\(seen: (\d+), last: (\d{4}-\d\d-\d\d)\) (.*\S)[^\S\r\n]*(\r?)$")
 
 
 def refuse(reason, code=4):
@@ -46,7 +51,7 @@ def active_run(args):
         if not regular(path) or path.name.startswith("."):
             continue
         run = json.loads(path.read_text())
-        if run["expires"] > time.time() and run["session"] == os.getenv("CLAUDE_CODE_SESSION_ID", ""):
+        if run["expires"] > time.time() and run["session"] == session_id():
             runs.append(run)
     if not args.repo:
         learning = [r for r in runs if r["workflow"] == LEARN and (not args.run or r["id"] == args.run)]
@@ -61,7 +66,7 @@ def active_run(args):
     if len(selected) != 1:
         refuse("expected one active run for this repo and session, use --run ID when several apply", 5)
     run = selected[0]
-    if args.verb not in ("seen", "propose"):
+    if args.verb not in ("seen", "propose", "verify"):
         if run["workflow"] != LEARN or run["mode"] != "auto":
             refuse("this change requires workflow:repo:learn")
         if len(run["repos"]) != 1:
@@ -69,7 +74,13 @@ def active_run(args):
     args.repo = next(repo for repo in run["repos"] if repo.lower() == args.repo.lower())
     if run.get("untrusted") or untrusted(".") or untrusted(run["dir"]):
         return None
-    result = subprocess.run([SKILLS / "adorno-github/scripts/run-check", args.repo, "L2"], stdout=subprocess.DEVNULL)
+    run_check = SKILLS / "adorno-github/scripts/run-check"
+    if args.verb == "verify":
+        # A check quotes code read in the current folder: it must be a checkout of this repository.
+        origin = subprocess.run([run_check, "--dir", ".", "L0"], stdout=subprocess.PIPE)
+        if origin.returncode or json.loads(origin.stdout)["repo"].lower() != args.repo.lower():
+            refuse(f"expected a checkout of {args.repo}", 2)
+    result = subprocess.run([run_check, args.repo, "L2"], stdout=subprocess.DEVNULL)
     if result.returncode:
         sys.exit(result.returncode)
     return run
@@ -98,9 +109,13 @@ def branch_check(vault, branch):
         refuse("check out owner.memory_branch in the configured vault first", 3)
 
 
+def edited(vault, names):
+    return (git(vault, "--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *names)
+            or any(not row.startswith("H ") for row in git(vault, "ls-files", "-v", "--", *names).splitlines()))
+
+
 def clean_targets(vault, names):
-    if (git(vault, "--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", *names)
-            or any(not row.startswith("H ") for row in git(vault, "ls-files", "-v", "--", *names).splitlines())):
+    if edited(vault, names):
         refuse("a target path has local changes")
 
 
@@ -155,6 +170,21 @@ def rule_path(root, repo, identifier):
     return path
 
 
+def readable_rules(root, repo):
+    """(path, fields, entry) of each rule of this repository, links and malformed notes left out."""
+    rules = root / "rules"
+    if rules.is_symlink():
+        refuse("unsafe rules folder")
+    for path in sorted(rules.glob("*.md")):
+        if not regular(path) or path.stat().st_nlink != 1:
+            continue
+        try:
+            fields, entry = note(path, repo, "rules")
+        except ValueError:
+            continue
+        yield path, fields, entry
+
+
 def update(path, fields, text=None):
     """Keep unknown front matter, comments and body intact when replacing a field."""
     lines = (path.read_text(encoding="utf-8") if text is None else text).splitlines(keepends=True)
@@ -186,10 +216,10 @@ def manifest(filename):
         json.dumps(batch, ensure_ascii=False).encode("utf-8")  # Reject unpaired Unicode escapes before writing.
     except (ValueError, RecursionError):
         refuse("expected a UTF-8 JSON manifest", 2)
-    if not isinstance(batch, dict) or batch.keys() - {"rules", "decisions", "remove_indexes"}:
-        refuse("expected a manifest with rules, decisions or remove_indexes", 2)
-    if not isinstance(batch.get("remove_indexes", False), bool) or not any(batch.values()):
-        refuse("expected a nonempty selection and a boolean remove_indexes", 2)
+    if not isinstance(batch, dict) or batch.keys() - {"rules", "decisions", "radar", "remove_indexes"}:
+        refuse("expected a manifest with rules, decisions, radar or remove_indexes", 2)
+    if not all(isinstance(batch.get(key, False), bool) for key in ("radar", "remove_indexes")) or not any(batch.values()):
+        refuse("expected a nonempty selection, a boolean radar and a boolean remove_indexes", 2)
     for folder, kind in (("rules", list), ("decisions", dict)):
         if folder not in batch:
             continue
@@ -313,7 +343,8 @@ def migrate(args, vault, root, branch):
     decisions = batch.get("decisions", {})
     selected = {root / "decisions" / (slug + ".md") for slug in decisions}
     selected.update(root / "rules" / (slug + ".md") for slug in batch.get("rules", []))
-    paths = selected.copy()
+    radars = {root / name for name in RADARS if os.path.lexists(root / name)} if batch.get("radar") else set()
+    paths = selected | radars
     indexes = set()
     if batch.get("remove_indexes"):
         indexes = {root / folder / (slug + ".md") for folder, slug in INDEXES.items()}
@@ -348,6 +379,8 @@ def migrate(args, vault, root, branch):
                 if additions:
                     after = update(path, {key: current + additions}, before)
                     after.encode("utf-8")
+            elif path in radars:
+                after = LEADING.sub(r"\1\4 (seen: \2) (last: \3)\5", before)
         except ValueError:
             refuse(f"malformed migration target: {name}")
         if indexes and after is not None:
@@ -361,7 +394,7 @@ def migrate(args, vault, root, branch):
                             diff=migration_diff(name, before, after)))
 
     # Check even absent indexes and unchanged selections, including local removals or staged edits.
-    targets = selected | indexes | edits.keys()
+    targets = selected | radars | indexes | edits.keys()
     if indexes:
         targets.update(tracked_links(vault, root, repair))
     clean_targets(vault, [str(p.relative_to(vault)) for p in targets])
@@ -405,16 +438,17 @@ def radar_match(args, root):
     text = path.read_text()
     if any(line.endswith(" " + args.evidence) for line in text.splitlines()):
         return {}, item
-    before = re.compile(r"(?m)^([^\S\n]*(?:(?:[-*+] |\d+\. )[^\S\n]*(?:\[[ xX]\][^\S\n]*)?)?"
-                        + re.escape(args.text) + r")(?:[^\S\n]+\(seen:[^\S\n]*\d+\))?[^\S\n]*$")
+    before = re.compile(r"(?m)^([^\S\n]*(?:[-*+] |\d+\. )[^\S\n]*(?:\[[ xX]\][^\S\n]*)?" + re.escape(args.text)
+                        + r"(?: — refs: [^\n]+?)?)(?:[^\S\n]+\(seen:[^\S\n]*\d+\))?"
+                        + r"([^\S\n]+\(last:[^\S\n]*[\d-]+\))?[^\S\n]*$")
     item["seen"] += 1
-    text, count = before.subn(lambda m: f"{m[1]} (seen: {item['seen']})", text)
+    text, count = before.subn(lambda m: f"{m[1]} (seen: {item['seen']})" + (f" (last: {TODAY})" if m[2] else ""), text)
     if count != 1:
         return None
     return {path: radar_text(text, "", [args.evidence])}, item
 
 
-def candidate_text(point, text, previous, day):
+def candidate_text(point, text, previous, day, supersedes=None):
     kind = point["repo_kind"]
     if kind == "radar":
         line = f"\n- {text} (seen: {point['seen']})"
@@ -427,6 +461,8 @@ def candidate_text(point, text, previous, day):
         fields["rule"] = text
     elif kind == "decision":
         fields.update(date=day, status="accepted")
+        if supersedes:
+            fields["supersedes"] = supersedes
     else:
         fields.update(feedback=text)
         fields["from"] = point["from"] or "unknown"
@@ -449,7 +485,12 @@ def apply(args, root):
     if not isinstance(point["evidence"], list) or not point["evidence"] or not all(
             isinstance(link, str) and LINK.fullmatch(link) for link in point["evidence"]):
         refuse("expected one link per item of repository evidence")
-    folder = {"rule": "rules", "decision": "decisions", "feedback": "feedback", "radar": ""}[kind]
+    supersedes = None
+    if args.supersedes:
+        supersedes = args.supersedes.removeprefix(root.name + "/decisions#")
+        if kind != "decision" or not valid_slug(supersedes) or not regular(root / "decisions" / (supersedes + ".md")):
+            refuse("--supersedes expects an existing decision of this repository, for a decision", 2)
+    folder = {"rule": "rules", "decision": "decisions", "feedback": "feedbacks", "radar": ""}[kind]
     path = root / folder / (args.key + ".md") if folder else root / "review-radar.md"
     if path.parent.is_symlink() or path.is_symlink() or path.exists() and (not regular(path) or path.stat().st_nlink != 1):
         refuse("unsafe candidate file")
@@ -466,7 +507,7 @@ def apply(args, root):
         day = datetime.fromtimestamp(int(stamp), timezone.utc).date().isoformat()
         if kind == "radar" and parents and git(vault, "ls-tree", f"{sha}^", "--", name):
             previous = git(vault, "cat-file", "blob", f"{sha}^:{name}", raw=True)
-        expected = candidate_text(point, text, previous, day).encode("utf-8")
+        expected = candidate_text(point, text, previous, day, supersedes).encode("utf-8")
         if (message != subject or not path.exists() or path.read_bytes() != expected
                 or git(vault, "cat-file", "blob", f"{sha}:{name}", raw=True) != expected
                 or git(vault, "cat-file", "blob", f"HEAD:{name}", raw=True) != expected):
@@ -477,30 +518,24 @@ def apply(args, root):
                                   for c in checks(root, args.repo.split("/")[1])):
             refuse("note or radar line already exists")
         previous = path.read_bytes()
-    return {path: candidate_text(point, text, previous, TODAY)}, {"id": args.key}
+    return {path: candidate_text(point, text, previous, TODAY, supersedes)}, {"id": args.key}
 
 
 def inventory(args, root, repo):
     cutoff = date.fromisoformat(TODAY) - timedelta(days=args.days)
     since = date.fromisoformat(args.since) if args.since else date.min
-    promotions, purged, changes = [], [], {}
-    rules = root / "rules"
-    if rules.is_symlink():
-        refuse("unsafe rules folder")
-    for path in sorted(rules.glob("*.md")):
-        if not regular(path) or path.stat().st_nlink != 1:
-            continue
-        try:
-            fields, entry = note(path, repo, "rules")
-        except ValueError:
-            continue
+    promotions, lapsed, purged, changes = [], [], [], {}
+    for path, fields, entry in readable_rules(root, repo):
+        paths = fields.get("paths", [])
         if "promoted" in fields:
+            if entry["status"] == "applied" and entry["stale"]:
+                lapsed.append(dict(entry, paths=paths, severity=entry.get("severity", "major")))
             continue
         if entry["seen"] >= 3:
-            promotions.append(dict(entry, paths=fields.get("paths", []), severity="major"))
+            promotions.append(dict(entry, paths=paths, severity="major"))
         last = fields.get("last")
         if (fields.get("seen") == "1" and last and fields.get("first", last) <= last
-                and max(date.fromisoformat(last), since) < cutoff):
+                and max(date.fromisoformat(max(last, fields.get("verified", last))), since) < cutoff):
             purged.append(entry["id"])
             changes[path] = None
     archive = root / "review-radar-archive.md"
@@ -520,14 +555,85 @@ def inventory(args, root, repo):
         if retained != lines:
             changes[archive] = "".join(retained)
     if args.verb == "list":
-        return {}, {"promotions": promotions, "purge": purged}
+        # Counters at the start of a line are invisible to the readers and the purge.
+        unrecognized = [f"{name}:{n}" for name in RADARS if regular(root / name)
+                        for n, line in enumerate((root / name).read_text(encoding="utf-8").splitlines(), 1)
+                        if re.match(r"[-*+] \(seen\b", line)]
+        if unrecognized:
+            print(f"repo-note: {len(unrecognized)} radar line(s) not recognized, preview migrate with radar: true",
+                  file=sys.stderr)
+        return {}, {"promotions": promotions, "stale_applied": lapsed, "purge": purged, "unrecognized": unrecognized}
     return changes, {"id": args.repo, "purged": purged}
 
 
-def mutation(args, root):
+def checklist(filename):
+    """The `verified` list of a review file, or of a file of checks made by hand."""
+    try:
+        data = json.loads(Path(filename).read_text(encoding="utf-8"))
+    except (ValueError, RecursionError):
+        refuse("expected a UTF-8 JSON file", 2)
+    entries = data.get("verified", []) if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        refuse("expected a JSON object with a verified list", 2)
+    return entries
+
+
+def past_day(value):
+    if date.fromisoformat(value).isoformat() != value or value > TODAY:
+        raise ValueError
+    return value
+
+
+def quotes_code(evidence):
+    """path:line or path:start-end, whose lines exist at HEAD of the current checkout."""
+    # shortcut: a line that the reviewed change itself adds is accepted, pass the diff base and refuse the lines it adds
+    # or changes if a rule is ever dated from unmerged code.
+    match = isinstance(evidence, str) and evidence.isprintable() and EVIDENCE.fullmatch(evidence)
+    # Git reads a leading ./ or ../ from the current folder, not from the root.
+    if not match or {"", ".", ".."}.intersection(match[1].split("/")):
+        return False
+    blob = git(".", "cat-file", "blob", "HEAD:" + match[1], check=False, raw=True)
+    return int(match[2]) <= int(match[3] or match[2]) <= len(blob.splitlines())
+
+
+def verify(args, vault, root, repo):
+    """Date the rules whose evidence exists. A refused entry is reported and blocks no other."""
+    rules = {entry["id"]: (path, fields) for path, fields, entry in readable_rules(root, repo)}
+    changes, verified, skipped, accepted = {}, [], [], []
+    for check in args.checks:
+        rule, evidence = (check.get("rule"), check.get("evidence")) if isinstance(check, dict) else (None, None)
+        if not isinstance(rule, str) or rule not in rules:
+            skipped.append(dict(rule=rule, reason="unknown rule or malformed note"))
+            continue
+        if not quotes_code(evidence):
+            skipped.append(dict(rule=rule, reason="expected path:line or path:start-end, present at HEAD"))
+            continue
+        accepted.append((rule, evidence))
+        if rule not in verified:
+            verified.append(rule)
+    # Notes are read last, to narrow the window.
+    # shortcut: an edit the owner commits between this read and commit() is overwritten (Git keeps it), compare HEAD
+    # before writing if it ever happens.
+    for rule in list(verified):
+        path, fields = rules[rule]
+        if fields.get("verified", "") >= args.date:
+            continue
+        if edited(vault, [str(path.relative_to(vault))]):
+            verified.remove(rule)
+            skipped.append(dict(rule=rule, reason="the note has local changes"))
+            continue
+        changes[path] = update(path, dict(verified=args.date), path.read_bytes().decode("utf-8"))
+    message = [f"adorno: verify {args.repo}", ""] + [f"{rule} {proof}" for rule, proof in accepted
+                                                       if rules[rule][0] in changes]
+    return changes, dict(id=args.repo, verified=verified, skipped=skipped, message="\n".join(message))
+
+
+def mutation(args, vault, root):
     repo = args.repo.split("/")[1]
     if args.verb in ("list", "purge"):
         return inventory(args, root, repo)
+    if args.verb == "verify":
+        return verify(args, vault, root, repo)
     if args.verb == "apply":
         return apply(args, root)
     path = rule_path(root, repo, args.id)
@@ -536,7 +642,8 @@ def mutation(args, root):
     if args.verb == "drop":
         return {path: None}, result
     if args.verb == "promote":
-        if entry["seen"] < 3 and not args.force:
+        # The owner already accepted an applied rule: promoting it again only renews its date.
+        if entry["status"] != "applied" and entry["seen"] < 3 and not args.force:
             refuse("promotion requires three sightings or --force")
         if not all(p.strip() and not p.startswith("/") and ".." not in p.split("/") for p in args.paths):
             refuse("expected repository-relative globs", 2)
@@ -576,9 +683,14 @@ def main():
     proposal.add_argument("--from", dest="author", default="")
     proposal.add_argument("--path", default="")
     proposal.add_argument("--learn-diff", type=int)
+    verification = verbs.add_parser("verify", allow_abbrev=False)
+    verification.add_argument("repo")
+    verification.add_argument("checks", metavar="FILE", type=checklist)
+    verification.add_argument("--date", type=past_day, default=TODAY)
     writer = verbs.add_parser("apply", allow_abbrev=False)
     writer.add_argument("key")
     writer.add_argument("--text")
+    writer.add_argument("--supersedes", metavar="DECISION")
     migration = verbs.add_parser("migrate", allow_abbrev=False)
     migration.add_argument("repo")
     migration.add_argument("--manifest", type=manifest, required=True)
@@ -635,12 +747,12 @@ def main():
             changes, result, expected = migrate(args, vault, root, branch)
         else:
             branch_check(vault, branch)
-            changes, result = mutation(args, root)
+            changes, result = mutation(args, vault, root)
+        message = result.pop("message", f"adorno: {args.verb} {result['id']}")
         result["changed"] = bool(changes)
         if changes:
-            message = f"adorno: {args.verb} {result['id']}"
             result["commit"] = commit(vault, branch, changes, message, expected)
-            if args.verb == "seen" and run["workflow"] != LEARN:
+            if args.verb in ("seen", "verify") and run["workflow"] != LEARN:
                 journal = Path(run["journal"])
                 journal.mkdir(mode=0o700, exist_ok=True)
                 receipt = dict(run=run["id"], repo=args.repo, vault=str(vault), branch=branch, commit=result["commit"])

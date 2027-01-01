@@ -1,0 +1,13 @@
+Channel: #example-alerts (C0TEST)
+
+=== Message from Release Bot (B03EXAMPLE) at 2026-12-30 15:06:40 CET === 
+Message TS: 1798636000.300000
+> deployed v1.2.3 to staging
+
+=== Message from Build Bot (B01EXAMPLE) at 2026-12-30 14:50:00 CET === 
+Message TS: 1798635000.200000
+> tests are green again
+
+=== Message from Ada Example <ada@example.com> (U02EXAMPLE) at 2026-12-30 14:33:20 CET === 
+Message TS: 1798634000.100000
+> rerunning the suite

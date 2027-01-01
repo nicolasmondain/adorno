@@ -7,17 +7,18 @@ serves a file outside a run's own folders. It does every computation a reader co
 lanes, totals, the compression of idle time); the viewer only draws.
 
   GET /api/runs                  every journal under the runs folder, newest first (its last event before run.end, guard
-                                 refusals, agent names, PR), and the server's `now`
+                                 refusals, agent names, PR, branch, cost), and the server's `now`
   GET /api/runs/<id>             one run, normalized: lanes with their group and recorded facts, events with from/to
                                  and a label and the step it falls in, rounds, steps (marked, or phases derived from
-                                 the agents' families), totals, PR, guard refusals, and its story: reviews (round,
+                                 the agents' families), totals, PR, branch, cost, guard refusals, and its story: reviews (round,
                                  verdict, findings by severity), outcome, time share per agent, rule ids cited
   GET /api/runs/<id>/file?path=  a text file of the run's folder, or of its `dir` when that is an .agent-run folder
   GET /api/memory                the owner's memory: profile and repository rules with their usage, the waiting
                                  points (each ready or not), the memory files, the graph rule ← candidate, run (validated in /adorno-profile-learn)
   GET /api/usage?since=&until=   the same aggregate cost report as run-usage report for this server's runs folder;
                                  since / until (optional, ISO UTC like run-usage's) keep the runs started in between
-  GET /icon.svg                  the adorno icon (docs/assets/icon/adorno.svg, its one copy): the header's and the favicon
+  GET /api/skills                the imports of kit.lock and their skills, each up to date or not as of the last
+                                 `kit import --check` (the server itself never asks upstream)
   GET /…                         the viewer's own files
 """
 import importlib.util
@@ -49,9 +50,7 @@ FILE_TYPES = (".md", ".json", ".jsonl", ".yaml", ".yml", ".txt", ".diff", ".patc
 FILE_MAX = 2 * 1024 * 1024
 FILES_LISTED, FILES_DEPTH = 200, 3
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-                 ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
-                 ".svg": "image/svg+xml"}
-ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "assets", "icon", "adorno.svg")
+                 ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
 CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 TOKEN_KEYS = ("in", "out", "cache_read", "cache_write")
 COMMON = ("v", "t", "run", "session", "actor", "parent", "type", "dur")
@@ -135,6 +134,7 @@ def head(events):
 REPO = r"([A-Za-z0-9-]+/[A-Za-z0-9._-]+)"   # owner/repo in the characters GitHub allows
 PR_URL = re.compile(rf"^https://github\.com/{REPO}/pull/(\d+)(?!\d)")
 PR_TARGET = re.compile(rf"^{REPO}#(\d+)(?!\d)")
+BRANCH_TARGET = re.compile(rf"^{REPO}@([A-Za-z0-9._/-]+)$")   # owner/repo@branch, as git-push and pr-push record it
 
 
 def pr_of(events):
@@ -146,6 +146,16 @@ def pr_of(events):
             if m:   # shortcut: one PR per run, the last one named; a list when a run handling several (review:requested) needs it
                 found = {"repo": m.group(1), "number": int(m.group(2)),
                          "url": f"https://github.com/{m.group(1)}/pull/{m.group(2)}"}
+    return found
+
+
+def branch_of(events):
+    """The branch a run's `github` events name last (an `owner/repo@branch` target), or None."""
+    found = None
+    for e in events:
+        m = e["type"] == "github" and BRANCH_TARGET.match(str(e.get("target") or ""))
+        if m:
+            found = m.group(2)
     return found
 
 
@@ -177,7 +187,8 @@ def summarize(name, folder):
             "bad_lines": bad, "tokens": tokens, "size": size,
             # what happened last, run.end aside: what a stopped run was doing when it stopped
             "last": next(({"t": e["t"], "label": label_of(e, names)} for e in reversed(events) if e["type"] != "run.end"), None),
-            "guard_denied": guard_denied(events), "agent_names": sorted({short(t) for t in types.values()}), "pr": pr_of(events)}
+            "guard_denied": guard_denied(events), "agent_names": sorted({short(t) for t in types.values()}), "pr": pr_of(events),
+            "branch": branch_of(events)}
 
 
 # ── one run, normalized ───────────────────────────────────────────────────────────────────────────────────────────
@@ -541,7 +552,7 @@ def normalize(name, folder):
     begin, end, t0, last = head(events)
     if not events:
         return {"id": name, "run": None, "bad_lines": bad, "open": True, "outcome": "open", "t0": None, "duration_ms": 0,
-                "lanes": [], "events": [], "steps": [], "rounds": [], "files": [], "pr": None, "guard_denied": 0, "story": {},
+                "lanes": [], "events": [], "steps": [], "rounds": [], "files": [], "pr": None, "branch": None, "guard_denied": 0, "story": {},
                 "time": {"gap_ms": GAP_MS, "width": 0, "segments": time_map([], 0)},
                 "totals": {"tokens": {k: 0 for k in TOKEN_KEYS}, "by_lane": {}, "by_model": {}, "counts": {}}}
     roots = file_roots(folder, begin.get("dir"))
@@ -587,7 +598,7 @@ def normalize(name, folder):
             "outcome": (end.get("outcome") or "ended") if end else "open", "open": end is None, "bad_lines": bad,
             "t0": t0, "duration_ms": last, "lanes": lanes, "events": out, "steps": steps, "rounds": rounds,
             "time": {"gap_ms": GAP_MS, "width": segments[-1]["u1"], "segments": segments}, "totals": totals,
-            "files": listed_files(roots), "pr": pr, "guard_denied": guard_denied(events),
+            "files": listed_files(roots), "pr": pr, "branch": branch_of(events), "guard_denied": guard_denied(events),
             "story": story_of(events, lanes, totals, pr, folder)}
 
 
@@ -621,9 +632,10 @@ def memory_of(runs, profile, memory, scans):
     for c in sorted(candidates.values(), key=lambda c: c.get("decided") or ""):
         if c.get("status") == "accepted" and isinstance(c.get("landed"), str):
             landed.setdefault(c["landed"], []).append(c)
+    dates = mem.accepted_dates(candidates)
     for i, rule in enumerate(out["rules"]):
         if found and i < len(found):
-            rule.update(found[i])
+            rule.update(found[i], accepted=dates.get(rule["id"]))
         else:
             rule.update(kind="repository", lead=rule["id"])
     on_disk = {(f["kind"], f["name"]): os.stat(f["path"]) for f in files}
@@ -699,6 +711,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "adorno-journal"
     runs = ""       # set by serve()
     profile = memory = None
+    skills = None   # a function returning /api/skills (kitlib.imports.skills_status)
     static = {}     # {"/path": file}
     hosts = ()
     cache = {}      # {folder: (stamp, summary)}: a journal is read again only when it changed
@@ -738,6 +751,8 @@ class Handler(BaseHTTPRequestHandler):
                     timespec="milliseconds").replace("+00:00", "Z")})
             if path == "/api/memory":
                 return self.reply(200, memory_of(self.runs, self.profile, self.memory, self.scans))
+            if path == "/api/skills" and self.skills:
+                return self.reply(200, self.skills())
             if path == "/api/usage":
                 window = usage_window(url.query)
                 if isinstance(window, str):
@@ -749,7 +764,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not folder:
                     return self.refuse(404, "no such run")
                 if rest == "":
-                    return self.reply(200, normalize(name, folder))
+                    return self.reply(200, dict(normalize(name, folder), usd=self.costs().get(name)))
                 if rest == "file":
                     return self.file(folder, (parse_qs(url.query).get("path") or [""])[0])
                 return self.refuse(404, "not found")
@@ -763,13 +778,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.refuse(500, "could not read")
 
     def summaries(self):
-        out = []
+        out, costs = [], self.costs()
         for name, folder in mem.run_folders(self.runs).items():
             now = stamp(folder)
             if self.cache.get(folder, (None,))[0] != now:
                 self.cache[folder] = (now, summarize(name, folder))
-            out.append(self.cache[folder][1])
+            out.append(dict(self.cache[folder][1], usd=costs.get(name)))   # outside the cache: usage.json lands after the journal
         return sorted(out, key=lambda r: r["start"] or "", reverse=True)
+
+    def costs(self):
+        """{run: usd} as run-usage report prices it. A usage.json that does not read leaves every cost unknown, its cause
+        in the server's log: the runs are still served, and /api/usage says it failed."""
+        try:   # shortcut: every journal and usage.json read again on each request; cache on their stamps when the list gets slow
+            return usage.costs(self.runs)
+        except (OSError, ValueError) as e:
+            print(f"kit serve: usage: {e}", file=sys.stderr)
+            return {}
 
     def file(self, folder, rel):
         events, _bad = read_journal(folder)
@@ -802,7 +826,7 @@ def static_files(viewer):
     return table
 
 
-def serve(port, runs, viewer, profile=None, memory=None):
+def serve(port, runs, viewer, profile=None, memory=None, skills=None):
     """`profile`: the installed profile's references; `memory`: Claude Code's projects folder (None: none served)."""
     if port == 8000:
         print("kit serve: port 8000 is taken by convention on this machine: pass another --port", file=sys.stderr)
@@ -813,8 +837,9 @@ def serve(port, runs, viewer, profile=None, memory=None):
         print(f"kit serve: cannot listen on 127.0.0.1:{port} ({e.strerror}): pass another --port", file=sys.stderr)
         return 1
     bound = server.server_address[1]
-    Handler.runs, Handler.static = os.path.realpath(runs), {**static_files(viewer), "/icon.svg": ICON}
+    Handler.runs, Handler.static = os.path.realpath(runs), static_files(viewer)
     Handler.profile, Handler.memory = profile, memory
+    Handler.skills = staticmethod(skills) if skills else None
     Handler.hosts = (f"127.0.0.1:{bound}", f"localhost:{bound}")
     print(f"http://127.0.0.1:{bound}/", flush=True)
     try:

@@ -10,7 +10,7 @@ from kitlib import ctx
 from kitlib.paths import ARGS_TOKEN, KINDS, LOCAL_SRC, NEUTRAL_AGENT_KEYS, ROOT, SRC, TIERS
 from kitlib.util import as_list, die, dump_md, load_yaml
 from kitlib.registry import local_on
-from kitlib.model import Config, Item, SCHEMA_FILE, vision_section, vision_text
+from kitlib.model import Config, Item, SCHEMA_FILE, WERK_FILE, vision_section, vision_text
 from kitlib.validate import cites
 
 FileMap = dict[str, tuple[bytes, bool]]   # relative path -> (content, executable)
@@ -65,6 +65,8 @@ def skill_data(cfg: Config, it: Item) -> FileMap:
         if source == "repos.yaml":
             data["tiers"] = cfg.native_tiers
             data["declared_models"] = cfg.public_models
+            data["efforts"] = cfg.host_efforts
+            data["declared_efforts"] = cfg.public_efforts
         out[dest] = (json.dumps(data, indent=2, ensure_ascii=False, default=str).encode() + b"\n", False)
     return out
 
@@ -98,8 +100,9 @@ def as_skill(it: Item, target: str) -> FileMap:
                 f"then return to your normal behavior once the result is delivered.\n\n{it.body.strip()}")
     else:
         desc = f"{it.id} — {it.description}"
+        werk = (SRC / "workflows" / WERK_FILE).read_text(encoding="utf-8").strip().replace("{{workflow}}", it.id)
         body = (f"# {it.id}\n\n"
-                f"Input: the user's request. Follow the steps in order.\n\n"
+                f"Input: the user's request. Follow the steps in order.\n\n{werk}\n\n## Steps\n\n"
                 f"{it.body.strip().replace(ARGS_TOKEN, 'the user’s request')}")
     meta = {"name": it.name, "description": desc[:1024]}
     meta.update(it.overrides(target))

@@ -17,6 +17,8 @@ The setting of each item is in its frontmatter (`model:`, `effort:`). Change it 
 | `deep` | opus | every other agent that judges, investigates, reviews or writes code, `agent:adorno` included (the default) |
 | `frontier` | fable | the thinking phases: frame the spec (`core:intake`), slice the plan (`core:planner`), find a root cause (`fix:investigate`); the last round of a capped loop |
 
+n8n Werk: one model per tier, passed on each call ([setup.md › section 9](setup.md#9-models-and-providers)).
+
 `inherit` keeps the session's model. Gemini CLI and Codex run everything on the session's model unless
 `models.tiers.<tool>` maps the tiers (Codex has no subagents).
 
@@ -68,6 +70,23 @@ Reviewers follow the guide only where `bench/` measured it: `review:api` and `re
 other reviewers stay on `deep` (table in [Measuring](#measuring)). A test keeps `review:code`, `review:security` and
 `agent:adorno` on `deep` or above.
 
+## One model for a whole run
+
+`--model NAME` in a workflow's input forces one model on every agent the run starts: a tier (`deep`), which becomes
+its Claude model, or a native model id (`opus`). **The reviewers are the exception**: `agent:review:*` keeps its
+tier and the review panel keeps its models, so a review stays a cross-check between models.
+
+- `run-begin --model NAME` records the native name in the run's grant (`model`) and prints it; `run-exec` gives it
+  to its headless calls and returns it to the session, with no tier climb on a loop's last round.
+- In the session, pass it to each agent you start (Claude Code: the `model` of the Agent tool), never to a reviewer.
+- A workflow called by another reuses the run, so its model; pass `--model NAME` on to the workflows the run
+  launches, like `--unattended`.
+- `agent:adorno` follows the run's model: it speaks in the owner's name, it is not a reviewer.
+- A runner of `models.runners` is refused: its endpoint cannot reach the session's own subagents. `run-model MODEL --
+  "/adorno-…"` starts a whole session on it instead: every slot, the reviewers and `agent:adorno` included, and no
+  panel (`ADORNO_FORCE_MODEL`), where `--model NAME` leaves the reviewers their tiers
+  ([setup](setup.md#one-model-for-the-whole-session)).
+
 ## Step by step
 
 | Workflow | Session | Steps (agent → tier) |
@@ -79,8 +98,8 @@ other reviewers stay on `deep` (table in [Measuring](#measuring)). A test keeps 
 | `notion:assigned` | balanced | the session reads each document (it alone has the Notion connector); `router` → fast; `core:analyst` → deep, or the chosen workflow |
 | `pr:impact` | balanced | `review:impact` → deep, per PR in parallel; `adorno` → deep |
 | `pr:open` | balanced | `adorno` → deep (title and description) |
-| `pr:review` | balanced | the area's `review:*` → deep (`review:api`, `review:tests` → balanced), in parallel (× the `review` panel when one is set); `review-merge` (script); `adorno` → deep |
-| `pr:ship` | balanced | area reviewers → deep (`review:api`, `review:tests` → balanced; × the `review` panel when one is set); `adorno` → deep; fixers → deep (2 rounds, the 2nd on frontier) |
+| `pr:review` | balanced | the area's `review:*` → deep (`review:api`, `review:tests` → balanced), in parallel (× the `review` panel when one is set), `review:memory` → deep on a repo with memory; `review-merge` (script); `adorno` → deep |
+| `pr:ship` | balanced | area reviewers → deep (`review:api`, `review:tests` → balanced; × the `review` panel when one is set), `review:memory` → deep on a repo with memory; `adorno` → deep; fixers → deep (2 rounds, the 2nd on frontier) |
 | `pr:status` | fast, effort low | `pr-status` (script) |
 | `pr:watch` | balanced | `ci:red`, `review:received` (nested) |
 | `profile:learn` | deep | none: the session proposes, you validate each point |
@@ -221,6 +240,8 @@ clean cases 2/2, 0.82 USD (340k tokens in, 13k out, 3.1 min). No other tier was 
   `balanced` to a flash model, `review:api` and `review:tests` go to it, which `bench/` did not measure: map `balanced`
   to a model of equivalent level, or keep them on `deep` with `models.agents.<id>: deep`.
 
+- In n8n Werk nothing applies a tier by itself: the session must pass `model` and `effort` on each `spawn_agent` call and
+  resume. A forgotten one runs on the thread's model and effort. The thread's own model is set by hand.
 - A panel entry is one of the four tiers, so one model per tier: the Agent tool of Claude Code takes only `haiku`,
   `sonnet`, `opus` or `fable` per call. Codex and Gemini cannot choose a model per delegation: a panel reduces to one run
   per reviewer on the session's model. Other models and providers join through `models.runners` (`codex`, or `claude`
@@ -232,3 +253,10 @@ clean cases 2/2, 0.82 USD (340k tokens in, 13k out, 3.1 min). No other tier was 
   verified. Assume the caller's session model.
 - The prompt cache belongs to the model that wrote it: a session that switches model (a workflow whose `model:`
   differs from yours) re-reads its context at the new model's price. Start a workflow in a fresh session when you can.
+- A forced session (`run-model`) runs every step, `agent:adorno` and the reviewers on one model, with no panel and no
+  cross-check: a model too small for its step costs more in rework (rule 3), and `bench/` measured none of them. It
+  changes models, never rights. Its cost is read from Claude Code transcripts: a `codex` session has none, and a
+  model id missing from `prices` is `unpriced` — either stops a capped run (`--max-usd off` runs it uncapped).
+- `provider:` on a runner is a declaration, not a check: a gateway sees what it relays and its preset decides which
+  host serves the model. A run through it reads the repo's notes only when the provider is declared and in
+  `models.memory_providers`; otherwise the vault stays closed and `run-end` says so.

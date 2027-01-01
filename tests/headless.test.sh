@@ -14,7 +14,7 @@ jq '.defaults.models.runners.fixture = {cli:"claude",model:"standard"}' \
   "$ROOT/tests/fixtures/repos.json" >"$HOME/.adorno/registry.json"
 S="$TMP/kit/skills/adorno-github/scripts"
 export FAKE_CLAUDE_DIR="$TMP" FAKE_CLAUDE_LOG="$TMP/log" FAKE_CLAUDE_ENVELOPE="$ROOT/tests/fixtures/bench/claude-result.json"
-cd "$TMP/work"
+cd "$(cd "$TMP/work" && pwd -P)"
 git init -q
 git -c user.email=t@t -c user.name=t commit -qm base --allow-empty
 run="$("$S/run-begin" --dir "$TMP/run" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs)"
@@ -106,7 +106,10 @@ echo 'DIFF_ONLY' >invoice.ts
 git add invoice.ts
 git -c user.email=t@t -c user.name=t commit -qm change
 jq --arg vault "$TMP/vault" '.defaults.owner.memory = $vault
-  | .defaults.models.runners.second = {cli:"codex",model:"other"}' \
+  | .defaults.models.memory_providers = ["anthropic"]
+  | .defaults.models.runners.second = {cli:"codex",model:"other"}
+  | .defaults.models.runners.gateway = {cli:"claude",model:"gateway-model",base_url:"https://openrouter.ai/api",
+      token_env:"OPENROUTER_API_KEY"}' \
   "$ROOT/tests/fixtures/repos.json" | jq '.defaults.models.runners.fixture = {cli:"claude",model:"standard"}' >"$HOME/.adorno/registry.json"
 opts=(agent:review:code "$TMP/run/mixed.json" .agent-run/brief.md --repo acme/docs --dir "$PWD" --base HEAD^
   --spec .agent-run/spec.md --run "$id")
@@ -118,6 +121,8 @@ for folder in missing linked; do
   jq -e --arg dir "$PWD" '.pwd == $dir' "$TMP/env"
   tail -n 1 "$FAKE_CLAUDE_LOG" | jq -e 'index(["--tools","Read,Grep,Glob"])'
 done
+tail -n 1 "$FAKE_CLAUDE_LOG" | jq -e --arg dir "$PWD" '(.[index("--settings") + 1] | fromjson).permissions.deny
+  | index("Read(/\($dir)/.agent-run/**)") and index("Read(/\($dir)/.agent-run/brief.md)")'
 unlink "$TMP/vault/repos/docs"
 echo "a linked brief or spec cannot bypass private handoff checks"
 mkdir "$TMP/earlier"
@@ -142,11 +147,15 @@ for input in brief spec; do
   mv "$TMP/plain" ".agent-run/$input.md"
 done
 mkdir "$TMP/vault/repos/docs"
-echo "memory isolation survives missing and linked vaults, per-PR handoffs and retries"
-echo 'PRIVATE_SPEC' >.agent-run/spec.md
+echo "providers keep the code and lose the notes with missing and linked vaults, per-PR handoffs and retries"
+mkdir -p "$TMP/kit/skills/adorno-profile/references" "$TMP/kit/skills/adorno-voice"
+export OPENROUTER_API_KEY=rr-gateway-token  # gateway's token_env
+printf '%s\n' '# PRIVATE_SPEC' '' '## Acceptance criteria' '' '1. The PUBLIC_CRITERION holds.' '' '## Assumptions' 'PRIVATE_ASSUMPTION' >.agent-run/spec.md
 echo 'PRIVATE_BRIEF' >.agent-run/brief.md
 ln -s "$ROOT/tests/fake-codex" "$TMP/runner/codex"
-export FAKE_CODEX_DIR="$TMP" FAKE_CODEX_LOG="$TMP/codex.log"
+mkdir "$TMP/codex"
+export FAKE_CODEX_DIR="$TMP/codex" FAKE_CODEX_LOG="$TMP/codex.log"
+echo '{"verdict":"pass","findings":[]}' >"$TMP/codex/answer"
 for folder in present missing linked history stale standalone standalone_history earlier earlier_pr; do
   case "$folder" in
     missing)
@@ -181,18 +190,72 @@ for folder in present missing linked history stale standalone standalone_history
   esac
   : >"$FAKE_CLAUDE_LOG"
   echo 0 >"$TMP/calls"
-  "$S/review-run" fixture "${opts[@]}" | jq -e '.cost_usd == 0.04'
-  jq -se 'length == 2 and all(.[]; index(["--tools",""]) and index("--restricted")
-    and (index("--add-dir") == null) and (index("--allowedTools") == null))' "$FAKE_CLAUDE_LOG"
+  # gateway is a claude runner on an OpenRouter gateway, declaring no provider: its provider is unknown
+  "$S/review-run" gateway "${opts[@]}" | jq -e '.cost_usd == 0.04'
+  jq -se --arg skills "$(cd "$TMP/kit/skills" && pwd -P)" --arg dir "$PWD" 'length == 2 and all(.[];
+    index(["--tools","Read,Grep,Glob"]) and index("--restricted") and index(["--add-dir",$skills])
+    and ((.[index("--settings") + 1] | fromjson).permissions.deny
+      | index("Read(/\($dir)/.agent-run/**)") and index("Read(/\($skills)/adorno-profile/**)")))' "$FAKE_CLAUDE_LOG"
   for n in 1 2; do
     grep -q 'DIFF_ONLY' "$TMP/$n.stdin"
-    if grep -Eq 'PRIVATE_|/vault/|\.agent-run/' "$TMP/$n.stdin"; then exit 1; fi
-    jq -e --arg dir "$PWD" '(.pwd | startswith($dir) | not) and .empty' "$TMP/$n.env"
+    grep -q 'PUBLIC_CRITERION' "$TMP/$n.stdin"
+    if grep -Eq 'PRIVATE_|/vault/' "$TMP/$n.stdin"; then exit 1; fi
+    jq -e --arg dir "$PWD" '.pwd == $dir' "$TMP/$n.env"
   done
-  "$S/review-run" second "${opts[@]}" | jq -e '.failed == "memory isolation unavailable"'
-  jq -e '.failed == "memory isolation unavailable"' "$TMP/run/mixed.json"
-  [ ! -e "$FAKE_CODEX_LOG" ]
+  "$S/review-run" second "${opts[@]}" | jq -e 'has("failed") | not'
+  jq -e '.verdict == "pass"' "$TMP/run/mixed.json"
+  if grep -Eq 'PRIVATE_|/vault/' "$TMP/codex/stdin"; then exit 1; fi
+  grep -q 'PUBLIC_CRITERION' "$TMP/codex/stdin"
 done
+
+echo "a runner whose provider is in the list gets the brief and the whole spec, its denials kept"
+: >"$FAKE_CLAUDE_LOG"
+echo 0 >"$TMP/calls"
+"$S/review-run" fixture "${opts[@]}" | jq -e '.cost_usd == 0.04'
+for n in 1 2; do
+  grep -q 'PRIVATE_BRIEF' "$TMP/$n.stdin"
+  grep -q 'PRIVATE_SPEC' "$TMP/$n.stdin"
+  grep -q 'PRIVATE_ASSUMPTION' "$TMP/$n.stdin"
+  if grep -Eq '/vault/' "$TMP/$n.stdin"; then exit 1; fi
+done
+jq -se --arg skills "$(cd "$TMP/kit/skills" && pwd -P)" --arg dir "$PWD" 'length == 2 and all(.[];
+  index("--restricted") and ((.[index("--settings") + 1] | fromjson).permissions.deny
+    | index("Read(/\($dir)/.agent-run/**)") and index("Read(/\($dir)/.agent-run/brief.md)")
+      and index("Read(/\($skills)/adorno-profile/**)") and index("Read(/\($skills)/adorno-voice/**)")))' "$FAKE_CLAUDE_LOG"
+
+echo "codex starts only when its sandbox refuses the witness, the vault and every private folder"
+grep -q '/witness$' "$TMP/codex/sandbox"
+grep -qx "$TMP/vault" "$TMP/codex/sandbox"
+grep -qx "$PWD/.agent-run" "$TMP/codex/sandbox"
+jq -se --arg dir "$PWD" '.[-1] | (index("-s") == null) and (.[index("exec") + 2:] | map(select(startswith("permissions.adorno-review.filesystem=")))
+  | length == 1 and (.[0] | contains("\":root\"=\"deny\"") and contains("\"\($dir)/.agent-run\"=\"deny\"")
+    and contains("adorno-profile\"=\"deny\"") and contains("\":workspace_roots\"={\".\"=\"read\"}")))' "$FAKE_CODEX_LOG"
+: >"$FAKE_CODEX_LOG"
+for code in 40 41 1; do
+  echo "$code" >"$TMP/codex/sandbox.exit"
+  "$S/review-run" second "${opts[@]}" 2>"$TMP/err" | jq -e '.failed == "isolation unavailable"'
+  [ ! -s "$FAKE_CODEX_LOG" ]
+done
+rm "$TMP/codex/sandbox.exit"
+
+echo "criteria that name a note stay local, and a refreshed login goes back to its own home"
+printf '%s\n' '## Acceptance criteria' '1. Follow docs/rules#amount.' >.agent-run/spec.md
+mkdir -p "$HOME/.codex"
+echo old >"$HOME/.codex/auth.json"
+"$S/review-run" second "${opts[@]}" 2>"$TMP/err" | jq -e 'has("failed") | not'
+grep -q 'criteria name a private note' "$TMP/err"
+if grep -q 'rules#amount' "$TMP/codex/stdin"; then exit 1; fi
+[ "$(cat "$HOME/.codex/auth.json")" = old ]
+FAKE_CODEX_LOGIN=new "$S/review-run" second "${opts[@]}" 2>/dev/null | jq -e '.file'
+[ "$(cat "$HOME/.codex/auth.json")" = new ]
+
+echo "a vault that is the reviewed repo itself cannot be closed: no provider starts"
+jq --arg vault "$PWD" '.defaults.owner.memory = $vault' "$HOME/.adorno/registry.json" >"$TMP/same"
+cp "$HOME/.adorno/registry.json" "$TMP/kept"; cp "$TMP/same" "$HOME/.adorno/registry.json"
+: >"$FAKE_CLAUDE_LOG"
+"$S/review-run" fixture "${opts[@]}" 2>/dev/null | jq -e '.failed == "isolation unavailable"'
+[ ! -s "$FAKE_CLAUDE_LOG" ]
+cp "$TMP/kept" "$HOME/.adorno/registry.json"
 
 echo "native failures expose only their category"
 export FAKE_CLAUDE_DIR="$TMP/native" FAKE_CLAUDE_LOG="$TMP/native-calls"

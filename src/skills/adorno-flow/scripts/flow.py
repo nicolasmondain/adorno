@@ -56,7 +56,7 @@ def find_run(name):
         if matches:
             return matches[0]
         raise LookupError(f"no journal for run {name} under {root}")
-    for _run, folder in journal.open_runs(os.environ.get("CLAUDE_CODE_SESSION_ID", "")):
+    for _run, folder in journal.open_runs(journal.session_id()):
         return folder
     found = listed(root)
     if not found:

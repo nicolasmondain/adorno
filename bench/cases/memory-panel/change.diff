@@ -1,0 +1,17 @@
+diff --git a/server/services/payouts.ts b/server/services/payouts.ts
+--- a/server/services/payouts.ts
++++ b/server/services/payouts.ts
+@@ -6,3 +6,13 @@ export type Payout = { id: string; accountId: string; cents: number };
+ export async function payoutStatus(payout: Payout) {
+   return provider.status(payout.accountId, payout.id);
+ }
++
++export async function sendPayout(payout: Payout) {
++  try {
++    await provider.send(payout.accountId, payout.cents, { reference: payout.id });
++    await ledger.record(payout.id, payout.cents);
++  } catch {
++    return { sent: false };
++  }
++  return { sent: true };
++}

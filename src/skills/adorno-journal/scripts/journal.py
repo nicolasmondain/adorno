@@ -149,6 +149,16 @@ def settings():
     return conf
 
 
+def session_id():
+    """The session of this command: Claude Code's, else the n8n Werk worktree it runs in, else "" (same rule as
+    adorno-github/scripts/_session.sh)."""
+    own = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if own:
+        return own
+    parts = os.getcwd().partition("/n8n Werk/worktrees/")[2].split("/")
+    return f"werk:{parts[0]}/{parts[1]}" if len(parts) > 1 else ""
+
+
 def open_runs(session, run=None):
     """[(run id, journal folder)] of the runs open for this session (run-begin wrote them; expired ones are over), or
     of the one run asked for. A run without a journal folder was opened by an older run-begin: not recorded."""
@@ -260,9 +270,9 @@ def append(folder, event):
 
 def memory_operation(command):
     """CLI handoffs can expose private notes, IDs and paths both in arguments and in diagnostics."""
-    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|run-recall|run-mark|review-merge|review-analysis)(?![\w.-])", command):
+    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|repo-note|run-recall|run-mark|review-merge|review-analysis)(?![\w.-])", command):
         op = match[1]
-        if (op in ("repo-recall", "repo-check", "run-recall")
+        if (op in ("repo-recall", "repo-check", "repo-note", "run-recall")
                 or op == "run-mark" and re.search(r"\bmemory\b", command)
                 or op.startswith("review-") and "--memory" in command):
             return op
@@ -346,7 +356,7 @@ def record(kind, fields, session, run=None, actor="session"):
 
 
 def cmd_event(argv):
-    options = {"--run": None, "--session": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "--actor": "session"}
+    options = {"--run": None, "--session": session_id(), "--actor": "session"}
     positional = []
     while argv:
         arg = argv.pop(0)

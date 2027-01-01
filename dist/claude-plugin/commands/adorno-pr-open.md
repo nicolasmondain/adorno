@@ -31,7 +31,7 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
    - the title in Conventional Commit format for the main change;
    - the description following `process.md` § Pull requests: What / How / mermaid / Verification, `How to test` opened
      by the commands actually run and their result, link to the issue (`Fixes #n`, `Fixes owner/repo#n` from another
-     repo), what the review loop fixed, the 🟡 and ❓ left and the ponytail notes of the run's `status.md` (lite:
+     repo), the ponytail notes of the run's `status.md` (lite:
      the smaller option, ultra: the pushback) (`Impact / Risks`). No real data;
    - in `Impact / Risks`, when the `## Gate` line of the run's `spec.md` or `diagnosis.md` reads `auto-continued`:
      give a shareable explanation of each entry in `## Assumptions`. Keep private IDs, links, paths and
@@ -40,11 +40,20 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
      it) and why a plain revert would not be safe (data the change writes, a migration that does not roll back), only
      when present: a safe revert goes unsaid; the signals to watch once deployed (what `workflow:pr:impact` will
      measure) whenever the change touches a runtime path (route, job, query, UI). Otherwise nothing written;
-   - a `## Shortcuts` section, after `Impact / Risks`: the shortcuts this branch leaves in the code, from
-     `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-shortcuts <run>/branch.diff` (only the lines the diff adds), one line per marker,
+   - a `## Not verified` section, right after `Impact / Risks`, for the human who reviews: at most 5 lines, the
+     costliest to get wrong first, `` - `file:line` — <what was not checked, or is hard to undo> · <how to check it> ``.
+     It holds a path no test nor recording covers, a behavior only production data or load would show, a check that
+     could not run and why, a change a revert does not undo. Taken from the run's files (`qa/`, `reviews/`,
+     `status.md`, the assumptions) and the diff, never a generic warning. Nothing to say: no section. It never
+     replaces a `Proof missing:` line, which keeps the PR in draft;
+   - a `## Shortcuts` section, after `Impact / Risks` and `## Not verified`: the shortcuts this branch leaves in the
+     code, from `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-shortcuts <run>/branch.diff` (only the lines the diff adds), one line per marker,
      `` - `file:line` — <the limit> · upgrade: <the trigger> ``, taken from the comment; a marker that names no
      trigger is tagged `no-trigger` (skill `ponytail-debt`). The match is textual: a hit that is not a comment in the
      code (inside a string, a test fixture, prose) is not a marker and is dropped. No marker: no section;
+   - a `## Reviews` section, after `Impact / Risks` and `## Shortcuts`: the run's `reviews.md` (`review-report`,
+     `workflow:pr:ship` step 4), copied as is: which models reviewed, what they found, what was fixed, left open or
+     dropped. `pr-open` and `pr-edit` refuse (exit 2) a body without it when the run has reviews;
    - a `## Behavior preserved` section, before `## Sources`, only when the run has `qa/refactor-gate.json`
      (`workflow:feature:refactor`): the characterization tests added (the `test:` commits), the gate's proof that no
      existing test changed or was lost (its `ok`, `report` and `tests`), and the before/after table of

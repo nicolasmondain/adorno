@@ -23,6 +23,13 @@
       "workflow:pr:ship": 15,
       "workflow:ci:red": 10
     },
+    "models": {
+      "memory_providers": [
+        "anthropic",
+        "openai",
+        "deepseek"
+      ]
+    },
     "permissions": {
       "deny": [],
       "claude": {
@@ -508,6 +515,12 @@
     },
     "gemini": {
       "inherit": "inherit"
+    },
+    "werk": {
+      "fast": "Claude Haiku 5.5",
+      "balanced": "Claude Sonnet 5.6",
+      "deep": "Claude Opus 5.6",
+      "frontier": "Claude Fable 5.2"
     }
   },
   "declared_models": {
@@ -538,6 +551,7 @@
     "agent:review:code": "deep",
     "agent:review:front": "deep",
     "agent:review:impact": "deep",
+    "agent:review:memory": "deep",
     "agent:review:mongodb": "deep",
     "agent:review:ponytail": "deep",
     "agent:review:security": "deep",
@@ -566,5 +580,13 @@
     "workflow:slack:mentions": "balanced",
     "workflow:slack:watch": "balanced",
     "workflow:spec:new": "balanced"
+  },
+  "efforts": {
+    "werk": "medium"
+  },
+  "declared_efforts": {
+    "agent:core:router": "low",
+    "agent:core:triage": "low",
+    "workflow:pr:status": "low"
   }
 }

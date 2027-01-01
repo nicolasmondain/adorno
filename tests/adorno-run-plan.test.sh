@@ -289,9 +289,24 @@ reject 2 env CLAUDE_CODE_SESSION_ID=other "$EXEC" .
 "$EXEC" . --only-read-only | jq -e '.stopped == "needs-session" and .step.id == "build" and .model == "sonnet"'
 [ ! -e state.json ]
 mark step-begin 1 build
-mark round 1 3
+mark round 1 3 --open 4 --step 1
 "$EXEC" . | jq -e '.round == 2 and .effort == "high"'
-mark round 2 3
+echo "a round that starts with no fewer open points waits for a rejected approach"
+cp state.json "$TMP/before-stagnant"
+reject 4 "$S/run-mark" round 2 3 --open 4 --step 1 --run "$rid"
+cmp state.json "$TMP/before-stagnant"
+reject 2 "$S/run-mark" reject "Retry the call" "Same failure" --run "$rid"
+reject 2 "$S/run-mark" round 2 3 --open many --run "$rid"
+"$S/run-mark" reject "Retry the call" "The lock is never released" "tests.log:12" --run "$rid" |
+  jq -e '.rejected == [{approach:"Retry the call",reason:"The lock is never released",evidence:"tests.log:12"}]'
+"$S/run-mark" round 2 3 --open 4 --step 1 --run "$rid" | jq -e '.stagnant and (.rejected|length) == 1'
+"$S/run-mark" round 2 3 --open 4 --step 1 --run "$rid" | jq -e '.stagnant'
+reject 4 "$S/run-mark" round 3 3 --open 5 --step 1 --run "$rid"
+"$S/run-mark" round 3 3 --open 1 --step 1 --run "$rid" | jq -e '.stagnant == false'
+jq -e '.steps[0].rounds == 3' state.json
+if grep -q 'never released' "$HOME/.adorno/runs/"*"-$rid/events.jsonl"; then exit 1; fi
+jq '.steps[0].rounds = 2' state.json >"$TMP/two"
+cp "$TMP/two" state.json
 "$EXEC" . | jq -e '.round == 3 and .model == "opus"'
 mark round 3 3
 "$EXEC" . | jq -e '.stopped == "cap"'
@@ -723,7 +738,8 @@ echo 'PRIVATE_SPEC' >spec.md
 echo 'PRIVATE_PRINCIPLE' >"$TMP/vault/repos/app/principles.md"
 echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
 cp "$FAKE_CLAUDE_DIR/code.message" "$FAKE_CLAUDE_DIR/front.message"
-echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Refund twice","file":"src/billing/x.ts","line":1,"rules":["docs/rules#refund"]}]}' >"$FAKE_CLAUDE_DIR/tests.message"
+echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Refund twice","file":"src/billing/x.ts","line":1,"rules":["docs/rules#refund"]}]}' >"$FAKE_CLAUDE_DIR/memory.message"
+echo '{"verdict":"pass","findings":[{"severity":"minor","title":"Uncited","file":"src/billing/x.ts","line":2,"rules":["docs/rules#refund"]}]}' >"$FAKE_CLAUDE_DIR/tests.message"
 cat >"$TMP/capture/claude" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -759,19 +775,22 @@ git -C .. -c user.email=t@t -c user.name=t commit -qm change
 mark step-end 2 build
 PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
 [ "$(grep -c 'no origin remote' status.md)" = 1 ]
-jq -e 'map([.agent, .runner != null]) | sort == [["agent:review:code",true],["agent:review:front",false],["agent:review:tests",false]]' panel.json
-jq -e '.applied[0].id == "docs/rules#amount" and .observed == []
-  and [.confirmed[].id] == ["docs/rules#invoice","docs/rules#refund"]' memory-review-tests.json
-jq -e '.observed[0].id != null and .applied[0].id == "docs/rules#amount"
-  and .truncated and all(.confirmed[]; .id != "docs/rules#refund")' memory-adorno.json
-jq -e '.findings[0].rules == ["docs/rules#refund"]' review.json
-[ ! -e memory-review-front.json ]
-if grep -Eq 'docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/front.prompt"; then exit 1; fi
-grep -q 'docs/rules#amount' "$FAKE_CLAUDE_DIR/tests.prompt"
+jq -e 'map([.agent, .runner != null]) | sort == [["agent:review:code",true],["agent:review:front",false],["agent:review:memory",false],["agent:review:tests",false]]' panel.json
+cmp memory-review-memory.json memory-adorno.json
+jq -e '.applied[0].id == "docs/rules#amount" and .confirmed[0].id == "docs/rules#invoice"
+  and .truncated and any(.confirmed[]; .id == "docs/rules#refund")' memory-adorno.json
+jq -e '[.findings[] | [.title, .rules]] == [["Refund twice", ["docs/rules#refund"]], ["Uncited", null]]
+  and .unknown_rules == ["docs/rules#refund"]' review.json
+for role in front tests; do
+  [ ! -e "memory-review-$role.json" ]
+  grep -q 'PRIVATE_SPEC' "$FAKE_CLAUDE_DIR/$role.prompt"
+  if grep -Eq 'docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/$role.prompt"; then exit 1; fi
+done
+grep -q 'docs/rules#amount' "$FAKE_CLAUDE_DIR/memory.prompt"
 grep -q 'PRIVATE_PRINCIPLE' "$FAKE_CLAUDE_DIR/adorno.prompt"
 grep -q 'Check the rounding mode' "$FAKE_CLAUDE_DIR/adorno.prompt"
 jq -se '[.[] | select(.type == "message" and .kind == "memory")] as $m
-  | ($m | map(.to) | sort) == ["agent:adorno","agent:core:planner","agent:review:tests"]
+  | ($m | map(.to) | sort) == ["agent:adorno","agent:core:planner","agent:review:memory"]
   and all($m[]; (.rules | index("docs/rules#amount")) != null and (has("excerpt") | not))' "$HOME/.adorno/runs/"*"-$rid/events.jsonl"
 test -s "$FAKE_CLAUDE_DIR/code.prompt"
 if grep -Eq 'PRIVATE_|docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
@@ -830,12 +849,31 @@ for kind in missing linked; do
   grep -q 'PRIVATE_SPEC' "$FAKE_CLAUDE_DIR/front.prompt"
   grep -q 'rename from src/billing/x.ts' "$FAKE_CLAUDE_DIR/code.prompt"
   if grep -Eq 'PRIVATE_|docs/rules#|docs/decisions#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt" "$FAKE_CLAUDE_DIR/runner.brief"; then exit 1; fi
-  jq -se 'any(.[]; index("fake-provider") and index(["--tools",""]) and (index("--add-dir") == null))' "$FAKE_CLAUDE_LOG"
-  [ "$(cat "$FAKE_CLAUDE_DIR/code.cwd")" != "$PWD" ]
+  jq -se 'any(.[]; index("fake-provider") and index(["--tools","Read,Grep,Glob"])
+    and ((.[index("--settings") + 1] | fromjson).permissions.deny | any(.[]; endswith("/resume-'"$kind"'/**)"))))' "$FAKE_CLAUDE_LOG"
   "$S/run-end" "$rid" "done" >/dev/null
   if [ "$kind" = linked ]; then unlink "$TMP/vault/repos/app"; fi
   mv "$TMP/app" "$TMP/vault/repos/app"
 done
+
+echo "a runner whose provider is in the list gets the brief and the whole spec"
+cp "$HOME/.adorno/registry.json" "$TMP/registry-unlisted"
+jq '.defaults.models.memory_providers = ["anthropic"]' "$TMP/registry-unlisted" >"$HOME/.adorno/registry.json"
+mkdir ../allowed-provider
+cd ../allowed-provider
+cp ../with-memory/run-plan.yaml ../with-memory/spec.md .
+echo 'PRIVATE_DIAGNOSIS' >diagnosis.md
+begin
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.step.id == "build"'
+mark step-begin 2 build
+mark step-end 2 build
+: >"$FAKE_CLAUDE_LOG"
+PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+grep -q 'PRIVATE_DIAGNOSIS' "$FAKE_CLAUDE_DIR/runner.brief"
+grep -q 'PRIVATE_SPEC' "$FAKE_CLAUDE_DIR/code.prompt"
+if grep -Eq 'docs/rules#|/vault/' "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
+"$S/run-end" "$rid" "done" >/dev/null
+cp "$TMP/registry-unlisted" "$HOME/.adorno/registry.json"
 
 echo "missing or linked memory skips sync even with a wrong vault branch"
 git -C "$TMP/vault" symbolic-ref HEAD refs/heads/wrong
@@ -853,3 +891,142 @@ for kind in missing linked; do
   if grep -Eq 'docs/rules#|/vault/' "$FAKE_CLAUDE_DIR/planner.prompt" || grep -q 'Memory sync' status.md; then exit 1; fi
   "$S/run-end" "$rid" "done" >/dev/null
 done
+echo "a forced run keeps one model: every headless call, no tier climb, no review-run"
+jq '.defaults.models.runners.forcedrun = {cli: "claude", model: "forced-model",
+  base_url: "https://api.deepseek.com/anthropic", token_env: "FORCED_RUN_KEY"}' \
+  "$HOME/.adorno/registry.json" >"$TMP/registry-forced"
+cp "$TMP/registry-forced" "$HOME/.adorno/registry.json"
+export FORCED_RUN_KEY=forced-secret
+mkdir "$TMP/slices/forced"
+cd "$TMP/slices/forced"
+echo 'steps: [{id: build, agent: agent:feat:api, model: balanced, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+begin
+mark step-begin 1 build
+mark round 1 3 --open 4 --step 1
+mark round 2 3 --open 3 --step 1
+"$EXEC" . | jq -e '.round == 3 and .model == "opus" and (has("effort") | not)'
+ADORNO_FORCE_MODEL=forcedrun "$EXEC" . | jq -e '.round == 3 and .model == "forcedrun" and .effort == "high"'
+"$S/run-end" "$rid" stopped >/dev/null
+agent_run="$TMP/kit/skills/adorno-github/scripts/_run-agent"
+mv "$agent_run" "$agent_run.original"
+cat >"$agent_run" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "$2" >>"$FAKE_CLAUDE_DIR/forced.agents"
+exec "$0.original" "$@"
+SH
+chmod +x "$agent_run"
+cat >"$TMP/kit/skills/adorno-github/scripts/review-run" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+: >"$FAKE_CLAUDE_DIR/review-run.called"
+exit 1
+SH
+chmod +x "$TMP/kit/skills/adorno-github/scripts/review-run"
+cat >"$TMP/capture/claude" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n%s\n%s\n' "${ANTHROPIC_BASE_URL:-}" "${ANTHROPIC_AUTH_TOKEN:-}" "${ANTHROPIC_API_KEY:-}" \
+  >"$FAKE_CLAUDE_DIR/forced.env"
+IFS= read -r role
+{ echo "$role"; cat; } | tee "$FAKE_CLAUDE_DIR/${role##*:}.prompt" | "$FAKE_CLAUDE_DIR/../bin/claude" "$@"
+SH
+chmod +x "$TMP/capture/claude"
+mkdir "$TMP/slices/forced-run"
+cd "$TMP/slices/forced-run"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: plan, agent: agent:core:planner, out: plan.md}
+  - {id: review, needs: [plan], parallel: [agent:review:code], merge: strictest}
+YAML
+echo '# Plan' >"$FAKE_CLAUDE_DIR/planner.message"
+echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+begin
+: >"$FAKE_CLAUDE_LOG"
+ADORNO_FORCE_MODEL=forcedrun PATH="$TMP/capture:$PATH" "$EXEC" . | jq -e '.done'
+[ "$(sort -u "$FAKE_CLAUDE_DIR/forced.agents")" = forcedrun ]
+[ ! -e "$FAKE_CLAUDE_DIR/review-run.called" ]
+[ "$(sed -n 1p "$FAKE_CLAUDE_DIR/forced.env")" = "https://api.deepseek.com/anthropic" ]
+[ "$(sed -n 2p "$FAKE_CLAUDE_DIR/forced.env")" = "forced-secret" ]
+[ -z "$(sed -n 3p "$FAKE_CLAUDE_DIR/forced.env")" ]
+jq -se 'length == 2 and all(.[]; index("forced-model") and index(["--tools","Read,Grep,Glob"]))' "$FAKE_CLAUDE_LOG"
+jq -e '.runs.ok[0].model == "forced-model"' review.json
+grep -q 'forced model' status.md
+if grep -q 'forced-secret' status.md state.json "$FAKE_CLAUDE_DIR/planner.prompt" "$FAKE_CLAUDE_DIR/code.prompt"; then exit 1; fi
+jrun="$(jq -r .journal "$HOME/.adorno/runs/active/$rid.json")"  # the token in no journal event either
+[ -s "$jrun/events.jsonl" ] && ! grep -rq 'forced-secret' "$jrun"
+"$S/run-end" "$rid" "done" >/dev/null
+
+echo "a forced run refuses a name that is no model of the repo, and a runner when models.external is false"
+mkdir "$TMP/slices/forced-refuse"
+cd "$TMP/slices/forced-refuse"
+echo 'steps: [{id: plan, agent: agent:core:planner, out: plan.md}]' >run-plan.yaml
+begin
+: >"$FAKE_CLAUDE_LOG"
+reject 2 env ADORNO_FORCE_MODEL=ghost/thing PATH="$TMP/capture:$PATH" "$EXEC" .
+grep -q 'ADORNO_FORCE_MODEL=ghost/thing is no runner, tier or model id of acme/docs' "$TMP/err"
+[ ! -s "$FAKE_CLAUDE_LOG" ]
+"$S/run-end" "$rid" failed >/dev/null
+jq '.defaults.models.external = false' "$TMP/registry-forced" >"$TMP/registry-noext"
+cp "$TMP/registry-noext" "$HOME/.adorno/registry.json"
+mkdir "$TMP/slices/forced-refuse-ext"
+cd "$TMP/slices/forced-refuse-ext"
+echo 'steps: [{id: plan, agent: agent:core:planner, out: plan.md}]' >run-plan.yaml
+begin
+: >"$FAKE_CLAUDE_LOG"
+reject 4 env ADORNO_FORCE_MODEL=forcedrun PATH="$TMP/capture:$PATH" "$EXEC" .
+grep -q 'models.external is false for acme/docs: no runner, nothing leaves this machine' "$TMP/err"
+[ ! -s "$FAKE_CLAUDE_LOG" ]
+"$S/run-end" "$rid" failed >/dev/null
+cp "$TMP/registry-forced" "$HOME/.adorno/registry.json"
+
+echo "a forced run keeps its model on an agent a route or inherit would send elsewhere"
+mkdir "$TMP/slices/forced-route"
+cd "$TMP/slices/forced-route"
+echo 'steps: [{id: build, agent: agent:feat:api, model: balanced, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+jq '.defaults.models.agents["agent:feat:api"] = {route: "custom"}
+    | .defaults.models.routes.custom = {base_url: "https://llm.example/v1", model: "m"}' \
+  "$TMP/registry-forced" >"$TMP/registry-route"
+cp "$TMP/registry-route" "$HOME/.adorno/registry.json"
+begin
+mark step-begin 1 build
+"$EXEC" . | jq -e '.route == true'
+ADORNO_FORCE_MODEL=forcedrun "$EXEC" . | jq -e '.model == "forcedrun" and (has("route") | not)'
+"$S/run-end" "$rid" stopped >/dev/null
+jq '.defaults.models.agents["agent:feat:api"] = "inherit"' "$TMP/registry-forced" >"$TMP/registry-inherit"
+cp "$TMP/registry-inherit" "$HOME/.adorno/registry.json"
+mkdir "$TMP/slices/forced-inherit"
+cd "$TMP/slices/forced-inherit"
+echo 'steps: [{id: build, agent: agent:feat:api, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+begin
+mark step-begin 1 build
+"$EXEC" . | jq -e '.route == true'
+ADORNO_FORCE_MODEL=forcedrun "$EXEC" . | jq -e '.model == "forcedrun" and (has("route") | not)'
+"$S/run-end" "$rid" stopped >/dev/null
+cp "$TMP/registry-forced" "$HOME/.adorno/registry.json"
+
+echo "a run opened with --model forces its model on its agents, the reviewers keep theirs"
+mkdir "$TMP/slices/run-model"
+cd "$TMP/slices/run-model"
+cat >run-plan.yaml <<'YAML'
+steps:
+  - {id: plan, agent: agent:core:planner, out: plan.md}
+  - {id: review, needs: [plan], parallel: [agent:review:code], merge: strictest}
+YAML
+echo '# Plan' >"$FAKE_CLAUDE_DIR/planner.message"
+echo '{"verdict":"pass","findings":[]}' >"$FAKE_CLAUDE_DIR/code.message"
+rid="$("$S/run-begin" --dir "$PWD" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs --model balanced | jq -r .id)"
+: >"$FAKE_CLAUDE_LOG"
+"$EXEC" . --review-panel off | jq -e '.done'
+jq -se 'length == 2 and (.[0] | index("sonnet")) and (.[1] | index("opus"))' "$FAKE_CLAUDE_LOG"
+jq -e '.steps[0].model == "sonnet" and .steps[1].model == "opus"' state.json
+"$S/run-end" "$rid" "done" >/dev/null
+mkdir "$TMP/slices/run-model-build"
+cd "$TMP/slices/run-model-build"
+echo 'steps: [{id: build, agent: agent:feat:api, model: fast, loop: {evaluator: tests, max: 3}}]' >run-plan.yaml
+rid="$("$S/run-begin" --dir "$PWD" --workflow workflow:feature:build --mode auto --level L1 --repo acme/docs --model opus | jq -r .id)"
+"$EXEC" . | jq -e '.stopped == "needs-session" and .model == "opus" and .round == 1'
+mark step-begin 1 build
+mark round 2 3 --open 3 --step 1
+"$EXEC" . | jq -e '.model == "opus" and .effort == "high"'
+"$S/run-end" "$rid" stopped >/dev/null

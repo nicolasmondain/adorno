@@ -328,6 +328,9 @@ def validate_areas(conf: dict, where: str, scope: str, agent_ids: set, skill_nam
 WATCH_NOTIFY = ("dm", "draft", "none")
 SINCE_RE = re.compile(r"^(\d+[mhd]|\d{4}-\d{2}-\d{2}(T[\d:]+Z?)?)$")
 SLACK_CHANNEL_RE = re.compile(r"^[CG][A-Z0-9]{2,}$")
+SLACK_USER_RE = re.compile(r"^[UW][A-Z0-9]+$")
+# adorno-slack builds a permalink by appending /archives/<channel id>/p<ts> to it: a path or a query would break it
+SLACK_WORKSPACE_RE = re.compile(r"^https://[^/\s?#]+$")
 
 
 def validate_journal(reg: dict, where: str) -> list[str]:
@@ -375,6 +378,13 @@ def validate_watches(reg: dict, where: str, agent_ids: set) -> list[str]:
         if posts is not None and not (isinstance(posts, list)
                                       and all(isinstance(c, str) and SLACK_CHANNEL_RE.match(c) for c in posts)):
             errors.append(f"{where}: slack.post_channels must be a list of channel ids (C… or G…), not names")
+        dm_allow = slack.get("dm_allow")
+        if dm_allow is not None and not (isinstance(dm_allow, list)
+                                         and all(isinstance(i, str) and SLACK_USER_RE.match(i) for i in dm_allow)):
+            errors.append(f"{where}: slack.dm_allow must be a list of Slack user ids (U… or W…), not channels")
+        workspace = slack.get("workspace")
+        if workspace is not None and not (isinstance(workspace, str) and SLACK_WORKSPACE_RE.match(workspace)):
+            errors.append(f"{where}: slack.workspace must be https://<host> without a path (the base of a message permalink)")
         for name, w in (slack.get("watches") or {}).items():
             scope = f"slack.watches.{name}"
             if not isinstance(w, dict):
@@ -423,9 +433,11 @@ def validate_watches(reg: dict, where: str, agent_ids: set) -> list[str]:
 # shared by models.routes and models.runners: an endpoint, and the variable holding its key
 BASE_URL_RE = re.compile(r"^(https://[A-Za-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:\d{1,5})?(/[^@\s]*)?$")
 MODEL_KEY_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]*_(API_KEY|LLM_KEY)$")
-RUNNER_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
+RUNNER_NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")  # a provider name has the same shape
 RUNNER_CLIS = ("claude", "codex")
-RUNNER_KEYS = ("cli", "model", "base_url", "token_env")
+RUNNER_KEYS = ("cli", "model", "base_url", "token_env", "provider")
+# the official hosts of the providers `models.memory_providers` names: a runner calling one is that provider
+OFFICIAL_PROVIDERS = {"api.anthropic.com": "anthropic", "api.openai.com": "openai", "api.deepseek.com": "deepseek"}
 
 
 def validate_runners(runners, where: str) -> list[str]:
@@ -452,11 +464,17 @@ def validate_runners(runners, where: str) -> list[str]:
         if not isinstance(r.get("model"), str) or not r["model"]:
             errors.append(f"{at} needs `model`")
         if r.get("cli") == "codex":
-            errors += [f"{at}.{k}: only a claude runner takes it" for k in ("base_url", "token_env") if k in r]
+            errors += [f"{at}.{k}: only a claude runner takes it" for k in ("base_url", "token_env", "provider") if k in r]
         if "base_url" in r and not BASE_URL_RE.match(str(r["base_url"])):
             errors.append(f"{at}.base_url must be https://host[/path] (plain http for localhost only)")
         if "token_env" in r and not MODEL_KEY_ENV_RE.match(str(r["token_env"])):
             errors.append(f"{at}.token_env must name a model key variable (…_API_KEY or …_LLM_KEY)")
+        if "provider" in r and not (isinstance(r["provider"], str) and RUNNER_NAME_RE.match(r["provider"])):
+            errors.append(f"{at}.provider must be a lowercase provider name")
+        # `provider:` is a declaration: one that contradicts the official host it calls is a lie
+        host = re.sub(r"^https?://([^/:]+).*$", r"\1", str(r.get("base_url") or "")).lower()
+        if host in OFFICIAL_PROVIDERS and r.get("provider") and r["provider"] != OFFICIAL_PROVIDERS[host]:
+            errors.append(f"{at}.provider: '{r['provider']}' contradicts base_url {host} ({OFFICIAL_PROVIDERS[host]})")
         # alone, base_url lets the CLI fall back on the owner's own login on that host; token_env alone sends a key
         # meant for another host to Anthropic's
         if r.get("cli") == "claude" and ("base_url" in r) != ("token_env" in r):
@@ -503,6 +521,9 @@ def validate_models(m, where: str, agent_ids: set, delegable: set) -> list[str]:
                 errors.append(f"{where}.{key}.{ref} must be a tier, a model id or {{route: …}}")
     if m.get("runners") is not None:
         errors += validate_runners(m["runners"], f"{where}.runners")
+    mp = m.get("memory_providers")
+    if mp is not None and not (isinstance(mp, list) and all(isinstance(p, str) and RUNNER_NAME_RE.match(p) for p in mp)):
+        errors.append(f"{where}.memory_providers must be a list of lowercase provider names (like anthropic)")
     for k in (m.get("claude_env") or {}):
         if SECRET_ENV_RE.search(str(k)):
             errors.append(f"{where}.claude_env.{k}: secrets stay in your shell profile, never in this file")

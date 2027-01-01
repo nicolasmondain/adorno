@@ -3,7 +3,7 @@
 // are in the page, so a list of thousands of runs stays light.
 
 import { el } from "./dom.js";
-import { SILENT_DAYS, byDay, dayLabel, dayOf, formatCount, formatDuration, holds, liveness, needsYou, shortName, tally, todayKpis } from "./model.js";
+import { SILENT_DAYS, byDay, dayLabel, dayOf, formatCount, formatDuration, formatUsd, holds, liveness, needsYou, shortName, stateMark, tally, todayKpis } from "./model.js";
 
 const FOUND_ROWS = 200; // rows a query draws across days, so one that every run holds keeps the page light
 
@@ -16,15 +16,17 @@ function measure(value, max, text, dashed = false) {
 
 function row(run, now, max) {
   const state = liveness(run, now) || run.outcome;
+  const [badge, dot] = stateMark(state);
   const out = run.tokens.out || 0;
   return el("tr", { "data-run": run.id },
     el("td", {}, el("a", { href: `#run=${encodeURIComponent(run.id)}`, title: run.id, text: shortName(run.workflow) || run.id })),
     el("td", { text: run.repos.join(", ") }),
     el("td", {}, el("time", { datetime: run.start, text: run.start ? new Date(run.start).toTimeString().slice(0, 5) : "" })),
     el("td", { class: "measure" }, ...measure(run.duration_ms, max.duration, formatDuration(run.duration_ms), state === "silent")),
-    el("td", {}, el("span", { class: `badge ${run.outcome === "open" ? "open" : ""}`, text: state }),
-      run.guard_denied ? el("span", { class: "badge signal guard", title: "guard refusals", text: `${run.guard_denied} refused` }) : null,
-      run.bad_lines ? el("span", { class: "badge signal", text: `${run.bad_lines} unreadable` }) : null),
+    el("td", {}, el("span", { class: `status-dot ${dot}${state === "live" ? " pulse" : ""}`, "aria-hidden": "true" }),
+      el("span", { class: `badge badge-status ${badge}`, text: state }),
+      run.guard_denied ? el("span", { class: "badge badge-error guard", title: "guard refusals", text: `${run.guard_denied} refused` }) : null,
+      run.bad_lines ? el("span", { class: "badge badge-error", text: `${run.bad_lines} unreadable` }) : null),
     el("td", {}, String(run.agents), el("span", { class: "unit", text: run.agents === 1 ? " agent" : " agents" })),
     el("td", { class: "measure" }, ...measure(out, max.out, formatCount(out)), el("span", { class: "unit", text: " out" })));
 }
@@ -63,7 +65,7 @@ function card(need, view, press, widen) {
       el("span", { class: "need-label", text: label }), el("span", { class: "need-title", text: title }),
       el("span", { class: "need-text", text })),
     need.older?.length
-      ? el("button", { class: "older", "aria-pressed": String(pressed && Boolean(view.older)), on: { click: widen },
+      ? el("button", { class: "older btn btn-outline btn-xs", "aria-pressed": String(pressed && Boolean(view.older)), on: { click: widen },
         text: `+ ${need.older.length} older` })
       : null);
 }
@@ -83,30 +85,44 @@ function figure(label, value, ...more) {
 // The report's warning (overlapping sessions, unmatched models) folded under its card, a keyboard press away, so the
 // row of five stays one card tall.
 function costCard(report) {
-  return figure("spent today", [report.usd < 0.005 ? "< $0.01" : `$${report.usd.toFixed(2)}`],   // a cost is never read "$0.00"
+  return figure("spent today", [formatUsd(report.usd)],
     el("dd", { class: "note" }, "ended runs",
       report.warning ? el("details", {}, el("summary", { text: "a warning" }), report.warning) : null));
 }
 
 // The cost of today's ended runs as GET /api/usage reports it (run-end's usage.json; no price table here), asked once
-// per list of runs (view.cost, keyed by `now`) and put in the band when it answers: the first paint never waits for
-// it (the report reads every journal). No card when the request fails or the report has no cost (no run of the day
-// recorded one: usd 0; an unpriced model: usd null): never "$0" (spec criterion 7).
-function spent(root, now, view) {
-  if (view.cost?.now === now) return view.cost.report;
+// per list of runs (view.cost, keyed by `now`): the home's card and the sidebar's foot share the one request, and the
+// first paint never waits for it (the report reads every journal). `ready` gives the report, or null when the request
+// fails or the report has no cost (no run of the day recorded one: usd 0; an unpriced model: usd null): never "$0"
+// (spec criterion 7). A failure also sets `error`, said by the caller (spec criterion 37); no cost is not one.
+export function todayUsage(now, view) {
+  if (view.cost?.now === now) return view.cost;
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
-  const asked = { now, report: null };
-  view.cost = asked;
-  fetch(`/api/usage?since=${midnight.toISOString()}`)
-    .then((response) => (response.ok ? response.json() : null))
-    .then((report) => {
-      if (view.cost !== asked || !(report?.usd > 0)) return;
-      asked.report = report;
-      root.querySelector(".kpis")?.append(costCard(report));
+  const asked = { now, report: null, error: "" };
+  asked.ready = fetch(`/api/usage?since=${midnight.toISOString()}`)
+    .then((response) => {
+      if (!response.ok) throw new Error(`${response.status} on /api/usage`);
+      return response.json();
     })
-    .catch(() => {});   // the agreed fallback: the card is left out, the four others stand (spec criterion 7)
-  return null;
+    .then((report) => (asked.report = report?.usd > 0 ? report : null))
+    .catch((error) => {   // left out, the four other cards stand (spec criterion 7)
+      asked.error = error.message;
+      return null;
+    });
+  view.cost = asked;
+  return asked;
+}
+
+// The cost card once the report is in: put in the band when it answers, once, if the home drawn then is of that list.
+function spent(root, now, view) {
+  const asked = todayUsage(now, view);
+  if (!asked.report) {
+    asked.ready.then((report) => {
+      if (report && view.cost === asked && !root.querySelector('.kpis [data-kpi="spent today"]')) root.querySelector(".kpis")?.append(costCard(report));
+    });
+  }
+  return asked.report;
 }
 
 function band(runs, now, cost) {
@@ -149,8 +165,8 @@ function day({ day: key, runs }, now, view, narrowed, limit, head) {
   return el("section", { class: `day${key === dayOf(now) ? " today" : ""}` }, el("div", { class: "day-head" }, el("h2", {}, toggle), head), table);
 }
 
-// runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, query, days, need, older, cost}, kept by the
-// caller across renders. The search field is the header's (app.js): it sets view.query and draws the home again.
+// runs: GET /api/runs's list, now: its `now` in ms. view: {workflow, query, days, need, older, cost, failed}, kept by the
+// caller across renders. The search field is the sidebar's (app.js): it sets view.query and draws the home again.
 export function renderHome(root, runs, now, view) {
   const needs = needsYou(runs, now);
   const need = needs.find((n) => n.kind === view.need);
@@ -195,8 +211,9 @@ export function renderHome(root, runs, now, view) {
   const chips = el("div", { class: "chips", role: "group", "aria-label": "Workflow" },
     chip("", "all", today.length),
     ...[...counts].filter(([w]) => w).sort((a, b) => b[1] - a[1]).map(([w, n]) => chip(w, shortName(w), n)), found);
-  if (!runs.length) {
-    put(chips, el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." }));
+  if (!runs.length) {   // a failed read is not an empty folder: the status bar says why
+    put(...(view.failed ? [el("p", { class: "empty", text: "The runs could not be read: none to show." })]
+      : [chips, el("p", { class: "empty", text: "No journal yet: a run opened with run-begin writes one under ~/.adorno/runs." })]));
     return;
   }
   const narrowed = Boolean(view.query || only);

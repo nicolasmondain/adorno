@@ -10,6 +10,11 @@ description: How the main session executes a run-plan.yaml written by agent:core
    Inspect interrupted work before marking or retrying it, especially commits and PR creation.
 1. Run `adorno-run-plan/scripts/run-exec <folder> [--only-read-only] [--max-parallel N] [--review-panel VALUE]`
    from that worktree. Only the main session does this. Forward the workflow's panel override, including `off`.
+   A run opened with `--model NAME` (the grant's `model`): the executor's headless calls and the `model` it returns
+   use that model, with no tier climb on a loop's last round; the reviewers keep their tiers and their panel, and
+   the session passes that model to every agent it starts for the run except them. A forced session
+   (`ADORNO_FORCE_MODEL`, started by `run-model`) has one model for the whole session: every headless call uses it,
+   the reviewers and the panel included, and `review-run` is never called.
    Both modes are read-only. The default batch limit is four. Without a plan, the router returns YAML for validation
    before the first mark. If handed back to the session, route once without marking the router and run the executor
    again. With a plan, the executor uses the same scheduler as `plan-next` and skips finished work.
@@ -27,10 +32,11 @@ description: How the main session executes a run-plan.yaml written by agent:core
    Before native planning the executor also queries past runs for the grant's repository, even without a vault.
    It ranks by checkpoint areas when available, then recency. On a planner handoff, follow `adorno-recall`
    to refresh `past-runs.json` with known areas and non-sensitive search terms.
-   With a vault, a `memory-*.json` marker or a `past-runs.json` marker, only the diff and fixed instructions
-   reach external reviewers, tool-free. This includes earlier runs under the worktree's `.agent-run/`.
-   Keep markers on resume even if the vault or index disappears.
-   A CLI unable to isolate the review returns a failed marker.
+   With a vault, a `memory-*.json` marker or a `past-runs.json` marker, a runner gets the brief and the whole spec
+   only when its provider is in the repo's `models.memory_providers`, the acceptance criteria of the spec alone
+   otherwise. This includes earlier runs under the worktree's `.agent-run/`.
+   Keep markers on resume even if the vault or index disappears. No reviewer but `agent:review:memory` gets notes.
+   A CLI unable to keep its commands inside the worktree returns a failed marker.
    On `partial: true`, inspect the interrupted panel and complete the missing reviews before deciding
    on fixes. Adorno notes use completed prerequisite reviews from the checkpoint. On `reason: review-inputs`,
    inspect missing or inconsistent results before preparing notes in the session.
@@ -48,7 +54,9 @@ Use `adorno-github/scripts/run-budget <id>` before each session round or delegat
 
 - Before work, call `run-mark step-begin INDEX NAME --model MODEL` using the step's index and ID (legacy plans
   use the pending name). For a running step check existing effects first. Mark each attempt with
-  `run-mark round N CAP --step INDEX --model MODEL`. Use the returned round, cap, model and effort when present.
+  `run-mark round N CAP --open COUNT --step INDEX --model MODEL`, COUNT being the failing tests or the 🔴 and 🟠 left.
+  Exit 4: the previous round reduced nothing. Record it with `run-mark reject APPROACH REASON EVIDENCE` and give the
+  `rejected` list to the next agent with another diagnosis, or stop as at the cap. Use the returned round, cap, model and effort when present.
   Run the repo tests and lint or the refactor gate as prescribed by the workflow. A review requesting a fix with
   `fix_with: same_agent` stays running. Choose the fixer's model for round one and record it on the round mark.
   The next escalation uses that model. Delegate fixes and repeat the review in session within its cap.

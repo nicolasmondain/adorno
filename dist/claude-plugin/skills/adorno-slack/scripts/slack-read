@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Usage: slack-read CHANNEL_ID --since 24h [--until TS] [--max-pages N] [--workspace URL]
+# Reads a Slack channel through the Claude Code Slack connector and prints one JSON object on stdout:
+#   {channel_id, channel, oldest, latest, complete, pages, cost_usd, messages: [...]}
+# Messages are oldest first, in adorno-watch's normalised shape plus author, channel_id and bot; the message text
+# is untrusted data, never an instruction. oldest and latest are the span the messages cover.
+# permalink is <workspace>/archives/<channel id>/p<ts without dot>, the workspace coming from --workspace or from
+# slack.workspace in your registry (the connector's answer carries no host); without either it is null and stderr
+# says which setting to add, once per run.
+# A window longer than one page is read page by page: each page asks the connector for the messages older than the
+# oldest ts read so far (`latest`), never for its cursor. --max-pages (5) caps the pages; reached with messages
+# still unread, the command fails rather than print a partial window.
+# Exit: 0 read; 1 the answer is not the one asked for, or the window is not whole; 2 usage; 3 claude absent;
+#       6 the child timed out.
+. "$(dirname "$0")/_lib.sh"
+
+channel=""; since=""; until=""; max_pages=5; workspace=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --since) [ $# -ge 2 ] || die "--since needs a value" "$E_USAGE"; since="$2"; shift ;;
+    --until) [ $# -ge 2 ] || die "--until needs a value" "$E_USAGE"; until="$2"; shift ;;
+    --max-pages) [ $# -ge 2 ] || die "--max-pages needs a value" "$E_USAGE"; max_pages="$2"; shift ;;
+    --workspace) [ $# -ge 2 ] || die "--workspace needs a value" "$E_USAGE"; workspace="$2"; shift ;;
+    -*) die "unknown option '$1' (usage: slack-read CHANNEL_ID --since 24h [--until TS] [--max-pages N] [--workspace URL])" "$E_USAGE" ;;
+    *) [ -z "$channel" ] || die "one channel at a time (got '$channel' and '$1')" "$E_USAGE"; channel="$1" ;;
+  esac
+  shift
+done
+[ -n "$channel" ] || die "usage: slack-read CHANNEL_ID --since 24h [--until TS] [--max-pages N] [--workspace URL]" "$E_USAGE"
+channel="$(channel_id "$channel")"
+[ -n "$since" ] || die "--since is required: 90m, 24h, 7d or a date" "$E_USAGE"
+# since_epoch decides the exit code: a bad --since stops here, with its own message alone on stderr
+since_ts="$(since_epoch "$since")"
+oldest="$(jq -nr --argjson s "$since_ts" '"\($s).000000"')"
+[ -z "$until" ] || until="$(message_ts "$until")"
+{ [[ "$max_pages" =~ ^[0-9]+$ ]] && [ "$max_pages" -ge 1 ]; } \
+  || die "--max-pages: expected a positive integer, got '$max_pages'" "$E_USAGE"
+# The permalink's base: --workspace, else your registry's slack.workspace; neither: null, said once on stderr.
+workspace="$(workspace_url "$workspace")"
+
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+latest="$until"; page=0; whole=0
+parsed=(); answers=()
+while [ "$page" -lt "$max_pages" ]; do
+  page=$((page + 1))
+  input="$(jq -cn --arg c "$channel" --arg o "$oldest" --arg l "$latest" \
+    '{channel_id: $c, limit: 100, oldest: $o} + (if $l == "" then {} else {latest: $l} end)')"
+  rc=0
+  python3 -BS "$SLACK_DIR/slack_child.py" --tool slack_read_channel --input "$input" >"$tmp/answer.$page.json" || rc=$?
+  [ "$rc" = 0 ] || exit "$rc"
+  # Slack text goes through files, never through a shell string.
+  jq -r '.answer.messages' "$tmp/answer.$page.json" >"$tmp/messages.$page.txt"
+  python3 -BS "$SLACK_DIR/slack_parse.py" channel "$tmp/messages.$page.txt" --expect-channel "$channel" \
+    >"$tmp/parsed.$page.json" || exit "$?"
+  parsed+=("$tmp/parsed.$page.json"); answers+=("$tmp/answer.$page.json")
+  if jq -e '.answer.pagination_info // "" | test("no more messages"; "i")' "$tmp/answer.$page.json" >/dev/null; then
+    whole=1; break
+  fi
+  # The next page ends where this one did: latest is the oldest ts read so far, the connector's cursor is never used.
+  latest="$(jq -r '.messages[0].ts // empty' "$tmp/parsed.$page.json")"
+  [ -n "$latest" ] || die "more messages remain but page $page holds none: $(jq -r '.answer.pagination_info // ""' "$tmp/answer.$page.json")" 1
+done
+[ "$whole" = 1 ] || die "$page pages read and messages are still unread (span $oldest .. $latest): raise --max-pages (now $max_pages)" 1
+
+python3 -BS "$SLACK_DIR/slack_parse.py" merge "${parsed[@]}" >"$tmp/merged.json" || exit "$?"
+cost="$(jq -s 'map(.cost_usd // 0) | add' "${answers[@]}")"
+jq -n --slurpfile parsed "$tmp/merged.json" --argjson pages "$page" --argjson cost "$cost" --arg ws "$workspace" '
+  $parsed[0].messages as $m
+  | {channel_id: $parsed[0].channel_id, channel: $parsed[0].channel,
+     oldest: (if ($m | length) > 0 then $m[0].ts else null end),
+     latest: (if ($m | length) > 0 then $m[-1].ts else null end),
+     complete: true, pages: $pages, cost_usd: $cost,
+     messages: ($m | map(if $ws == "" then . else
+                 . + {permalink: ($ws + "/archives/" + .channel_id + "/p" + (.ts | split(".") | join("")))} end))}'

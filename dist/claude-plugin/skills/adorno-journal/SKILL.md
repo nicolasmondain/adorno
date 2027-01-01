@@ -27,14 +27,15 @@ goes to stderr, the exit code is 0, and the run goes on.
 - `actor` is who acts: `you` (the owner), `session` (the main session) or `agent:<instance id>`; `parent` is `session`
   for an agent, `null` otherwise.
 - Tool, guard and permission events for `adorno-memory/scripts/repo-recall`, `adorno-memory/scripts/repo-check`,
-  `run-mark memory` and memory-aware `review-merge` and `review-analysis` keep only the operation, duration
-  and outcome. Only the selected run's structured handoff and finding events carry the recalled IDs.
+  `adorno-memory/scripts/repo-note`, `run-mark memory` and memory-aware `review-merge` and `review-analysis` keep only
+  the operation, duration and outcome. Only the selected run's structured handoff and finding events carry the
+  recalled IDs.
 - A long text (prompt, result, message) is kept as `excerpt` (500 characters), `hash` (SHA-256 of the whole) and
   `chars`; the whole text stays in the tool's transcript.
 
 | `type` | When | Own fields (required first) |
 | --- | --- | --- |
-| `run.begin` / `run.end` | the run opens / closes | `workflow`, `mode`, `level`, `repos`, `dir` / `workflow`, `outcome` (`done`, `draft`, `stopped`, `failed`, or `ended`: passed, by default, or for a word outside the list) |
+| `run.begin` / `run.end` | the run opens / closes | `workflow`, `mode`, `level`, `repos`, `dir`, `forced_model` (a forced run: the model `run-model` set, as typed) / `workflow`, `outcome` (`done`, `draft`, `stopped`, `failed`, or `ended`: passed, by default, or for a word outside the list) |
 | `step.begin` / `step.end` | a step of the run's plan starts / ends | `index`, `name` |
 | `agent.spawn` / `agent.return` | a subagent starts / returns | `agent` (`id`, `type`), `model`, `tool`, text, `transcript` |
 | `model.turn` | one model response | `model`, `tokens` (`in`, `out`, `cache_read`, `cache_write`), `thinking_tokens`, `thinking_ms`, `stop`, `reasoning` |
