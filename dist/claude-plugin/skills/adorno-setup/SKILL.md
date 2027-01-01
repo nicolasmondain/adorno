@@ -9,7 +9,10 @@ Everything this skill writes goes to the owner's **personal layer** (`local/` of
 to a tracked file of the adorno repo, never to the current project. Nothing is written before the owner has read and
 validated it. Ask **one question at a time**, propose a default each time, and move on when they say "skip".
 
-Locate the layer first: `scripts/adorno-source` → `source` (the adorno repo), `local` (the layer), `localExists`.
+Locate the layer first with `scripts/adorno-source` for `source` (the adorno repo), `local` (the layer),
+`localExists` and `memory` (resolved root or null). Stop on error. When `memory` is set, the profile and
+voice already have their own source. For those modes, point to `workflow:profile:learn` for updates and
+skip the local profile steps below. Never create a competing copy. Repo mode still uses `local/adorno.yaml`.
 `localExists: false` → offer `cp -r <source>/local.example <local>` and continue once they agree.
 Exit 3 (no adorno checkout, e.g. a plugin-only session) → show its message, tell the owner that once that install has
 a personal layer the implicit scope is gone (every repo it does not declare exits 3 until mode `repo` declares it),
@@ -115,8 +118,10 @@ Goal: the workflows know this repo — or a whole set of repos — and act withi
      neutral areas apply;
    - default `reviewers`: who reviewed the last PRs (`gh pr list --state merged --limit 20 --json reviews`), never the
      owner; `team` (name, GitHub team, Slack channels) by asking;
+   - `rules_dir` (default `.claude/rules`): look for that folder and `.agents/rules` in the clone. Propose the one
+     found. If both exist, show both for the owner to choose. If neither exists, keep the current setting.
    - `context`: 3-8 one-line facts every agent must know (priorities, conventions, coverage bar, module layout), from
-     the repo's `CLAUDE.md`, `.claude/rules/` and the owner's answers — never copy a whole rule file;
+     the repo's `CLAUDE.md`, the rules in `rules_dir` and the owner's answers — never copy a whole rule file;
    - `commit_skill` / `pr_skill` / `setup_skill` if the repo has its own skills (default: `adorno-commit`,
      `adorno-pr-open`; `workflow:pr:ship` runs the first two, without asking, at the end of every workflow that
      touched code); `after_pr` to run a repo skill once the PR exists, per workflow (e.g. fill a Notion ticket after

@@ -43,8 +43,9 @@ by `repos.yaml` › `areas`, neutral by default, with stack presets (`node`, `mo
 
 `adorno-setup`, `adorno-profile`, `adorno-voice`, `adorno-learn` (the profile that learns from your
 corrections, lists its rules with stable ids and counts which ones the runs cite), `adorno-github` (`gh` scripts tested without network, runs and permissions), `adorno-watch` (settings and
-memory of the Slack and Notion watches), `adorno-notion-sync` (the properties of the Notion spec page at each step,
-from your repo config), `adorno-llm` (a task sent to an OpenAI-compatible model),
+memory of the Slack and Notion watches), `adorno-slack` (shared Slack reads and sends through the Claude Code
+connector, in `adorno-watch`'s message format), `adorno-notion-sync` (the properties of the Notion spec page at each step,
+from your repo config, and a `PR opened: <url>` comment at `pr_opened`, with or without `notion_spec`), `adorno-llm` (a task sent to an OpenAI-compatible model),
 `adorno-run-plan` (run a plan from the session), `adorno-journal` (the journal of every run: who did what, with which
 model, replayed by `bin/kit serve`), `adorno-flow` (a run's flow in the conversation: agents, tools, round trips,
 your prompts and the permissions asked, in ASCII or as a Mermaid diagram with no free text), `adorno-commit`, and the skills imported as is: [addy/agent-skills](https://skills.addy.ie/) (method, from spec
@@ -70,7 +71,7 @@ src/
   agents/adorno.md      → agent:adorno
   agents/<family>/      _family.md + <specialty>.md → agent:<family>:<specialty>
   workflows/<domain>/   <action>.md → workflow:<domain>:<action>
-  skills/               adorno-* (setup, profile, voice, learn, github, watch, llm, run-plan, journal, commit)
+  skills/               adorno-* (setup, profile, voice, learn, github, watch, slack, llm, run-plan, journal, commit)
   **/SCHEMA.md          → mermaid diagram of a family, domain or skill (not an item, not shipped to dist/)
 viewer/                 the run journal's viewer and the memory view, served by bin/kit serve (a tool of this repo, not shipped to dist/)
 repos.yaml              default public settings (code areas and their agents and skills, permissions)

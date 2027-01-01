@@ -47,6 +47,7 @@ flowchart TD
     CF["ci-failed"]
     RR["review-run (a runner of models.runners: the diff goes to its provider; writes the review or a failed marker)"]
     RM["review-merge (a finding's rules: the known ids of adorno-learn's learn-rules, others in unknown_rules)"]
+    RRP["review-report (reviews.md: models, findings and outcomes, required by pr-open and pr-edit)"]
     RAN["review-analysis build, models (write only analysis.json and ~/.adorno/state, no GitHub call; the decisions as decided findings in the journal)"]
   end
   subgraph L2["Push and CI, L2"]

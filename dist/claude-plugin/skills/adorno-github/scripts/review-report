@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Usage: review-report FILE --list
+#        review-report OUTCOMES_JSON [--run ID]
+# The "## Reviews" block of a PR description: which reviewer ran on which model, what they found, what became of it.
+# Reads every merge review-merge --expect logged in the folder of FILE (review-log/, and review-*/review-log/ for the
+# slices), so a finding fixed in round 1 is still there after round 2. One finding per file, line and title.
+# --list (FILE: any file of the run folder, e.g. review.json) prints [{ref, severity, file, line, title, raised_by}].
+# OUTCOMES_JSON, written by agent:adorno in the run folder: {"outcomes": [{ref, status, commit?, reason?, title?}]},
+# one per ref: "fixed" (with its commit), "open" or "dropped" (with its reason). "title" replaces a title that is not
+# shareable. A finding of Adorno's own has no ref, but a title and a severity.
+# --run: the active run, whose transcripts give the exact model of a reviewer started without one. A model that cannot
+# be read is "not recorded", never guessed.
+# Writes reviews.md next to OUTCOMES_JSON (pr-open and pr-edit require it in the body) and prints {file, reviews,
+# findings, fixed, open, dropped}. Exit 1, nothing written: a finding without outcome, or an invalid one.
+. "$(dirname "$0")/_lib.sh"
+
+usage="usage: review-report FILE --list | review-report OUTCOMES_JSON [--run ID]"
+file="${1:-}" list="" run_id=""
+[ -f "$file" ] || die "$usage" "$E_USAGE"
+shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --list) list=1; shift ;;
+    --run) [[ "${2:-}" =~ ^[0-9T]+-[0-9]+-[0-9]+$ ]] || die "$usage" "$E_USAGE"; run_id="$2"; shift 2 ;;
+    *) die "$usage" "$E_USAGE" ;;
+  esac
+done
+dir="$(cd "$(dirname "$file")" && pwd)"
+logs=()
+for f in "$dir"/review-log/*.json "$dir"/review-*/review-log/*.json; do [ ! -f "$f" ] || logs+=("$f"); done
+[ ${#logs[@]} -gt 0 ] || die "no review logged in $dir: run review-merge --expect first"
+
+# Findings keep the order of their first merge, so a ref never changes when a round is added; the highest severity met
+# stays. A file or line of another type is dropped, an absolute path keeps its last name only.
+merged="$(jq_lib -cs '
+  include "_reviews";
+  def rank: {"blocker": 3, "major": 2, "minor": 1, "question": 0}[.];
+  sort_by(.at) as $logs
+  | {at: $logs[0].at,
+     runs: [$logs[] | .panel as $p
+       | ((.runs.ok[] | . + {ok: true}), ((.runs.failed + .runs.missing)[] | . + {ok: false})) | . as $r
+       | {agent, model, ok, runner: ([$p[] | select(.file == $r.file and .agent == $r.agent)][0].runner), by: raiser($p)}],
+     findings: (reduce ($logs[].findings[]) as $f ([];
+         ([.[] | finding_key] | index([$f | finding_key])) as $i
+         | if $i == null then . + [$f] else .[$i] |= (.raised_by = (.raised_by + $f.raised_by | unique)
+             | .severity = ([.severity, $f.severity] | max_by(rank))) end)
+       | to_entries | map({ref: .key} + (.value | {severity,
+           file: (.file | if type != "string" then null elif test("^([/~]|[A-Za-z]:)|(^|/)[.][.]/") then sub("^.*/"; "") else . end),
+           line: (.line | if type == "number" then . else null end), title, raised_by})))}' "${logs[@]}")" \
+  || die "unreadable review log in $dir"
+if [ -n "$list" ]; then jq .findings <<<"$merged"; exit 0; fi
+
+jq -e '(.outcomes | type) == "array" and all(.outcomes[]; type == "object")' "$file" >/dev/null 2>&1 \
+  || die 'expected {"outcomes": [{ref, status, …}]} in '"$file"
+fault="$(jq -r --argjson m "$merged" '
+  def text: type == "string" and test("\\S");
+  ($m.findings | length) as $n | [.outcomes[] | select(has("ref")) | .ref] as $refs
+  | [ (([range(0; $n)] - $refs)[] | "ref \(.) has no outcome (\($m.findings[.].title))"),
+      ($refs | group_by(.)[] | select(length > 1) | "ref \(.[0]) has several outcomes"),
+      ($refs[] | select(. as $r | [range(0; $n)] | index([$r]) == null) | "unknown ref \(.)"),
+      (.outcomes[] | (if has("ref") then "ref \(.ref)" else "own finding" end) as $who
+       | (select(has("ref") | not) | select((.title | text | not) or (.severity | IN("blocker", "major", "minor", "question") | not))
+          | "\($who): title and severity needed"),
+         (select(has("title") and (.title | text | not)) | "\($who): empty title"),
+         (select(.status | IN("fixed", "open", "dropped") | not) | "\($who): status is fixed, open or dropped"),
+         (select(.status == "fixed" and ((.commit | type) != "string" or (.commit | test("^[0-9a-f]{7,40}$") | not))) | "\($who): fixed needs its commit"),
+         (select(.status == "dropped" and (.reason | text | not)) | "\($who): dropped needs its reason"),
+         (select(has("reason") and (.reason | type) != "string") | "\($who): reason is a text")) ] | unique | join("; ")' "$file")"
+[ -z "$fault" ] || die "$fault"
+
+# Reviewers' words go public: the journal's redactions first. Without them, nothing is written.
+# -I: never a module of the current folder, which may be a reviewed branch.
+clean="$(python3 -I -c '
+import json, os, sys
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+from journal import redact_string
+merged, outcomes = json.loads(sys.argv[2]), json.load(open(sys.argv[3]))["outcomes"]
+for item in merged["findings"] + outcomes:
+    for key in ("title", "reason", "file"):
+        if isinstance(item.get(key), str):
+            item[key] = redact_string(item[key])
+print(json.dumps({"m": merged, "outcomes": outcomes}))' "$JOURNAL_PY" "$merged" "$file")" || die "cannot redact the report"
+
+used='{}'
+if [ -n "$run_id" ]; then
+  run="$(runs_dir)/$run_id.json"
+  [ -f "$run" ] || die "no active run $run_id" "$E_USAGE"
+  if u="$(ADORNO_JOURNAL=0 "$(dirname "$0")/run-usage" collect --session "$(jq -r '.session // ""' "$run")" \
+      --since "$(jq -r .started "$run")" --until "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"; then
+    used="$(jq_lib -c 'include "_reviews"; [(.agents // [])[] | {models, name: ((.type // "") | agent_id)}]
+      | group_by(.name) | map({key: .[0].name, value: (map(.models[]) | unique)}) | from_entries' <<<"$u")"
+  else log "usage unreadable: models not recorded"; fi
+fi
+
+report="$(jq -c --argjson used "$used" '
+  # shown as plain text: no markup, link, image, mention, issue reference or home folder survives
+  def cell: gsub("(?<![\\w.])(~|/(Users|home|root|private|tmp|var)|[A-Za-z]:\\\\Users)[/\\\\](\\S| (?=\\S+/))*"; "[path]") | gsub("\\s+"; " ")
+    | gsub("(?<c>[&\\\\\u0060*_~\\[\\]<>|])|(?<b>@|#|:(?=//)|www(?=\\.)|GH(?=-))";
+        if (.c // "") != "" then "&#\(.c | explode[0]);" else "\(.b)&#8203;" end; "gi");
+  def icon: {blocker: "🔴", major: "🟠", minor: "🟡", question: "❓"}[.];
+  def short: sub("^agent:"; "");
+  def exact($a; $model): ($used[$a] // []) as $u
+    | if $model != null then ([$u[] | select(startswith("claude-\($model)-"))][0] // $model)
+      elif $u == [] then "not recorded" else $u | join(", ") end;
+  # a runner is named by its model, not by its private name; the second run on one model says so
+  def model_label: (if .runner then .runner.model // .runner.cli else exact(.agent; .model) end)
+    + (if .model != null and .by != "\(.agent)@\(.model)" then " (run \(.by | sub("^.*-"; "")))" else "" end);
+  def plural($n; $w): "\($n) \($w)\(if $n == 1 then "" else "s" end)";
+  .m as $m | ([.outcomes[] | select(has("ref")) | {key: (.ref | tostring), value: .}] | from_entries) as $o
+  | ([$m.findings[] | . + ($o[.ref | tostring] | del(.ref, .severity, .file, .line))]
+     + [.outcomes[] | select(has("ref") | not) | . + {raised_by: ["agent:adorno"]}]) as $all
+  | ($m.runs + [(if $used["agent:adorno"] or any($all[]; .raised_by == ["agent:adorno"])
+                    then {agent: "agent:adorno", model: null, by: "agent:adorno", ok: true} else empty end)]
+     | group_by(.by) | map(.[-1] + {reviewed: any(.[]; .ok)} | . + {label: model_label})) as $runs
+  | ($runs | map({key: .by, value: "\(.agent | short) · \(.label)"}) | from_entries) as $names
+  | ($all | map(select(.status == "fixed")) | length) as $fixed
+  | ($all | map(select(.status == "open")) | length) as $open
+  | ($all | map(select(.status == "dropped")) | length) as $dropped
+  | {reviews: ($runs | map(select(.reviewed)) | length), findings: ($all | length), $fixed, $open, $dropped,
+     text: ([
+       "### Review of \($m.at | floor | strftime("%Y-%m-%d %H:%M")) UTC", "",
+       "| Reviewer | Model | Result |", "| --- | --- | --- |",
+       ($runs[] | .by as $by | ([$all[] | select(.raised_by | index($by))] | length) as $n
+        | "| \(.agent | short | cell) | \(.label | cell) | \(if .reviewed then (if $n == 0 then "no finding" else plural($n; "finding") end)
+              + (if .ok then "" else ", last run failed" end) else "no review (run failed)" end) |"),
+       "", (if $all == [] then "No finding." else
+         "\(plural($all | length; "finding")): \($fixed) fixed, \($open) open, \($dropped) dropped.", "",
+         "| | Finding | Raised by | Outcome |", "| --- | --- | --- | --- |",
+         ($all[] | "| \(.severity | icon) | \(.title | cell)\(if (.file | type) == "string" then " (\(.file | cell)\(if (.line | type) == "number" then ":\(.line)" else "" end))" else "" end) | \([.raised_by[] | $names[.] // short | cell] | join("<br>")) | \(
+           if .status == "fixed" then "fixed in \(.commit)" else .status end)\(if (.reason // "") == "" then "" else ": \(.reason | cell)" end) |") end)
+     ] | join("\n"))}' <<<"$clean")" || die "cannot write the report of $dir"
+jq -r .text <<<"$report" >"$dir/reviews.md"
+jq --arg f "$dir/reviews.md" '{file: $f} + del(.text)' <<<"$report"

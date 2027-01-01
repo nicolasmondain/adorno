@@ -3,13 +3,15 @@
 // and marks too close to tell apart are drawn as one.
 
 import { el, svg } from "./dom.js";
-import { CHAR_W, cursorAt, formatDuration, formatTokens, laneHeights, marksFor, tOf, uOf, upperBound } from "./model.js";
+import { CHAR_W, cursorAt, factsLabel, formatDuration, formatTokens, groupLanes, laneHeights, marksFor, tOf, uOf, upperBound } from "./model.js";
 
+const RAIL = 26;  // px, the phase rail above the ruler: the run's marked steps, else the phases the server derived
 const RULER = 24; // px above the lanes: the steps of the plan, the labels of the gaps
+const GROUP_H = 20; // px, the row that names a group of lanes
 const PAD = 12;   // px left and right of the drawing
 
 export class Diagram {
-  // onSelect(indices): the events of the mark the reader clicked
+  // onSelect(indices, lane): the events of the mark the reader clicked, or the first event of a delegation and its lane
   constructor(parent, run, onSelect) {
     this.run = run;
     this.onSelect = onSelect;
@@ -17,6 +19,7 @@ export class Diagram {
     this.zoom = 1;
     this.u = run.time.width;
     this.current = -1;
+    this.selected = null; // the lane of the delegation the inspector shows, outlined
     this.marks = [];
     this.pending = false;
     // the longest model turn, in drawn time: a turn that started that far left of the window can still cover it
@@ -24,20 +27,26 @@ export class Diagram {
     for (const e of run.events) if (e.type === "model.turn") this.reach = Math.max(this.reach, uOf(run, e.t + e.dur) - e.u);
 
     this.heads = el("div", { class: "heads" });
-    this.layers = Object.fromEntries(["bands", "lanes", "gaps", "rounds", "marks"].map((name) => [name, svg("g", { class: name })]));
-    this.playhead = svg("line", { class: "playhead", y1: 0 });
-    this.canvas = svg("svg", { class: "canvas", "aria-hidden": "true" }, ...Object.values(this.layers), this.playhead);
+    // kept from one layout to the next, only moved: a zoom leaves the focus on the phase it came from
+    this.phases = run.steps.map((step) => el("button", {
+      type: "button", class: "phase", text: step.name || `step ${step.index}`, title: "Zoom the lanes to this phase",
+      on: { click: () => this.zoomTo(step) },
+    }));
+    const derived = run.steps.some((s) => s.source === "derived");
+    this.rail = this.phases.length ? el("div", { class: `rail${derived ? " derived" : ""}`, role: "group", "aria-label": "Phases" }, ...this.phases) : null;
+    this.layers = Object.fromEntries(["bands", "lanes", "gaps", "rounds", "marks", "labels"].map((name) => [name, svg("g", { class: name })]));
+    this.playhead = [svg("line", { class: "halo", y1: 0 }), svg("line", { class: "playhead", y1: 0 })];   // its halo under it
+    this.canvas = svg("svg", { class: "canvas", "aria-hidden": "true" }, ...Object.values(this.layers), ...this.playhead);
     this.scroll = el("div", {
       class: "scroll", tabindex: "0", role: "group",
       "aria-label": `Sequence diagram of ${run.workflow || run.id}. Arrow keys step through its events; L shows them as a text log.`,
       on: { scroll: () => this.schedule() },
-    }, this.canvas);
+    }, this.rail, this.canvas);
     this.root = el("section", { class: "diagram", "data-run": run.id },
-      el("h2", {},
-        el("span", { text: run.workflow || "run" }), " ",
-        el("small", { text: `${run.id} · ${formatDuration(run.duration_ms)} · ${formatTokens(run.totals.tokens)}` }), " ",
-        el("span", { class: `badge ${run.open ? "open" : ""}`, text: run.open ? "open run" : run.outcome })),
-      el("div", { class: "frame" }, this.heads, this.scroll));
+      // the summary above tells the run; its id here only tells two compared diagrams apart (viewer.css)
+      el("h2", {}, el("span", { text: run.workflow || "run" }), " ", el("small", { text: run.id })),
+      derived ? el("p", { class: "rail-note", text: "Phases derived from the delegations: this run did not mark its steps." }) : null,
+      el("div", { class: "card frame" }, this.heads, this.scroll));
     parent.append(this.root);
   }
 
@@ -57,6 +66,15 @@ export class Diagram {
     this.draw();
   }
 
+  // The lanes zoomed so the phase fills the visible width, from its start.
+  zoomTo(step) {
+    const u0 = uOf(this.run, step.start);
+    this.zoom = Math.min(2, Math.max(1e-7, this.scroll.clientWidth / Math.max(1, uOf(this.run, step.end) - u0)));
+    this.layout();
+    this.scroll.scrollLeft = this.x(u0);
+    this.draw();
+  }
+
   setView(view) {
     this.view = view;
     this.layout();
@@ -67,34 +85,64 @@ export class Diagram {
   layout() {
     const { run } = this;
     const heights = laneHeights(run, this.view);
+    const heightOf = Object.fromEntries(run.lanes.map((lane, i) => [lane.id, heights[i]]));
     this.mid = {};
     this.top = {};
     let y = RULER;
     this.heads.replaceChildren(el("div", { class: "ruler" }));
     this.layers.lanes.replaceChildren();
+    this.layers.labels.replaceChildren();   // the bars' names, over the marks so the tool calls never hide them
     const width = this.x(run.time.width) + PAD;
-    run.lanes.forEach((lane, i) => {
-      this.top[lane.id] = y;
-      this.mid[lane.id] = y + heights[i] / 2;
-      const spent = run.totals.by_lane[lane.id];
-      const head = el("div", { class: `head ${lane.kind}${lane.orphan ? " orphan" : ""}`, "data-lane": lane.id },
-        el("strong", { text: lane.label }),
-        el("small", { text: this.view === "tokens" ? formatTokens(spent) || "no tokens" : lane.model || "" }));
-      head.style.height = `${heights[i]}px`;
-      this.heads.append(head);
-      const lived = lane.kind === "agent";
-      this.layers.lanes.append(
-        svg("line", { class: "lane-rule", x1: 0, x2: width, y1: y + heights[i], y2: y + heights[i] }),
-        svg("line", {
-          class: `lifeline ${lane.kind}`, "data-lane": lane.id, y1: this.mid[lane.id], y2: this.mid[lane.id],
-          x1: this.x(lived ? uOf(run, lane.start) : 0), x2: this.x(lived ? uOf(run, lane.end) : run.time.width),
-        }));
-      y += heights[i];
-    });
+    if (this.rail) {
+      const name = el("div", { class: "rail-head", text: "Phases" });
+      name.style.height = `${RAIL}px`;
+      this.heads.prepend(name);
+      this.rail.style.width = `${width}px`;
+      this.rail.style.height = `${RAIL}px`;
+      run.steps.forEach((step, i) => {
+        const x0 = this.x(uOf(run, step.start));
+        this.phases[i].style.left = `${x0}px`;
+        this.phases[i].style.width = `${Math.max(2, this.x(uOf(run, step.end)) - x0)}px`;
+      });
+    }
+    for (const group of groupLanes(run.lanes)) {
+      const name = el("h3", { class: "lane-group", text: group.label });
+      name.style.height = `${GROUP_H}px`;
+      this.heads.append(name);
+      this.layers.lanes.append(svg("rect", { class: "group-band", x: 0, y, width, height: GROUP_H }));
+      y += GROUP_H;
+      for (const lane of group.lanes) {
+        const h = heightOf[lane.id];
+        this.top[lane.id] = y;
+        this.mid[lane.id] = y + h / 2;
+        const spent = run.totals.by_lane[lane.id];
+        const lived = lane.kind === "agent";
+        const facts = lived ? factsLabel(lane.facts) : "";
+        // an agent's head is the keyboard's way to its delegation (the bar is on the hidden canvas): one lane, one delegation
+        const head = el(lived ? "button" : "div", {
+          class: `head ${lane.kind}${lane.orphan ? " orphan" : ""}`, "data-lane": lane.id,
+          type: lived ? "button" : null, title: lived ? "Show this delegation in the inspector" : null,
+          on: lived ? { click: () => this.pick(lane) } : null,
+        },
+          el("strong", { text: lane.label }),
+          el("small", { text: this.view === "tokens" ? formatTokens(spent) || "no tokens" : lane.model || "" }),
+          facts ? el("span", { class: "sr", text: facts }) : null);   // the canvas is hidden from assistive tech
+        head.style.height = `${h}px`;
+        this.heads.append(head);
+        this.layers.lanes.append(svg("line", { class: "lane-rule", x1: 0, x2: width, y1: y + h, y2: y + h }));
+        if (lived) this.bar(lane, y, h, facts);
+        else {
+          this.layers.lanes.append(svg("line", {
+            class: `lifeline ${lane.kind}`, "data-lane": lane.id, y1: this.mid[lane.id], y2: this.mid[lane.id], x1: this.x(0), x2: this.x(run.time.width),
+          }));
+        }
+        y += h;
+      }
+    }
     this.height = y;
     this.canvas.setAttribute("width", width);
     this.canvas.setAttribute("height", y);
-    this.playhead.setAttribute("y2", y);
+    for (const line of this.playhead) line.setAttribute("y2", y);
 
     // the ruler's labels, steps then gaps, as [start, end] in px: a gap label that would cross one is left out
     const taken = [];
@@ -130,11 +178,43 @@ export class Diagram {
       const top = Math.min(...lanes.map((id) => this.top[id]));
       const bottom = Math.max(...lanes.map((id) => 2 * this.mid[id] - this.top[id]));
       const x0 = this.x(uOf(run, round.start));
+      const box = { x: x0, y: top + 2, width: Math.max(2, this.x(uOf(run, round.end)) - x0), height: bottom - top - 4 };
+      const last = round.round >= round.cap;   // drawn in the attention colour
       return [
-        svg("rect", { class: `round${round.round >= round.cap ? " last" : ""}`, x: x0, y: top + 2, width: Math.max(2, this.x(uOf(run, round.end)) - x0), height: bottom - top - 4 }),
+        svg("rect", { class: "halo", ...box }),   // under the box, where it crosses a delegation's bar
+        svg("rect", { class: `round${last ? " last" : ""}`, ...box }),
         svg("text", { class: "round-label", x: x0 + 4, y: top - 3, text: `round ${round.round} / ${round.cap}` }),
       ];
     }));
+  }
+
+  // A delegation (spec criterion 15): one bar on its agent's lane, from its spawn to its return (the server ends it with
+  // the recording when it never returned), the agent's name inside, then its recorded facts while they fit (cut with
+  // an ellipsis, whole in its title). A click, or its lane's head, shows the delegation in the inspector.
+  bar(lane, top, h, facts) {
+    const { run } = this;
+    const x0 = this.x(uOf(run, lane.start));
+    const w = Math.max(2, this.x(uOf(run, lane.end)) - x0);
+    const text = facts ? `${lane.label} · ${facts}` : lane.label;
+    const fit = Math.floor((w - 8) / CHAR_W);
+    const label = text.length <= fit ? text : fit > 1 ? `${text.slice(0, fit - 1)}…` : "";
+    this.layers.lanes.append(svg("g", { class: `delegation${lane.id === this.selected ? " selected" : ""}`, "data-lane": lane.id, on: { click: () => this.pick(lane) } },
+      svg("title", { text }), svg("rect", { class: "agent-bar", x: x0, y: top + 3, width: w, height: h - 6 })));
+    if (label) this.layers.labels.append(svg("text", { class: "bar-label", "data-lane": lane.id, x: x0 + 4, y: this.mid[lane.id] + 4, text: label }));
+  }
+
+  // The delegation the inspector shows (a lane id), outlined; null: none.
+  select(laneId) {
+    this.selected = laneId;
+    for (const g of this.layers.lanes.querySelectorAll(".delegation")) g.classList.toggle("selected", g.dataset.lane === laneId);
+  }
+
+  // A delegation in the inspector: its spawn, else (an agent seen without it) the first event that names its lane.
+  pick(lane) {
+    const { run } = this;
+    const named = (e) => `agent:${e.d.agent?.id}` === lane.id;
+    const spawn = run.events.findIndex((e) => e.type === "agent.spawn" && named(e));
+    this.onSelect([spawn >= 0 ? spawn : run.events.findIndex((e) => e.from === lane.id || named(e))], lane.id);
   }
 
   schedule() {
@@ -164,15 +244,19 @@ export class Diagram {
     const x = PAD + mark.x;
     const y1 = this.mid[mark.from];
     const shapes = [];
+    // a refusal is never hidden by a merge: the whole mark takes the signal, with its cross
+    const refused = mark.type === "guard" && mark.events.some((i) => run.events[i].d.decision === "deny");
     if (mark.kind === "arrow") {
       const y2 = this.mid[mark.to];
       const dir = y2 > y1 ? 1 : -1;
+      const line = { x1: x, x2: x, y1, y2: y2 - dir * 6 };
       shapes.push(
-        svg("line", { class: "shaft", x1: x, x2: x, y1, y2: y2 - dir * 6, pathLength: 1 }),
+        svg("line", { class: "halo", ...line }),
+        svg("line", { class: "shaft", ...line, pathLength: 1 }),
         svg("polygon", { class: "tip", points: `${x},${y2} ${x - 4},${y2 - dir * 7} ${x + 4},${y2 - dir * 7}` }));
       if (mark.type === "checkpoint") shapes.push(svg("circle", { class: "disc", cx: x, cy: y2, r: 5 }));
       if (mark.type === "guard") {
-        shapes.push(mark.events.some((i) => run.events[i].d.decision === "deny")   // a refusal is never hidden by a merge
+        shapes.push(refused
           ? svg("path", { class: "cross", d: `M${x - 5},${y2 - 5} L${x + 5},${y2 + 5} M${x + 5},${y2 - 5} L${x - 5},${y2 + 5}` })
           : svg("circle", { class: "ring", cx: x, cy: y2, r: 5 }));
       }
@@ -189,10 +273,11 @@ export class Diagram {
     } else if (mark.type === "message") {
       shapes.push(svg("rect", { class: "said", x: x - 3, y: y1 - 3, width: 6, height: 6 }));
     } else {
-      shapes.push(svg("line", { class: "tick-line", x1: x, x2: x, y1: y1 - 7, y2: y1 + 7 }));
+      const tick = { x1: x, x2: x, y1: y1 - 7, y2: y1 + 7 };
+      shapes.push(svg("line", { class: "halo", ...tick }), svg("line", { class: "tick-line", ...tick }));
     }
     return svg("g", {
-      class: `mark ${mark.kind} t-${mark.type.replace(/\./g, "-")}`, "data-i": mark.events[0], "data-n": n,
+      class: `mark ${mark.kind} t-${mark.type.replace(/\./g, "-")}${refused ? " refused" : ""}`, "data-i": mark.events[0], "data-n": n,
       on: { click: () => this.onSelect(mark.events) },
     }, svg("title", { text: n > 1 ? `${n} events, first: ${event.label}` : event.label }), ...shapes);
   }
@@ -201,8 +286,10 @@ export class Diagram {
   paint() {
     const { run } = this;
     const x = this.x(this.u);
-    this.playhead.setAttribute("x1", x);
-    this.playhead.setAttribute("x2", x);
+    for (const line of this.playhead) {
+      line.setAttribute("x1", x);
+      line.setAttribute("x2", x);
+    }
     for (const mark of this.marks) {
       mark.node.classList.toggle("drawn", mark.events[0] <= this.current);
       mark.node.classList.toggle("current", mark.events.includes(this.current));

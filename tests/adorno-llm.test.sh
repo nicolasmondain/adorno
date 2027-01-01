@@ -56,6 +56,11 @@ OPENROUTER_API_KEY=sk FAKE_CURL_CODE=429 FAKE_CURL_BODY='{"error":{"message":"ra
   expect_exit 6 "endpoint error" -- "$R" "${OR[@]}" "$TMP/prompt.md"
 grep -q "rate limited" "$TMP/err" && ok "error message surfaced" || ko "error message surfaced"
 OPENROUTER_API_KEY=sk expect_exit 0 "prompt from stdin" -- sh -c "echo hi | \"$R\" ${OR[*]} -"
+# a forced run (run-model) calls no second provider: nothing sent, the refusal names the forced run
+rm -f "$TMP/curl/url" "$TMP/curl/request.json"
+ADORNO_FORCE_MODEL=deepseek OPENROUTER_API_KEY=sk expect_exit 4 "a forced run is refused" -- "$R" "${OR[@]}" "$TMP/prompt.md"
+grep -q "ADORNO_FORCE_MODEL=deepseek" "$TMP/err" && ok "the refusal names the forced run" || ko "the refusal names the forced run" "$(cat "$TMP/err")"
+[ -e "$TMP/curl/url" ] && ko "a forced run sends nothing" || ok "a forced run sends nothing"
 
 echo
 echo "$pass passed, $fail failed"

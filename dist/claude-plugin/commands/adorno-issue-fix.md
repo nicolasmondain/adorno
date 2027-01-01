@@ -8,7 +8,19 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 
 Input: $ARGUMENTS
 
-**Run** — as soon as checkpoint 1 is passed (before it, everything is read-only): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:issue:fix --mode auto --level <level of diagnosis.md § Gate> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+**Run** — as soon as checkpoint 1 is passed (before it, everything is read-only): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:issue:fix --mode auto --level <level of diagnosis.md § Gate> --repo owner/repo --dir <absolute diagnosis folder>`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+
+Given a folder with a validated `diagnosis.md` and `state.json`, check the diagnosis gate and apply
+`adorno-run-plan` step 0 before any new investigation. Reuse the branch and plan. After a fresh checkpoint 1,
+write this `run-plan.yaml`.
+
+```yaml
+workflow: workflow:issue:fix
+steps: [patch, ship, watch]
+```
+
+Mark these three steps as in `adorno-run-plan` step 7, starting with the patch in step 4 below. At a stop, record the reason and
+`/adorno-issue-fix <run folder>` in `status.md`, keeping the budget stop rules.
 
 `--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
@@ -21,7 +33,9 @@ Input: $ARGUMENTS
      § Provided plan, a pasted one stays in `request.md`;
    - an `.agent-run` folder with a validated `spec.md`: it stands in for the report, and still goes through step 2;
    - only a description: it stands in for the report, and the repo must be named in it (or be the current clone).
-2. `agent:fix:investigate` reproduces from this report and writes `diagnosis.md`. No repro possible → draft a reply
+2. Before investigation, run `${CLAUDE_PLUGIN_ROOT}/skills/adorno-recall/scripts/run-recall --repo owner/repo` with known areas and search
+   terms. Follow the skill's private handoff for `<run folder>/past-runs.json`.
+   `agent:fix:investigate` reproduces from this report and writes `diagnosis.md`. No repro possible → draft a reply
    (on the issue or the original thread, never posted) in English asking for what is missing, handed to the user;
    stop.
 3. **Checkpoint 1** — `workflow:spec:new` step 5 (`max_level` from `repo-conf owner/repo`), reading `diagnosis.md`
@@ -43,7 +57,7 @@ Input: $ARGUMENTS
    proof: <tests>` line in `qa/qa.md` (`agent:test:e2e` § No interface), the red test is its proof. A bug that
    recording does not show: `status.md` says why, and the PR will go out as draft (`workflow:pr:ship` step 5). Then the agent of the diagnosis's
    area (`pr-areas`
-   `by_area.<a>.fix` for a `bug`, `.perf` for a `perf`, null: `fallbacks.perf` with its `skills`), with the `skills` of that area: red test, fix, green suite; the session copies its `Self-review` into `status.md` and runs `run-mark self-review <agent> <N>` (`<N>` from its `Fixed (N):`).
+   `by_area.<a>.fix` for a `bug`, `.perf` for a `perf`, null: `fallbacks.perf` with its `skills`), with the `skills` of that area: red test, fix, green suite; the session copies its `Self-review` into `status.md` and runs `run-mark self-review <agent> <N> --run <id>` (`<N>` from its `Fixed (N):`).
 5. `workflow:pr:ship owner/repo <branch> <worktree> <.agent-run folder> [--review-panel <value>]`, without asking: `commit_skill`, the review
    loop (area reviewers and `agent:adorno` against the diagnosis and the report: every 🔴 or 🟠 back to the `fix` or `perf`
    of its file's area, two rounds), then `pr_skill`, ready for review once clean, with `Fixes #N` in the description if there is an issue

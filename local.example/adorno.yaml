@@ -16,6 +16,8 @@ owner:                                 # you: the person agent:adorno represents
   name: Jane Doe
   github: janedoe                      # your GitHub login
   language: fr                         # language of exchanges with the agents (GitHub stays in English)
+  # memory: ~/my-memory                # use its profile/ instead of the local/src/ profile (docs/setup.md › Memory)
+  # memory_branch: memory              # optional Git branch name, validated only
 
 defaults:                              # your settings for all repos (on top of those in repos.yaml)
   voice:                               # how your agent writes (details: adorno-voice skill)
@@ -26,6 +28,7 @@ defaults:                              # your settings for all repos (on top of 
   vision:                              # vision lines valid everywhere (added to local/vision.md)
     - "Prefer deleting code to adding it."
   models:                              # which model for which task (details: docs/setup.md › Models)
+    # memory_providers: [anthropic, openai, deepseek]   # providers whose model may read the repo's memory (replaces the public list)
     tiers:                             # each tier (fast, balanced, deep, frontier) → one model, per tool
       claude: {fast: haiku, balanced: sonnet, deep: opus, frontier: fable}
       gemini: {fast: gemini-2.5-flash, balanced: gemini-2.5-pro, deep: gemini-2.5-pro, frontier: gemini-2.5-pro}
@@ -82,6 +85,7 @@ repos:                                 # a specific repo, or a glob (`acme/docs-
   # acme/payments:
   #   review: {panel: []}              # no panel on this repo, whatever the defaults say
   acme/app:
+    rules_dir: .agents/rules           # relative to the repo root (default .claude/rules)
     context:
       - "Unit test coverage must stay >= 80%."
     impact:                            # workflow:pr:impact: where to measure the effect of merged PRs
@@ -130,7 +134,9 @@ prices:                                # $ per million tokens, merged over repos
 slack:                                 # workflow:slack:watch and workflow:slack:mentions (Slack connector, read-only)
   user_id: U0123ABCD                   # your Slack ID: recipient of reports, target of mentions
   notify: dm                           # dm (message to yourself) | draft (draft, not sent) | none
-  post_channels: [C0123WXYZ]           # channel ids the guard lets a message go to without asking (your permission mode still applies); watches: your DM only
+  post_channels: [C0123WXYZ]           # channel ids the guard lets a message go to without asking (your permission mode still applies); watches: your DM or the --dm user ids only
+  dm_allow: [U0456EFGH]                # Slack user ids a watch run may message with --dm (user ids only, never a channel)
+  workspace: https://example.slack.com # your workspace's URL: the base of the permalink adorno-slack prints (https://<host>, no path)
   watches:                             # named rules: workflow:slack:watch <name>
     prod-timeouts:
       channels: ["#platform-alerts"]

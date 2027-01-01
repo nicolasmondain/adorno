@@ -16,7 +16,7 @@ flowchart TD
   F4 --> RC
   F5 --> RC
   NS --> RC
-  RC --> AU{"Conflict with the repo's CLAUDE.md or .claude/rules?"}
+  RC --> AU{"Conflict with the repo's CLAUDE.md or a rule in rules_dir?"}
   AU -->|"yes"| RW["The repo wins, flag the conflict to the owner"]
   AU -->|"no"| OUT["Output: decision or text citing its source (rule, context line, principle, file:line)"]
   RW --> OUT

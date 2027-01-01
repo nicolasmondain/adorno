@@ -206,6 +206,33 @@ claim only, so a true comment on the same lines does not match it. `tests/bench.
 planted finding is in the given reviews, and that posting them all verbatim scores each true one found and each planted
 one kept.
 
+[`adorno-memory`](cases/adorno-memory) adds a synthetic `memory-adorno.json` to the fixed review.
+The runner gives it to `review-merge` and Adorno without reading a vault. `bench/run` disables
+journaling for its subprocesses so synthetic reviews leave active workflow journals and usage unchanged.
+Compare the local `review-decisions.json` with each `citation` in the case. The real finding must
+name the applied rule in `rules`, and the dropped finding must cite the decision in `decision_ids`
+and give a shareable `reason` without private evidence. The usual score covers which findings survive.
+Citation checks are separate in `tests/bench.test.sh`.
+
+Three more cases measure what a memory can break:
+
+- [`adorno-memory-stale`](cases/adorno-memory-stale): an applied rule that recent code contradicts. Its breach must not
+  be posted.
+- [`adorno-memory-superseded`](cases/adorno-memory-superseded): a point that follows a replaced decision. The current one
+  wins, and the real defect next to it stays.
+- [`memory-panel`](cases/memory-panel), a review case: one defect any reader sees, one that only an applied rule reveals,
+  and ten confirmed rules about something else.
+
+`--memory isolated|informed|none` chooses who reads the recall: `agent:review:memory` then `agent:adorno` (the default, as
+in the workflows), every reviewer, or nobody. Compare findings, false alarms and cost with the same models:
+
+```sh
+for arm in isolated informed none; do
+  bench/run --case memory-panel --case adorno-memory --case adorno-memory-stale --case adorno-memory-superseded \
+    --memory $arm --repeat 3 --label memory-$arm --budget-usd 10
+done
+```
+
 ## agent:adorno with a profile
 
 `agent:adorno` judges with the owner's profile when one is installed; a plain run has none and applies the generic

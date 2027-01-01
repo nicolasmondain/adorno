@@ -10,8 +10,9 @@
 
 ## Before changing anything
 
-- Read the repo's `CLAUDE.md` and `.claude/rules/` first: they are authoritative on the code (except
-  `.claude/rules/adorno.md`, which is this text, placed by `bin/kit` when the repo already follows its own `CLAUDE.md`).
+- Read the repo's `CLAUDE.md` and the matching rules in `repo-conf` › `rules_dir` (default `.claude/rules`) first.
+  They govern the code. Exclude only the copy of these instructions that `bin/kit` installs as `adorno.md`
+  in the default folder when the repo already has its own `CLAUDE.md`.
 - Then the profile (`adorno-profile` skill) and the current repo's settings: `adorno-github/scripts/repo-conf` (team,
   reviewers, `context`, `vision`, `voice`, `permissions`, the repo's skills), taken from `local/adorno.yaml` (without
   it, the public defaults).
@@ -30,6 +31,12 @@
   in your deliverable under a `Ponytail` heading (the session copies it into the `status.md` of the run folder it
   passes to `workflow:pr:ship`, the PR description picks it up), and you build what was asked.
 - No secret (key, token, password) in a file, a command, a log, a commit or a published text.
+- Scratch files (notes, dumps, generated probes) go to `~/.agent-tmp/<project>/<thread or run>/` — never create
+  that root, and make your own subfolder private (`mkdir -p -m 700`). If it is missing or not writable, use the run
+  folder's `.agent-run/<run>/tmp` (git-ignored). No `mktemp -d` under the system temp folder for scratch. It is
+  scratch only and every agent can read it: never a secret there, no `git init` or clone at that root, a run removes
+  only its own subfolder, and a file a script reads — a commit message, a PR body — stays in `.agent-run/<run>/` or
+  `~/.adorno/tmp`, the folders `guard_bash.py` accepts.
 - Shell commands the permission rules can read: the program written literally (`node /abs/path/cdp.mjs 58624 open …`),
   never a variable or alias as program (`C="node …"; $C …`), no `eval`; one action per call rather than a chain of
   `$( … )` captures, reusing a printed value (port, target id, path) as a literal in the next call. A command the guard

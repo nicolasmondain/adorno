@@ -10,6 +10,9 @@ Input: $ARGUMENTS
 
 **Run** — as in `workflow:feature:build`, with `--workflow workflow:feature:refactor`.
 
+On a validated folder with `state.json`, apply `adorno-run-plan` step 0 before repeating the baseline or planning.
+Keep the original baseline and plans for the remaining steps. A required new baseline still starts a fresh plan.
+
 `--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
 1. **Scope** — as `workflow:feature:build` step 1 (checkpoint 1): `workflow:spec:new $ARGUMENTS`, where
@@ -76,4 +79,4 @@ Input: $ARGUMENTS
 6. **Follow** — `workflow:pr:watch` until the PR is ready (checkpoint 2: the merge, by the user).
 
 At every stop (red base, cap, missing permission, escalation to the spec): `status.md` says where and why, and the
-command to resume.
+command to resume, `/adorno-feature-refactor <run folder>` for this plan, keeping the budget stop rules.

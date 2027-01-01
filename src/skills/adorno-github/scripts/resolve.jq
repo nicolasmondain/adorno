@@ -114,5 +114,9 @@ def expand($presets):
 | (if .areas then .areas |= (strip_markers | inherit_roles) else . end)
 | (if .fallbacks then .fallbacks |= strip_markers else . end)
 | .repo = $r
+| (.memory_dir // ($r | split("/") | last)) as $name
+| .memory = (if ($reg.defaults.owner.memory | type) == "string" and ($reg.defaults.owner.memory | startswith("/"))
+              and ($name | type) == "string" and ($name | test("[/\\\\[:cntrl:]]|^\\s*$|^\\.{1,2}$") | not)
+             then $reg.defaults.owner.memory + "/repos/" + $name else null end)
 | .scopes = ["defaults"] + [$layers[].scope]
 | if $implicit then .implicit = true else . end

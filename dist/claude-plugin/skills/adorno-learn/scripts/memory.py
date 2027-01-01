@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""memory — the owner's memory as data: the profile's rules with stable ids, and how the runs use them (Python 3
+"""memory — the owner's memory as data: profile and repository rules, and how the runs use them (Python 3
 standard library).
 
 Usage: memory.py rules [--dir DIR]
        memory.py usage [--runs DIR] [--dir DIR] [--memory DIR]
   rules: every rule of the installed profile (`adorno-profile/references/*.md`, next to this skill; DIR overrides it),
-  as a JSON array [{id, file, line, lead, fallback}], in file then document order.
+  as a JSON array [{id, file, line, lead, fallback, accepted}], in file then document order. `accepted` is the date of
+  the last point the owner accepted into that rule (~/.adorno/learn/candidates.json), null when none is recorded.
   usage: what the run journals (`--runs`, default ~/.adorno/runs) say of that memory: per rule, how many runs and
-  agents loaded its file and which cited it in a finding; per memory file (profile, voice, Claude Code auto-memory under
-  `--memory`, default ~/.claude/projects), the runs and agents that read it; the ids cited that the profile does not
-  have (`unknown`) and the rules nobody cited (`never_cited`), with the window they are counted over.
+  agents loaded its file or cited it, and which cited it in a finding; per memory file (profile, voice, Claude Code
+  auto-memory under `--memory`, default ~/.claude/projects), the runs and agents that read it; the ids cited that the
+  profile does not have (`unknown`) and the rules nobody cited (`never_cited`), with the window they are counted over.
 
 A rule is a top-level list item (`- ` or `N. ` at column 0); nested bullets, continuation lines and blockquotes are
 not rules. Its id is `<file stem>#<slug>`, the slug of its bold lead (NFKD fold, lowercase, each run outside [a-z0-9]
@@ -18,10 +19,11 @@ id twice in one file: `-2`, `-3` in document order (a suffix already taken is sk
 
 Loaded: a `Read` whose path ends with `adorno-profile/references/<file>.md` (that file and each of its rules),
 `adorno-voice/references/voice.md`, or lies in `.claude/projects/<project>/memory/` (whatever `--memory` lists: it
-sets the files listed, not the reads counted). Cited: a `produced` or `decided` finding whose `rules` names the id (a
+sets the files listed, not the reads counted). Repository rules count when the session sends their IDs to an agent
+in a memory message. Cited: a `produced` or `decided` finding whose `rules` names the id (a
 `merged` one names its reviewers joined, no agent). Each counts once per run and agent, whatever the number of reads or
-stages. No journal: `never_cited` is empty, nothing was counted. A line that does not parse is skipped and counted
-(`bad_lines`).
+stages; the agent is its logical id (a panel run's `<agent>@<model>` reviewer included). No journal: `never_cited` is
+empty, nothing was counted. A line that does not parse is skipped and counted (`bad_lines`).
 
 Reads, never writes; a link under the memory folder is not followed. Exit 0, 2 (wrong usage), 3 (rules: no profile
 folder, `[]` on stdout). The only implementation of the rule ids and of the usage: `learn-rules`, `learn-usage` and
@@ -37,6 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))  # not realpath: the profile i
 PROFILE = os.path.join(os.path.dirname(os.path.dirname(HERE)), "adorno-profile", "references")
 RUNS = os.path.join(os.path.expanduser("~"), ".adorno", "runs")
 MEMORY = os.path.join(os.path.expanduser("~"), ".claude", "projects")
+CANDIDATES = os.path.join(os.path.expanduser("~"), ".adorno", "learn", "candidates.json")
 ITEM = re.compile(r"^(?:-|[0-9]+\.)[ \t]+(.*)$")
 LEAD = re.compile(r"^\*\*(.+?)\*\*")
 SLUG_MAX = 60
@@ -47,6 +50,9 @@ READS = (("profile", re.compile(r"adorno-profile/references/([^/]+\.md)$")),
          ("voice", re.compile(r"adorno-voice/references/(voice\.md)$")),
          ("auto-memory", re.compile(r"\.claude/projects/([^/]+)/memory/([^/]+)$")))
 SPAWNED = re.compile(r"^adorno-agent-([a-z]+)-(.+)$")
+AGENT = re.compile(r"agent:(?:adorno|[a-z]+:[a-z0-9-]+)")
+PROFILE_ID = re.compile(r"[a-z0-9-]+#[a-z0-9-]+")
+REPO_ID = re.compile(r"(?![.]{1,2}/)[A-Za-z0-9_.-]+/rules#(?![.]{1,2}$)[A-Za-z0-9_.-]+")
 KINDS = ("profile", "voice", "auto-memory")
 
 
@@ -89,6 +95,13 @@ def rules(directory):
         if name.endswith(".md") and os.path.isfile(path):
             out.extend(file_rules(path))
     return out
+
+
+def accepted_dates(candidates):
+    """{rule id: YYYY-MM-DD}, the last acceptance recorded for each rule."""
+    points = [c for c in candidates.values() if c.get("status") == "accepted"
+              and isinstance(c.get("landed"), str) and isinstance(c.get("decided"), str)]
+    return {c["landed"]: c["decided"][:10] for c in sorted(points, key=lambda c: c["decided"])}
 
 
 # ── usage ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -158,11 +171,18 @@ def scan_run(folder):
                     found = memory_read(e["input"])
                     if found and isinstance(e.get("actor"), str):
                         reads.setdefault(found, set()).add(e["actor"])
-                elif (e["type"] == "finding" and e.get("stage") != "merged"  # merged: the reviewers joined, no agent
-                      and isinstance(e.get("rules"), list) and isinstance(e.get("reviewer"), str)):
+                elif (e["type"] == "message" and e.get("kind") == "memory" and e.get("from") == "session"
+                      and isinstance(e.get("rules"), list) and isinstance(e.get("to"), str) and AGENT.fullmatch(e["to"])):
                     for rule in e["rules"]:
-                        if isinstance(rule, str):
-                            cited.setdefault(rule, set()).add(e["reviewer"])
+                        if isinstance(rule, str) and REPO_ID.fullmatch(rule):
+                            reads.setdefault(("repository", rule), set()).add(e["to"])
+                elif (e["type"] == "finding" and e.get("stage") in ("produced", "decided")
+                      and isinstance(e.get("rules"), list) and isinstance(e.get("reviewer"), str)):
+                    citer = e["reviewer"].partition("@")[0]  # a panel run's `<agent>@<model>`: its logical id
+                    for rule in e["rules"]:
+                        if isinstance(rule, str) and (PROFILE_ID.fullmatch(rule) or
+                                                      REPO_ID.fullmatch(rule) and AGENT.fullmatch(citer)):
+                            cited.setdefault(rule, set()).add(citer)
     loaded = {}
     for (kind, name), actors in reads.items():  # actors named once the whole journal is read: a spawn may come late
         agents = {agent_name(types[a]) if a in types else a for a in actors}
@@ -211,7 +231,11 @@ def usage(scans, profile_rules, files):
                 loaded.setdefault((kind, name), set()).update((s["run"], a) for a in agents)
         for rule, agents in s["cited"].items():
             cited.setdefault(rule, set()).update((s["run"], a) for a in agents)
-    known = [r["id"] for r in profile_rules or []]
+    # Keep the profile in document order. A repository rule may have only a handoff or only a citation.
+    repository = {rule for kind, rule in loaded if kind == "repository"} | {r for r in cited if REPO_ID.fullmatch(r)}
+    sources = [(r["id"], ("profile", r["file"])) for r in profile_rules or []]
+    sources.extend((rule, ("repository", rule)) for rule in sorted(repository))
+    known = [rule for rule, _ in sources]
     firsts = [s["first"] for s in scans if s["first"]]
     lasts = [s["last"] for s in scans if s["last"]]
     return {
@@ -219,9 +243,10 @@ def usage(scans, profile_rules, files):
         "window": {"runs": len(scans), "runs_with_rules": sum(1 for s in scans if s["has_rules"]),
                    "first": min(firsts, default=None), "last": max(lasts, default=None)},
         "bad_lines": sum(s["bad_lines"] for s in scans),
-        # a rule's loads are its file's: who loaded it is on files[] only, not copied into each rule
-        "rules": [{"id": r["id"], "loaded": {"count": len(loaded.get(("profile", r["file"]), ()))},
-                   "cited": counted(cited.get(r["id"], ()))} for r in profile_rules or []],
+        # a rule's loads are its file's united with its citers (who cites it had it in context, from the always-on
+        # summary if not its file), so it is never more cited than loaded; who loaded the file is on files[] only
+        "rules": [{"id": rule, "loaded": {"count": len(loaded.get(source, set()) | cited.get(rule, set()))},
+                   "cited": counted(cited.get(rule, ()))} for rule, source in sources],
         "files": [{"kind": f["kind"], "name": f["name"], "loaded": counted(loaded.get((f["kind"], f["name"]), ()))}
                   for f in sorted(files, key=lambda f: (KINDS.index(f["kind"]), f["name"]))],
         "unknown": sorted(set(cited) - set(known)),
@@ -229,12 +254,13 @@ def usage(scans, profile_rules, files):
     }
 
 
-def ready(candidates):
-    """The candidates worth proposing now, as `learn-list --ready` lists them (its jq is the other copy, kept equal by
-    tests/kit-serve.test.sh): pending, said explicitly or seen at least twice; explicit first, then most seen, equal
-    ones in the file's order."""
-    found = [c for c in candidates.values()
-             if c.get("status") == "pending" and (c.get("strength") == "explicit" or c.get("seen", 0) >= 2)]
+def waiting(candidates):
+    """The points waiting for a decision, as `learn-list` lists them (pending or later), each with `ready`: true
+    exactly for the ones `learn-list --ready` lists, worth proposing now (pending, said explicitly or seen at least
+    twice). Explicit first, then most seen, equal ones in the file's order. Its jq is the other copy, kept equal by
+    tests/kit-serve.test.sh."""
+    found = [dict(c, ready=c.get("status") == "pending" and (c.get("strength") == "explicit" or c.get("seen", 0) >= 2))
+             for c in candidates.values() if c.get("status") in ("pending", "later")]
     return sorted(found, key=lambda c: (c.get("strength") != "explicit", -c.get("seen", 0)))
 
 
@@ -279,7 +305,12 @@ def main(argv):
         print(f"learn-rules: no profile at {profile}: set it up with the adorno-setup skill "
               "(mode profile)", file=sys.stderr)
         return 3
-    emit(found)
+    try:
+        with open(CANDIDATES, encoding="utf-8") as f:
+            dates = accepted_dates(json.load(f))
+    except (OSError, ValueError, AttributeError):  # the rules stand without the store that dates them
+        dates = {}
+    emit([{**rule, "accepted": dates.get(rule["id"])} for rule in found])
     return 0
 
 

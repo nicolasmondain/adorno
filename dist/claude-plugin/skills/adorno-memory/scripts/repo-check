@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Usage: repo-check owner/repo --diff BASE
+set -euo pipefail
+exec python3 -BS "$(dirname "$0")/memory_lib.py" repo-check "$@"

@@ -149,6 +149,16 @@ def settings():
     return conf
 
 
+def session_id():
+    """The session of this command: Claude Code's, else the n8n Werk worktree it runs in, else "" (same rule as
+    adorno-github/scripts/_session.sh)."""
+    own = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if own:
+        return own
+    parts = os.getcwd().partition("/n8n Werk/worktrees/")[2].split("/")
+    return f"werk:{parts[0]}/{parts[1]}" if len(parts) > 1 else ""
+
+
 def open_runs(session, run=None):
     """[(run id, journal folder)] of the runs open for this session (run-begin wrote them; expired ones are over), or
     of the one run asked for. A run without a journal folder was opened by an older run-begin: not recorded."""
@@ -258,19 +268,39 @@ def append(folder, event):
         os.close(fd)
 
 
-def event_for(kind, fields, run_id, session, actor, schema):
+def memory_operation(command):
+    """CLI handoffs can expose private notes, IDs and paths both in arguments and in diagnostics."""
+    for match in re.finditer(r"(?<![\w.-])(repo-recall|repo-check|repo-note|run-recall|run-mark|review-merge|review-analysis)(?![\w.-])", command):
+        op = match[1]
+        if (op in ("repo-recall", "repo-check", "repo-note", "run-recall")
+                or op == "run-mark" and re.search(r"\bmemory\b", command)
+                or op.startswith("review-") and "--memory" in command):
+            return op
+
+
+def event_for(kind, fields, run_id, session, actor, schema, shared=None):
     """The event as it is written: common fields filled (`t`: now minus `dur`, unless given), a `text` turned into
     excerpt + hash + chars, every string redacted. Raises unless schema.json accepts it."""
     if not isinstance(fields, dict):
         raise ValueError("the event's fields must be a JSON object")
     fields = dict(fields)
+    if kind == "guard" or (kind in ("permission", "tool.call") and fields.get("tool") == "Bash"):
+        key = "command" if kind == "guard" else "input"
+        operation = memory_operation(str(fields.get(key, "")))
+        if operation:
+            fields = {k: v for k, v in fields.items() if k in ("tool", "decision", "dur", "error")}
+            fields[key] = operation
+            if kind == "guard":
+                fields["reason"] = "private memory operation"
     if "text" in fields:
         fields.update(text_fields(fields.pop("text")))
     dur = fields.get("dur")
     event = {"v": 1, "t": started(dur if isinstance(dur, int) and not isinstance(dur, bool) and dur > 0 else 0),
              "run": run_id, "session": session, "actor": actor,
              "parent": "session" if actor.startswith("agent:") else None, "type": kind}
-    event.update({k: v for k, v in redact(fields).items() if k not in ("v", "run", "session", "type")})
+    event.update({k: v for k, v in redact(fields).items() if k not in ("v", "run", "session", "type", "shared")})
+    if shared is not None:
+        event["shared"] = shared
     wrong = problems(event, schema)
     if wrong:
         raise ValueError(f"invalid {kind} event, not recorded: {'; '.join(wrong[:5])}")
@@ -308,9 +338,13 @@ def guard_asked(folder, event):
 def record(kind, fields, session, run=None, actor="session"):
     """Writes the event to each open run's journal. Returns how many journals got it."""
     schema, written = None, 0
-    for run_id, folder in open_runs(session, run):
+    targets = open_runs(session, run)
+    shared = True if len(targets) > 1 else None
+    if run is not None and kind in ("finding", "loop"):
+        shared = False  # explicitly addressed even when the session overlaps
+    for run_id, folder in targets:
         schema = schema or load_schema()
-        event = event_for(kind, fields, run_id, session, actor, schema)
+        event = event_for(kind, fields, run_id, session, actor, schema, shared)
         if guard_asked(folder, event):
             continue
         try:
@@ -322,7 +356,7 @@ def record(kind, fields, session, run=None, actor="session"):
 
 
 def cmd_event(argv):
-    options = {"--run": None, "--session": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "--actor": "session"}
+    options = {"--run": None, "--session": session_id(), "--actor": "session"}
     positional = []
     while argv:
         arg = argv.pop(0)

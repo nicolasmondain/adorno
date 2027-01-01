@@ -38,9 +38,11 @@ class Item:
 
 class Config:
     def __init__(self) -> None:
+        self.profile: dict[str, bytes] = {}  # personal files loaded once by install, never by build
         self.manifest = load_yaml(ROOT / "kit.yaml")
         adapters = load_yaml(ROOT / "adapters" / "targets.yaml")
         self.targets: dict = adapters.get("targets", {})
+        self.hosts: dict = adapters.get("hosts", {})
         self.caps: list = adapters.get("capabilities", [])
         self.tiers: list = adapters.get("model_tiers", [])
         # native tool/model name -> neutral, used to normalise imported agents
@@ -60,8 +62,12 @@ class Config:
 
     @property
     def native_tiers(self) -> dict:
-        """tier -> native model, per tool that maps them: written into the registry, where the scripts read it."""
-        return {name: t["models"] for name, t in self.targets.items() if t.get("models")}
+        """tier -> native model, per tool or host that maps them: written into the registry, where the scripts read it."""
+        return {name: t["models"] for name, t in (self.targets | self.hosts).items() if t.get("models")}
+
+    @property
+    def host_efforts(self) -> dict:
+        return {name: h["effort"] for name, h in self.hosts.items() if h.get("effort")}
 
     @property
     def default_targets(self) -> list[str]:
@@ -73,7 +79,9 @@ FAMILY_FILE = "_family.md"
 SCHEMA_FILE = "SCHEMA.md"
 # the self-review rule, merged after the specialty into every agent that commits (src/agents/_builder.md)
 BUILDER_FILE = "_builder.md"
-NOT_ITEMS = (FAMILY_FILE, SCHEMA_FILE, BUILDER_FILE)
+# the rule for n8n Werk, put at the top of every workflow shipped as a skill (src/workflows/_werk.md)
+WERK_FILE = "_werk.md"
+NOT_ITEMS = (FAMILY_FILE, SCHEMA_FILE, BUILDER_FILE, WERK_FILE)
 
 
 def load_item(kind: str, path: Path, origin: str) -> Item:
@@ -122,7 +130,12 @@ def scan(base: Path, origin: str) -> list[Item]:
     return found
 
 
-def collect() -> dict[str, dict[str, Item]]:
+def declared(items: dict, key: str) -> dict:
+    return {it.id: it.meta[key] for kind in ("agent", "workflow")
+            for it in items[kind].values() if it.meta.get(key)}
+
+
+def collect(cfg: Config | None = None) -> dict[str, dict[str, Item]]:
     items: dict[str, dict[str, Item]] = {k: {} for k in KINDS}
     vendor_index: dict[tuple[str, str, str], Item] = {}
     vendors = sorted(d for d in VENDOR.iterdir() if d.is_dir()) if VENDOR.exists() else []
@@ -141,12 +154,17 @@ def collect() -> dict[str, dict[str, Item]]:
         if prev and prev.origin != "local":
             warn(f"local {it.kind} '{it.name}' overrides the one imported from '{prev.origin}'")
         items[it.kind][it.name] = it
+    if cfg:
+        # A repo's fallback registry must never carry a private declaration.
+        cfg.public_models, cfg.public_efforts = declared(items, "model"), declared(items, "effort")
     if local_on():
         overlay_private(items)
         vision = vision_text()
         if vision:
             for it in items["agent"].values():
                 it.body = it.body.rstrip() + "\n\n" + vision_section(vision, agent=True)
+    if cfg:
+        cfg.declared_models, cfg.declared_efforts = declared(items, "model"), declared(items, "effort")
     return items
 
 
@@ -191,10 +209,10 @@ def vision_section(text: str, agent: bool = False) -> str:
     head = ("## The owner's vision (applies over this agent's defaults)" if agent
             else "## The owner's vision")
     note = ("It overrides your own instructions, the profile and the imported skills; only the repo's rules "
-            "(CLAUDE.md, .claude/rules/) win on its code. A conflict with them: apply the repo's way and flag it."
+            "(CLAUDE.md and files in repo-conf's rules_dir) win on its code. Apply the repo's rules and flag conflicts."
             if agent else
             "It applies over every agent, skill and workflow; only the repo's rules (`CLAUDE.md`, "
-            "`.claude/rules/`) win on its code. A conflict with them: apply the repo's way and flag it. The current "
+            "`rules_dir` from `repo-conf`) win on its code. Apply the repo's rules and flag conflicts. The current "
             "repo's `vision` lines (`repo-conf`) are added to it.")
     return f"{head}\n\n> {note}\n\n{text}\n"
 

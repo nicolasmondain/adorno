@@ -3,7 +3,7 @@ description: Handles a red CI on a PR — diagnosis from the logs, a single reru
 args: "<owner/repo#N> [--review-panel <t1,t2,…|off>]"
 roles: [fix, perf]
 uses:
-  skills: [adorno-github]
+  skills: [adorno-github, adorno-watch]
   agents: [agent:ci:debug, agent:fix:patch, agent:test:unit, agent:refactor:simplify, agent:chore:deps, agent:ci:fix, agent:docs:write, agent:fix:security, agent:test:e2e, agent:perf:front, agent:perf:mongodb, agent:perf:nodejs]
   workflows: [workflow:pr:ship]
 model: balanced
@@ -27,3 +27,5 @@ Input: {{args}}
      description updated if the fix moved the scope.
 3. `ci-wait {{args}}`. Still red after two fix attempts: stop.
 4. Report: check, class, what was done (commit or rerun), final CI state.
+   When dispatched directly by `workflow:day:triage`, only after green CI and a completed report, record
+   the original queued `/ci@` ID with `adorno-watch/scripts/watch-seen mark review-received <id>`.

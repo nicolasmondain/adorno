@@ -74,6 +74,10 @@ case "$all" in
     [ "${FAKE_REPLY_FAIL:-0}" = 0 ] || { echo '{"errors":[{"message":"Thread is outdated"}]}'; exit 1; }
     echo '{"data":{"addPullRequestReviewThreadReply":{"comment":{"url":"https://github.com/x/y/pull/1#r1"}}}}' | respond ;;
   api\ graphql*review-requested*) respond <"$FIX/review-requested.json" ;;
+  api\ --paginate\ /orgs/*/teams/*/members*)
+    [ "${FAKE_TEAM_FAIL:-0}" = 0 ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    # shellcheck disable=SC2086  # one login per word
+    printf '%s\n' ${FAKE_TEAM_MEMBERS-bob carol} ;;
   api\ graphql*PrRerequest*) respond <"${FAKE_RERQ:-$FIX/rerequest.json}" ;;
   api\ graphql*search\(*) respond <"$FIX/status.json" ;;
   api\ graphql*) respond <"$FIX/feedback.json" ;;
@@ -113,7 +117,8 @@ case "$all" in
     dest="${args[3]}"
     git clone --quiet --bare "${FAKE_ORIGIN:?}" "$dest" 2>/dev/null ;;
   search\ prs*) respond <"$FIX/search-prs.json" ;;
-  api\ repos/*/pulls/*/comments*) respond <"$FIX/pr-comments.json" ;;
+  api\ repos/*/pulls/*/comments*) respond <"${FAKE_INLINE:-$FIX/pr-comments.json}" ;;
+  api\ repos/*/issues/*/comments*) respond <"${FAKE_CONVERSATION:?}" ;;
   pr\ create*) echo "https://github.com/acme/docs/pull/99" ;;
   pr\ edit*|pr\ ready*) echo "https://github.com/acme/docs/pull/42" ;;
   *) echo "fake-gh: no route for: $all" >&2; exit 99 ;;

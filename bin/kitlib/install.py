@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -18,9 +19,11 @@ from kitlib.paths import BEGIN, BLOCK_RE, CLAUDE_RULES, DIST, END, LOCAL, LOCAL_
 from kitlib.util import as_list, die, rel, sha, warn
 from kitlib.registry import github_repo, local_conf, local_on, registry, resolve_repo, workspace_dirs
 from kitlib.model import Config, Item
+from kitlib.validate import PROFILE_FILES
 from kitlib.render import build_target, global_path, managed_files, render_instructions
 from kitlib.build import build_all, CLAUDE_GUARD_MATCHER, CLAUDE_GUARD_TIMEOUT, GUARD_NAME, guard_command
 from kitlib.commands import cmd_check, cmd_doctor, load_valid
+from kitlib.imports import skills_status
 
 
 def load_state(dest: Path) -> dict:
@@ -160,6 +163,9 @@ def write_registry(cfg: Config) -> Path | None:
         path.chmod(0o600)
     data = registry()
     data["tiers"] = cfg.native_tiers
+    data["declared_models"] = cfg.declared_models
+    data["efforts"] = cfg.host_efforts
+    data["declared_efforts"] = cfg.declared_efforts
     # where it comes from: the scripts warn when this file is newer than the registry (an install was forgotten)
     data["_layer"] = {"file": str(LOCAL / "adorno.yaml"), "kit": str(ROOT)}
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str) + "\n")
@@ -281,11 +287,36 @@ def cmd_init(args) -> None:
     print("with a personal layer, a repo it does not declare is refused (code 3) until adorno-setup repo mode declares it")
 
 
+def read_profile(root: str) -> dict[str, bytes]:
+    """Keep the directory open and refuse links even if a file changes after validation."""
+    profile = Path(root) / "profile"
+    files = {}
+    try:
+        fd = os.open(profile, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for name in PROFILE_FILES:
+                try:
+                    file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+                except FileNotFoundError:
+                    continue
+                with os.fdopen(file, "rb") as f:
+                    if not stat.S_ISREG(os.fstat(file).st_mode):
+                        die(f"owner.memory: expected a regular file at {profile / name}")
+                    files[name] = f.read()
+        finally:
+            os.close(fd)
+    except OSError as e:
+        die(f"owner.memory: cannot read {profile}: {e}")
+    return files
+
+
 def cmd_install(args) -> None:
     ctx.USE_LOCAL = not args.public_only
     if args.link and local_on():
         die("--link points to the public dist/, which has no local/: install by copy (or add --public-only)")
     cfg, items = load_valid()
+    if root := local_conf().get("owner", {}).get("memory"):
+        cfg.profile = read_profile(root)
     for dest in install_dests(args):
         install_into(args, cfg, items, dest)
 
@@ -593,7 +624,8 @@ def guards(dest: Path, global_: bool, targets: list[str], plan: dict) -> dict[st
     out: dict[str, dict] = {}
     if "claude" in targets and (g := guard_path(plan, "claude")):
         settings_rel = str(settings_path(dest, global_).relative_to(dest))
-        # the Slack and Notion connectors too: a watch run writes to your own DM only (guard_bash.py › check_mcp)
+        # the Slack and Notion connectors too: a watch run writes to your own DM or the user ids given with --dm only
+        # (guard_bash.py › check_mcp)
         out[settings_rel] = {"event": "PreToolUse", "matcher": CLAUDE_GUARD_MATCHER, "timeout": CLAUDE_GUARD_TIMEOUT,
                              "command": guard_command(dest / g, "ask" if global_ else "deny", "claude")}
     if global_:
@@ -772,4 +804,4 @@ def cmd_serve(args) -> None:
     claude = Path.home() / ".claude"   # the global install's folders (adapters/targets.yaml › claude)
     sys.exit(kit_serve.serve(args.port, args.runs or str(kit_home() / "runs"), str(ROOT / "viewer"),
                              profile=args.profile or str(claude / "skills" / "adorno-profile" / "references"),
-                             memory=args.memory or str(claude / "projects")))
+                             memory=args.memory or str(claude / "projects"), skills=skills_status))

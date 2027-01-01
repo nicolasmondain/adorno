@@ -24,12 +24,14 @@ expect_exit() {
 expect_jq() { if jq -e "$2" >/dev/null 2>&1 <<<"$out"; then ok "$1"; else ko "$1" "$2 on: $(head -c 400 <<<"$out")"; fi; }
 # get PATH [curl options…] — the request as written (no path clean-up); status in $code, body in $out, headers in $TMP/head
 get() {
-  local path="$1"; shift
+  local path="$1"; shift; : >"$TMP/body"   # a dropped connection leaves no previous answer to read
   code="$(curl -s --path-as-is -o "$TMP/body" -D "$TMP/head" -w '%{http_code}' "$@" "$URL$path")"
   out="$(cat "$TMP/body")"
 }
 status() { get "$2" "${@:3}"; if [ "$code" = "$1" ]; then ok "$1 · $2"; else ko "$1 · $2" "got $code: $(head -c 200 <<<"$out")"; fi; }
 header() { grep -i "^$1:" "$TMP/head" | tr -d '\r' | sed 's/^[^:]*: *//'; }
+# the content policy every answer carries, word for word (bin/kit_serve.py › CSP): loosened, it fails here
+CSP="default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 # wait_url FILE — the URL a server printed when it started listening
 wait_url() {
   local tries=0
@@ -132,6 +134,46 @@ print(json.dumps([kit_serve.pr_of(e) for e in (
     [gh(action="review", url="https://github.com/ac\"me/app/pull/6"), gh(action="review", url="https://github.com/acme/a?p=1/pull/6"), gh(action="ready_pr", target="acme/<b>#8")])]))' "$ROOT/bin")"
 [ "$got" = '[{"repo": "acme/app", "number": 12, "url": "https://github.com/acme/app/pull/12"}, {"repo": "acme/lib", "number": 40, "url": "https://github.com/acme/lib/pull/40"}, null, null]' ] \
   && ok "a PR from its URL or its target, the last one named; a branch push, a CI rerun, another event or an owner/repo GitHub could not name names none" || ko "the PR of a run" "$got"
+got="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+gh = lambda **f: dict(type="github", **f)
+print(json.dumps([kit_serve.branch_of(e) for e in (
+    [gh(action="push", target="acme/app@feat/x"), gh(action="open_pr", target="acme/app@fix/y-2", url="https://github.com/acme/app/pull/12"), gh(action="ready_pr", target="acme/app#12")],
+    [gh(action="review", target="acme/app#3"), gh(action="ci_rerun", target="acme/app run 77"), {"type": "tool.call", "target": "acme/app@feat/z"}],
+    [gh(action="push", target="acme/app@feat/a b"), gh(action="push", target="acme/<b>@feat/c"), gh(action="push", target="acme/app@")])]))' "$ROOT/bin")"
+[ "$got" = '["fix/y-2", null, null]' ] \
+  && ok "a branch from an owner/repo@branch target, the last one named; a PR, a CI rerun, another event or a target git could not name names none" || ko "the branch of a run" "$got"
+
+echo "a run's branch and cost"
+status 200 /api/runs
+expect_jq "the branch its GitHub events name; none without an owner/repo@branch target" \
+  '[.runs[].branch] == [null, null, "feat/teams-pagination"]'
+expect_jq "no usage.json: no cost, never 0" '[.runs[].usd] == [null, null, null]'
+status 200 "/api/runs/$F1"
+expect_jq "... one run has them too" '.branch == "feat/teams-pagination" and .usd == null'
+status 200 "/api/runs/$F2"
+expect_jq "... and a run without a branch" '.branch == null and .usd == null'
+priced='{"source":"claude-code","session":"sess-fixture","started":"2026-01-01T10:00:00Z","ended":"2026-01-01T10:17:10Z",
+  "session_usage":{"messages":2,"models":{"claude-sonnet-5-5":{"input":10,"cache_write":0,"cache_read":0,"output":5,"total":15,"usd":0.75}}},
+  "agents":[],"totals":{"agents":0,"messages":2,"usd":0.75,"models":{}},"unpriced":[]}'
+echo "$priced" >"$RUNS/$F1/usage.json"   # after the journal's last write: the list's cached summary must not hide it
+status 200 /api/runs
+expect_jq "a usage.json that lands after the journal: its cost, priced as /api/usage prices it" '[.runs[].usd] == [null, null, 0.75]'
+listed="$out"; status 200 /api/usage
+jq -en --argjson runs "$listed" --argjson usage "$out" '($runs.runs | map(.usd // 0) | add) == $usage.usd and $usage.runs == 1' >/dev/null \
+  && ok "... the runs' costs add up to the usage report's" || ko "a run's cost differs from the usage report" "$(head -c 300 <<<"$out")"
+status 200 "/api/runs/$F1"
+expect_jq "... one run has it too" '.usd == 0.75'
+jq '.unpriced = ["acme-model"]' <<<"$priced" >"$RUNS/$F1/usage.json"
+status 200 /api/runs
+expect_jq "an unpriced model: no cost, never 0" '.runs[2].usd == null'
+echo '{"source":"unavailable","session":"sess-fixture","started":"2026-01-01T10:00:00Z"}' >"$RUNS/$F1/usage.json"
+status 200 /api/runs
+expect_jq "usage not measured: no cost" '.runs[2].usd == null'
+echo '{"totals":{"usd":1}}' >"$RUNS/$F1/usage.json"
+status 200 /api/runs
+expect_jq "a usage.json that does not read: the runs still served, no cost" '[.runs[].usd] == [null, null, null] and .runs[2].branch == "feat/teams-pagination"'
+grep -q 'kit serve: usage: invalid usage.json' "$TMP/serve.err" && ok "... and the cause in the server's log" || ko "a usage.json that does not read is not logged" "$(cat "$TMP/serve.err")"
+rm "$RUNS/$F1/usage.json"
 
 echo "read"
 status 200 "/api/runs/$F1"
@@ -174,6 +216,11 @@ expect_jq "steps and rounds are not marks of their own" 'all(.events[]; .type !=
 expect_jq "a self-review is a mark of the session, counted, read with its agent and its count" \
   '.totals.counts["self-review"] == 1
    and any(.events[]; .type == "self-review" and .from == "session" and .to == null and .label == "agent:feat:back self-review: 1 fixed")'
+expect_jq "each agent lane's recorded facts: its fix round, its produced findings by severity, its self-review; none recorded, no key" \
+  '[.lanes[] | select(.kind == "agent") | [.instance, .facts]] == [["a-plan", {}], ["a-build", {"self_review_fixed": 1}],
+     ["a-rev-code", {"findings": {"major": 1}}], ["a-rev-sec", {"findings": {"major": 1}}], ["a-rev-pony", {"findings": {"minor": 1}}],
+     ["a-fix-1", {"round": 1}], ["a-rerev-1", {"round": 1}], ["a-fix-2", {"round": 2}], ["a-rerev-2", {"round": 2}]]
+   and ([.lanes[] | select(.kind != "agent") | has("facts")] | any | not)'
 expect_jq "tokens: per lane and per model, adding up to the total" \
   '.totals.tokens == {"in": 32900, "out": 5930, "cache_read": 39300, "cache_write": 51800}
    and ([.totals.by_lane[].in] | add) == 32900 and ([.totals.by_model[].out] | add) == 5930 and (.totals.by_model | keys | length) == 3
@@ -184,6 +231,56 @@ expect_jq "the time map is continuous and increasing, activity keeps its length"
   '.time.segments as $s | all(range(1; $s | length); $s[.].t0 == $s[. - 1].t1 and $s[.].u0 == $s[. - 1].u1)
    and all($s[]; .gap or (.u1 - .u0) == (.t1 - .t0) or (.t1 - .t0) <= 5000) and $s[-1].t1 == 1030100 and .time.width == $s[-1].u1 and .time.width < 1030100'
 expect_jq "the files of the run that can be opened" '[.files[].path] | sort == ["plan.md", "reviews/security.json", "status.md"]'
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("facts", sys.argv[2])))' "$ROOT/bin" "$FIX/facts-20260101T150000-1003-4")"
+expect_jq "a finding or a self-review goes to the last lane of its agent started before it, a panel run's only on its model (@opus, a second run @opus-2: claude-opus-…; @sonnet with no sonnet lane, a runner @astra: none); merged findings are not counted; a recorded 0 stays" \
+  '[.lanes[] | select(.kind == "agent") | [.instance, .facts]] == [["a-fix", {"self_review_fixed": 2}],
+     ["a-rev", {"findings": {"major": 2, "minor": 1}}], ["a-fix-2", {"round": 1, "self_review_fixed": 0}], ["a-rerev", {"round": 1, "findings": {"minor": 1, "major": 1}}]]'
+expect_jq "story: each review with its fix round, its merged verdict and its merged findings by severity" \
+  '.story.reviews == [{t: 41100, verdict: "fix", findings: {major: 2}}, {t: 66100, round: 1, verdict: "block", findings: {blocker: 1, major: 1, minor: 1}}]'
+expect_jq "... the outcome: the PR, the findings agent:adorno decided, those the last review left, the tokens" \
+  '.story.outcome == {pr: {repo: "acme/app", number: 21, url: "https://github.com/acme/app/pull/21"},
+     findings: {decided: {major: 2, minor: 1}, left: {blocker: 1, major: 1, minor: 1}}, tokens: {in: 2000, out: 450, cache_read: 4000, cache_write: 500}}'
+expect_jq "... the rule ids its produced and decided findings cite" \
+  '.story.rules_cited == ["engineering-scale#tenant-key-first", "personality#opinion-after-the-source", "process#proof-before-merge"]'
+mkdir -p "$TMP/verdicts"
+python3 - "$TMP/verdicts/events.jsonl" <<'PY'
+import json, sys
+def ev(t, **f): return dict(v=1, t=f"2026-01-01T09:00:0{t}.000Z", run="20260101T090000-1-1", session="s", actor="session", parent=None, **f)
+verdict = lambda t, text: ev(t, type="message", excerpt=text, hash="0" * 64, chars=len(text), **{"from": "scripts", "to": "session", "kind": "verdict"})
+open(sys.argv[1], "w").writelines(json.dumps(e) + "\n" for e in (verdict(1, "pass (1 review): no finding"), verdict(2, "[REDACTED] (2 reviews)")))
+PY
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("verdicts", sys.argv[2])))' "$ROOT/bin" "$TMP/verdicts")"
+expect_jq "a verdict alone is a review with no finding; one that does not read as pass, fix or block has no verdict; no agent, no turn: no share, no tokens" \
+  '.story == {reviews: [{t: 0, verdict: "pass", findings: {}}, {t: 1000, findings: {}}], outcome: {findings: {left: {}}}}'
+mkdir -p "$TMP/rounds"
+python3 - "$TMP/rounds/events.jsonl" <<'PY'
+import json, sys
+def ev(t, **f): return dict(v=1, t=f"2026-01-01T09:00:0{t}.000Z", run="20260101T090000-1-1", session="s", actor="session", parent=None, **f)
+verdict = lambda t: ev(t, type="message", excerpt="fix (1 review)", hash="0" * 64, chars=14, **{"from": "scripts", "to": "session", "kind": "verdict"})
+open(sys.argv[1], "w").writelines(json.dumps(e) + "\n" for e in (verdict(1), ev(2, type="loop", round=1, cap=2), verdict(3), verdict(4)))
+PY
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("rounds", sys.argv[2])))' "$ROOT/bin" "$TMP/rounds")"
+expect_jq "a fix round is the round of the review that follows it only, not of every later one" \
+  '[.story.reviews[] | .round] == [null, 1, null]'
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.step_index([{"index": 1, "start": 0, "end": 100}, {"index": 2, "start": 10, "end": 20}], [5, 15, 50, 200])))' "$ROOT/bin")"
+expect_jq "a time in a step inside another is the inner one, and back in the outer once it ends; after both, none" '. == [1, 2, 1, null]'
+status 200 "/api/runs/$F1"
+expect_jq "each event names the step it happened in, the latest started that holds it; outside every step, no key" \
+  '.steps as $s | all(.events[]; .t as $t | [$s[] | select(.start <= $t and $t <= .end)] as $in
+     | if has("step") then ($in | max_by(.start).index) == .step else $in == [] end)
+   and ([.events[] | select(has("step")) | .step] | unique) == [1, 2, 3] and any(.events[]; has("step") | not)'
+expect_jq "story: a review without a recorded verdict has none; a review followed by a fix round left nothing known" \
+  '.story.reviews == [{t: 877100, findings: {major: 1, minor: 1, question: 1}}, {t: 926100, round: 1, findings: {minor: 1}}]
+   and .story.outcome == {tokens: .totals.tokens} and (.story | has("rules_cited") | not)'
+expect_jq "... where the time went: each agent's share of the agents' time, the largest first, adding up to it" \
+  '([.lanes[] | select(.kind == "agent") | .end - .start] | add) as $all | .story.time_share as $ts
+   | ([$ts[].ms] | add) == $all and (([$ts[].share] | add) - 1 | fabs) < 1e-9 and ([$ts[].ms] | . == (sort | reverse))
+   and ([$ts[].agent] | sort) == ["core-planner", "feat-back", "fix-patch", "review-code", "review-ponytail", "review-security"]
+   and ($ts[] | select(.agent == "review-code") | .ms) == ([.lanes[] | select(.label == "review-code") | .end - .start] | add)'
 status 200 "/api/runs/$F2"
 expect_jq "an open run: both files read together, an agent without spawn kept apart, one still running" \
   '.open and (.events | length) == 13 and ([.lanes[] | select(.kind == "agent") | [.id, .orphan]] == [["agent:r1", false], ["agent:r2", false], ["agent:zz", true]])
@@ -200,6 +297,44 @@ expect_jq "a failed Edit is not a file the agent wrote" \
 status 200 "/api/runs/$F3"
 expect_jq "a damaged journal still reads: what is unknown is kept as a mark" \
   '.bad_lines == 2 and .workflow == null and any(.events[]; .type == "future.thing" and .from == "session" and .to == null)'
+# phases and lane groups (A13, A14 of the viewer's design)
+status 200 "/api/runs/$F1"
+expect_jq "a marked run keeps its steps; each lane has the group of its role" \
+  '(.steps | map(.source) | unique) == ["journal"] and ([.lanes[] | [.id, .group]] == [["you", "session"], ["session", "session"],
+     ["agent:a-plan", "framing"], ["agent:a-build", "build"], ["agent:a-rev-code", "review"], ["agent:a-rev-sec", "review"],
+     ["agent:a-rev-pony", "review"], ["agent:a-fix-1", "fix-decide"], ["agent:a-rerev-1", "review"], ["agent:a-fix-2", "fix-decide"],
+     ["agent:a-rerev-2", "review"], ["scripts", "system"], ["guard", "system"], ["github", "system"]])'
+expect_jq "the run says its PR and its guard refusals, as the list does" '.pr == null and .guard_denied == 1'
+status 200 "/api/runs/$F2"
+expect_jq "an agent of no known type is in the group other; its phases are those with evidence" \
+  '(.lanes[] | select(.id == "agent:zz") | .group) == "other" and [.steps[] | [.index, .name, .source, .start, .end]] == [[1, "Review", "derived", 5000, 40000]]'
+mkdir -p "$TMP/unmarked"
+python3 - "$RUNS/$F1/events.jsonl" "$TMP/unmarked/events.jsonl" <<'PY'
+import json, sys
+events = [e for e in map(json.loads, open(sys.argv[1])) if not e["type"].startswith("step.")]
+def ev(t, **f): return dict(v=1, t=f"2026-01-01T10:{t}.000Z", run="20260101T100000-1000-1", session="sess-fixture", parent=None, **f)
+events += [ev("16:40", actor="session", type="agent.spawn", agent={"id": "a-dec", "type": "adorno"}),
+           ev("16:45", actor="session", type="agent.spawn", agent={"id": "a-gp", "type": "general-purpose"}),
+           ev("16:46", actor="agent:a-gp", type="agent.return", agent={"id": "a-gp", "type": "general-purpose"}),
+           ev("16:50", actor="agent:a-dec", type="agent.return", agent={"id": "a-dec", "type": "adorno"}),
+           ev("17:06", actor="session", type="github", action="ready_pr", target="acme/app#12")]
+events.sort(key=lambda e: e["t"])
+open(sys.argv[2], "w").write("".join(json.dumps(e) + "\n" for e in events))
+PY
+out="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.normalize("unmarked", sys.argv[2])))' "$ROOT/bin" "$TMP/unmarked")"
+expect_jq "an unmarked run: the phases of its agents' families in order, derived, Ship for the GitHub writes after the last agent" \
+  '[.steps[] | [.index, .name, .source, .start, .end]] == [[1, "Frame", "derived", 9000, 60000], [2, "Build", "derived", 783000, 831000],
+     [3, "Review", "derived", 837000, 994000], [4, "Fix", "derived", 880000, 969000], [5, "Decide", "derived", 1000000, 1010000],
+     [6, "Ship", "derived", 1023000, 1026000]]'
+expect_jq "... agent:adorno decides, an unknown type is other" \
+  '([.lanes[] | select(.id == "agent:a-dec" or .id == "agent:a-gp") | .group]) == ["fix-decide", "other"] and .pr.number == 12'
+got="$(python3 -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); import kit_serve
+print(json.dumps(kit_serve.phases_of([{"id": "b", "agent": "adorno:adorno-agent-fix-patch", "start": 5}, {"id": "x", "agent": None, "start": 9}])))' "$ROOT/bin")"
+[ "$got" = '{"b": "Build"}' ] && ok "without a review agent a committing family builds, a plugin type included; no type, no phase" || ko "phases without review" "$got"
+status 200 "/api/runs/$F3"
+expect_jq "a run without agents: its GitHub writes are Ship" '[.steps[] | [.name, .source]] == [["Ship", "derived"]] and .pr.number == 7'
+
 for bad in nope active .. %2e%2e "$F1/../$F2" linked-20260101T140000-1-1 no-journal-20260101T090000-1-1; do status 404 "/api/runs/$bad"; done
 
 echo "file"
@@ -225,12 +360,14 @@ echo "requests"
 status 403 /api/runs -H "Host: evil.test"
 status 403 /api/runs -H "Host: 127.0.0.1:1"
 status 200 /api/runs -H "Host: localhost:$PORT"
+status 200 /fonts/inter-latin-wght-normal.woff2; [ "$(header content-type)" = "font/woff2" ] && cmp -s "$TMP/body" "$ROOT/viewer/fonts/inter-latin-wght-normal.woff2" \
+  && ok "the viewer's Inter, served from viewer/fonts as font/woff2" || ko "the Inter font's type or body"
 for verb in POST PUT DELETE PATCH OPTIONS; do
-  for p in /api/runs "/api/runs/$F1" "/api/runs/$F1/file?path=plan.md" / /icon.svg; do status 405 "$p" -X "$verb"; done
+  for p in /api/runs "/api/runs/$F1" "/api/runs/$F1/file?path=plan.md" / /fonts/inter-latin-wght-normal.woff2; do status 405 "$p" -X "$verb"; done
 done
 get /api/runs -H "Origin: http://evil.test"
 [ -z "$(header access-control-allow-origin)" ] && ok "no CORS header, whoever asks" || ko "CORS header sent"
-[ "$(header cache-control)" = "no-store" ] && [ "$(header referrer-policy)" = "no-referrer" ] && header content-security-policy | grep -q "default-src 'self'" \
+[ "$(header cache-control)" = "no-store" ] && [ "$(header referrer-policy)" = "no-referrer" ] && [ "$(header content-security-policy)" = "$CSP" ] \
   && ok "nothing is cached, nothing leaks through a referrer, nothing loads from elsewhere" || ko "response headers"
 got="$(curl -s --head -o /dev/null -w '%{http_code} %{size_download}' "$URL/api/runs")"
 [ "$got" = "200 0" ] && ok "HEAD answers without a body" || ko "HEAD" "$got"
@@ -246,14 +383,13 @@ ln -s "$TMP/elsewhere/secret.md" "$TMP/viewer/linked.txt"
 python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import kit_serve; sys.exit(kit_serve.serve(0, sys.argv[2], sys.argv[3]))' \
   "$ROOT/bin" "$RUNS" "$TMP/viewer" >"$TMP/url2" 2>"$TMP/serve2.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url2")"
-status 200 /; [ "$(header content-type)" = "text/html; charset=utf-8" ] && header content-security-policy | grep -q "default-src 'self'" \
+status 200 /; [ "$(header content-type)" = "text/html; charset=utf-8" ] && [ "$(header content-security-policy)" = "$CSP" ] \
   && ok "the page, with a policy that loads nothing from elsewhere" || ko "index headers"
 status 200 /index.html
 status 200 /a.css; [ "$(header content-type)" = "text/css; charset=utf-8" ] && ok "css" || ko "css type"
 status 200 /app.js; [ "$(header content-type)" = "text/javascript; charset=utf-8" ] && ok "javascript" || ko "js type"
 status 200 /fonts/f.woff2; [ "$(header content-type)" = "font/woff2" ] && ok "fonts" || ko "font type"
-status 200 /icon.svg; [ "$(header content-type)" = "image/svg+xml" ] && cmp -s "$TMP/body" "$ROOT/docs/assets/icon/adorno.svg" \
-  && ok "the adorno icon, served from its one file in docs/" || ko "icon type or body"
+status 404 /icon.svg; status 404 /favicon.ico   # no icon: the page declares an empty one
 for bad in /.env /linked.txt /fonts /fonts/ /../runs/$F1/plan.md /%2e%2e/bin/kit /index.html/ /nope.js; do status 404 "$bad"; done
 
 echo "a run with many idle gaps"
@@ -282,10 +418,56 @@ python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... re
 
 echo "a finding's rules"
 # the memory journals, in a runs folder of their own: the counts of the three journals above stay as they are
-MEM="$TMP/runs-memory"; M1=memory-20260201T100000-4000-1; M2=memory-20260202T090000-4001-1; mkdir -p "$MEM"
+MEM="$TMP/runs-memory"; M1="memory-20260201T100000-4000-1"; M2="memory-20260202T090000-4001-1"; mkdir -p "$MEM"
 cp -R "$FIX/$M1" "$FIX/$M2" "$MEM/"
+echo '{"source":"unavailable","session":"private-session","started":"2026-02-01T10:00:00Z"}' >"$MEM/$M1/usage.json"
 "${KIT[@]}" serve --port 0 --runs "$MEM" >"$TMP/url4" 2>"$TMP/serve4.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url4")"
+status 200 /api/usage
+expect_jq "unavailable usage, no session identifier exposed" '.runs == 1 and .usd == null and (tostring | contains("private-session") | not)'
+cli="$("$ROOT/src/skills/adorno-github/scripts/run-usage" report --runs "$MEM")"
+jq -en --argjson cli "$cli" --argjson api "$out" '$cli == $api' >/dev/null && ok "same report as CLI" || ko "usage differs"
+status 200 "/api/usage?runs=/elsewhere"
+expect_jq "the request cannot change the root" '.runs == 1'
+status 403 /api/usage -H 'Host: bad.invalid'
+for damage in '.source = "unavailable"' '.source = "error"' 'del(.session_usage)'; do
+  jq "$damage" "$ROOT/tests/fixtures/review-analysis/run/usage.json" >"$MEM/$M1/usage.json"
+  status 500 /api/usage
+  expect_jq "contradictory or incomplete measurement: $damage" '. == {"error":"could not read"}'
+done
+echo '{"totals":{"usd":1},"session_usage":{"messages":0,"models":{}},"agents":[{"type":"private-agent","usd":1,
+  "tokens":{"input":0,"cache_read":0,"cache_write":0,"output":1}}]}' >"$MEM/$M1/usage.json"
+status 500 /api/usage
+expect_jq "incomplete agent yields a generic error" '. == {"error":"could not read"}'
+mv "$MEM/$M1/usage.json" "$TMP/rejected"
+failed="$TMP/.agent-run/failure"; mkdir -p "$MEM/failed" "$failed"
+jq -cn --arg dir "$failed" '{type:"run.begin",session:"fixture",t:"2026-01-01T12:00:00.152Z",dir:$dir},
+  {type:"run.end",outcome:"stopped"}' >"$MEM/failed/events.jsonl"
+echo '{"source":"error","error":"private detail","started":"2026-01-01T12:00:00Z","ended":"2026-01-01T12:10:00Z",
+  "summary":"usage not recorded (run-usage failed)","overlap":false}' >"$failed/usage.json"
+status 200 /api/usage
+expect_jq "count an external collection error without exposing the failure detail" \
+  '.runs == 1 and .outcomes.stopped == {runs:1, usd:null} and .usd == null and .session.usd == null
+   and (.warning | contains("no measured usage")) and (tostring | contains("private detail") | not)'
+# a window on the report: two runs with a usage, one on 2026-01-01, one on 2026-02-01
+echo '{"source":"unavailable","session":"s","started":"2026-02-01T10:00:00Z"}' >"$MEM/$M1/usage.json"
+status 200 "/api/usage?since=2026-02-01T00:00:00Z"
+cli="$("$ROOT/src/skills/adorno-github/scripts/run-usage" report --runs "$MEM" --since 2026-02-01T00:00:00Z)"
+jq -en --argjson cli "$cli" --argjson api "$out" '$cli == $api and $api.runs == 1' >/dev/null \
+  && ok "since: only the runs started in the window, the CLI's report" || ko "since window" "$(head -c 300 <<<"$out")"
+status 200 "/api/usage?until=2026-01-31T00:00:00Z"
+expect_jq "until: the earlier run only" '.runs == 1 and .window == {since: null, until: "2026-01-31T00:00:00Z"}'
+status 200 "/api/usage?since=2026-01-01T00:00:00.000Z&until=2026-12-31T00:00:00Z"
+expect_jq "both bounds, milliseconds accepted" '.runs == 2'
+got="$(curl -s -I -o /dev/null -w '%{http_code}' "$URL/api/usage?since=2026-02-01T00:00:00Z")"
+[ "$got" = "200" ] && ok "HEAD with a window" || ko "HEAD with a window" "$got"
+for bad in "since=2026-02-01" "since=" "since=2026-02-01T00:00:00%2B01:00" "until=yesterday" \
+  "since=2026-02-01T00:00:00Z&since=2026-03-01T00:00:00Z" "since=2026-03-01T00:00:00Z&until=2026-02-01T00:00:00Z"; do
+  status 400 "/api/usage?$bad"
+  expect_jq "... says what it expects: $bad" '.error | test("since|until")'
+done
+for verb in POST PUT DELETE PATCH; do status 405 "/api/usage?since=2026-02-01T00:00:00Z" -X "$verb"; done
+rm "$MEM/$M1/usage.json"
 status 200 "/api/runs/$M1"
 expect_jq "a finding keeps the profile rules it names, at every stage; one that names none has no rules key" \
   '[.events[] | select(.type == "finding") | [.d.stage, .d.rules]]
@@ -304,22 +486,25 @@ echo "the owner's memory"
 MH="$TMP/memory-home/.adorno"; MEMFIX="$ROOT/tests/fixtures/memory"; MP="$MEMFIX/skills/adorno-profile/references"
 MM="$TMP/memory-projects"; L="$ROOT/src/skills/adorno-learn/scripts"; mkdir -p "$MH/runs" "$MH/learn"
 cp -R "$FIX/$M1" "$FIX/$M2" "$MH/runs/"; cp "$MEMFIX/learn/candidates.json" "$MH/learn/"
+HOME="$TMP/memory-home" "$L/learn-note" --kind repo --target example/app --key repo-sample \
+  --observation observed --proposal "Keep repo proposals out of the profile." --evidence https://example.org/1 >/dev/null
 cp -R "$MEMFIX/projects" "$MM"; ln -s "$MM/-synthetic-app/memory/feedback.md" "$MM/-synthetic-lib/memory/linked.md"
 touch "$TMP/stamp-memory"; sleep 1
-"${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
+mkdir -p "$TMP/no-check"   # a home where no `kit import --check` ran
+env HOME="$TMP/no-check" "${KIT[@]}" serve --port 0 --runs "$MH/runs" --profile "$MP" --memory "$MM" >"$TMP/url5" 2>"$TMP/serve5.err" & SERVERS="$SERVERS $!"
 URL="$(wait_url "$TMP/url5")"
 status 200 /api/memory
-expect_jq "the rules: where they are, how they are used, the candidate each came from (the first one decided)" \
-  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["cited", "fallback", "file", "id", "lead", "line", "loaded", "origin"])
-   and (.rules[] | select(.id == "process#proof-before-merge") | .origin == {key: "proof-tests", evidence: ["pr/30"], decided: "2026-01-06T10:00:00Z"}
-        and .cited.count == 2 and .loaded.count == 2 and .file == "process.md" and .lead == "Proof before merge")
-   and (.rules[] | select(.id == "engineering-scale#tenant-key-first") | .origin.key == "tenant-filter")
-   and ([.rules[] | select(.origin == null)] | length) == 8'
+expect_jq "the rules: where they are, how they are used" \
+  '.profile and (.rules | length) == 10 and all(.rules[]; keys == ["accepted", "cited", "fallback", "file", "id", "lead", "line", "loaded"])
+   and (.rules[] | select(.id == "process#proof-before-merge")
+        | .cited.count == 2 and .loaded.count == 2 and .file == "process.md" and .lead == "Proof before merge")'
 expect_jq "never cited, with the window it is counted over" \
   '.window == {runs: 2, runs_with_rules: 2, first: "2026-02-01T10:00:00.000Z", last: "2026-02-02T09:00:25.000Z"}
    and (.never_cited | index("engineering-scale#batch-never-per-item-i-o")) != null and .unknown == ["process#retired-rule"]'
-expect_jq "the ready queue, with the command that validates it: explicit first, then most seen, ties in file order" \
-  '.candidates.command == "/adorno-profile-learn" and [.candidates.items[].key] == ["no-any", "batch-reads", "page-size", "cursor-tests"]'
+expect_jq "every waiting point (pending, later), with the command that validates them: explicit first, then most seen, ties in file order" \
+  '.candidates.command == "/adorno-profile-learn"
+   and [.candidates.items[] | [.key, .ready]] == [["later-thing", false], ["no-any", true], ["batch-reads", true], ["page-size", true],
+     ["cursor-tests", true], ["rare-idea", false]]'
 expect_jq "the memory files, with their size and date; a link under the memory folder is not followed" \
   '[.files[] | [.kind, .name]] == [["profile", "engineering-scale.md"], ["profile", "personality.md"], ["profile", "process.md"],
      ["voice", "voice.md"], ["auto-memory", "-synthetic-app/MEMORY.md"], ["auto-memory", "-synthetic-app/feedback.md"],
@@ -336,33 +521,70 @@ expect_jq "the graph: every rule, the candidates that landed on one, the runs th
      {from: "run:memory-20260201T100000-4000-1", to: "rule:engineering-scale#tenant-key-first"},
      {from: "run:memory-20260201T100000-4000-1", to: "rule:process#proof-before-merge"},
      {from: "run:memory-20260202T090000-4001-1", to: "rule:personality#opinion-after-the-source"}]'
-"$L/learn-rules" --dir "$MP" >"$TMP/rules.json"; "$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
-HOME="$TMP/memory-home" "$L/learn-list" --ready >"$TMP/ready.json"
-jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/usage.json" --slurpfile q "$TMP/ready.json" \
-  '[$a.rules[] | {id, file, line, lead, fallback}] == $r[0] and $a.candidates.items == $q[0]
+HOME="$TMP/memory-home" "$L/learn-rules" --dir "$MP" >"$TMP/rules.json"; "$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
+HOME="$TMP/memory-home" "$L/learn-list" >"$TMP/waiting.json"; HOME="$TMP/memory-home" "$L/learn-list" --ready >"$TMP/ready.json"
+jq -en --argjson a "$out" --slurpfile r "$TMP/rules.json" --slurpfile u "$TMP/usage.json" --slurpfile w "$TMP/waiting.json" --slurpfile q "$TMP/ready.json" \
+  '[$a.rules[] | {id, file, line, lead, fallback, accepted}] == $r[0] and any($r[0][]; .accepted != null) and ($a.candidates.items | map(del(.ready))) == $w[0]
+   and ($a.candidates.items | map(select(.ready == true) | del(.ready))) == $q[0] and all($a.candidates.items[]; .ready | type == "boolean")
    and ($a | del(.candidates, .graph) | .rules |= map({id, loaded, cited}) | .files |= map(del(.size, .modified))) == $u[0]' >/dev/null \
-  && ok "the same rules as learn-rules, the same usage as learn-usage, the same queue as learn-list --ready" \
+  && ok "the same rules as learn-rules, the same usage as learn-usage, the same points as learn-list, ready exactly as learn-list --ready" \
   || ko "the memory differs from the scripts" "$(head -c 300 <<<"$out")"
+memory="$out"
+for m in "$M1" "$M2"; do
+  get "/api/runs/$m"
+  jq -en --argjson a "$memory" --arg m "$m" --argjson r "$out" \
+    '($r.story.rules_cited | length) > 0 and ($r.story.rules_cited - $a.unknown) == ([$a.rules[] | select(any(.cited.by[]; .run == $m)) | .id] | sort)' >/dev/null \
+    && ok "the rules a run cites are the ones /api/memory counts for it, an id the profile no longer has as recorded: $m" \
+    || ko "the rules cited differ from /api/memory: $m" "$(jq -c .story.rules_cited <<<"$out")"
+done
+jq -e '.story.rules_cited | index("process#retired-rule")' <<<"$out" >/dev/null && ok "... the retired id is among the second run's" || ko "the retired id is not cited"
+out="$memory"
 status 403 /api/memory -H "Host: evil.test"
 for verb in POST PUT DELETE PATCH; do status 405 /api/memory -X "$verb"; done
 status 404 /api/memory/x
+status 200 /api/skills
+expect_jq "the imports of kit.lock and their skills, unknown while no check ran in this home" \
+  '(.imports | length) > 0 and all(.imports[]; .why == "never checked" and (.items | length) > 0 and all(.items[]; .state == "unknown"))'
+status 403 /api/skills -H "Host: evil.test"
+status 405 /api/skills -X POST
 get "/api/memory?q=zq-probe"
 [ "$code" = 200 ] && ! grep -q "zq-probe" "$TMP/body" && [ "$(header cache-control)" = "no-store" ] && [ "$(header x-content-type-options)" = "nosniff" ] \
-  && header content-security-policy | grep -q "default-src 'self'" && ok "the usual headers, and nothing asked is echoed" || ko "memory headers"
+  && [ "$(header content-security-policy)" = "$CSP" ] && ok "the usual headers, and nothing asked is echoed" || ko "memory headers"
 written="$(find "$MH" "$MEMFIX" "$MM" -newer "$TMP/stamp-memory")"
 [ -z "$written" ] && ok "it wrote nothing: runs, candidates, profile, memory" || ko "the server wrote" "$written"
+M3="memory-20260301T090000-4002-1"
+cp -R "$FIX/$M3" "$MH/runs/"
+printf '%s\n' '{"memory":"/private/vault","applied":[{"text":"PRIVATE_NOTE"}]}' >"$MH/runs/$M3/memory-adorno.json"
+status 200 /api/memory
+expect_jq "repository rules and profile rules coexist, with only IDs from the journal" \
+  '(.rules | length) == 12 and .rules[-2].id == "app/rules#amount" and .rules[-2].lead == "app/rules#amount"
+   and .rules[-1].id == "app/rules#tax" and .rules[-1].loaded.count == 1 and .rules[-1].cited.count == 0
+   and any(.graph.edges[]; .from == "run:memory-20260301T090000-4002-1" and .to == "rule:app/rules#amount")
+   and (tostring | test("PRIVATE_NOTE|/private/vault") | not)'
+"$L/learn-usage" --runs "$MH/runs" --dir "$MP" --memory "$MM" >"$TMP/usage.json"
+jq -e --slurpfile usage "$TMP/usage.json" '(.rules | map({id, loaded, cited})) == $usage[0].rules' <<<"$out" >/dev/null \
+  && ok "all rule counts agree with the CLI" || ko "different counts for repository rules"
 printf '{' >"$MH/learn/candidates.json"
 status 500 /api/memory; expect_jq "a candidates file that does not parse is said, never served as an empty queue" '.error == "could not read"'
 printf '[]' >"$MH/learn/candidates.json"
 status 500 /api/memory; expect_jq "a candidates file of the wrong shape: the same answer, never a dropped connection" '.error == "could not read"'
 grep -q "^kit serve: /api/memory: candidates.json: not an object of objects$" "$TMP/serve5.err" \
   && ok "... and its cause on the server's stderr" || ko "the server dropped the cause of its 500" "$(cat "$TMP/serve5.err")"
+for seen in '"2"' null true; do
+  printf '{"k": {"key": "k", "status": "later", "seen": %s}}' "$seen" >"$MH/learn/candidates.json"
+  status 500 /api/memory; expect_jq "a waiting point whose seen is $seen, not a count: the same answer, never a dropped connection" '.error == "could not read"'
+done
 "${KIT[@]}" serve --port 0 --runs "$TMP/nothing/runs" --profile "$TMP/nothing/profile" --memory "$TMP/nothing/projects" >"$TMP/url6" 2>"$TMP/serve6.err" &
 SERVERS="$SERVERS $!"; URL="$(wait_url "$TMP/url6")"
 status 200 /api/memory
 expect_jq "no runs, no candidates, no profile, no memory folder: empty parts" \
   '. == {profile: false, window: {runs: 0, runs_with_rules: 0, first: null, last: null}, bad_lines: 0, rules: [], files: [], unknown: [],
          never_cited: [], candidates: {command: "/adorno-profile-learn", items: []}, graph: {nodes: [], edges: []}}'
+mkdir -p "$TMP/nothing/runs"
+cp -R "$FIX/$M3" "$TMP/nothing/runs/"
+status 200 /api/memory
+expect_jq "a journal alone suffices for repository rules" \
+  '.profile == false and [.rules[].id] == ["app/rules#amount","app/rules#tax"] and .rules[0].cited.count == 2'
 # ten large synthetic journals, served in process with the journal scan counted: one line on stderr per journal read
 LARGE="$TMP/runs-large"; mkdir -p "$LARGE/large-20260102T090000-2000-0"
 python3 "$FIX/gen-large.py" 10000 >"$LARGE/large-20260102T090000-2000-0/events.jsonl"
@@ -400,9 +622,14 @@ get /api/memory
 get /api/runs
 [ "$(scans read)" = 11 ] && expect_jq "... the same for the list" '[.runs[].events] | sort | .[9] == .[0] + 1 and .[8] == .[0]' \
   || ko "journals read again for the list after an append" "$(scans read)"
+got="$(curl -s -o "$TMP/body" -w '%{http_code} %{time_total}' "$URL/api/runs/large-20260102T090000-2000-0")"; out="$(cat "$TMP/body")"; took="${got#* }"
+expect_jq "one of them, with its story: each event in its step, where the time went" \
+  '([.events[] | select(has("step"))] | length) > 9000 and ([.story.time_share[].agent] | sort) == ["feat-back", "review-code"]'
+[ "${got%% *}" = 200 ] && python3 -c 'import sys; sys.exit(float(sys.argv[1]) >= 5)' "$took" && ok "... read in ${took}s" || ko "a large run is slow to read" "${took}s"
 
 echo "read-only"
-[ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3")" ] \
+# what the test itself wrote: F2's and F3's events, F1's usage.json (added then removed, its folder's time with it)
+[ -z "$(find "$RUNS" -newer "$TMP/stamp" ! -path "$RUNS/$F3/events.jsonl" ! -path "$RUNS/$F2/events.jsonl" ! -path "$RUNS/$F2" ! -path "$RUNS/$F3" ! -path "$RUNS/$F1")" ] \
   && ok "the server wrote nothing in the runs folder" || ko "the server wrote in the runs folder" "$(find "$RUNS" -newer "$TMP/stamp" | head -5)"
 grep -q 'ThreadingHTTPServer(("127.0.0.1", port)' "$ROOT/bin/kit_serve.py" && ! grep -q '0\.0\.0\.0' "$ROOT/bin/kit_serve.py" \
   && ok "the address it binds is written once, and it is 127.0.0.1" || ko "bind address"

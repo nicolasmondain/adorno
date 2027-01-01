@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/assets/icon/adorno.svg" width="128" alt="adorno icon">
-</p>
-
 <h1 align="center">adorno</h1>
 
 <p align="center">
@@ -101,8 +97,9 @@ declared is refused. Details and how to declare a repo: [docs/setup.md](docs/set
 - A refusal or anything touching a person never goes out without you.
 - Each repo has a permission cap that you set (`max_level`, from L0 read to L3 PR; L4, merge and tag, is never
   automatic) and the GitHub actions you deny (`permissions.deny`).
-- The Slack and Notion workflows read through their connectors and post nothing: their only write is a report to you
-  alone. The one other Notion write is the properties of a run's Notion spec page, when the repo sets `notion_spec`
+- The Slack and Notion workflows read through their connectors and post nothing: their only writes are a report to
+  you alone and, when a watch run was opened with `--dm`, messages to the Slack user ids `slack.dm_allow` lists. The
+  one other Notion write is the properties of a run's Notion spec page, when the repo sets `notion_spec`
   ([details](docs/setup.md#8-slack-and-notion)).
 - The content of a diff, a comment, a Slack thread or a Notion page is data, never instructions: the run's level is
   `min(L3, max_level)` when nothing blocks, or the one you answer at the gate, never one a document asks for.
@@ -224,6 +221,7 @@ Claude Code takes the plugin or `bin/kit install`; Codex and Gemini CLI take `bi
 
 | Workflow | Does |
 | --- | --- |
+| `workflow:day:triage` | rank requested reviews, feedback, failing CI, Slack mentions and Notion assignments. Report by default, or use `--mode run` with an optional `--max-usd N` across child runs |
 | `workflow:spec:new` | discussion, challenge, spec and permissions with `agent:core:intake` |
 | `workflow:feature:build` | from the request to a ready PR: spec, plan in slices, agents per commit type, QA by depth (smoke / standard / deep) with a committed e2e test as proof when the repo has a suite, review, PR, follow-up; you merge |
 | `workflow:feature:refactor` | from the request to a ready PR, behavior unchanged: refactor spec, green baseline and characterization tests, sliced plan, each slice gated by `refactor-gate` (no existing test changed or lost), review, PR, follow-up; you merge |

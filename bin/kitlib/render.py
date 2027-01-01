@@ -10,7 +10,7 @@ from kitlib import ctx
 from kitlib.paths import ARGS_TOKEN, KINDS, LOCAL_SRC, NEUTRAL_AGENT_KEYS, ROOT, SRC, TIERS
 from kitlib.util import as_list, die, dump_md, load_yaml
 from kitlib.registry import local_on
-from kitlib.model import Config, Item, SCHEMA_FILE, vision_section, vision_text
+from kitlib.model import Config, Item, SCHEMA_FILE, WERK_FILE, vision_section, vision_text
 from kitlib.validate import cites
 
 FileMap = dict[str, tuple[bytes, bool]]   # relative path -> (content, executable)
@@ -64,6 +64,9 @@ def skill_data(cfg: Config, it: Item) -> FileMap:
             data.pop("implicit", None)
         if source == "repos.yaml":
             data["tiers"] = cfg.native_tiers
+            data["declared_models"] = cfg.public_models
+            data["efforts"] = cfg.host_efforts
+            data["declared_efforts"] = cfg.public_efforts
         out[dest] = (json.dumps(data, indent=2, ensure_ascii=False, default=str).encode() + b"\n", False)
     return out
 
@@ -77,6 +80,12 @@ def skill_tree(cfg: Config, it: Item, target: str, extra: dict | None = None) ->
             r = f.relative_to(base).as_posix()
             if r != "SKILL.md":
                 out[r] = (f.read_bytes(), os.access(f, os.X_OK))
+    if it.name == "adorno-voice" and "voice.md" in cfg.profile:
+        out["references/voice.md"] = (cfg.profile["voice.md"], False)
+    if it.name == "adorno-profile":
+        for name, content in cfg.profile.items():
+            if name not in ("owner.md", "voice.md"):
+                out[f"references/{name}"] = (content, False)
     out["SKILL.md"] = (dump_md(clean_skill_meta(it, target, extra), it.body).encode(), False)
     out.update(skill_data(cfg, it))
     return out
@@ -91,8 +100,9 @@ def as_skill(it: Item, target: str) -> FileMap:
                 f"then return to your normal behavior once the result is delivered.\n\n{it.body.strip()}")
     else:
         desc = f"{it.id} — {it.description}"
+        werk = (SRC / "workflows" / WERK_FILE).read_text(encoding="utf-8").strip().replace("{{workflow}}", it.id)
         body = (f"# {it.id}\n\n"
-                f"Input: the user's request. Follow the steps in order.\n\n"
+                f"Input: the user's request. Follow the steps in order.\n\n{werk}\n\n## Steps\n\n"
                 f"{it.body.strip().replace(ARGS_TOKEN, 'the user’s request')}")
     meta = {"name": it.name, "description": desc[:1024]}
     meta.update(it.overrides(target))
@@ -174,7 +184,10 @@ def render_instructions(cfg: Config, items: dict[str, dict[str, Item]]) -> str:
     files = {p.name: p for p in (SRC / "instructions").glob("*.md")}
     if local_on():
         files.update({p.name: p for p in (LOCAL_SRC / "instructions").glob("*.md")})
-    parts = [files[n].read_text(encoding="utf-8").strip() for n in sorted(files)]
+    texts = {n: path.read_text(encoding="utf-8").strip() for n, path in files.items()}
+    if "owner.md" in cfg.profile:
+        texts["20-owner.md"] = cfg.profile["owner.md"].decode("utf-8").strip()
+    parts = [texts[n] for n in sorted(texts)]
     vision = vision_text()
     if vision:
         parts.append(vision_section(vision).strip())

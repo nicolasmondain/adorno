@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes three synthetic runs dated from now into a runs folder, for what the home tells from the clock: one open
-and "live" (its last event minutes ago, a guard refusal), one open and "silent" (its last event over an hour ago, no
+and "live" (its last event minutes ago, a guard refusal, a PR opened), one open and "silent" (its last event over an hour ago, no
 token), one stopped (a refused push, then run.end). Dates are computed when the test runs, never committed. Standard
 library only.
 
@@ -36,6 +36,7 @@ def main(runs):
         (ago(19), "model.turn", {"model": "claude-sonnet-5-5", "tokens": {"in": 900, "out": 120, "cache_read": 0, "cache_write": 0},
                                  "dur": 3000, "stop": "tool_use"}),
         (ago(10), "guard", {"decision": "deny", "reason": "adorno: a direct write", "command": "git push --force"}),
+        (ago(8), "github", {"action": "open_pr", "target": "acme/app@feat/x", "url": "https://github.com/acme/app/pull/12"}),
         (ago(3), "tool.call", {"tool": "Read", "input": "src/app.ts", "dur": 20}),
     ])
     write(runs, "issue-fix", 9101, [

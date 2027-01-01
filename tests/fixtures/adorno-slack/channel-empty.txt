@@ -1,0 +1,1 @@
+Channel: #example-alerts (C0TEST)

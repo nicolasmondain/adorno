@@ -8,7 +8,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/adorno-instructions/SKILL.md` first. adorno's
 
 Input: $ARGUMENTS
 
-**Run** — as soon as checkpoint 1 is passed, by auto-continue or by your answer (before it, everything is read-only): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:feature:build --mode auto --level <level of spec.md § Gate> --repo owner/repo`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+**Run** — as soon as checkpoint 1 is passed, by auto-continue or by your answer (before it, everything is read-only): `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:feature:build --mode auto --level <level of spec.md § Gate> --repo owner/repo --dir <absolute spec folder>`; keep `id` and `dir` (the run folder). Called by another workflow that already opened its own: reuse it. Always, even after a failure: `run-end <id>`. Without an open run, the scripts refuse any write.
+
+On a validated folder with `state.json`, apply `adorno-run-plan` step 0 before routing or planning. Keep both plans
+and follow the remaining steps only. On a fresh plan, start marking at its first step, including the planner if listed.
 
 `--review-panel <t1,t2,…|off>` (tiers `fast`, `balanced`, `deep`, `frontier`, or runners of `models.runners`) wins over the repo's `review` config and is passed on to the workflows this one calls (`pr:ship`), like `--unattended`; any other value: stop and say so in one line, before `run-begin`. It changes models, never rights.
 
@@ -22,18 +25,25 @@ Input: $ARGUMENTS
    `## Blocking`, `## Assumptions` to it, then step 5. Once the gate is passed, either way: `adorno-notion-sync
    start <spec folder> owner/repo` (the Notion page of the request gets the repo's `notion_spec.start` properties;
    nothing to do without a Notion page or without that setting).
-2. **Route** — `agent:core:router` reads `spec.md` and writes `run-plan.yaml`. If the router concludes that a single
-   agent is enough, the plan has only one step: that is normal.
-3. **Plan** — `agent:core:planner` writes `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
-   tests). Its § Deviations from the provided plan follow orchestration › Challenge gate; a blocking one adds its line
+2. **Route** — Run `${CLAUDE_PLUGIN_ROOT}/skills/adorno-run-plan/scripts/run-exec <run folder> [--review-panel <value>]` from the worktree.
+   On a fresh spec it calls `agent:core:router` for `run-plan.yaml` before advancing the read-only steps.
+   Before native planning it refreshes `past-runs.json` for the grant's repository by checkpoint areas
+   and recency, or by recency alone when no areas are known.
+3. **Plan** — On `needs-session` for the planner, run `${CLAUDE_PLUGIN_ROOT}/skills/adorno-recall/scripts/run-recall --repo owner/repo`
+   with known areas and non-sensitive search terms. Follow the skill's private handoff for
+   `<run folder>/past-runs.json` before delegating.
+   Inspect `agent:core:planner`'s `plan.md` (slices, the `build` agent of each slice from `pr-areas`, acceptance
+   tests). Its § Deviations from the provided plan follow orchestration › Challenge gate. A blocking one adds its line
    to `status.md`: the deviation, the question, and the resume command once it is answered in `spec.md`.
-4. **Build and verify** — you run `run-plan.yaml` yourself (skill `adorno-run-plan`: a subagent cannot launch
-   others) on the branch `<type>/<slug>`: slices (test loop, three rounds; the `qa` agent of `pr-areas` with
+4. **Build and verify** — On `needs-session`, perform and mark the returned step, then call
+   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-run-plan/scripts/run-exec <run folder> [--review-panel <value>]` again
+   (skill `adorno-run-plan`). On the branch `<type>/<slug>`, build slices (test loop, three rounds, the `qa` agent of `pr-areas` with
    screenshots and video for visible slices), then, per slice, `pr-areas` on its diff and its review runs in
-   parallel (fix loop, two rounds, each 🔴 or 🟠 to the `fix` or `perf` of its file's area): `review-panel` with
+   parallel, in `<run folder>/review-<n>/` (`panel.json`, `reviews/`, `review.json`: `review-report` reads them there) (fix loop, two rounds, each 🔴 or 🟠 to the `fix` or `perf` of its file's area): `review-panel` with
    `--workflow workflow:feature:build` and the flag's value, the runs, retry, `failed` marker and `review-merge
    --expect` as in `workflow:pr:ship` step 4 (no `review` key and no flag: one run per reviewer, as before). Each agent
-   gets the `skills` of its areas from `pr-areas`.
+   gets the `skills` of its areas from `pr-areas`. Follow Memory by area for session handoffs.
+   Recall with `--for build --paths` before each slice and `--for review --diff` on its actual base afterwards.
 5. **Ship** — `workflow:pr:ship owner/repo <branch> <worktree> <run folder> [--review-panel <value>]`, without asking: the repo's
    `commit_skill` commits what is left; the area reviewers and `agent:adorno` check the whole branch against the
    repo's rules and `spec.md`, and every 🔴 or 🟠 is fixed in the flow (two rounds); then its `pr_skill` (default
@@ -48,4 +58,4 @@ Input: $ARGUMENTS
 6. **Follow** — `workflow:pr:watch` until the PR is ready (checkpoint 2: the merge, by the user).
 
 At every stop (blocking deviation, cap, missing permission, escalation to the spec): `status.md` says where and why,
-and the command to resume.
+and how to resume with `/adorno-feature-build <run folder>`, keeping the budget stop rules.

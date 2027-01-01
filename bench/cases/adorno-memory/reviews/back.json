@@ -1,0 +1,5 @@
+{"agent": "agent:review:back", "verdict": "fix", "findings": [
+  {"severity": "major", "file": "server/lib/invoice.ts", "line": 5,
+   "title": "Dividing cents by 100 changes the amount unit",
+   "detail": "1250 cents becomes 12.5, which the processor cannot accept.",
+   "fix": "Send the integer amount in cents.", "rules": ["bench/rules#amount"]}]}

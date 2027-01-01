@@ -79,10 +79,7 @@ active_runs() {
   printf '%s\n' "$out"
 }
 
-# The session a run belongs to: Claude Code sets CLAUDE_CODE_SESSION_ID in every shell command it runs. In a session,
-# only that session's runs count (another session's run can neither lower nor raise yours); without one (Codex,
-# Gemini, a terminal), only the runs opened outside any session do.
-session_id() { printf '%s' "${CLAUDE_CODE_SESSION_ID:-}"; }
+. "$(dirname "${BASH_SOURCE[0]}")/_session.sh"  # session_id
 
 # grant [owner/repo] -> {level, deny, dry_run, runs, workflows, ids} for that repo: this session's active runs that name it,
 # lowered (never raised) by ADORNO_LEVEL. Without a repo: those that name any repo (used for dry_run only).
@@ -201,6 +198,13 @@ repo_conf() {
   printf '%s\n' "$out"
 }
 
+# resolve.jq computes a location. Only an existing, unlinked repository folder enables memory.
+has_memory() {
+  local memory
+  memory="$(jq -r '.memory // empty' <<<"$1")"
+  [ -n "$memory" ] && [ -d "$memory" ] && [ ! -L "$memory" ] && [ ! -L "${memory%/*}" ] && [ ! -L "${memory%/*/*}" ]
+}
+
 # registered_map -> {"owner/repo": true|false} for the owner/repo names read on stdin (one per line)
 registered_map() {
   local r out="{}" ok
@@ -261,6 +265,91 @@ exclude_agent_run() {
 conf_get() { repo_conf "$1" | jq -r --arg k "$2" '.[$k] // empty | if type == "array" then join(",") else tostring end'; }
 
 level_num() { case "$1" in L0) echo 0;; L1) echo 1;; L2) echo 2;; L3) echo 3;; L4) echo 4;; *) echo -1;; esac; }
+
+# ── one model for a whole run: which model a name designates ───────────────────────────────────────────────────────
+# model_lookup NAME CONF — the model NAME designates, read from the repo's resolved config CONF (never from a second
+# variable a session could set): first match, a runner of models.runners, a tier of the tier map (the repo's
+# models.tiers.claude over the registry's tiers.claude, `inherit` excluded), else a native model id (letters, digits,
+# `.`, `_`, `:`, `-`, not starting with a `-`). Sets, for its caller (run-model, and review-panel, _headless.sh,
+# run-begin and the provider rule once ADORNO_FORCE_MODEL is set):
+#   ML_KIND      runner | tier | native | none (NAME matched none of the three)
+#   ML_MODEL     the model the CLI runs on: a tier's Claude model, a runner's `model`, a native id as typed
+#   ML_ENDPOINT  the endpoint: a runner's `base_url`, empty for the native one (a tier, a native id, none declared)
+#   ML_CLI       the CLI to start: a runner's `cli`; claude for a tier or a native id
+#   ML_TOKEN_ENV the variable holding the runner's key, empty without a runner
+# It never dies: the caller decides what an unknown NAME means (run-model refuses it, listing model_choices).
+model_lookup() {
+  local map entry
+  ML_KIND=none ML_MODEL="" ML_ENDPOINT="" ML_CLI="" ML_TOKEN_ENV=""
+  entry="$(jq -c --arg n "$1" '.models.runners[$n] // empty' <<<"$2")"
+  if [ -n "$entry" ]; then
+    ML_KIND=runner ML_MODEL="$(jq -r .model <<<"$entry")" ML_CLI="$(jq -r .cli <<<"$entry")"
+    ML_ENDPOINT="$(jq -r '.base_url // empty' <<<"$entry")"
+    ML_TOKEN_ENV="$(jq -r '.token_env // empty' <<<"$entry")"
+    return 0
+  fi
+  map="$(jq -c --argjson conf "$2" '(.tiers.claude // {}) + ($conf.models.tiers.claude // {}) | del(.inherit)' "$REGISTRY")"
+  ML_MODEL="$(jq -r --arg n "$1" '.[$n] // empty' <<<"$map")"
+  if [ -n "$ML_MODEL" ]; then ML_KIND=tier ML_CLI=claude; return 0; fi
+  ML_MODEL=""
+  if [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]]; then ML_KIND=native ML_MODEL="$1" ML_CLI=claude; fi
+}
+
+# model_choices CONF — what model_lookup takes, for a refusal message: "tiers: fast, …; runners: astra, …"
+model_choices() {
+  local tiers runners
+  tiers="$(jq -r --argjson conf "$1" '(.tiers.claude // {}) + ($conf.models.tiers.claude // {}) | del(.inherit)
+    | keys_unsorted | join(", ")' "$REGISTRY")"
+  runners="$(jq -r '(.models.runners // {}) | keys_unsorted | join(", ")' <<<"$1")"
+  printf 'tiers: %s; runners: %s' "${tiers:-none}" "${runners:-none}"
+}
+
+# model_provider NAME CONF — who serves the model NAME designates (a runner of models.runners, a tier, a native
+# model id: model_lookup) and whether the repo's `models.memory_providers` lets it read the repo's memory. One rule,
+# the twin of memory_lib.py › model_provider; both are tested on tests/fixtures/memory-providers.json:
+#   a tier, a native id, a `claude` runner without `base_url` → anthropic (its own endpoint: a `provider:` there is
+#     ignored, there is nothing else to call)
+#   a `codex` runner → openai
+#   a runner calling api.anthropic.com, api.openai.com or api.deepseek.com → that provider
+#   a runner declaring a `provider:` → that name (a declaration, never a check: a gateway sees what it relays)
+#   anything else (a gateway without `provider:`, a local host, a name that is none of the three) → unknown, no memory
+# `models.external: false` wins: nothing leaves, whatever the list. No list at all (a registry older than the
+# setting) allows nobody. Sets, for its caller (review-panel, review-run, _headless.sh, memory-sync, repo-recall):
+#   MP_PROVIDER  the provider, empty when unknown
+#   MP_ALLOWED   true | false
+#   MP_REASON    why not, for a refusal or an empty recall; empty when allowed
+# It never dies: an unknown NAME is an unknown provider, not an error.
+model_provider() {
+  local host
+  model_lookup "$1" "$2"
+  MP_PROVIDER="" MP_ALLOWED=false MP_REASON=""
+  case "$ML_KIND" in
+    tier|native) MP_PROVIDER=anthropic ;;
+    runner)
+      if [ "$ML_CLI" = codex ]; then
+        MP_PROVIDER=openai
+      elif [ -z "$ML_ENDPOINT" ]; then
+        if [ "$ML_CLI" = claude ]; then MP_PROVIDER=anthropic; fi
+      else
+        host="$(printf '%s' "${ML_ENDPOINT#*://}" | cut -d/ -f1 | cut -d: -f1 | tr '[:upper:]' '[:lower:]')"
+        case "$host" in
+          api.anthropic.com) MP_PROVIDER=anthropic ;;
+          api.openai.com)    MP_PROVIDER=openai ;;
+          api.deepseek.com)  MP_PROVIDER=deepseek ;;
+          *) MP_PROVIDER="$(jq -r --arg n "$1" '.models.runners[$n].provider // empty' <<<"$2")" ;;
+        esac
+      fi ;;
+  esac
+  if [ "$(jq -r '.models.external != false' <<<"$2")" != true ]; then
+    MP_REASON="models.external is false"
+  elif [ -z "$MP_PROVIDER" ]; then
+    MP_REASON="the provider of $1 is unknown"
+  elif ! jq -e --arg p "$MP_PROVIDER" '(.models.memory_providers // []) | index([$p])' >/dev/null <<<"$2"; then
+    MP_REASON="provider $MP_PROVIDER is not in models.memory_providers"
+  else
+    MP_ALLOWED=true
+  fi
+}
 
 # require_level owner/repo L3 [action] — every one of these must allow it: the repo's max_level, the level granted to
 # the active run (run-begin; none → L0), the repo's `permissions.deny`, the run's denied actions, and the run's repos
@@ -432,6 +521,23 @@ require_sources() {
       "$E_USAGE"
 }
 
+# require_reviews BODY_FILE — dies when the run folder BODY_FILE is in holds reviews and the body does not carry their
+# up to date report (reviews.md, written by review-report): models, findings and outcomes go out with every PR.
+require_reviews() {
+  local body="$1" dir f found="" report
+  dir="$(dirname "$body")"; report="$dir/reviews.md"
+  for f in "$dir"/reviews/*.json "$dir"/review-log/*.json "$dir"/review-*/review-log/*.json; do
+    [ -f "$f" ] || continue
+    found=1
+    [ -s "$report" ] || break
+    case "$f" in */review-log/*) [ ! "$f" -nt "$report" ] || die "$report is older than the last review: run review-report again" "$E_USAGE" ;; esac
+  done
+  [ -n "$found" ] || return 0
+  [ -s "$report" ] || die "this run has reviews but no $report: run review-report, then put it under ## Reviews" "$E_USAGE"
+  [[ "$(cat "$body")" == *"$(cat "$report")"* ]] \
+    || die "PR body misses the reviews of the run: copy $report as is under ## Reviews" "$E_USAGE"
+}
+
 # with_footer owner/repo FILE -> path of FILE, or of a copy with the repo's `reply_footer` appended
 with_footer() {
   local footer out
@@ -442,12 +548,46 @@ with_footer() {
   printf '%s' "$out"
 }
 
-# workspace_clean_state DIR REF -> dies if DIR has uncommitted changes or commits not in REF
+# fetch_logged GIT_DIR REFSPEC… — fetch from origin, keeping in each ref's reflog the value it had before (a bare clone
+# and refs/adorno keep none by default): after a rewrite, never_on_github needs it
+fetch_logged() {
+  local dir="$1"; shift
+  git -C "$dir" -c core.logAllRefUpdates=always fetch --quiet origin "$@" >&2 \
+    || { log "fetch failed: the workspace was not refreshed"; return 1; }
+}
+
+# never_on_github DIR REF [REF_PREFIX…] -> how many commits of DIR's HEAD are neither in REF (the branch as fetched from
+# GitHub) nor in a value REF had before (its reflog: the branch was rewritten there), nor in a ref under REF_PREFIX.
+# An expired or missing reflog only makes it count more.
+never_on_github() {
+  local dir="$1" ref="$2" log n; shift 2
+  log="$(git -C "$dir" reflog show --format=%H "$ref" 2>/dev/null || true)"
+  n="$(printf '%s' "$log" | grep -c . || true)"
+  {
+    printf 'HEAD\n^%s\n' "$ref"
+    [ -z "$log" ] || printf '%s\n' "$log" | sed 's/^/^/'
+    # the value before the oldest entry: the only trace of what a fresh clone held
+    git -C "$dir" rev-parse --quiet --verify "$ref@{$n}^{commit}" 2>/dev/null | sed 's/^/^/' || true
+    [ $# -eq 0 ] || git -C "$dir" for-each-ref --format='^%(objectname)' "$@"
+  } | git -C "$dir" rev-list --count --ignore-missing --stdin
+}
+
+# workspace_clean_state DIR REF [REF_PREFIX…] -> dies if DIR has an operation in progress (rebase, merge…), uncommitted
+# changes or commits that were never on GitHub (never_on_github), or if git cannot tell
 workspace_clean_state() {
-  local ahead
-  [ -z "$(git -C "$1" status --porcelain)" ] || die "workspace $1 has uncommitted changes" "$E_POLICY"
-  ahead="$(git -C "$1" rev-list --count "$2..HEAD")"
-  [ "$ahead" = "0" ] || die "workspace $1 has $ahead commit(s) not pushed; run pr-push first" "$E_POLICY"
+  local ahead gitdir op changes hint="push them (pr-push) or drop them first"
+  gitdir="$(git -C "$1" rev-parse --absolute-git-dir)" && git -C "$1" cat-file -e 'HEAD^{commit}' \
+    && changes="$(git -C "$1" status --porcelain --untracked-files=normal)" \
+    || die "cannot read the state of workspace $1: nothing moved" "$E_POLICY"
+  for op in rebase-merge rebase-apply sequencer MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
+    [ ! -e "$gitdir/$op" ] || die "workspace $1 has a git operation in progress ($op): finish or abort it first" "$E_POLICY"
+  done
+  [ -z "$changes" ] \
+    || die "workspace $1 has uncommitted changes: commit or stash them first" "$E_POLICY"
+  ahead="$(never_on_github "$@")"
+  git -C "$1" merge-base --is-ancestor "$2" HEAD \
+    || hint="the branch moved there too: rebase them onto $2, then pr-push, or drop them first"
+  [ "$ahead" = "0" ] || die "workspace $1 has $ahead commit(s) not on GitHub: $hint" "$E_POLICY"
 }
 
 # work_dir -> a scratch folder private to this process (parallel runs never share files) and to you (mode 700):

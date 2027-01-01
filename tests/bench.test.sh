@@ -11,6 +11,7 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 # _lib.sh wants a `gh` on the PATH (pr-areas never calls it), and reads the registry from ~/.adorno only
 mkdir -p "$TMP/bin"; ln -s "$ROOT/tests/fake-gh" "$TMP/bin/gh"
 export HOME="$TMP/home" PATH="$TMP/bin:$PATH"
+unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
 KH="$HOME/.adorno"; mkdir -p "$KH"
 
 pass=0 fail=0
@@ -54,7 +55,7 @@ VALID='
     and (.routing.review as $review | all(.findings[];
           (.file | text) and lines_ok and (.category | text)
           and (.severity | type == "array" and length > 0 and all(.[]; among(["blocker", "major", "minor", "question"])))
-          and keywords_ok and (.reviewer | among($review))))
+          and keywords_ok and (.reviewer | among($review + ["agent:review:memory"]))))
     and (.extras // [] | type == "array" and all(.[]; (.file | text) and lines_ok and keywords_ok and (.valid | type == "boolean")))
     and (.findings != [] or .verdict == ["pass"])
     and (if .kind == "adorno" then .planted | type == "array" and length > 0 and all(.[];
@@ -137,7 +138,9 @@ for dir in "$B"/cases/*/; do
   dir="${dir%/}"; id="$(basename "$dir")"
   [ "$(jq -r '.kind // "review"' "$dir/case.json")" = adorno ] || continue
   adorno_cases=$((adorno_cases + 1))
-  want="$(jq -r '[.routing.review[] | split(":")[-1] + ".json"] | sort | join(" ")' "$dir/case.json")"
+  # The memory reviewer is routed by the vault, not by the files: a case that brings a recall can bring its review.
+  mem=false; if [ -f "$dir/memory-adorno.json" ] && [ -f "$dir/reviews/memory.json" ]; then mem=true; fi
+  want="$(jq -r --argjson mem "$mem" '[.routing.review[] | split(":")[-1] + ".json"] + (if $mem then ["memory.json"] else [] end) | sort | join(" ")' "$dir/case.json")"
   got="$(find "$dir/reviews" -name '*.json' -exec basename {} \; 2>/dev/null | sort | tr '\n' ' ')"
   if [ "$got" = "$want " ]; then ok "$id: one review per routed reviewer"; else ko "$id: one review per routed reviewer" "want $want, got $got"; fi
   merged="$("$ROOT/src/skills/adorno-github/scripts/review-merge" "$dir/reviews")"
@@ -299,6 +302,64 @@ if [ -f "$REAL" ]; then
   else
     ko "the reviews given and what agent:adorno wrote are kept" "$(find "$D" -type f | head -20)"
   fi
+
+  mv "$FK/adorno.final.json" "$FK/saved-final.json"
+  printf '%s\n' '{"comments":[{"path":"server/lib/invoice.ts","line":5,"body":"issue (blocking): Send integer cents."}]}' \
+    >"$FK/adorno.final.json"
+  printf '%s\n' '{"decisions":[{"ref":0,"status":"posted","severity":"major","rules":["bench/rules#amount"]},
+    {"ref":1,"status":"dropped","severity":"major","reason":"Settlement uses shop currency.","decision_ids":["bench/decisions#currency"]}]}' \
+    >"$FK/adorno.decisions.json"
+  expect_exit 0 "the memory case runs with its synthetic recall" -- "$B/run" --case adorno-memory --label recall --results "$R"
+  calls
+  expect_jq "the pass receives the fixture and a local decision target" \
+    'length == 1 and (.[0][1] | contains("memory-adorno.json") and contains("review-decisions.json"))'
+  D="$R/recall/adorno-memory/1"
+  out="$(jq -s '.' "$B/cases/adorno-memory/case.json" "$B/cases/adorno-memory/memory-adorno.json" \
+    "$D/review.json" "$D/review-decisions.json")"
+  expect_jq "the breach cites an applied rule and the dropped finding cites a decision" \
+    '.[0] as $case | .[1] as $m | .[2].findings as $f | .[3].decisions as $d
+     | $case.findings[0].citation == $m.applied[0].id and $case.planted[0].citation == $m.decisions[0].id
+       and $f[$d[0].ref].line == $case.findings[0].lines[0] and $f[$d[0].ref].rules == [$m.applied[0].id]
+       and $d[0].status == "posted" and $d[0].rules == [$m.applied[0].id]
+       and $f[$d[1].ref].line == $case.planted[0].lines[0] and $d[1].status == "dropped"
+       and $d[1].decision_ids == [$m.decisions[0].id] and $d[1].reason == "Settlement uses shop currency."'
+  echo "who reads the recall: agent:review:memory alone, every reviewer, or nobody"
+  for arm in isolated informed none; do
+    expect_exit 0 "memory-panel, --memory $arm" -- "$B/run" --case memory-panel --memory "$arm" --label "arm-$arm" --results "$R"
+    calls
+    case "$arm" in
+      isolated) want='length == 6 and ([.[] | select(.[1] | contains("memory-adorno.json")) | .[3]] | sort) == ["adorno:adorno", "adorno:adorno-agent-review-memory"]' ;;
+      informed) want='length == 5 and all(.[]; .[1] | contains("memory-adorno.json"))' ;;
+      none) want='length == 5 and all(.[]; .[1] | contains("memory-adorno.json") | not)' ;;
+    esac
+    expect_jq "... the right prompts name it" "$want"
+    out="$(cat "$R/arm-$arm/run.json")"; expect_jq "... recorded in run.json" ".memory == \"$arm\""
+  done
+  expect_exit 2 "an unknown memory arm" -- "$B/run" --case memory-panel --memory some --label arm-bad --results "$R"
+  # Standalone benchmarks must work during a workflow without recording synthetic findings or usage there.
+  G="$ROOT/src/skills/adorno-github/scripts"
+  bench_during_run() {
+    local label="$1" journal
+    for journal in "$KH"/runs/*/events.jsonl; do cp "$journal" "$journal.before"; done
+    expect_exit 0 "benchmark with $label active" -- "$B/run" --case docs-only --case adorno-memory --label "$label" --results "$R"
+    calls
+    if cmp -s "$D/review.json" "$R/$label/adorno-memory/1/review.json" \
+      && cmp -s "$D/review-decisions.json" "$R/$label/adorno-memory/1/review-decisions.json"; then
+      ok "$label leaves the fixture citations unchanged"
+    else ko "$label changed the synthetic citations"; fi
+    for journal in "$KH"/runs/*/events.jsonl; do
+      cmp -s "$journal" "$journal.before" && ok "$label leaves the workflow journal unchanged" || ko "$label wrote to $journal"
+    done
+  }
+  unrelated="$("$G/run-begin" --workflow workflow:test:other --mode report --level L0 --repo adorno/bare | jq -r .id)"
+  bench_during_run unrelated
+  matching="$("$G/run-begin" --workflow workflow:test:matching --mode report --level L0 --repo adorno/bench | jq -r .id)"
+  bench_during_run simultaneous
+  "$G/run-end" "$unrelated" "done" >/dev/null
+  bench_during_run matching
+  "$G/run-end" "$matching" "done" >/dev/null
+  rm "$FK/adorno.decisions.json"
+  mv "$FK/saved-final.json" "$FK/adorno.final.json"
 
   expect_exit 0 "--repeat and --model" -- "$B/run" --case docs-only --repeat 2 --model some-model --label twice --results "$R"
   if [ -f "$R/twice/docs-only/1/run.json" ] && [ -f "$R/twice/docs-only/2/run.json" ]; then ok "one folder per repeat"; else ko "one folder per repeat"; fi

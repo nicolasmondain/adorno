@@ -1,0 +1,14 @@
+{
+  "agent": "agent:review:back",
+  "verdict": "fix",
+  "findings": [
+    {
+      "severity": "major",
+      "file": "server/services/refunds.ts",
+      "line": 10,
+      "title": "queue.add is not awaited",
+      "detail": "When the queue refuses the job, the caller still answers accepted and the rejection is unhandled.",
+      "fix": "Await queue.add before answering."
+    }
+  ]
+}

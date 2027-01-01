@@ -44,12 +44,14 @@ echo "check and conf"
 expect_exit 0 "public check" -- env ADORNO_LOCAL="$TMP/none" "${KIT[@]}" check
 expect_exit 0 "check with the template layer" -- "${KIT[@]}" check
 expect_exit 0 "conf of a repo" -- "${KIT[@]}" conf acme/app
+expect_jq "rules_dir from the repo" '.rules_dir == ".agents/rules"'
 expect_jq "workspace and exact entry resolved, deny lists accumulated" \
   '(.scopes | index("workspace:acme")) != null and (.scopes | index("repos:acme/app")) != null and (.permissions.claude.deny | index("Bash(gh pr merge:*)")) != null'
 expect_jq "commit_skill and pr_skill: repo override over the public defaults" \
   '.commit_skill == "/acme-commit" and .pr_skill == "/acme-pr"'
 expect_exit 0 "conf, case-insensitive" -- "${KIT[@]}" conf ACME/App
 expect_exit 0 "a repo found under a workspace path is declared" -- "${KIT[@]}" conf acme/web
+expect_jq "rules_dir from public defaults" '.rules_dir == ".claude/rules"'
 expect_jq "no override: the public defaults adorno-commit and adorno-pr-open" \
   '.commit_skill == "adorno-commit" and .pr_skill == "adorno-pr-open"'
 expect_exit 1 "an undeclared repo" -- "${KIT[@]}" conf nobody/repo
@@ -57,6 +59,7 @@ expect_exit 1 "an undeclared repo" -- "${KIT[@]}" conf nobody/repo
 check "kit list | head: no traceback" '! grep -q Traceback "$TMP/err"'
 check "no workflow puts the request in input-refs' command line" '! grep -rn --exclude=input-refs "input-refs [\"'\''\$]" "$ROOT/src"'
 check "the challenge gate's grid lives in one file under src/" '[ "$(grep -rl "No admissible default" "$ROOT/src" | wc -l)" -eq 1 ]'
+check "source instructions use the configured rules folder" '! grep -rhF ".claude/rules" "$ROOT/src" | grep -v rules_dir'
 for f in workflows/pr/ship.md workflows/pr/review.md skills/adorno-run-plan/SKILL.md; do
   check "$f starts runner runs through review-run" 'grep -q "scripts/review-run" "$ROOT/src/$f"'
 done
@@ -71,11 +74,110 @@ bad() {  # bad NAME YAML-APPENDED — the layer with YAML appended must fail che
   rm -rf "$TMP/bad"
   if [ "$got" != 0 ] && grep -q "$3" <<<"$out"; then ok "$1"; else ko "$1" "exit $got: $(tail -c 300 <<<"$out")"; fi
 }
+echo "personal memory"
+layer="$TMP/memory-layer"; vault="$TMP/test vault"; mh="$TMP/memory-home"
+mkdir -p "$TMP/project-memory" "$mh" "$layer/src/instructions" "$vault/profile" "$vault/private" "$vault/repos/app" "$vault/repos/team"
+vault="$(cd "$vault" && pwd -P)"
+memkit=(env HOME="$mh" ADORNO_LOCAL="$layer" ADORNO_HOME="$mh/.adorno" "${KIT[@]}")
+printf 'owner: {memory: "../test vault", memory_push: false}\nrepos:\n  acme/app: {}\n  acme/docs: {memory_dir: team}\n' >"$layer/adorno.yaml"
+printf 'OWNER_FIXTURE\n' >"$vault/profile/owner.md"
+printf 'EXTRA_INSTRUCTION\n' >"$layer/src/instructions/30-extra.md"
+for name in engineering-types engineering-scale personality process people voice; do
+  printf -- '- **Memory rule** for %s.\n' "$name" >"$vault/profile/$name.md"
+done
+printf 'NEVER_INSTALL\n' >"$vault/private/hidden.md"
+cp "$vault/private/hidden.md" "$vault/profile/product.md"
+expect_exit 0 "install a memory profile in a project" -- "${memkit[@]}" install "$TMP/project-memory" --targets claude
+check "project profile" 'cmp "$vault/profile/people.md" "$TMP/project-memory/.claude/skills/adorno-profile/references/people.md"'
+legacy="$TMP/legacy-layer/src"
+mkdir -p "$legacy/skills/adorno-profile/references" "$legacy/skills/adorno-voice/references" "$TMP/project-legacy"
+cp -r "$layer/src/instructions" "$legacy/"
+cp "$vault/profile/owner.md" "$legacy/instructions/20-owner.md"
+cp "$vault/profile/process.md" "$vault/profile/product.md" "$legacy/skills/adorno-profile/references/"
+cp "$vault/profile/voice.md" "$legacy/skills/adorno-voice/references/"
+printf 'owner:\n' >"$TMP/legacy-layer/adorno.yaml"
+expect_exit 0 "empty YAML owner keeps a legacy layer valid" -- env ADORNO_LOCAL="$TMP/legacy-layer" "${KIT[@]}" check
+expect_exit 0 "memory lookup with an empty YAML owner" -- env ADORNO_LOCAL="$TMP/legacy-layer" "${KIT[@]}" conf --memory
+expect_jq "no configured memory for an empty YAML owner" '. == null'
+expect_exit 0 "install an equivalent local profile" -- env ADORNO_LOCAL="$TMP/legacy-layer" "${KIT[@]}" install "$TMP/project-legacy" --targets claude
+check "same summary and instruction bytes" 'cmp "$TMP/project-legacy/AGENTS.md" "$TMP/project-memory/AGENTS.md"'
+check "legacy product reference preserved" 'cmp "$vault/profile/product.md" "$TMP/project-legacy/.claude/skills/adorno-profile/references/product.md"'
+expect_exit 0 "install a memory profile globally" -- "${memkit[@]}" install --global --targets claude,codex
+expect_exit 0 "reinstall the same profile" -- "${memkit[@]}" install --global --targets claude,codex
+check "summary installed once before other local instructions" \
+  '[ "$(grep -E "OWNER_FIXTURE|EXTRA_INSTRUCTION" "$mh/.claude/CLAUDE.md")" = "$(printf "OWNER_FIXTURE\nEXTRA_INSTRUCTION")" ]'
+for skills in "$mh/.claude/skills" "$mh/.agents/skills"; do
+  refs="$skills/adorno-profile/references"
+  for name in engineering-types engineering-scale personality process people; do
+    check "memory: $name" 'cmp "$vault/profile/$name.md" "$refs/$name.md"'
+  done
+  check "voice goes to its own skill" 'cmp "$vault/profile/voice.md" "$skills/adorno-voice/references/voice.md"'
+  check "only the five profile references" '[ "$(find "$refs" -type f | wc -l)" -eq 5 ]'
+done
+expect_exit 0 "rules from installed references" -- "$skills/adorno-learn/scripts/learn-rules" --dir "$refs"
+expect_jq "rule ids come from the installed profile" 'length == 5 and any(.[]; .id == "people#memory-rule")'
+check "neither private notes nor other files are installed" '! grep -rFq NEVER_INSTALL "$mh" "$TMP/project-memory"'
+check "the fallback registry has no private paths" '! grep -Fq "$vault" "$skills/adorno-github/repos.json"'
+expect_exit 0 "conf of a repo with memory" -- "${memkit[@]}" conf acme/app
+expect_jq "default branch and repo directory" ".owner.memory_branch == \"memory\" and .memory == \"$vault/repos/app\""
+expect_jq "the push opt-out survives resolution" '.owner.memory_push == false'
+check "installed registry keeps the opt-out" 'jq -e ".defaults.owner.memory_push == false" "$mh/.adorno/registry.json" >/dev/null'
+expect_exit 0 "conf with an override" -- "${memkit[@]}" conf acme/docs
+expect_jq "memory_dir selects the folder" ".memory == \"$vault/repos/team\""
+for path in /absolute ../x nested/x . .. '""' null; do
+  bad "invalid memory_dir $path" $'  ghost/repo:\n    memory_dir: '"$path" "memory_dir"
+done
+cp "$mh/.adorno/registry.json" "$TMP/registry-before"
+reject_memory() {
+  local reason="$1" diagnostic="$2" dest
+  dest="$(mktemp -d "$TMP/rejected.XXXXXX")"
+  expect_exit 1 "check rejects $reason" -- "${memkit[@]}" check
+  grep -Fq "$diagnostic" "$TMP/err" || ko "check names $diagnostic" "$(cat "$TMP/err")"
+  expect_exit 1 "install rejects $reason" -- "${memkit[@]}" install "$dest" --targets claude
+  grep -Fq "$diagnostic" "$TMP/err" || ko "install names $diagnostic" "$(cat "$TMP/err")"
+  if [ -z "$(ls -A "$dest")" ] && cmp "$TMP/registry-before" "$mh/.adorno/registry.json"; then
+    ok "$reason leaves destination and registry untouched"
+  else ko "$reason modified the destination or registry"; fi
+}
+for target in instructions/20-owner.md skills/adorno-profile/references/process.md skills/adorno-voice/references/voice.md; do
+  mkdir -p "$layer/src/$(dirname "$target")"; touch "$layer/src/$target"
+  reject_memory "conflicting profile: $target" "remove one"
+  rm "$layer/src/$target"
+done
+for link in "$vault/private/hidden.md" "$layer/adorno.yaml" "$TMP/dangling"; do
+  ln -sf "$link" "$vault/profile/voice.md"
+  reject_memory "a linked reference" "$vault/profile/voice.md"
+done
+rm "$vault/profile/voice.md"; mkfifo "$vault/profile/voice.md"
+reject_memory "a special file" "$vault/profile/voice.md"
+mv "$vault/profile" "$vault/saved"; ln -s private "$vault/profile"
+reject_memory "a linked profile" "$vault/profile"
+rm "$vault/profile"
+reject_memory "a missing profile" "$vault/profile"
+printf 'owner: {memory: missing}\n' >"$layer/adorno.yaml"
+reject_memory "a missing root" "/missing"
+mkdir "$TMP/public"
+expect_exit 0 "public-only bypasses broken private configuration" -- "${memkit[@]}" install "$TMP/public" --public-only --targets claude
+check "no public profile" '[ ! -e "$TMP/public/.claude/skills/adorno-profile/references" ]'
+for branch in HEAD '@{-1}' 'a..b' '-option' ''; do
+  printf 'owner: {memory_branch: "%s"}\n' "$branch" >"$layer/adorno.yaml"
+  reject_memory "invalid memory branch: $branch" "owner.memory_branch"
+done
+for value in '"false"' null 0; do
+  printf 'owner: {memory_push: %s}\n' "$value" >"$layer/adorno.yaml"
+  reject_memory "non-boolean memory_push: $value" "owner.memory_push"
+done
+printf 'owner: {memory_branch: notes/team, memory_push: true}\n' >"$layer/adorno.yaml"
+expect_exit 0 "valid memory branch" -- "${memkit[@]}" check
+
 echo "validation"
 bad "unknown preset" $'  ghost/repo:\n    use: [nope]' "unknown preset 'nope'"
 bad "bad level" $'  ghost/repo:\n    max_level: L9' "max_level must be one of"
 bad "bad ponytail level" $'  ghost/repo:\n    ponytail: max' "ponytail must be one of"
 bad "bad qa_depth" $'  ghost/repo:\n    qa_depth: max' "qa_depth must be one of"
+for path in /absolute ../x nested/../rules '""' '[]' null; do
+  bad "invalid rules_dir $path" $'  ghost/repo:\n    rules_dir: '"$path" "rules_dir must be a relative path"
+done
 OKP="$TMP/okp"; mkdir -p "$OKP"
 for level in lite ultra; do
   printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    ponytail: %s\n' "$level" >"$OKP/adorno.yaml"
@@ -167,6 +269,27 @@ expect_jq "... runners resolved, the panel kept in its order" \
 printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/other:\n    models: {runners: {astra: {cli: codex, model: m}}}\n  ghost/repo:\n    review: {panel: [astra]}\n' >"$OKP/adorno.yaml"
 expect_exit 0 "a panel naming a runner of another repo's scope is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
 check "... with a warning" 'grep -q "runner .astra. is not declared in a scope this one sees" "$TMP/err"'
+echo "memory_providers"
+expect_exit 0 "conf of a repo with no memory_providers override" -- "${KIT[@]}" conf acme/web
+expect_jq "... the public default list" '.models.memory_providers == ["anthropic","openai","deepseek"]'
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    models: {memory_providers: [openai]}\n  ghost/none:\n    models: {memory_providers: []}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "a repo's own memory_providers list is accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+expect_exit 0 "conf of a repo with its own memory_providers" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/repo
+expect_jq "... the repo's list replaces the public default" '.models.memory_providers == ["openai"]'
+expect_exit 0 "conf of a repo with memory_providers: []" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/none
+expect_jq "... an empty list replaces the default too" '.models.memory_providers == []'
+bad "memory_providers that is not a list" $'  ghost/repo:\n    models: {memory_providers: deepseek}' "memory_providers must be a list of lowercase provider names"
+bad "an uppercase name in memory_providers" $'  ghost/repo:\n    models: {memory_providers: [DeepSeek]}' "memory_providers must be a list of lowercase provider names"
+bad "a runner provider that is not a lowercase name" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, provider: DeepSeek}}}' "runners.ds.provider must be a lowercase provider name"
+bad "a provider on a codex runner" $'  ghost/repo:\n    models: {runners: {astra: {cli: codex, model: m, provider: openai}}}' "runners.astra.provider: only a claude runner takes it"
+bad "a provider that contradicts api.anthropic.com" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "https://api.anthropic.com", token_env: ANTHROPIC_API_KEY, provider: deepseek}}}' "contradicts base_url api.anthropic.com"
+bad "a provider that contradicts api.openai.com" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "https://api.openai.com/v1", token_env: OPENAI_API_KEY, provider: anthropic}}}' "contradicts base_url api.openai.com"
+bad "a provider that contradicts api.deepseek.com" $'  ghost/repo:\n    models: {runners: {ds: {cli: claude, model: m, base_url: "https://api.deepseek.com/anthropic", token_env: DEEPSEEK_API_KEY, provider: openai}}}' "contradicts base_url api.deepseek.com"
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo:\n    models:\n      runners:\n        ds: {cli: claude, model: m, base_url: "https://api.deepseek.com/anthropic", token_env: DEEPSEEK_API_KEY, provider: deepseek}\n        gw: {cli: claude, model: m, base_url: "https://openrouter.ai/api", token_env: OPENROUTER_API_KEY, provider: deepseek}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "a provider matching its official host, and one on a gateway, are accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+expect_exit 0 "conf of a repo with runner providers" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" conf ghost/repo
+expect_jq "... provider resolved next to base_url and token_env" \
+  '.models.runners.gw.provider == "deepseek" and .models.runners.ds.base_url == "https://api.deepseek.com/anthropic"'
 bad "a negative price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: -1}' "prices.claude-x: numbers >= 0"
 bad "an incomplete price" $'  ghost/repo: {}\nprices:\n  claude-x: {input: 1, output: 5}' "prices.claude-x: numbers >= 0"
 bad "an unknown tier" $'  ghost/repo:\n    models: {tiers: {claude: {huge: x}}}' "tiers are inherit, fast, balanced, deep, frontier"
@@ -182,12 +305,18 @@ bad "a non-model key variable" $'  ghost/repo:\n    models: {routes: {r: {base_u
 bad "a non-delegable agent on a route" $'  ghost/repo:\n    models: {routes: {r: {base_url: "https://x.example/v1", model: m}}, agents: {agent:adorno: {route: r}}}' "not .delegable."
 bad "slack trusted_authors that is not a list" $'  ghost/repo: {}\nslack:\n  user_id: U0\n  watches:\n    w: {channels: ["#x"], includes: [a], action: {trusted_authors: U1}}' "trusted_authors must be a list of non-empty strings"
 bad "slack post_channels given by name" $'  ghost/repo: {}\nslack:\n  post_channels: ["#deploys"]' "post_channels must be a list of channel ids"
+bad "slack dm_allow given by channel id" $'  ghost/repo: {}\nslack:\n  dm_allow: ["C0123WXYZ"]' "dm_allow must be a list of Slack user ids"
+bad "slack workspace over plain http" $'  ghost/repo: {}\nslack:\n  workspace: http://example.slack.com' "slack.workspace must be https://<host> without a path"
+bad "slack workspace with a path" $'  ghost/repo: {}\nslack:\n  workspace: https://example.slack.com/archives/C0123WXYZ' "slack.workspace must be https://<host> without a path"
+bad "slack workspace with a query string" $'  ghost/repo: {}\nslack:\n  workspace: https://example.slack.com?x=1' "slack.workspace must be https://<host> without a path"
+bad "slack workspace with a fragment" $'  ghost/repo: {}\nslack:\n  workspace: https://example.slack.com#x' "slack.workspace must be https://<host> without a path"
+bad "slack workspace that is not a string" $'  ghost/repo: {}\nslack:\n  workspace: [https://example.slack.com]' "slack.workspace must be https://<host> without a path"
 bad "slack trusted_authors with an empty id" $'  ghost/repo: {}\nslack:\n  user_id: U0\n  watches:\n    w: {channels: ["#x"], includes: [a], action: {agent: agent:adorno, trusted_authors: ["U1", ""]}}' "trusted_authors must be a list of non-empty strings"
 bad "notion trusted_authors that is not a list" $'  ghost/repo: {}\nnotion:\n  assigned: {trusted_authors: N1}' "trusted_authors must be a list of non-empty strings"
 bad "notion trusted_authors with an empty id" $'  ghost/repo: {}\nnotion:\n  assigned: {trusted_authors: ["N1", ""]}' "trusted_authors must be a list of non-empty strings"
 bad "notion trusted_authors with a number" $'  ghost/repo: {}\nnotion:\n  assigned: {trusted_authors: [1]}' "trusted_authors must be a list of non-empty strings"
-printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo: {}\nslack:\n  post_channels: [C0123WXYZ]\n  watches:\n    w: {channels: ["#x"], includes: [a], action: {agent: agent:adorno, trusted_authors: [U1]}}\nnotion:\n  assigned: {trusted_authors: [N1, N2]}\n' >"$OKP/adorno.yaml"
-expect_exit 0 "trusted_authors and post_channels lists of ids are accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  ghost/repo: {}\nslack:\n  post_channels: [C0123WXYZ]\n  dm_allow: [U0PEER, W0GRID]\n  workspace: https://example.slack.com\n  watches:\n    w: {channels: ["#x"], includes: [a], action: {agent: agent:adorno, trusted_authors: [U1]}}\nnotion:\n  assigned: {trusted_authors: [N1, N2]}\n' >"$OKP/adorno.yaml"
+expect_exit 0 "trusted_authors, post_channels ids and a workspace URL are accepted" -- env ADORNO_LOCAL="$OKP" "${KIT[@]}" check
 
 echo "install into a repo"
 A="$TMP/code/acme/app"
@@ -207,12 +336,17 @@ check "... nor an implicit scope in its fallback registry" 'jq -e "has(\"implici
 if [ "${KIT[0]##*/}" = uv ]; then YPY=("${KIT[0]}" run --quiet --with pyyaml python3); else YPY=("${KIT[0]}"); fi
 # shellcheck disable=SC2034  # TIERS_WANT is read by check's eval in the next checks
 TIERS_WANT="$("${YPY[@]}" -c 'import json, sys, yaml
-t = yaml.safe_load(open(sys.argv[1]))["targets"]
+a = yaml.safe_load(open(sys.argv[1]))
+t = a["targets"] | a["hosts"]
 print(json.dumps({k: v["models"] for k, v in t.items() if v.get("models")}))' "$ROOT/adapters/targets.yaml")"
 check "the registry carries the tier map of every tool that has one" \
   'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w and (.tiers.claude.deep | type) == \"string\"" "$ADORNO_HOME/registry.json" >/dev/null'
 check "... so does the repo's fallback registry" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$A/.claude/skills/adorno-github/repos.json" >/dev/null'
 check "... and the built plugin's" 'jq -e --argjson w "$TIERS_WANT" ".tiers == \$w" "$ROOT/dist/claude-plugin/skills/adorno-github/repos.json" >/dev/null'
+for registry in "$ADORNO_HOME/registry.json" "$A/.claude/skills/adorno-github/repos.json" "$ROOT/dist/claude-plugin/skills/adorno-github/repos.json"; do
+  jq -e '.declared_models["workflow:feature:build"] and .declared_models["agent:review:code"]' "$registry" >/dev/null \
+    && ok "agent and workflow declarations in $registry" || ko "missing declarations in $registry"
+done
 check "SCHEMA.md is neither an item nor shipped" '[ -f "$ROOT/src/agents/review/SCHEMA.md" ] && [ -z "$(find "$A/.claude" "$A/.codex" -iname "schema.md" 2>/dev/null)" ]'
 check "your own rules and keys are kept" 'jq -e ".model == \"x\" and (.permissions.allow | index(\"Bash(make:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'
 check "the repo's and the default rules are added" 'jq -e "(.permissions.allow | index(\"Bash(npm test:*)\")) != null and (.permissions.deny | index(\"Bash(gh pr merge:*)\")) != null" "$A/.claude/settings.local.json" >/dev/null'
@@ -248,6 +382,10 @@ check "inside a run the installed hook records the tool call" '[ "$got" = 0 ] &&
 printf '%s' "$PAYLOAD" | PATH=/nonexistent /bin/sh -c "$JHOOK" 2>/dev/null; got=$?
 check "without python3 the journal hook lets the session go on (exit 0): it records, it does not guard" '[ "$got" = 0 ]'
 rm -rf "$ADORNO_HOME/runs"
+check "n8n Werk is a host, never an install target" '{ "${KIT[@]}" install "$A" --targets werk 2>&1 || true; } | grep "unknown target .werk." >/dev/null'
+check "the registry carries Werk's default effort and the declared ones" 'jq -e ".efforts.werk == \"medium\" and .declared_efforts[\"agent:core:router\"] == \"low\"" "$ADORNO_HOME/registry.json" >/dev/null'
+check "a workflow shipped as a skill opens on the Werk rule, with its own id" 'grep -q "agent-model owner/repo workflow:pr:review --host werk" "$A/.agents/skills/adorno-pr-review/SKILL.md"'
+check "... a Claude command does not" '[ -f "$A/.claude/commands/adorno-pr-review.md" ] && ! grep -q "In n8n Werk" "$A/.claude/commands/adorno-pr-review.md"'
 check "tiers become Claude models" 'grep -q "^model: opus" "$A/.claude/agents/adorno-agent-review-back.md"'
 # the public defaults: dist/claude-plugin (committed) is built without the personal layer, whose models.agents would
 # mask a lowered tier
@@ -264,6 +402,8 @@ done
 check "frontier becomes fable" 'grep -q "^model: fable" "$A/.claude/agents/adorno-agent-core-planner.md"'
 check "an agent's effort reaches Claude" 'grep -q "^effort: low" "$A/.claude/agents/adorno-agent-core-triage.md"'
 check "a workflow's tier and effort reach its command" 'grep -q "^model: haiku" "$A/.claude/commands/adorno-pr-status.md" && grep -q "^effort: low" "$A/.claude/commands/adorno-pr-status.md"'
+check "feature:build asks for Sonnet in the plugin and installed command" \
+  '[ "$(fm_model "$ROOT/dist/claude-plugin/commands/adorno-feature-build.md")" = sonnet ] && [ "$(fm_model "$A/.claude/commands/adorno-feature-build.md")" = sonnet ]'
 check "the vision is in every agent" 'grep -q "owner.s vision" "$A/.claude/agents/adorno-agent-fix-patch.md"'
 check "the private profile is installed" '[ -f "$A/.claude/skills/adorno-profile/references/product.md" ] || [ -d "$A/.claude/skills/adorno-profile" ]'
 expect_exit 0 "reinstall" -- "${KIT[@]}" install "$A" --targets claude,codex
@@ -287,11 +427,18 @@ check "your identical file survives uninstall" '[ -f "$B/.claude/skills/adorno-c
 echo "per-repo models"
 # a layer with no defaults: only the repo's own models.agents can move review:mongodb off its family tier (deep)
 ML="$TMP/models-layer"; mkdir -p "$ML"
-printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  acme/models:\n    models: {agents: {agent:review:mongodb: balanced}}\n' >"$ML/adorno.yaml"
+printf 'owner: {name: T, github: t, language: fr}\nrepos:\n  acme/models:\n    models: {agents: {agent:review:mongodb: balanced}, workflows: {workflow:feature:build: deep}}\n' >"$ML/adorno.yaml"
+mkdir -p "$ML/src/agents/review"
+printf -- '---\ndescription: A private reviewer.\ntools: [read]\nmodel: fast\neffort: high\n---\n\nReview.\n' >"$ML/src/agents/review/secret.md"
 M="$TMP/code/acme/models"; mkrepo "$M" acme/models
 expect_exit 0 "install with a repo-level models override" -- env ADORNO_LOCAL="$ML" "${KIT[@]}" install "$M" --targets claude
 check "a repo's models.agents tier reaches the installed agent" \
   'grep -q "^model: sonnet" "$M/.claude/agents/adorno-agent-review-mongodb.md" && grep -q "^model: opus" "$M/.claude/agents/adorno-agent-review-back.md"'
+check "the repo's workflow override reaches the installed command" '[ "$(fm_model "$M/.claude/commands/adorno-feature-build.md")" = opus ]'
+check "a private agent's model and effort reach the owner's registry" \
+  'jq -e ".declared_models[\"agent:review:secret\"] == \"fast\" and .declared_efforts[\"agent:review:secret\"] == \"high\"" "$ADORNO_HOME/registry.json" >/dev/null'
+check "... never the fallback registry in the repo" \
+  'jq -e "[.declared_models, .declared_efforts] | all(.[]; has(\"agent:core:router\") and (has(\"agent:review:secret\") | not))" "$M/.claude/skills/adorno-github/repos.json" >/dev/null'
 ADORNO_LOCAL="$ML" "${KIT[@]}" uninstall "$M" --force >/dev/null
 rm -rf "$ML" "$M"
 
@@ -436,6 +583,29 @@ sed -i.bak '/^implicit:/,/^$/s/, ci_rerun\]/]/' "$SB/repos.yaml"; rm -f "$SB/rep
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "implicit.permissions.deny must list every action but review: missing ci_rerun" <<<"$out"; then ok "an implicit scope that lets a known action through fails"; else ko "an implicit scope that lets a known action through fails" "exit $got: $(tail -c 300 <<<"$out")"; fi
 cp "$ROOT/repos.yaml" "$SB/repos.yaml"
+for example in agents/core/router.md workflows/feature/refactor.md workflows/issue/fix.md; do
+  # A second fenced plan must also be checked, with the line in the original document.
+  printf '\n   ```yaml\n   {inputs: {steps: [unrelated]}}\n   ```\n' >>"$SB/src/$example"
+  if [ "$example" = agents/core/router.md ]; then
+    printf '\n   ```yaml\n   {steps: [{id: test, needs: [missing]}]}\n   ```\n' >>"$SB/src/$example"
+  else
+    printf '\n   ```yaml\n   steps:\n     - {id: test, needs: [missing]}\n   ```\n' >>"$SB/src/$example"
+  fi
+  line="$(grep -n 'needs: \[missing\]' "$SB/src/$example" | cut -d: -f1)"
+  expect_exit 1 "check run plan in $example" -- env ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check
+  if grep -q "$example.*line $line: unknown id missing" "$TMP/err"; then ok "names the file, line and id"
+  else ko "missing run plan diagnostic" "$(cat "$TMP/err")"; fi
+  cp "$ROOT/src/$example" "$SB/src/$example"
+done
+example=agents/core/router.md
+for invalid in 'workflow: workflow:feature:build\n   steps: []' '{workflow: workflow:feature:build,\n   steps: bad}'; do
+  printf '\n   ```yaml\n   %b\n   ```\n' "$invalid" >>"$SB/src/$example"
+  line="$(grep -n '^   steps:' "$SB/src/$example" | tail -1 | cut -d: -f1)"
+  expect_exit 1 "reject invalid steps in $example" -- env ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check
+  if grep -q "$example.*line $line: expected a nonempty steps list" "$TMP/err"; then ok "names the file and steps line"
+  else ko "wrong steps location" "$(cat "$TMP/err")"; fi
+  cp "$ROOT/src/$example" "$SB/src/$example"
+done
 printf -- '---\ndescription: A lonely agent no role names.\ntools: [read]\nmodel: fast\n---\n\nNothing.\n' >"$SB/src/agents/feat/lonely.md"
 out="$(ADORNO_LOCAL="$TMP/none" "${SBKIT[@]}" check 2>&1)"; got=$?
 if [ "$got" != 0 ] && grep -q "orphan agent 'agent:feat:lonely': no area role, fallback or entry names it" <<<"$out"; then ok "an orphan agent fails the public check"; else ko "an orphan agent fails the public check" "exit $got: $(tail -c 300 <<<"$out")"; fi
@@ -882,6 +1052,23 @@ check "agent commands are kept out of the list, workflow commands stay" \
 check "no _family.md hard-codes typescript-pro" '! grep -l "typescript-pro" "$ROOT"/src/agents/*/_family.md'
 check "the skills-by-area rule appears once in the orchestration instructions" \
   '[ "$(grep -c "Skills by area" "$ROOT"/src/instructions/10-orchestration.md)" = 1 ]'
+# the shared temp folder and the ~ form of a script's path: in the rendered instructions, and never as $HOME/ in src
+TMP_RULE='Scratch files (notes, dumps, generated probes) go to `~/.agent-tmp/<project>/<thread or run>/`'
+TMP_FALLBACK='.agent-run/<run>/tmp'
+# shellcheck disable=SC2088  # the literal ~ is the spelling the test looks for
+TILDE_SCRIPT='~/.agents/skills/adorno-github/scripts/'
+tmp_and_tilde_rendered() {  # once each in dist/AGENTS.md and in the plugin's instructions skill; $HOME/ nowhere in src
+  local f want n hits
+  for f in "$SB/dist/AGENTS.md" "$PINS"; do
+    n="$(tr -s "\n " "  " <"$f")"
+    for want in "$TMP_RULE" "$TMP_FALLBACK" "$TILDE_SCRIPT"; do
+      [ "$(grep -oF "$want" <<<"$n" | wc -l)" -eq 1 ] || { echo "  ${f#"$SB"/}: $want, not exactly once"; return 1; }
+    done
+  done
+  hits="$(grep -rnF '$HOME/' "$ROOT/src/instructions" || true)"
+  [ -z "$hits" ] || { echo '  $HOME/ in src/instructions:'; echo "$hits"; return 1; }
+}
+check "the shared temp folder and the ~ script path are in the rendered instructions, no \$HOME/ in src/instructions" tmp_and_tilde_rendered
 
 echo "import --check and --update"
 # an upstream git repo and a minimal kit importing from it over file://
@@ -902,14 +1089,23 @@ mkdir -p "$IK/src/skills/ourfoo"
 printf -- '---\nextends: up/foo\ndescription: Our foo.\n---\n\nMore foo.\n' >"$IK/src/skills/ourfoo/SKILL.md"
 printf 'Use `foo` here.\n' >"$IK/src/instructions/10-probe.md"
 IKKIT=("${KIT[@]}"); IKKIT[${#IKKIT[@]}-1]="$IK/bin/kit"
+# skills — what `kit serve` answers on /api/skills for this kit, from the last check
+skills() {
+  local py=("${KIT[0]}"); [ "${#KIT[@]}" = 2 ] || py=("${KIT[0]}" run --quiet --with pyyaml python3)
+  "${py[@]}" -B -c 'import json, sys; sys.path.insert(0, sys.argv[1]); from kitlib.imports import skills_status; print(json.dumps(skills_status()))' "$IK/bin"
+}
+skills_are() { skills | jq -e "[.imports[] | select(.name == \"up\")][0] | $1" >/dev/null; }
 snap() { (cd "$IK" && find vendor kit.lock -type f -exec shasum {} + | sort); }
 expect_exit 1 "check before any import: exits 1" -- "${IKKIT[@]}" import --check
 check "it says not imported yet" 'grep -q "^up: not imported yet" <<<"$out"'
 expect_exit 0 "import from a file:// source" -- "${IKKIT[@]}" import
 check "it pins the upstream commit" 'grep -q "commit: $(git -C "$UP" rev-parse HEAD)" "$IK/kit.lock"'
 check "it carries the upstream LICENSE and NOTICE into vendor/<import>/" '[ -f "$IK/vendor/up/LICENSE" ] && [ -f "$IK/vendor/up/NOTICE.md" ]'
+rm -f "$HOME/.adorno/imports-check.json"
+check "skills status: unknown while no check ran" 'skills_are ".why == \"never checked\" and ([.items[].state] | unique) == [\"unknown\"]"'
 expect_exit 0 "check right after the import: up to date" -- "${IKKIT[@]}" import --check
 check "it says up to date" 'grep -q "^up: up to date" <<<"$out"'
+check "skills status: every item current after an up-to-date check" 'skills_are ".why == null and (.items | length) == 2 and ([.items[].state] | unique) == [\"current\"]"'
 printf 'more\n' >>"$UP/README.md"; upcommit readme
 expect_exit 0 "commits outside the imported items: check passes" -- "${IKKIT[@]}" import --check
 check "it counts the commits and says no item changed" 'grep -q "1 commit(s) behind main .*no imported item changed" <<<"$out"'
@@ -930,10 +1126,22 @@ check "it names what cites the skill, without repeating its extender" 'grep -q "
 check "it names the local skill that extends the changed skill" 'grep -q "extended by: ourfoo" <<<"$out"'
 check "it names the local agent that extends the changed agent" 'grep -q "extended by: agent:review:code" <<<"$out"'
 check "check writes nothing" 'snap | cmp -s - "$TMP/snap-before"'
+check "skills status: the changed items are outdated, with how far behind" 'skills_are "(.behind | test(\"2 commit\")) and ([.items[].state] | unique) == [\"outdated\"]"'
+cp "$IK/kit.lock" "$TMP/lock-kept"
+sed -i.bak 's/^  ref: main$/  ref: dev/' "$IK/kit.lock"; rm -f "$IK/kit.lock.bak"
+check "skills status: unknown when the ref is not the one checked" 'skills_are ".why == \"ref changed since the last check\" and ([.items[].state] | unique) == [\"unknown\"]"'
+cp "$TMP/lock-kept" "$IK/kit.lock"
+sed -i.bak 's|^  - skill/foo$|  - skill/foo\
+  - skill/later|' "$IK/kit.lock"; rm -f "$IK/kit.lock.bak"
+check "skills status: an item imported after the check is unknown, never current" 'skills_are "[.items[] | select(.id == \"skill/later\") | .state] == [\"unknown\"]"'
+printf 'up:\n' >"$IK/kit.lock"
+check "skills status: a malformed kit.lock is an error the server answers" '[[ "$(skills 2>&1)" == *"ValueError: kit.lock"* ]]'
+cp "$TMP/lock-kept" "$IK/kit.lock"
 sed -i.bak 's/^  fetched: .*/  fetched: KEEP/' "$IK/kit.lock"; rm -f "$IK/kit.lock.bak"
 expect_exit 0 "import without --update stays on the pin" -- "${IKKIT[@]}" import
 check "an import that keeps its commit keeps its fetched date" 'grep -q "fetched: KEEP" "$IK/kit.lock"'
 expect_exit 0 "update" -- "${IKKIT[@]}" import --update
+check "skills status: current once updated to what the check saw, without a new check" 'skills_are ".why == null and .behind == null and ([.items[].state] | unique) == [\"current\"]"'
 check "update prints the summary and where to read the diff" \
   'grep -q "~ agent/bar: bar.md +1 -1" <<<"$out" && grep -q "review: git diff -- vendor/up" <<<"$out"'
 check "the summary counts both scripts" 'grep -q "^up: .* — 2 script/asset file(s), review them" <<<"$out"'
@@ -944,8 +1152,12 @@ expect_exit 1 "the pinned commit rewritten off its ref: check exits 1" -- "${IKK
 check "it says the pin left the ref, with no item changed" \
   'grep -q "^up: pinned commit is no longer on main" <<<"$out" && ! grep -q "^  [-+~] " <<<"$out"'
 expect_exit 0 "update onto the rewritten ref" -- "${IKKIT[@]}" import --update
+sed -i.bak 's/^  commit: .*/  commit: 0000000/' "$IK/kit.lock"
+check "skills status: unknown when the pin moved to a commit no check saw" 'skills_are ".why == \"pin moved since the last check\" and ([.items[].state] | unique) == [\"unknown\"]"'
+mv "$IK/kit.lock.bak" "$IK/kit.lock"
 git -C "$UP" rm -q -r skills/foo agents/bar.md; upcommit "drop foo and bar"
 expect_exit 1 "a skill removed upstream: check exits 1" -- "${IKKIT[@]}" import --check
+check "skills status: the items gone upstream are removed" 'skills_are "([.items[].state] | unique) == [\"removed\"]"'
 check "it says removed and who still cites it" \
   'grep -q -- "- skill/foo (removed upstream)" <<<"$out" && grep -q "cited by: src/instructions/10-probe.md" <<<"$out"'
 check "a removed item extended locally: it says kit check will fail on the extender" \
@@ -965,8 +1177,12 @@ printf '%s\n' '  - name: gone' "    source: file://$TMP/gone" '  - name: loc' " 
 expect_exit 0 "import a second upstream" -- "${IKKIT[@]}" import gone
 rm -rf "$TMP/gone"
 expect_exit 3 "an upstream that cannot be fetched: check exits 3, not 1" -- "${IKKIT[@]}" import --check
+check "skills status: a failed check leaves its import unknown" 'skills | jq -e "[.imports[] | select(.name == \"gone\")][0] | .why == \"the last check failed\" and .head == null" >/dev/null'
 check "it reports the failure and still checks the imports after it" \
   'grep -q "^gone: check failed" <<<"$out" && grep -q "^loc: local source, nothing pinned" <<<"$out" && grep -q "^up: up to date" <<<"$out"'
+cp "$IK/kit.yaml" "$TMP/kit-yaml-kept"; printf '%s\n' '  - name: nosource' >>"$IK/kit.yaml"
+expect_exit 3 "an import without a source: check exits 3, not 1" -- "${IKKIT[@]}" import --check nosource
+cp "$TMP/kit-yaml-kept" "$IK/kit.yaml"
 mkdir -p "$UP/skills/foo"; printf -- '---\nname: foo\ndescription: Foo.\n---\n\nBack.\n' >"$UP/skills/foo/SKILL.md"
 upcommit back; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
 expect_exit 3 "a failed check wins over a moved import" -- "${IKKIT[@]}" import --check
@@ -976,6 +1192,21 @@ upcommit broken; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
 expect_exit 3 "upstream content Python cannot read: check exits 3, not 1" -- "${IKKIT[@]}" import --check
 check "it says why on stderr, reports the failure and still checks the imports after it" \
   'grep -q UnicodeDecodeError "$TMP/err" && grep -q "^up: check failed" <<<"$out" && grep -q "^loc: local source, nothing pinned" <<<"$out"'
+printf -- '---\nname: ../../../escaped\ndescription: Foo.\n---\n\nBack.\n' >"$UP/skills/foo/SKILL.md"
+upcommit escape; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
+expect_exit 1 "an upstream name that is a path is refused" -- "${IKKIT[@]}" import --update up
+check "nothing is written outside vendor/" '[ ! -e "$IK/escaped" ] && grep -q "must be lowercase-with-hyphens" "$TMP/err"'
+printf -- '---\nname: foo\ndescription: Foo.\n---\n\nBack.\n' >"$UP/skills/foo/SKILL.md"
+printf '* -diff\n' >"$UP/skills/foo/.gitattributes"; upcommit attributes; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
+expect_exit 0 "an import with a .gitattributes" -- "${IKKIT[@]}" import --update up
+check "leaves it out: it would hide the diff to review" '[ -f "$IK/vendor/up/skills/foo/SKILL.md" ] && [ ! -e "$IK/vendor/up/skills/foo/.gitattributes" ]'
+printf 'private\n' >"$TMP/private"; ln -s "$TMP/private" "$UP/skills/foo/notes.md"
+upcommit link; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
+expect_exit 1 "an upstream link to a file of this machine is refused" -- "${IKKIT[@]}" import --update up
+check "its target is not copied" '! grep -rq private "$IK/vendor/up"'
+rm "$UP/skills/foo/notes.md"; mv "$UP/LICENSE" "$TMP/license-kept"; ln -s "$TMP/private" "$UP/LICENSE"
+upcommit license; git -C "$UP" tag -f -a v1 -m v1 >/dev/null
+expect_exit 1 "a license file that is such a link is refused" -- "${IKKIT[@]}" import --update up
 expect_exit 3 "an unknown NAME under --check exits 3, not 1" -- "${IKKIT[@]}" import --check nosuch
 expect_exit 1 "an unknown NAME without --check still exits 1" -- "${IKKIT[@]}" import nosuch
 expect_exit 0 "check NAME on a local source" -- "${IKKIT[@]}" import --check loc

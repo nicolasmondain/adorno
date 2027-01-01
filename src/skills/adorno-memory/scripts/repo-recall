@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Usage: repo-recall owner/repo [--paths FILE... | --paths-json | --diff BASE] [--tags t1,t2] [--for build|review|plan] [--limit N]
+set -euo pipefail
+exec python3 -BS "$(dirname "$0")/memory_lib.py" repo-recall "$@"

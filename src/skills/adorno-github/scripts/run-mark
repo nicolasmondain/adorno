@@ -1,24 +1,85 @@
 #!/usr/bin/env bash
-# Usage: run-mark step-begin INDEX NAME | step-end INDEX NAME | round N CAP [REASON] | self-review AGENT N
-# Marks, in the journal of the open run (adorno-journal), where a step of the run plan starts and ends, where a
-# fix and review round starts (round N of CAP): what the journal's viewer frames; and the self-review an agent
-# returned (AGENT its logical id, N the count of its `Fixed (N):`). Writes nothing else; without an open run,
-# nothing happens.
+# Mark a step, round or self-review in the journal. In a planned run, checkpoint progress in the run folder too.
 . "$(dirname "$0")/_lib.sh"
 trap - EXIT  # the mark is the event: no script.call on top of it
 
-usage="usage: run-mark step-begin INDEX NAME | step-end INDEX NAME | round N CAP [REASON] | self-review AGENT N"
+usage="usage: run-mark (step-begin INDEX NAME | step-end INDEX NAME [--out PATH] [--status failed | --next NAME] | round N CAP [REASON] [--open COUNT] [--step INDEX] | reject APPROACH REASON EVIDENCE | self-review AGENT N | memory AGENT RULE_IDS --run ID | set KEY VALUE) [--model MODEL] [--run ID]"
+mark="${1:-}" open="" model="" status="" next="" out="" id="" consumed=3
 case "${1:-}" in
   step-begin|step-end)
     [[ "${2:-}" =~ ^(0|[1-9][0-9]*)$ ]] && [ -n "${3:-}" ] || die "$usage" "$E_USAGE"
-    journal_event "step.${1#step-}" "$(jq -n --argjson i "$2" --arg n "$3" '{index: $i, name: $n}')" ;;
+    event="step.${1#step-}"
+    fields="$(jq -n --argjson i "$2" --arg n "$3" '{index: $i, name: $n}')" ;;
   round)
     [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] && [[ "${3:-}" =~ ^[1-9][0-9]*$ ]] || die "$usage" "$E_USAGE"
-    journal_event loop "$(jq -n --argjson r "$2" --argjson c "$3" --arg why "${4:-}" \
+    event=loop reason=""
+    if [ "$#" -gt 3 ] && [[ "$4" != --* ]]; then reason="$4"; consumed=4; fi
+    fields="$(jq -n --argjson r "$2" --argjson c "$3" --arg why "$reason" \
       '{round: $r, cap: $c} + (if $why == "" then {} else {reason: $why} end)')" ;;
+  reject)
+    [ -n "${2:-}" ] && [ -n "${3:-}" ] && [ -n "${4:-}" ] || die "$usage" "$E_USAGE"
+    consumed=4
+    fields="$(jq -n --arg a "$2" --arg r "$3" --arg e "$4" '{approach: $a, reason: $r, evidence: $e}')" ;;
+  set)
+    [ "$#" -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] || die "$usage" "$E_USAGE"
+    fields="$(jq -n --arg key "$2" --arg value "$3" '{key: $key, value: $value}')" ;;
+  memory)
+    [[ "${2:-}" =~ ^agent:(adorno|[a-z]+:[a-z0-9-]+)$ ]] && [ -n "${3:-}" ] || die "$usage" "$E_USAGE"
+    event=message
+    fields="$(jq_lib -cen --arg a "$2" --argjson ids "$3" '
+      include "_memory";
+      $ids | arrays | select(length > 0 and all(.[]; memory_id))
+      | {from:"session", to:$a, kind:"memory", rules:unique}')" || die "$usage" "$E_USAGE" ;;
   self-review)
     [ -n "${2:-}" ] && [[ "${3:-}" =~ ^(0|[1-9][0-9]*)$ ]] || die "$usage" "$E_USAGE"
-    journal_event self-review "$(jq -n --arg n "$2" --argjson f "$3" '{name: $n, fixed: $f}')" ;;
+    event=self-review
+    fields="$(jq -n --arg n "$2" --argjson f "$3" '{name: $n, fixed: $f}')" ;;
   *) die "$usage" "$E_USAGE" ;;
 esac
-jq -n --arg m "$1" '{marked: $m}'
+shift "$consumed"
+while [ "$#" -gt 0 ]; do
+  [ -n "${2:-}" ] || die "$usage" "$E_USAGE"
+  case "$1" in
+    --run) [[ "$2" =~ ^[0-9T]+-[0-9]+-[0-9]+$ ]] || die "$usage" "$E_USAGE"; id="$2" ;;
+    --model) [ "$mark" != self-review ] && [ "$mark" != set ] && [ "$mark" != memory ] && [ "$mark" != reject ] || die "$usage" "$E_USAGE"; model="$2" ;;
+    --open) [ "$mark" = round ] && [[ "$2" =~ ^(0|[1-9][0-9]*)$ ]] || die "$usage" "$E_USAGE"; open="$2" ;;
+    --step) [ "$mark" = round ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] || die "$usage" "$E_USAGE"
+      fields="$(jq --argjson i "$2" '. + {index: $i}' <<<"$fields")" ;;
+    --status) [ "$mark" = step-end ] && [ "$2" = failed ] && [ -z "$next" ] || die "$usage" "$E_USAGE"; status="$2" ;;
+    --next) [ "$mark" = step-end ] && [ -z "$status" ] || die "$usage" "$E_USAGE"; next="$2" ;;
+    --out) [ "$mark" = step-end ] || die "$usage" "$E_USAGE"; out="$2" ;;
+    *) die "$usage" "$E_USAGE" ;;
+  esac
+  shift 2
+done
+
+# Passing --run to the journal selects that run regardless of session. Check the grant first.
+[ "$mark" != memory ] || [ -n "$id" ] || die "$usage" "$E_USAGE"
+runs="$(active_runs | jq -c --arg session "$(session_id)" --arg id "$id" \
+  'map(select((.session // "") == $session and ($id == "" or .id == $id)))')"
+answer="$(jq -n --arg m "$mark" '{marked: $m}')"
+case "$(jq length <<<"$runs")" in
+  0) [ -z "$id$out$open" ] && [ "$mark" != set ] && [ "$mark" != reject ] || die "no active run $id in this session" "$E_USAGE" ;;
+  1)
+    id="$(jq -r '.[0].id' <<<"$runs")"
+    dir="$(jq -r '.[0].dir' <<<"$runs")"
+    { [ "$mark" != set ] && [ -z "$out" ]; } || [ -f "$dir/run-plan.yaml" ] || die "$mark requires a plan" "$E_USAGE"
+    # Loops outside a plan have rounds too (workflow:pr:ship): their progress has its own file. A stagnant round
+    # without a newly rejected approach is refused before any other mark.
+    if [ -n "$open" ] || [ "$mark" = reject ]; then
+      rc=0
+      answer="$(python3 "$ADORNO_GITHUB_DIR/run_state.py" "progress" "$dir" "$mark" "$fields" "$open")" || rc=$?
+      [ "$rc" = 0 ] || exit "$rc"
+    fi
+    if [ "$mark" != self-review ] && [ "$mark" != memory ] && [ "$mark" != reject ] && { [ -f "$dir/run-plan.yaml" ] || [ -f "$dir/state.json" ]; }; then
+      python3 "$ADORNO_GITHUB_DIR/run_state.py" mark "$dir" "$id" "$(jq -r '.[0].workflow' <<<"$runs")" \
+        "$mark" "$fields" "$model" "$status" "$next" "$out"
+    fi
+    # Variables and rejected approaches are private inputs, not journal events.
+    [ "$mark" = set ] || [ "$mark" = reject ] || journal_event "$event" "$fields" --run "$id" ;;
+  *)
+    # Legacy self-review calls have no checkpoint to update.
+    [ "$mark" = self-review ] || die "several runs in this session, select one with --run ID" "$E_USAGE"
+    journal_event "$event" "$fields" ;;
+esac
+printf '%s\n' "$answer"

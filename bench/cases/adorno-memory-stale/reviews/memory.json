@@ -1,0 +1,17 @@
+{
+  "agent": "agent:review:memory",
+  "verdict": "fix",
+  "findings": [
+    {
+      "severity": "major",
+      "file": "server/lib/orders.ts",
+      "line": 11,
+      "title": "The read is not wrapped in withRetry",
+      "detail": "A transient failure of the database reaches the caller on the first attempt.",
+      "fix": "Wrap the call in withRetry.",
+      "rules": [
+        "bench/rules#retry-reads"
+      ]
+    }
+  ]
+}

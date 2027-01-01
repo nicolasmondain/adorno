@@ -27,6 +27,11 @@ level, and what step 7 leaves open.
 
 A lower repo `max_level` always wins.
 
+When dispatched by `workflow:day:triage`, target only its one PR. In steps 1–2, even with an explicit PR,
+filter fresh `pending` through `watch-seen` and intersect it with the queued IDs. If the PR is no longer yours,
+is a draft or has no matching IDs, skip it. Use only that intersection for triage and marking. Omit the
+full-sweep `touch` in step 10. Standalone targeting below stays unchanged.
+
 1. **Target** — with no argument: `pr-status --ready` (no drafts, no archived; most recently updated first), then `pr-feedback-fetch` on each `registered` PR.
    **Keep only what is new**: `pr-feedback-fetch owner/repo#N | jq .pending | ${CLAUDE_PLUGIN_ROOT}/skills/adorno-watch/scripts/watch-seen filter
    review-received -` — `pending` lists what needs a reply plus a red CI, each keyed by its last activity (a new reply
@@ -35,11 +40,13 @@ A lower repo `max_level` always wins.
    turn the agents of all the PRs in the batch (you delegate: an agent does not launch agents); from each PR keep
    in context only the deliverables (`triage.json`, verdicts), never the raw exchanges.
 2. **Workspace** — `pr-workspace owner/repo#N`, run from your clone of the repo: the worktree of the PR's branch,
-   created if it does not exist (`worktree: branch`); never a shared workspace from a previous pass. Refused (exit 4) if there are
-   uncommitted changes or commits missing from GitHub. In `draft` and `auto`, for commits missing from GitHub only: the error
+   created if it does not exist (`worktree: branch`); never a shared workspace from a previous pass. An existing one is
+   moved to the branch as it is on GitHub, reset if it was rewritten there (rebase, force-push: stderr says so, put it in
+   `status.md`). Refused (exit 4) if there are uncommitted changes, commits that were never on GitHub, a rebase or merge in
+   progress, or an ignored file the branch would overwrite. In `draft` and `auto`, for commits missing from GitHub only: the error
    names the worktree `<dir>`; list `git -C <dir> rev-list origin/<branch>..HEAD`; if **every** one of these SHAs is
    recorded `clean` in a `<dir>/.agent-run/feedback-*/status.md` (the fixes of a previous pass that stopped before its push, step 6),
-   `pr-push owner/repo#N`, then `pr-workspace` again. Otherwise (a SHA not listed or not `clean`, uncommitted changes): stop on
+   `pr-push owner/repo#N`, then `pr-workspace` again. Otherwise (a SHA not listed or not `clean`, any other refusal): stop on
    this PR and report it. Run folder: `<workspace>/.agent-run/feedback-<date>/` (one per PR, under the open run), with
    `feedback.json` and `pending.json` (the step 1 `pending` after the filter; explicit PR or `--all`: unfiltered).
 3. **Triage** — `agent:core:triage` classifies each item whose `key` is in `pending.json` (thread, general comment,
@@ -67,7 +74,13 @@ A lower repo `max_level` always wins.
    caps) go in `status.md`. A `blocker left` stops this PR before the push: nothing of it is pushed or replied to,
    and it goes to *What awaits your decision* with the worktree and the unpushed SHAs (to resume: fix, then
    `pr-push owner/repo#N`, or rerun on `owner/repo#N`).
-7. **Publish** (`auto` mode) — `agent:adorno` writes a reply to **every** item
+7. **Draft and publish** — in `draft` and `auto`, keep each original `replies/<item>.md` in this pass's feedback
+   folder. Use the thread ID or comment ID in `feedback.json` for `<item>`. Keep these drafts intact for
+   `learn-diff replies`. In `auto`, save the returned URLs of successful posts in `replies/posted.json`, keyed by
+   item ID, e.g. `{"C1":"https://github.com/acme/app/pull/42#issuecomment-456"}`. When publishing a previous
+   draft, keep its receipt beside the original draft as well. Store no third-party text in these receipts.
+
+   In `auto` only, `agent:adorno` writes a reply to **every** item
    in the repo's language (`reply_language`, English by default) and in your voice, with the commit SHA, and publishes: `pr-reply` (thread) or `pr-comment` (general
    comment, review summary). Then it resolves (`pr-resolve`) every thread it replied to. Left open and listed in the
    report: a point about a person and a confirmed item with no fix commit (failing after its caps), both

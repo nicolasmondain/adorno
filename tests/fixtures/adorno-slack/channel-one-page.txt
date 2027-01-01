@@ -1,0 +1,16 @@
+Channel: #example-alerts (C0TEST)
+
+=== Message from Build Bot (B01EXAMPLE) at 2026-12-30 15:37:52 CET === 
+Message TS: 1798641472.906389
+> *build failed* on branch main
+> • step: test
+Reactions: eyes (1)
+
+=== Message from Ada Example <ada@example.com> (U02EXAMPLE) at 2026-12-30 15:22:29 CET === 
+Message TS: 1798640549.267709
+> looking into it
+> thanks!
+
+=== Message from Release Bot (B03EXAMPLE) at 2026-12-30 13:19:24 CET === 
+Message TS: 1798633164.548689
+> deployed v1.2.3 to staging

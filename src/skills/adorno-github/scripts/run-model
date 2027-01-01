@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Usage: run-model MODEL [--repo owner/repo] [--print] -- PROMPT…
+# Starts a new CLI session in the current folder whose every model slot is MODEL, and hands it PROMPT: the words after
+# `--`, joined by spaces (`/adorno-pr-review owner/repo#12`, a skill name, free text). MODEL is, first match, a runner of
+# the repo's models.runners, a tier, else a native model id (`model_lookup`, _lib.sh). The repo is --repo, else the
+# origin of the current folder; its resolved config is the only source of the names, of a runner's endpoint and key.
+# A tier or a native id: `claude` on the endpoint the caller's environment and settings give (this script sets none,
+# and keeps the caller's credentials) with the session model (`--model`), each tier alias
+# (ANTHROPIC_DEFAULT_HAIKU_MODEL, …_SONNET_…, …_OPUS_…, …_FABLE_…) and every subagent (CLAUDE_CODE_SUBAGENT_MODEL with
+# CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1: without it the `model:` of an agent's own definition wins) on that one model.
+# A runner: its `cli` (claude or codex) on its `model`; a claude runner gets ANTHROPIC_BASE_URL = its `base_url` and
+# ANTHROPIC_AUTH_TOKEN = the value of the variable `token_env` names, in the CLI's environment only (env(1) would put
+# the key in argv), and the caller's own ANTHROPIC_API_KEY never goes to that host (unless `token_env` names that
+# variable itself: it is then the host's key, kept for the run's headless calls). A codex session is single-model by
+# nature: `-m` and nothing else. `--print`: the headless form of either CLI (`claude -p`, `codex exec`).
+# Exports ADORNO_FORCE_MODEL=MODEL as typed: the scripts of the run look the name up in the resolved config again.
+# No permission flag, no setting file: the user's hooks and the run's level apply as in any session.
+# Exit 2 usage (an unknown MODEL, listing the tiers and the runners of the repo; no prompt; a prompt starting with `-`),
+# 3 undeclared repo, 4 models.external false for a runner or a runner's token_env whose variable is not set, 1 the CLI
+# not installed. The launcher replaces itself with the CLI (exec): its exit code is the CLI's.
+. "$(dirname "$0")/_lib.sh"
+
+usage="usage: run-model MODEL [--repo owner/repo] [--print] -- PROMPT…"
+model="" repo="" print="" key=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) [ $# -ge 2 ] && [ -n "$2" ] || die "$usage" "$E_USAGE"; repo="$2"; shift 2 ;;
+    --print) print=1; shift ;;
+    --) shift; break ;;
+    -*) die "$usage" "$E_USAGE" ;;
+    *) [ -z "$model" ] || die "$usage" "$E_USAGE"; model="$1"; shift ;;
+  esac
+done
+[ -n "$model" ] && [ $# -gt 0 ] || die "$usage" "$E_USAGE"
+prompt="$*"
+[ -n "$prompt" ] || die "$usage" "$E_USAGE"
+# shortcut: a prompt starting with `-` is refused, never passed after a `--` separator claude's own parsing may read
+# as the prompt; upgrade if the CLI documents `--` as the end of its options.
+[[ "$prompt" != -* ]] || die "the prompt cannot start with '-' (the CLI would read it as an option): $prompt" "$E_USAGE"
+
+[ -n "$repo" ] || repo="$(current_repo)"
+split_repo "$repo"
+conf="$(repo_conf "$REPO")"
+model_lookup "$model" "$conf"
+[ "$ML_KIND" != none ] || die "'$model' is no runner, tier nor model id of $REPO ($(model_choices "$conf"))" "$E_USAGE"
+if [ "$ML_KIND" = runner ]; then
+  [ "$(jq -r '.models.external != false' <<<"$conf")" = true ] \
+    || die "models.external is false for $REPO: no runner, nothing leaves this machine" "$E_POLICY"
+  # rechecked here (kit check does it too): the registry is a file, and these two decide what leaves this machine
+  case "$ML_CLI" in claude|codex) ;; *) die "runner '$model': unknown cli '$ML_CLI' (codex or claude)" "$E_USAGE" ;; esac
+  if [ -n "$ML_ENDPOINT" ] && [ -z "$ML_TOKEN_ENV" ]; then
+    die "runner '$model': base_url without token_env (they go together)" "$E_POLICY"
+  elif [ -z "$ML_ENDPOINT" ] && [ -n "$ML_TOKEN_ENV" ]; then
+    die "runner '$model': token_env without base_url (they go together)" "$E_POLICY"
+  fi
+  # read before any unset: token_env may name ANTHROPIC_API_KEY itself
+  if [ -n "$ML_TOKEN_ENV" ]; then
+    key="${!ML_TOKEN_ENV:-}"
+    [ -n "$key" ] || die "runner '$model': \$$ML_TOKEN_ENV is not set in this environment (token_env not set)" "$E_POLICY"
+  fi
+fi
+need "$ML_CLI"
+
+export ADORNO_FORCE_MODEL="$model"
+if [ "$ML_CLI" = claude ]; then
+  # a runner's endpoint and key, in the CLI's environment only; the caller's own credentials never go to another
+  # host. The variable token_env names keeps its key: a headless call of the run reads it back by name.
+  if [ -n "$ML_ENDPOINT" ]; then
+    [ "$ML_TOKEN_ENV" = ANTHROPIC_API_KEY ] || unset ANTHROPIC_API_KEY
+    [ "$ML_TOKEN_ENV" = ANTHROPIC_AUTH_TOKEN ] || unset ANTHROPIC_AUTH_TOKEN
+    export ANTHROPIC_BASE_URL="$ML_ENDPOINT"
+  fi
+  [ -z "$ML_TOKEN_ENV" ] || export ANTHROPIC_AUTH_TOKEN="$key"
+  export ANTHROPIC_DEFAULT_HAIKU_MODEL="$ML_MODEL" ANTHROPIC_DEFAULT_SONNET_MODEL="$ML_MODEL" \
+         ANTHROPIC_DEFAULT_OPUS_MODEL="$ML_MODEL" ANTHROPIC_DEFAULT_FABLE_MODEL="$ML_MODEL" \
+         CLAUDE_CODE_SUBAGENT_MODEL="$ML_MODEL" CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1
+  argv=(claude); [ -z "$print" ] || argv+=(-p); argv+=(--model "$ML_MODEL" "$prompt")
+else
+  argv=(codex); [ -z "$print" ] || argv+=(exec); argv+=(-m "$ML_MODEL" "$prompt")
+fi
+exec "${argv[@]}"

@@ -25,6 +25,9 @@ reproduces the bug and its red-then-green run, what you checked (full suite), an
 ## Specialty: patch
 
 1. Write the test that reproduces the bug (or the defect reported in review) and check that it **fails**.
+   A review finding whose test passes on the current code, while it exercises the exact case the finding describes, is
+   refuted: change nothing, commit nothing, return `Refuted: <finding>` with the test, its command and its output.
+   A test that cannot reach that case proves nothing: say so, the finding stands.
 2. Fix with the smallest diff that makes it pass, without touching neighboring behavior.
 3. Run the full suite; three rounds at most.
 4. Commit `fix(<module>): <what was broken>`, body: the cause in one sentence, and `Refs #<issue>` or the link to the
@@ -40,8 +43,11 @@ Five checks, in this order:
 
 1. **spec**: each acceptance criterion of the slice (or the diagnosis, for a fix) is met, named with the test that
    proves it.
-2. **repo rules**: the repo's `CLAUDE.md`, the `.claude/rules/` that match the touched files, the `context` lines of
-   `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-conf`.
+2. **repo rules**: check `CLAUDE.md` and the rules matching the touched files in the repo's rules folder
+   (`${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/repo-conf` › `rules_dir`, default `.claude/rules`), then its `context` lines.
+   Treat matching applied and confirmed rules from the session's memory file as constraints. A `stale` one is a
+   claim: follow the current code when it says otherwise, and say so.
+   List the applied rule IDs checked in `Checked:`. Flag conflicts and follow the repo's rules.
 3. **lean**: skill `ponytail-review`, item 6 "Lean" of its section 2 only, on your diff: code that need not exist, a
    helper the repo already has, a dependency for a few lines, an unrequested abstraction.
 4. **hygiene**: no debug output, commented-out code or secret; every limit left in has its

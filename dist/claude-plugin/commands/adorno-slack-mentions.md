@@ -22,8 +22,13 @@ slack:
 Run: `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/run-begin --workflow workflow:slack:mentions --watch` opens it and prints its folder
 (`dir`); `run-end <id>` closes it at the end, failure included (the guard asks you to confirm it; where nobody
 answers, the run ends on its TTL, 24h). While it is open, the guard hook lets Slack read only,
-and sends or drafts only to `slack.user_id` (pass it as `channel_id`). Every connector call of the run, at any step:
+and sends or drafts only to `slack.user_id` or the Slack user ids given with `--dm` (pass it as `channel_id`; user ids
+only, never a channel). Every connector call of the run, at any step:
 skill `adorno-watch` › Connector failure (no `touch`, report at the top with the replay command).
+
+When dispatched by `workflow:day:triage`, keep the watch run and apply step 2 to its selected mention only.
+Recheck eligibility and seen state. Skip a stale ID. Keep the report and draft local (`notify: none`).
+Mark only that ID after completing the local report. Omit every `touch` for this partial window.
 
 1. **Settings** — `${CLAUDE_PLUGIN_ROOT}/skills/adorno-watch/scripts/watch-conf slack-mentions` (exit code 3 → skill `adorno-setup`).
    `user_id` missing: find it with the connector (your profile) and offer to add it.

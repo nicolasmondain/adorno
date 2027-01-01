@@ -89,6 +89,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
+  Q["Day queue, repo context and priorities"] --> R["triage.json: ordered indices, workflows and reasons. Stop"]
   A["PR feedback: threads, comments, review summaries"] --> B{"needsReply?"}
   B -->|"false"| X["Skip"]
   B -->|"true"| C["Categorize: fix, perf, nit, test, question, disagree, scope, done"]

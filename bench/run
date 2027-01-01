@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Usage: run [--case ID]… [--kind review|adorno|analyst] [--tool claude] [--model X] [--agent-model ID=X]…
            [--only ID]… [--repeat N] [--label NAME] [--budget-usd N] [--repo owner/repo] [--parallel N] [--cases DIR]
-           [--results DIR] [--profile DIR|none]
+           [--results DIR] [--profile DIR|none] [--memory isolated|informed|none]
 
 Runs the review stage of workflow:pr:review on the benchmark cases, headless and without GitHub. This calls models
 and costs money: it never runs in CI. For each case and each repeat:
@@ -32,6 +32,10 @@ the price of its own calls: only the "Per reviewer" table of its report measures
 --profile none is the control arm: a run as without the option, recorded as such.
 A profile case (kind `adorno`, `"profile": true`) expects the synthetic profile of bench/profiles/: a run that passes
 no --profile and names no --case leaves the profile cases out, and names them on stderr.
+
+--memory says who reads the synthetic recall (memory-adorno.json) of the cases that bring one. isolated, the default and
+what the workflows do: agent:review:memory runs beside the reviewers and reads it, then agent:adorno. informed: every
+reviewer reads it and agent:review:memory does not run. none: nobody does. Compare the three labels on memory-panel.
 
 Results go to RESULTS/<label>/ (bench/results by default, ignored by git):
   run.json                     the run: tool, model, prompts (sha, dirty), cost, what the budget skipped, the case
@@ -73,6 +77,8 @@ INSTRUCTIONS = ROOT / "dist" / "AGENTS.md"
 RUN_DIR = ".agent-run/review"
 ADORNO = "agent:adorno"
 ANALYST = "agent:core:analyst"
+MEMORY = "agent:review:memory"
+RECALL = "memory-adorno.json"
 SOURCES = {"slack": ("inputs/thread.json", "Slack thread"), "notion": ("inputs/doc.json", "Notion document")}
 PROFILE_REFS = Path("skills") / "adorno-profile" / "references"  # where an install lays the owner's profile
 # {{profile}} of prompts/adorno.md: which profile agent:adorno judges with
@@ -275,6 +281,11 @@ def run_case(args, tool, case_id, entry, always, state, dest):
     routed, parallel = (None if analyst else entry["routed"]), args.parallel
     # --only: the others do not run
     playing = [] if analyst else [a for a in routed["review"] if not args.only or a in args.only]
+    fixture = case_dir / RECALL
+    recalled = args.memory != "none" and fixture.is_file() and not fixture.is_symlink()
+    readers = [] if not recalled else playing if args.memory == "informed" else [MEMORY]
+    if recalled and args.memory == "isolated" and case.get("kind", "review") == "review" and (not args.only or MEMORY in args.only):
+        playing = playing + [MEMORY]
     templates = {name: (ROOT / "bench" / "prompts" / f"{name}.md").read_text()
                  for name in ("reviewer", "adorno", "analyst")}
     tmp = Path(tempfile.mkdtemp(prefix="adorno-bench-"))
@@ -301,6 +312,9 @@ def run_case(args, tool, case_id, entry, always, state, dest):
     try:
         diff_base = make_workspace(case_dir, workspace, case["title"], analyst)
         run_dir = workspace / RUN_DIR
+        if recalled:
+            shutil.copy(fixture, run_dir / RECALL)
+        options = ["--memory", run_dir / RECALL] if recalled else []
         common = {"diff_base": diff_base, "title": case["title"], "description": case["description"],
                   "run_dir": RUN_DIR}
 
@@ -308,6 +322,10 @@ def run_case(args, tool, case_id, entry, always, state, dest):
             files, skills = brief(routed, always, agent)
             prompt = fill(templates["reviewer"], dict(common, agent=agent, name=short(agent), files=", ".join(files),
                                                       skills=", ".join(skills) or "none"))
+            if agent in readers:
+                prompt += (f"\nThe recalled notes of the repository are in `{RUN_DIR}/{RECALL}`: read them, check the change "
+                           "against their rules and cite the IDs you used in `rules`. This takes precedence over the rule to "
+                           "judge without the owner's memory.\n")
             return agent, play(agent, prompt, budget)
 
         def reviewers():
@@ -329,7 +347,7 @@ def run_case(args, tool, case_id, entry, always, state, dest):
                         if found is not None:
                             write_json(target, found)
                             metas[agent]["delivered"] = "salvaged"
-                merged = json.loads(out([SCRIPTS / "review-merge", run_dir / "reviews"]))
+                merged = json.loads(out([SCRIPTS / "review-merge", *options, run_dir / "reviews"]))
                 pending = [a for a in playing if not (run_dir / "reviews" / f"{short(a)}.json").is_file()
                            or f"{short(a)}.json" in merged["invalid"]]
                 if not pending or attempt_number == 2 or exhausted():
@@ -359,10 +377,14 @@ def run_case(args, tool, case_id, entry, always, state, dest):
                     dest.mkdir(parents=True, exist_ok=True)
                     shutil.copy(run_dir / "analysis.md", dest / "analysis.md")
             else:
+                memory = "" if not recalled else (
+                    f"Read the synthetic recall in `{RUN_DIR}/{RECALL}`. "
+                    f"Write `{RUN_DIR}/review-decisions.json` with local rules and decision_ids arrays. "
+                    "Keep reason shareable.\n")
                 if case.get("kind") == "adorno":  # the specialists' reviews come with the case: agent:adorno alone runs
                     for path in sorted((case_dir / "reviews").glob("*.json")):
                         shutil.copy(path, run_dir / "reviews" / path.name)
-                    merged = json.loads(out([SCRIPTS / "review-merge", run_dir / "reviews"]))
+                    merged = json.loads(out([SCRIPTS / "review-merge", *options, run_dir / "reviews"]))
                 else:
                     merged = reviewers()
                 write_json(run_dir / "review.json", merged)
@@ -370,7 +392,7 @@ def run_case(args, tool, case_id, entry, always, state, dest):
 
                 if not args.only and not exhausted():
                     sentence = PROFILE_SENTENCE[args.plugin != PLUGIN]
-                    attempt = play(ADORNO, fill(templates["adorno"], dict(common, profile=sentence)), left())
+                    attempt = play(ADORNO, fill(templates["adorno"], dict(common, profile=sentence, memory=memory)), left())
                     if attempt["cost_usd"] is not None:
                         state["spent"] += attempt["cost_usd"]
                     refuse_links(workspace)
@@ -382,7 +404,7 @@ def run_case(args, tool, case_id, entry, always, state, dest):
                 for path in sorted((run_dir / "reviews").iterdir()):  # regular files only
                     if path.is_file():
                         shutil.copy(path, dest / "reviews" / path.name)
-                for name in ("review.json", "review-final.json", "review-notes.md"):
+                for name in ("review.json", "review-final.json", "review-notes.md", "review-decisions.json"):
                     if (run_dir / name).is_file():
                         shutil.copy(run_dir / name, dest / name)
                 summary.update({"missing": missing, "invalid": merged["invalid"], "verdict": merged["verdict"]})
@@ -419,6 +441,8 @@ def lay_profile(profile):
 
 
 def main():
+    # Routing and both review-merge paths use synthetic inputs, even inside a live workflow.
+    os.environ["ADORNO_JOURNAL"] = "0"
     parser = argparse.ArgumentParser(prog="run", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--case", action="append", default=[])
@@ -435,6 +459,7 @@ def main():
     parser.add_argument("--cases", type=Path, default=ROOT / "bench" / "cases")
     parser.add_argument("--results", type=Path, default=ROOT / "bench" / "results")
     parser.add_argument("--profile", metavar="DIR|none")
+    parser.add_argument("--memory", choices=("isolated", "informed", "none"), default="isolated")
     args = parser.parse_args()  # exits 2 on wrong usage
     if args.tool not in TOOLS:
         die(f"unknown tool: {args.tool} (known: {', '.join(TOOLS)})", 2)
@@ -534,7 +559,7 @@ def main():
         print(f"run: {args.tool} reports no cost: --budget-usd did not apply", file=sys.stderr)
     report = {"label": label, "tool": args.tool, "tool_version": version, "model": args.model,
               "agent_models": args.agent_models, "only": sorted(args.only), "repo": args.repo,
-              "repeat": args.repeat, "cases": cases, "prompts": {"sha": sha, "dirty": dirty},
+              "repeat": args.repeat, "memory": args.memory, "cases": cases, "prompts": {"sha": sha, "dirty": dirty},
               "started_at": started.isoformat(timespec="seconds"),
               "finished_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
               "budget_usd": args.budget_usd, "cost_usd": state["spent"] if priced else None,

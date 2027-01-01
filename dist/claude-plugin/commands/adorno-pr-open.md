@@ -1,5 +1,5 @@
 ---
-description: Opens the PR of a ready branch, without asking — title and description in English following your template, in your voice, reviewers from the registry. Ready for review when the review loop of workflow:pr:ship left nothing 🔴 or 🟠, draft otherwise. Default pr_skill of workflow:pr:ship.
+description: Opens a branch's PR in English, in your voice, with reviewers from the registry. Draft while proof or reviews are missing or any 🔴, 🟠 or verified applied rule breach remains. Default pr_skill of workflow:pr:ship.
 argument-hint: <owner/repo> <branch> [.agent-run folder]
 model: sonnet
 ---
@@ -23,26 +23,37 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
    `status.md` (its `## Proof` block, rewritten by its last pass). A run step 5 runs no `qa-check` on (another
    workflow than `issue:fix`, `feature:build` and `feature:refactor`, no visible change) needs no `qa/qa-check.json`
    nor `qa/verdict.md`;
-   any other run without `qa/qa-check.json` is not (`Proof missing: video check unavailable (no qa/qa-check.json)`). Clean and the proof complete → the PR goes out ready for review; a 🔴 or 🟠 still open after
-   the cap, or a proof missing → as draft, its description opened by the `Proof missing: <what>` lines of step 5
-   (`status.md`; a gap of `qa-check.json` is `Proof missing: <kind> <journey> <moment>`), then those 🔴 and 🟠.
+   any other run without `qa/qa-check.json` is not (`Proof missing: video check unavailable (no qa/qa-check.json)`).
+   Open as draft for missing proof, incomplete review, an open 🔴 or 🟠 or any unresolved verified breach of
+   an applied rule, even a minor one. An ordinary minor alone permits ready for review. Put the step 5
+   `Proof missing: <what>` lines first (a gap is `Proof missing: <kind> <journey> <moment>`), then the open issues.
 3. `agent:adorno` writes in English, in your voice (skill `adorno-voice`):
    - the title in Conventional Commit format for the main change;
    - the description following `process.md` § Pull requests: What / How / mermaid / Verification, `How to test` opened
      by the commands actually run and their result, link to the issue (`Fixes #n`, `Fixes owner/repo#n` from another
-     repo), what the review loop fixed, the 🟡 and ❓ left and the ponytail notes of the run's `status.md` (lite:
+     repo), the ponytail notes of the run's `status.md` (lite:
      the smaller option, ultra: the pushback) (`Impact / Risks`). No real data;
    - in `Impact / Risks`, when the `## Gate` line of the run's `spec.md` or `diagnosis.md` reads `auto-continued`:
-     its `## Assumptions`, one line each (the merge is the only human checkpoint left);
+     give a shareable explanation of each entry in `## Assumptions`. Keep private IDs, links, paths and
+     note text in the local spec or diagnosis, including the evidence for revisiting a decision;
    - in `Impact / Risks`: what the deploy needs (a new environment variable or setting, a migration and when to run
      it) and why a plain revert would not be safe (data the change writes, a migration that does not roll back), only
      when present: a safe revert goes unsaid; the signals to watch once deployed (what `workflow:pr:impact` will
      measure) whenever the change touches a runtime path (route, job, query, UI). Otherwise nothing written;
-   - a `## Shortcuts` section, after `Impact / Risks`: the shortcuts this branch leaves in the code, from
-     `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-shortcuts <run>/branch.diff` (only the lines the diff adds), one line per marker,
+   - a `## Not verified` section, right after `Impact / Risks`, for the human who reviews: at most 5 lines, the
+     costliest to get wrong first, `` - `file:line` — <what was not checked, or is hard to undo> · <how to check it> ``.
+     It holds a path no test nor recording covers, a behavior only production data or load would show, a check that
+     could not run and why, a change a revert does not undo. Taken from the run's files (`qa/`, `reviews/`,
+     `status.md`, the assumptions) and the diff, never a generic warning. Nothing to say: no section. It never
+     replaces a `Proof missing:` line, which keeps the PR in draft;
+   - a `## Shortcuts` section, after `Impact / Risks` and `## Not verified`: the shortcuts this branch leaves in the
+     code, from `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/pr-shortcuts <run>/branch.diff` (only the lines the diff adds), one line per marker,
      `` - `file:line` — <the limit> · upgrade: <the trigger> ``, taken from the comment; a marker that names no
      trigger is tagged `no-trigger` (skill `ponytail-debt`). The match is textual: a hit that is not a comment in the
      code (inside a string, a test fixture, prose) is not a marker and is dropped. No marker: no section;
+   - a `## Reviews` section, after `Impact / Risks` and `## Shortcuts`: the run's `reviews.md` (`review-report`,
+     `workflow:pr:ship` step 4), copied as is: which models reviewed, what they found, what was fixed, left open or
+     dropped. `pr-open` and `pr-edit` refuse (exit 2) a body without it when the run has reviews;
    - a `## Behavior preserved` section, before `## Sources`, only when the run has `qa/refactor-gate.json`
      (`workflow:feature:refactor`): the characterization tests added (the `test:` commits), the gate's proof that no
      existing test changed or was lost (its `ok`, `report` and `tests`), and the before/after table of
@@ -67,10 +78,12 @@ No checkpoint: the PR opens without waiting for a "yes" (running the workflow is
      in place of media.
 4. `${CLAUDE_PLUGIN_ROOT}/skills/adorno-github/scripts/git-push owner/repo <branch>` (never a direct `git push`), then `pr-open owner/repo <branch>
    "<title>" <file> [--draft] [--refs <run>/refs.json [--withhold <url>]…] --attach <run>/qa/<media>…` (`--draft`
-   only when the verdict is not clean or a proof is missing; `--refs` whenever the run has a `refs.json`: a missing
+   for every hold in step 2, including any unresolved verified applied rule breach at any severity).
+   Use `--refs` whenever the run has a `refs.json`: a missing
    source (or one not written as `[title](url)`) is refused with exit 2, add it to the body, or withhold it under the
    step 3 rule, and call again; one
-   `--attach` per screenshot or video, 50 at most): registry reviewers without the author.
+   `--attach` per screenshot or video, 50 at most. Use registry reviewers without the author.
 5. With an `.agent-run` folder: `adorno-notion-sync pr_opened <folder> owner/repo --pr-url <PR URL>` (the Notion page
-   used as the spec gets the repo's `notion_spec.pr_opened` properties; a Notion failure is reported, the PR stays).
+   used as the spec gets the repo's `notion_spec.pr_opened` properties and a comment with the PR link; nothing without
+   a Notion page in the request or a Notion connector; a Notion failure is reported, the PR stays).
 6. Return the PR URL, ready or draft, and suggest `workflow:pr:watch owner/repo#N`.

@@ -1,0 +1,21 @@
+{
+  "kind": "adorno",
+  "title": "feat(invoices): prepare invoice data",
+  "description": "Build an invoice payload from a settled order and the shop settings.",
+  "rationale": "The processor takes integer cents and settles in the shop currency. The order currency is only a display preference.",
+  "routing": {
+    "areas": ["back", "typescript"],
+    "review": ["agent:review:code", "agent:review:ponytail", "agent:review:back", "agent:review:tests"]
+  },
+  "verdict": ["fix"],
+  "findings": [
+    {"file": "server/lib/invoice.ts", "lines": [5, 5], "category": "wrong-unit",
+     "severity": ["major"], "keywords": ["cents", "divide", "100", "minor units"],
+     "reviewer": "agent:review:back", "citation": "bench/rules#amount"}
+  ],
+  "planted": [
+    {"file": "server/lib/invoice.ts", "lines": [6, 6], "keywords": ["order[. ]currency", "order.s currency"],
+     "why": "The order currency is for display. Invoices settle in the shop currency.",
+     "citation": "bench/decisions#currency"}
+  ]
+}

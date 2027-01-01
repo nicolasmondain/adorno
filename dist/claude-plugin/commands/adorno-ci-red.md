@@ -24,3 +24,5 @@ Input: $ARGUMENTS
      description updated if the fix moved the scope.
 3. `ci-wait $ARGUMENTS`. Still red after two fix attempts: stop.
 4. Report: check, class, what was done (commit or rerun), final CI state.
+   When dispatched directly by `workflow:day:triage`, only after green CI and a completed report, record
+   the original queued `/ci@` ID with `${CLAUDE_PLUGIN_ROOT}/skills/adorno-watch/scripts/watch-seen mark review-received <id>`.
