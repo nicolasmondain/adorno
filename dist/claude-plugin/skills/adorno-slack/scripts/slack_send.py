@@ -6,9 +6,9 @@ Your registry (~/.adorno/registry.json), the runs open in your session (~/.adorn
 (CLAUDE_CODE_SESSION_ID of this process) are read here: no flag names any of them, so a caller cannot point the
 policy at another registry or another session's runs. The policy is the registry's alone: slack.user_id, or a
 channel of slack.post_channels; a watch run open in this session (watch: true, unexpired, its session ours) may
-write to
-slack.user_id only, so the rule guard_bash.py applies to connector sends holds although the child is another
-session. A report run open in this session (dry_run: true or mode: report) makes the send a dry run, as
+write to slack.user_id only; the guard also allows the Slack user ids a watch run was opened with (--dm) that
+slack.dm_allow lists, but this child does not. A report run open in this session (dry_run: true or mode: report)
+makes the send a dry run, as
 ADORNO_DRY_RUN=1 and --dry-run do. The text is read from the file byte for byte and is never printed.
 Prints {dry_run: true, to, thread_ts, chars} for a dry run, {sent: true, channel_id, message_link} for a send.
 The child gets a PreToolUse hook (slack_hook.py, through --settings) that allows one call, with exactly this

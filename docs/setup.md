@@ -379,7 +379,7 @@ them through.
 anything else). The reads of the `adorno-slack` skill build each message's `permalink` from it, since the connector's
 answer carries no host; without it `permalink` is `null` and the command says so once on stderr.
 
-**Slack posts.** `slack.post_channels` takes channel ids (`C…` or `G…`; `kit check` refuses names). `slack.dm_allow` lists the Slack user ids (`U…` or `W…`) a watch run may message with `--dm`; without it, `--dm` is refused. A `slack_send_message` without `draft_id` to one of them passes the guard without asking; never a scheduled message, never in a watch run (it writes to your DM, or to the Slack user ids given with `--dm` that `slack.dm_allow` lists, only). The guard does not answer `allow`: your permission mode still applies, so for no prompt at all in the default mode add your own native `permissions.allow` rule on the Slack send tool. That rule covers an agent calling the connector directly: `adorno-slack/scripts/slack-send` proves its own hook answers (refusing another channel and another tool) before it starts a child, so a permission rule never widens what it sends.
+**Slack posts.** `slack.post_channels` takes channel ids (`C…` or `G…`; `kit check` refuses names). `slack.dm_allow` lists the Slack user ids (`U…` or `W…`) a watch run may message with `--dm`; without it, `--dm` is refused. A second `--watch --dm` in a session that already has an open watch run is refused; end the first watch run. A `slack_send_message` without `draft_id` to one of them passes the guard without asking; never a scheduled message, never in a watch run (it writes to your DM, or to the Slack user ids given with `--dm` that `slack.dm_allow` lists, only). The guard does not answer `allow`: your permission mode still applies, so for no prompt at all in the default mode add your own native `permissions.allow` rule on the Slack send tool. That rule covers an agent calling the connector directly: `adorno-slack/scripts/slack-send` proves its own hook answers (refusing another channel and another tool) before it starts a child, so a permission rule never widens what it sends.
 
 **Inside a run, no prompt.** The end of a workflow (`workflow:pr:ship`) runs the repo's `commit_skill` and
 `pr_skill` without asking. For Claude Code, the guard answers `allow` to a command made only of `git add` and
@@ -539,13 +539,14 @@ only aggregates: no personal data ends up on a PR.
 ## 8. Slack and Notion
 
 Three workflows read Slack and Notion through their connectors (in Claude: connect Slack and Notion). They post
-nothing, react to nothing and modify no page: their only write is the report they
-**send to you**, according to `notify` (`dm` message to yourself, `draft` unsent draft, `none` nothing). Each one
-remembers what it has already processed (`~/.adorno/state/`): rerun every hour, it only processes what is new.
+nothing, react to nothing and modify no page: their only writes are the report they **send to you**, according to
+`notify` (`dm` message to yourself, `draft` unsent draft, `none` nothing), and, when the run was opened with `--dm`,
+messages to the Slack user ids given there that `slack.dm_allow` lists. Each one remembers what it has already
+processed (`~/.adorno/state/`): rerun every hour, it only processes what is new.
 
 ```mermaid
 flowchart LR
-  S["Slack / Notion<br/>read-only"] --> F["filter<br/>rule, period, already seen"] --> A["agent or workflow<br/>analysis, action"] --> D(("Adorno")) --> M["message<br/>to you alone"]
+  S["Slack / Notion<br/>read-only"] --> F["filter<br/>rule, period, already seen"] --> A["agent or workflow<br/>analysis, action"] --> D(("Adorno")) --> M["report<br/>to you"]
 ```
 
 | Workflow | Settings (`local/adorno.yaml`) | What you receive |
