@@ -181,6 +181,30 @@ while IFS="$(printf '\t')" read -r branch title; do
   check "$branch passes the pr-title check" '[ -n "$pattern" ] && [[ "$branch" =~ $pattern ]] && [[ "$title" =~ $CC_TITLE_RE ]]'
 done < <(python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import deps_update as d; [print(b, t, sep="\t") for b, t, _ in d.GROUPS.values()]' "$ROOT/bin")
 
+echo "bot PRs"
+# the pr.yml step as the runner runs it: a bot's own branch (dependabot/…) skips the branch check, not the title
+pr_script="$(python3 -B - "$ROOT/.github/workflows/pr.yml" <<'PY'
+import sys
+lines = open(sys.argv[1]).read().splitlines()
+i = next(n for n, l in enumerate(lines) if l.strip() == "run: |")
+indent = len(lines[i]) - len(lines[i].lstrip()) + 2
+body = []
+for l in lines[i + 1:]:
+    if l.strip() and len(l) - len(l.lstrip()) < indent:
+        break
+    body.append(l[indent:])
+print("\n".join(body))
+PY
+)"
+pr_title() { TITLE="$1" BRANCH="$2" AUTHOR_TYPE="$3" bash -c "$pr_script"; }
+check "the step reads the author type from the PR" 'grep -q "AUTHOR_TYPE: \${{ github.event.pull_request.user.type }}" "$ROOT/.github/workflows/pr.yml"'
+cd "$ROOT" || exit 1
+expect_exit 0 "a bot PR on its own branch passes" -- pr_title "build(deps): bump the npm_and_yarn group" "dependabot/npm_and_yarn/x" Bot
+expect_exit 1 "a bot PR still needs a Conventional Commit title" -- pr_title "Bump the npm_and_yarn group" "dependabot/npm_and_yarn/x" Bot
+expect_exit 1 "a human PR on a bot branch fails" -- pr_title "build(deps): bump the npm_and_yarn group" "dependabot/npm_and_yarn/x" User
+check "the error names branch_pattern" 'grep -q "does not match branch_pattern" "$TMP/err"'
+expect_exit 0 "a human PR on a matching branch passes" -- pr_title "build(deps): bump the npm_and_yarn group" "build/update-imports" User
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
