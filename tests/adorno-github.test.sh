@@ -1420,7 +1420,9 @@ if [ -f "$REAL" ]; then
     | .repos = {"ovr/single": {"areas": {"back": {"build": "agent:feat:custom"}, "front": {"skills": ["-frontend-ui-engineering"]}}},
                 "ovr/layers": {"areas": {"back": {"review": ["-agent:review:extra", "-agent:review:tests"], "skills": ["-extra-skill"]}}},
                 "ovr/sub": {"areas": {"back": {"fix": "agent:fix:custom"}}},
-                "ovr/plain": {}, "ovr/node": {"use": ["node", "mongodb"]}}' "$REAL" >"$TMP/ovr-repos.json"
+                "ovr/plain": {}, "ovr/node": {"use": ["node", "mongodb"]},
+                "ovr/scoped": {"areas": {"back": {"content": "^[[:blank:]]+scoped", "content_paths": ["*.java"]}}}}' \
+    "$REAL" >"$TMP/ovr-repos.json"
   reg "$TMP/ovr-repos.json"
   expect_exit 0 "a repo replaces one role of an area" -- "$S/repo-conf" ovr/single
   expect_jq "the replaced role changes, its siblings keep the public value" \
@@ -1454,6 +1456,11 @@ if [ -f "$REAL" ]; then
   expect_jq "reaches the sub-areas, whose own roles still win" \
     '.areas.back.sub.migration.fix == "agent:fix:custom" and (.areas.back.sub | has("mongodb") | not)'
 
+  printf 'diff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n+\tscoped\n' \
+    Scoped.java Scoped.java Scoped.java Scoped.java scoped.ts scoped.ts scoped.ts scoped.ts >"$TMP/scoped.diff"
+  expect_exit 0 "content_paths limits which files are checked" -- "$S/pr-areas" ovr/scoped "$TMP/scoped.diff"
+  expect_jq "scoped matching still sees the leading tab" '.areas.back == ["Scoped.java"]'
+
   echo "pr-areas: a repo skill by reference (/name)"
   jq '.workspaces = {"rs-ws": {"repos": ["rs/*"], "areas": {"front": {"skills": ["/acme-design"]}}}}
     | .repos = {"rs/drop": {"areas": {"front": {"skills": ["-/acme-design"]}}},
@@ -1476,6 +1483,7 @@ if [ -f "$REAL" ]; then
   echo "pr-areas: stack presets (a sample diff per stack)"
   jq '.repos = {"acme/node": {"use": ["node", "mongodb"]}, "acme/py": {"use": ["python", "sql"]},
                 "acme/go": {"use": ["go", "sql"]}, "acme/rb": {"use": ["rails", "sql"]},
+                "acme/java": {"use": ["spring", "sql"]}, "acme/spring": {"use": ["spring"]},
                 "acme/poly": {"use": ["node", "mongodb", "sql"]}, "acme/bare": {}}' "$REAL" >"$TMP/stack-repos.json"
   reg "$TMP/stack-repos.json"
   A="$ROOT/tests/fixtures/areas"
@@ -1526,6 +1534,47 @@ if [ -f "$REAL" ]; then
     "$(has api '["app/controllers/api/v1/orders_controller.rb"]') and $(is api.rails '["config/routes.rb","app/serializers/order_serializer.rb"]') and $(is front.rails '["app/views/orders/index.html.erb","app/views/orders/_row.html.slim","app/javascript/tags.js","app/assets/config/manifest.js"]') and .areas.tests == [\"spec/models/order_spec.rb\"] and (.areas.deps | sort) == [\"Gemfile\",\"Gemfile.lock\"]"
   expect_jq "rails: sql reviewer, never the mongodb one (@order.update is ActiveRecord)" \
     '(.review | index("agent:review:sql")) and (.review | index("agent:review:mongodb") | not)'
+
+  expect_exit 0 "spring + sql" -- "$S/pr-areas" acme/java "$A/spring.diff"
+  expect_jq "spring: every file lands in an area" '.other == []'
+  expect_jq "spring: .java/.kt are back, one file per SQL signal (non-JSON @Query(, JdbcTemplate,
+    .queryForObject( on a context-declared field, .createQuery(, .createNativeQuery(, JpaRepository) and
+    root/nested Flyway/Liquibase files are back.jpa; a MongoRepository with a JSON @Query( and a dotted
+    client.createQuery( in TypeScript are not" \
+    "$(has back.spring '["src/main/java/com/acme/order/Order.java","src/main/java/com/acme/order/OrderQueries.java",
+      "src/main/java/com/acme/order/OrderJdbc.java","src/main/java/com/acme/order/OrderJdbcTemplate.java",
+      "src/main/java/com/acme/order/OrderSearch.java","src/main/java/com/acme/order/OrderNative.java",
+      "src/main/java/com/acme/order/OrderRepository.java","src/main/java/com/acme/user/UserRepository.java",
+      "src/main/java/com/acme/order/OrderController.java","src/main/kotlin/com/acme/health/HealthController.kt"]')
+     and $(is back.jpa '["src/main/java/com/acme/order/OrderQueries.java","src/main/java/com/acme/order/OrderJdbc.java",
+      "src/main/java/com/acme/order/OrderJdbcTemplate.java","src/main/java/com/acme/order/OrderSearch.java",
+      "src/main/java/com/acme/order/OrderNative.java","src/main/java/com/acme/order/OrderRepository.java",
+      "src/main/resources/db/migration/V2__add_total.sql","db/migration/V1__create_orders.sql",
+      "src/main/resources/db/changelog/003-add-currency.yaml","db/changelog/002-add-total.yaml"]')
+     and (.areas[\"back.migration\"] | sort) == ([\"src/main/resources/db/migration/V2__add_total.sql\",
+      \"db/migration/V1__create_orders.sql\"] | sort)"
+  expect_jq "spring: controllers are api, src/test is tests, manifests and build wrappers are deps" \
+    "$(is api.spring '["src/main/java/com/acme/order/OrderController.java",
+      "src/main/kotlin/com/acme/health/HealthController.kt"]')
+     and .areas.tests == [\"src/test/java/com/acme/order/OrderServiceTest.java\"]
+     and $(is deps '["pom.xml","build.gradle.kts","gradlew","settings.gradle.kts",
+      "gradle/wrapper/gradle-wrapper.properties","mvnw",".mvn/wrapper/maven-wrapper.properties"]')"
+  expect_jq "spring: back.jpa itself brings the sql reviewer, never the mongodb one" \
+    '(.by_area["back.jpa"].review | index("agent:review:sql"))
+     and (.review | index("agent:review:mongodb") | not) and .build == "agent:feat:back"'
+  expect_exit 0 "a root Liquibase changelog, spring alone" -- "$S/pr-areas" acme/spring \
+    --files db/changelog/002-add-total.yaml
+  expect_jq "spring alone: the root changelog is back.jpa with the sql reviewer, not other" \
+    '.areas["back.jpa"] == ["db/changelog/002-add-total.yaml"] and .other == []
+     and (.by_area["back.jpa"].review | index("agent:review:sql"))'
+  expect_exit 0 "a test-only java change" -- "$S/pr-areas" acme/java \
+    --files src/test/java/com/acme/order/OrderServiceTest.java
+  expect_jq "today back.spring and tests tie and config order gives build and fix to back
+    (pinned: a follow-up gives a test-only change to tests)" \
+    '.areas["back.spring"] == ["src/test/java/com/acme/order/OrderServiceTest.java"]
+     and .areas.tests == ["src/test/java/com/acme/order/OrderServiceTest.java"]
+     and .build == "agent:feat:back" and .fix == "agent:fix:patch" and .perf == "agent:fix:patch"
+     and (.skills | index("performance-optimization"))'
 
   expect_exit 0 "test naming conventions at the root, without a preset" -- "$S/pr-areas" acme/bare --files test/x.js tests/x.py x_test.go spec/a_spec.rb
   expect_jq "every one is tests" '(.areas.tests | length) == 4 and .other == []'

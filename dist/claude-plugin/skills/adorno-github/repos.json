@@ -224,7 +224,25 @@
           "*/go.sum",
           "Gemfile",
           "*/Gemfile",
-          "*.gemspec"
+          "*.gemspec",
+          "pom.xml",
+          "*/pom.xml",
+          "build.gradle*",
+          "*/build.gradle*",
+          "gradle/libs.versions.toml",
+          "*/gradle/libs.versions.toml",
+          "gradle.lockfile",
+          "*/gradle.lockfile",
+          "gradlew",
+          "*/gradlew",
+          "settings.gradle*",
+          "*/settings.gradle*",
+          "gradle/wrapper/*",
+          "*/gradle/wrapper/*",
+          "mvnw",
+          "*/mvnw",
+          ".mvn/wrapper/*",
+          "*/.mvn/wrapper/*"
         ],
         "build": "agent:chore:deps",
         "fix": "agent:chore:deps",
@@ -441,6 +459,46 @@
                 "app/views/*",
                 "app/javascript/*",
                 "app/assets/*"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "spring": {
+      "areas": {
+        "back": {
+          "sub": {
+            "spring": {
+              "paths": [
+                "*.java",
+                "*.kt"
+              ]
+            },
+            "jpa": {
+              "paths": [
+                "db/migration/*",
+                "*/db/migration/*",
+                "db/changelog/*",
+                "*/db/changelog/*"
+              ],
+              "content_paths": [
+                "*.java",
+                "*.kt"
+              ],
+              "content": "@Query\\([[:space:]]*(value[[:space:]]*=[[:space:]]*)?\"[[:space:]]*[^[:space:]{]|JdbcTemplate|\\.queryFor(Object|List|Map)\\(|\\.create(Native)?Query\\(|JpaRepository",
+              "review": [
+                "agent:review:sql"
+              ]
+            }
+          }
+        },
+        "api": {
+          "sub": {
+            "spring": {
+              "paths": [
+                "*Controller.java",
+                "*Controller.kt"
               ]
             }
           }
